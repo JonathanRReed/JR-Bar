@@ -344,7 +344,7 @@ struct OverviewView: View {
                 // every run; where the rest are is what the reader needs.
                 Divider()
                 Text("Older runs live in \(SurfaceWords.history) (⌘Y)")
-                    .jrbarType(.caption).foregroundStyle(JRBarTokens.Ink.tertiary)
+                    .foregroundStyle(JRBarTokens.Ink.tertiary).jrbarType(.caption)
                     .padding(.horizontal, 12).padding(.vertical, 4)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .help(store.coverageNote ?? "")
@@ -355,7 +355,7 @@ struct OverviewView: View {
                 // scoped answer carried — say so rather than let the
                 // table read as the whole record.
                 Text("Showing \(store.counts.listed) of \(store.counts.total) sessions on record")
-                    .jrbarType(.caption).foregroundStyle(JRBarTokens.Ink.tertiary)
+                    .foregroundStyle(JRBarTokens.Ink.tertiary).jrbarType(.caption)
                     .padding(.horizontal, 12).padding(.vertical, 4)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
@@ -410,7 +410,7 @@ struct OverviewView: View {
                                 // read apart without opening the inspector.
                                 if workspace.isLinkedWorktree {
                                     Image(systemName: "square.split.2x1")
-                                        .jrbarType(.caption).foregroundStyle(JRBarTokens.Ink.decorative)
+                                        .foregroundStyle(JRBarTokens.Ink.decorative).jrbarType(.caption)
                                 }
                                 Text(head).foregroundStyle(JRBarTokens.Ink.tertiary).lineLimit(1).truncationMode(.middle)
                             }
@@ -665,8 +665,10 @@ struct OverviewAttentionCell: View {
                     .help("Run failed — outcome reported by the background service")
             }
             if let waiting = OverviewStore.waitingText(entry, now: now) {
-                Text(waiting).jrbarType(.caption)
-                    .foregroundStyle(Tone.neutral.textColor).lineLimit(1)
+                Text(waiting)
+                    .foregroundStyle(Tone.neutral.textColor)
+                    .jrbarType(.caption)
+                    .lineLimit(1)
             }
         }
         .accessibilityElement(children: .combine)
@@ -702,7 +704,7 @@ struct CompareRunsSheet: View {
                 Spacer()
                 if comparison.generatedAt != nil {
                     Text("Replay-free · live facts")
-                        .jrbarType(.caption).foregroundStyle(JRBarTokens.Ink.tertiary)
+                        .foregroundStyle(JRBarTokens.Ink.tertiary).jrbarType(.caption)
                 }
                 Button("Done", action: dismiss)
                     .keyboardShortcut(.cancelAction)
@@ -710,7 +712,7 @@ struct CompareRunsSheet: View {
             if comparison.warnings.contains("not_a_controlled_benchmark") {
                 Label("Uncontrolled runs — not a fair model benchmark.",
                       systemImage: "exclamationmark.triangle")
-                    .jrbarType(.caption).foregroundStyle(Tone.neutral.textColor)
+                    .foregroundStyle(Tone.neutral.textColor).jrbarType(.caption)
             }
             Grid(alignment: .leading, horizontalSpacing: 16, verticalSpacing: 6) {
                 GridRow {
@@ -778,11 +780,11 @@ struct CompareRunsSheet: View {
                 filesSection(RunFileDiff(a: a, b: b))
             }
             ForEach(gaps, id: \.self) { gap in
-                Text(Self.gapText(gap)).jrbarType(.caption).foregroundStyle(Tone.neutral.textColor)
+                Text(Self.gapText(gap)).foregroundStyle(Tone.neutral.textColor).jrbarType(.caption)
             }
             if usage(comparison.a)?.estimatedCostUSD != nil || usage(comparison.b)?.estimatedCostUSD != nil {
                 Text("Costs are API-equivalent estimates from list prices — not invoices, and not a verdict on which model is better.")
-                    .jrbarType(.caption).foregroundStyle(JRBarTokens.Ink.tertiary)
+                    .foregroundStyle(JRBarTokens.Ink.tertiary).jrbarType(.caption)
             }
         }
         .padding(20)
@@ -820,7 +822,7 @@ struct CompareRunsSheet: View {
                     .help(path)
             }
             if paths.count > 8 {
-                Text("+\(paths.count - 8) more").jrbarType(.caption).foregroundStyle(JRBarTokens.Ink.tertiary)
+                Text("+\(paths.count - 8) more").foregroundStyle(JRBarTokens.Ink.tertiary).jrbarType(.caption)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -829,7 +831,7 @@ struct CompareRunsSheet: View {
     private func sideHeader(_ side: CoreRunSide) -> some View {
         VStack(alignment: .leading, spacing: 2) {
             Text(side.displayLabel).jrbarType(.callout).fontWeight(.semibold).lineLimit(1)
-            Text(side.id).jrbarType(.caption).fontDesign(.monospaced).foregroundStyle(JRBarTokens.Ink.secondary).lineLimit(1)
+            Text(side.id).foregroundStyle(JRBarTokens.Ink.secondary).jrbarType(.caption).fontDesign(.monospaced).lineLimit(1)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
@@ -889,9 +891,9 @@ private struct ExportPreviewSheet: View {
                 let gaps = preview.document["gaps"]?.arrayValue?.compactMap(\.stringValue) ?? []
                 if !gaps.isEmpty {
                     VStack(alignment: .leading, spacing: 3) {
-                        Text("Gaps").jrbarType(.caption).fontWeight(.semibold).foregroundStyle(JRBarTokens.Ink.tertiary)
+                        Text("Gaps").foregroundStyle(JRBarTokens.Ink.tertiary).jrbarType(.caption).fontWeight(.semibold)
                         ForEach(gaps, id: \.self) { gap in
-                            Text("· \(AuditGapWords.text(gap))").jrbarType(.caption).foregroundStyle(JRBarTokens.Ink.secondary)
+                            Text("· \(AuditGapWords.text(gap))").foregroundStyle(JRBarTokens.Ink.secondary).jrbarType(.caption)
                         }
                     }
                 }
@@ -951,7 +953,7 @@ private struct RunExportSheet: View {
                 .background(.quaternary.opacity(0.4), in: .rect(cornerRadius: 8))
             }
             HStack {
-                Text("What you see is what is saved.").jrbarType(.caption).foregroundStyle(JRBarTokens.Ink.tertiary)
+                Text("What you see is what is saved.").foregroundStyle(JRBarTokens.Ink.tertiary).jrbarType(.caption)
                 Spacer()
                 Button("Cancel") { store.runExportPreview = nil }
                     .keyboardShortcut(.cancelAction)
@@ -1052,7 +1054,7 @@ struct ReplyPromptForm: View {
             Text("Reply to \(entry.session.displayLabel)")
                 .jrbarType(.body).fontWeight(.semibold)
             if let summary = entry.session.ask?.summary {
-                Text(summary).jrbarType(.caption).foregroundStyle(JRBarTokens.Ink.secondary).lineLimit(3)
+                Text(summary).foregroundStyle(JRBarTokens.Ink.secondary).jrbarType(.caption).lineLimit(3)
             }
             Group {
                 if snapshot {
@@ -1074,8 +1076,8 @@ struct ReplyPromptForm: View {
                 } icon: {
                     Image(systemName: "exclamationmark.triangle.fill")
                 }
-                .jrbarType(.caption)
                 .foregroundStyle(Tone.neutral.textColor)
+                .jrbarType(.caption)
                 .textSelection(.enabled)
                 .accessibilityElement(children: .combine)
             }

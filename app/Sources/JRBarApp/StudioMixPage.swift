@@ -141,14 +141,14 @@ private struct StudioMixCard: View {
                     .frame(maxWidth: .infinity)
                     .accessibilityLabel("\(mix.name) background service preview")
                 if mix.id == "classic" || mix.id == "color_blend" {
-                    Text(mix.id == "color_blend" ? "One colour mixed from the working providers. Holds still. Asks still blink." : "The state colour only. Holds still. Asks still blink.").jrbarType(.caption).foregroundStyle(JRBarTokens.Ink.secondary)
+                    Text(mix.id == "color_blend" ? "One colour mixed from the working providers. Holds still. Asks still blink." : "The state colour only. Holds still. Asks still blink.").foregroundStyle(JRBarTokens.Ink.secondary).jrbarType(.caption)
                 }
                 if let warning = preview?.playbackWarnings.first {
                     Label(warning, systemImage: "exclamationmark.triangle")
-                        .jrbarType(.caption).foregroundStyle(Tone.neutral.textColor).lineLimit(2)
+                        .foregroundStyle(Tone.neutral.textColor).jrbarType(.caption).lineLimit(2)
                         .help(preview?.playbackWarnings.joined(separator: " ") ?? warning)
                 } else if preview == nil {
-                    Text("Preview unavailable").jrbarType(.caption).foregroundStyle(JRBarTokens.Ink.secondary)
+                    Text("Preview unavailable").foregroundStyle(JRBarTokens.Ink.secondary).jrbarType(.caption)
                 }
             }
             .frame(maxWidth: .infinity, minHeight: 76, alignment: .topLeading)

@@ -109,13 +109,13 @@ struct UsageCompositionView: View {
                     .font(.system(size: 11, weight: .medium)).monospacedDigit()
                 ForEach(day.portions) { portion in
                     Text("\(ProviderStyle.style(for: portion.provider).name): \(UsageGraphView.valueLabel(portion.value, metric: graph.metric))")
-                        .jrbarType(.caption).foregroundStyle(JRBarTokens.Ink.secondary).monospacedDigit()
+                        .foregroundStyle(JRBarTokens.Ink.secondary).jrbarType(.caption).monospacedDigit()
                 }
                 if !day.missing.isEmpty { disclosure("Missing", providers: day.missing) }
                 if !day.unpriced.isEmpty { disclosure("Unpriced", providers: day.unpriced) }
                 if day.incomplete {
                     Text("Daily coverage incomplete. Missing and unpriced usage is excluded.")
-                        .jrbarType(.caption).foregroundStyle(JRBarTokens.Ink.secondary)
+                        .foregroundStyle(JRBarTokens.Ink.secondary).jrbarType(.caption)
                 }
             }
         }
@@ -132,6 +132,6 @@ struct UsageCompositionView: View {
 
     private func disclosure(_ word: String, providers: [String]) -> some View {
         Text(word + ": " + providers.map { ProviderStyle.style(for: $0).name }.joined(separator: ", "))
-            .jrbarType(.caption).foregroundStyle(JRBarTokens.Ink.secondary)
+            .foregroundStyle(JRBarTokens.Ink.secondary).jrbarType(.caption)
     }
 }

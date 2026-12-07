@@ -84,7 +84,7 @@ struct ComposeSheet: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text("Compose a light").jrbarType(.title3).fontWeight(.semibold)
                 Text("Stack a base, a moving accent and held LEDs; the composer writes the program that plays them.")
-                    .jrbarType(.callout).foregroundStyle(JRBarTokens.Ink.secondary)
+                    .foregroundStyle(JRBarTokens.Ink.secondary).jrbarType(.callout)
             }
 
             Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: 12, verticalSpacing: 12) {
@@ -180,12 +180,12 @@ struct ComposeSheet: View {
 
             ForEach(composed.dropped, id: \.self) { note in
                 Label(note, systemImage: "exclamationmark.triangle")
-                    .jrbarType(.callout).foregroundStyle(Tone.neutral.textColor)
+                    .foregroundStyle(Tone.neutral.textColor).jrbarType(.callout)
                     .fixedSize(horizontal: false, vertical: true)
             }
             ForEach(composed.adjusted, id: \.self) { note in
                 Label(note, systemImage: "tortoise")
-                    .jrbarType(.callout).foregroundStyle(JRBarTokens.Ink.secondary)
+                    .foregroundStyle(JRBarTokens.Ink.secondary).jrbarType(.callout)
                     .fixedSize(horizontal: false, vertical: true)
             }
 
@@ -196,7 +196,7 @@ struct ComposeSheet: View {
 
             HStack {
                 Text(model.analysis.isBlank ? "" : "Replaces the text in the editor; the \(SurfaceWords.studio) program stays as it is.")
-                    .jrbarType(.caption).foregroundStyle(JRBarTokens.Ink.tertiary)
+                    .foregroundStyle(JRBarTokens.Ink.tertiary).jrbarType(.caption)
                 Spacer()
                 Button("Cancel", role: .cancel) { model.composing = false }
                     .keyboardShortcut(.cancelAction)
@@ -231,7 +231,7 @@ struct ComposeSheet: View {
 
     private func preview<Content: View>(_ title: String, @ViewBuilder content: () -> Content) -> some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text(title).jrbarType(.caption).fontWeight(.medium).foregroundStyle(JRBarTokens.Ink.secondary)
+            Text(title).foregroundStyle(JRBarTokens.Ink.secondary).jrbarType(.caption).fontWeight(.medium)
             content()
         }
     }

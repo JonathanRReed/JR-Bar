@@ -36,7 +36,7 @@ struct DockRemindersCard: View {
         DockWidget(title: "Reminders", symbol: "list.bullet", open: actions.onRemindersOpen) {
             VStack(alignment: .leading, spacing: JRBarTokens.Space.sm) {
                 content
-                if let writeNotice { Text(writeNotice).jrbarType(.caption).foregroundStyle(JRBarTokens.Ink.secondary).lineLimit(2) }
+                if let writeNotice { Text(writeNotice).foregroundStyle(JRBarTokens.Ink.secondary).jrbarType(.caption).lineLimit(2) }
                 if previewSize == .large, canWrite {
                     Button("New Reminder") { adding.toggle() }.buttonStyle(DockCapsuleButtonStyle())
                     if adding {
@@ -77,7 +77,7 @@ struct DockRemindersCard: View {
 
     private func rows(_ entries: [ShelfRemindersModel.Entry], stale: Bool) -> some View {
         VStack(alignment: .leading, spacing: JRBarTokens.Space.xs) {
-            if stale { Text("Stale").jrbarType(.caption).foregroundStyle(JRBarTokens.Ink.secondary) }
+            if stale { Text("Stale").foregroundStyle(JRBarTokens.Ink.secondary).jrbarType(.caption) }
             if previewSize == .small {
                 let today = entries.filter { $0.due.map { calendar.isDate($0, inSameDayAs: now) } == true }
                 HStack(alignment: .firstTextBaseline) {
@@ -86,7 +86,7 @@ struct DockRemindersCard: View {
                 }
                 if let entry = entries.first {
                     if let due = entry.due, due < calendar.startOfDay(for: now) {
-                        Text("Overdue").jrbarType(.caption).foregroundStyle(JRBarTokens.Ink.failureText)
+                        Text("Overdue").foregroundStyle(JRBarTokens.Ink.failureText).jrbarType(.caption)
                     }
                     Text(entry.title).jrbarType(.headline).lineLimit(3)
                 } else { Text(stale ? "Reminders unavailable" : "All done for today").foregroundStyle(JRBarTokens.Ink.secondary) }
@@ -115,8 +115,9 @@ struct DockRemindersCard: View {
             if let due = entry.due {
                 let overdue = due < calendar.startOfDay(for: now)
                 if let words = Self.dueWords(due, hasTime: entry.hasTime, overdue: overdue, calendar: calendar) {
-                    Text(words).jrbarType(.caption).monospacedDigit()
+                    Text(words)
                         .foregroundStyle(overdue ? JRBarTokens.Ink.failureText : JRBarTokens.Ink.secondary)
+                        .jrbarType(.caption).monospacedDigit()
                 }
             }
         }
@@ -165,7 +166,7 @@ struct DockShortcutsCard: View {
     }
 
     @ViewBuilder private func rows(_ names: [String], stale: Bool) -> some View {
-        if stale { Text("Stale").jrbarType(.caption).foregroundStyle(JRBarTokens.Ink.secondary) }
+        if stale { Text("Stale").foregroundStyle(JRBarTokens.Ink.secondary).jrbarType(.caption) }
         if names.isEmpty { Text("No shortcuts").foregroundStyle(JRBarTokens.Ink.secondary) }
         else if previewSize == .small {
             shortcut(names[0], stale: stale, tile: true).frame(maxHeight: .infinity)
@@ -206,7 +207,7 @@ struct DockShortcutsCard: View {
                 let detail = run == .timedOut ? "Didn't finish within 10 seconds. It may need input." : "Couldn't run this shortcut."
                 let brief = run == .timedOut ? "Timed out" : "Couldn't run"
                 Text(previewSize == .large ? detail : brief)
-                    .jrbarType(.caption).foregroundStyle(JRBarTokens.Ink.secondary).lineLimit(2).help(detail)
+                    .foregroundStyle(JRBarTokens.Ink.secondary).jrbarType(.caption).lineLimit(2).help(detail)
                 if previewSize == .large {
                     Button("Open in Shortcuts") { actions.onShortcutOpen?(name) }.buttonStyle(DockCapsuleButtonStyle())
                 }

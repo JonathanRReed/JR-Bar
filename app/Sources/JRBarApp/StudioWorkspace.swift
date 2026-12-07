@@ -199,7 +199,7 @@ struct StudioWhatPlays: View {
                 } else { Text("Waiting for the background service's light plan.").foregroundStyle(JRBarTokens.Ink.secondary) }
             } else if let preview = lights.selectedPreview {
                 Text(preview.reason) // jrbar-token-exception: The preview protocol supplies reason sentences
-                Text(preview.label).jrbarType(.caption).foregroundStyle(JRBarTokens.Ink.secondary)
+                Text(preview.label).foregroundStyle(JRBarTokens.Ink.secondary).jrbarType(.caption)
                 warnings(preview.playbackWarnings)
             } else { Text("Waiting for the background service's preview.").foregroundStyle(JRBarTokens.Ink.secondary) }
             if lights.scenario != .live {
@@ -218,7 +218,7 @@ struct StudioWhatPlays: View {
     private func warnings(_ rows: [String]) -> some View {
         ForEach(Array(rows.enumerated()), id: \.offset) { _, text in
             Label(text, systemImage: "exclamationmark.triangle")
-                .jrbarType(.caption).foregroundStyle(Tone.failure.textColor)
+                .foregroundStyle(Tone.failure.textColor).jrbarType(.caption)
         }
     }
 }

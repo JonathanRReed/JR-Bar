@@ -90,8 +90,8 @@ struct DotRoleReadoutRow: View {
                     Text(roleWord)
                         .foregroundStyle(readout.settling ? AnyShapeStyle(JRBarTokens.Ink.tertiary) : AnyShapeStyle(.primary))
                     Text(readout.headline)
-                        .jrbarType(.callout)
                         .foregroundStyle(JRBarTokens.Ink.secondary)
+                        .jrbarType(.callout)
                         .multilineTextAlignment(.trailing)
                         .fixedSize(horizontal: false, vertical: true)
                 }

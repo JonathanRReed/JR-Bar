@@ -259,17 +259,17 @@ struct HooksDoctorStatusRow: View {
         HStack(alignment: .top, spacing: 12) {
             VStack(alignment: .leading, spacing: 3) {
                 Text(doctor.statusLine(live: live))
-                    .jrbarType(.caption)
                     .foregroundStyle(doctor.failed && live ? Tone.failure.textColor : JRBarTokens.Ink.secondary)
+                    .jrbarType(.caption)
                 if let line = doctor.receiverLine(live: live) {
                     Text(line)
-                        .jrbarType(.caption)
                         .foregroundStyle(doctor.receiverAnswers == false ? Tone.failure.textColor : JRBarTokens.Ink.secondary)
+                        .jrbarType(.caption)
                 }
                 if let refused = doctor.refusedLine {
                     Text(refused)
-                        .jrbarType(.caption)
                         .foregroundStyle(JRBarTokens.Ink.secondary)
+                        .jrbarType(.caption)
                 }
             }
             .fixedSize(horizontal: false, vertical: true)
@@ -377,8 +377,8 @@ struct ProviderUpdateLine: View {
                 if let line = ProviderUpdateWords.versionLine(installed: version, status: status,
                                                               includeInstalled: !versionShownAbove) {
                     Text(line)
-                        .jrbarType(.caption)
                         .foregroundStyle(status?.updateAvailable == true ? Color.primary : JRBarTokens.Ink.secondary)
+                        .jrbarType(.caption)
                         .monospacedDigit()
                         .lineLimit(1)
                 }
@@ -404,21 +404,21 @@ struct ProviderUpdateLine: View {
             }
             if let result = ProviderUpdateWords.resultLine(status, now: Date()) {
                 Text(result)
-                    .jrbarType(.caption)
                     .foregroundStyle(status?.phase == .failed ? Tone.failure.textColor : JRBarTokens.Ink.secondary)
+                    .jrbarType(.caption)
                     .lineLimit(2)
                     .fixedSize(horizontal: false, vertical: true)
             }
             if let advice = status?.updateAdvice, !running, advice != status?.message {
                 Text(advice)
-                    .jrbarType(.caption)
                     .foregroundStyle(JRBarTokens.Ink.secondary)
+                    .jrbarType(.caption)
                     .fixedSize(horizontal: false, vertical: true)
             }
             if provider == "gemini", status?.updateAdvice != ProviderUpdateWords.geminiAdvice {
                 Text(ProviderUpdateWords.geminiAdvice)
-                    .jrbarType(.caption)
                     .foregroundStyle(JRBarTokens.Ink.tertiary)
+                    .jrbarType(.caption)
                     .lineLimit(3)
                     .fixedSize(horizontal: false, vertical: true)
             }

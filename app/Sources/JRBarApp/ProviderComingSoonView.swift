@@ -58,23 +58,23 @@ struct ProviderComingSoonList: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             Text(ProviderComingSoonView.note)
-                .jrbarType(.caption)
                 .foregroundStyle(JRBarTokens.Ink.secondary)
+                .jrbarType(.caption)
             TextField("Find a provider", text: $query)
                 .textFieldStyle(.roundedBorder)
                 .controlSize(.small)
                 .accessibilityLabel("Find a planned provider")
             if matches.isEmpty {
                 Text("No matching providers.")
-                    .jrbarType(.callout)
                     .foregroundStyle(JRBarTokens.Ink.secondary)
+                    .jrbarType(.callout)
             } else {
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 180), alignment: .leading)],
                           alignment: .leading, spacing: 8) {
                     ForEach(matches) { provider in
                         Text(provider.name)
-                            .jrbarType(.callout)
                             .foregroundStyle(JRBarTokens.Ink.secondary)
+                            .jrbarType(.callout)
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .fixedSize(horizontal: false, vertical: true)
                             .accessibilityLabel("\(provider.name), coming soon")

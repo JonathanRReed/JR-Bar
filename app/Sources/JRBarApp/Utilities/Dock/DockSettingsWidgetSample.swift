@@ -22,7 +22,7 @@ struct DockSettingsWidgetSample: View {
         let sample = DockRemindersCard(state: .items(entries), now: now, actions: DockPreviewActions(content: content))
             .environment(\.dockPreviewSize, size)
         VStack(alignment: .leading, spacing: JRBarTokens.Space.sm) {
-            Text("Sample widget · \(size.title)").jrbarType(.caption).foregroundStyle(JRBarTokens.Ink.secondary)
+            Text("Sample widget · \(size.title)").foregroundStyle(JRBarTokens.Ink.secondary).jrbarType(.caption)
             sample
                 .fixedSize()
                 .scaleEffect(scale, anchor: .topLeading)

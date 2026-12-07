@@ -109,8 +109,8 @@ struct ReconstructedTimelineView: View {
                 }
                 Text("· \(reconstruction.totalLines) transcript \(reconstruction.totalLines == 1 ? "row" : "rows") read")
             }
-            .jrbarType(.caption)
             .foregroundStyle(JRBarTokens.Ink.secondary)
+            .jrbarType(.caption)
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.top, 2)
         } label: {
@@ -284,8 +284,8 @@ struct ReconstructedTimelineView: View {
         @ViewBuilder node: () -> Node, @ViewBuilder content: () -> Content) -> some View {
         HStack(alignment: .top, spacing: Self.gutter) {
             Text(clock)
-                .jrbarType(.caption).fontWeight(.medium).monospacedDigit()
                 .foregroundStyle(JRBarTokens.Ink.tertiary)
+                .jrbarType(.caption).fontWeight(.medium).monospacedDigit()
                 .lineLimit(1)
                 .fixedSize()
                 .frame(width: Self.clockWidth, alignment: .leading)
@@ -394,8 +394,8 @@ struct ReconstructedTimelineView: View {
                     }
                     if let model = item.model {
                         Text(model)
-                            .jrbarType(.caption)
                             .foregroundStyle(JRBarTokens.Ink.tertiary)
+                            .jrbarType(.caption)
                     }
                     subagentTag(item)
                 }

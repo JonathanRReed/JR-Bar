@@ -1029,7 +1029,7 @@ struct GraphNetworkNodeLabel: View {
         VStack(alignment: .leading, spacing: 2) {
             GraphNodeLabel(node: node, caption: caption, side: .right, worker: worker)
             Text([node.project ?? "No folder", node.provenance].compactMap { $0 }.joined(separator: " · "))
-                .jrbarType(.caption).foregroundStyle(JRBarTokens.Ink.secondary)
+                .foregroundStyle(JRBarTokens.Ink.secondary).jrbarType(.caption)
                 .lineLimit(1).truncationMode(.tail)
         }
         .frame(width: worker ? 116 : 160, height: worker ? 46 : 62, alignment: .topLeading)
@@ -1083,9 +1083,9 @@ struct GraphHubCaption: View {
             Text(ProviderStyle.style(for: provider).name)
                 .font(.system(size: 12, weight: .semibold))
             Text(detail)
+                .foregroundStyle(JRBarTokens.Ink.secondary)
                 .jrbarType(.caption)
                 .monospacedDigit()
-                .foregroundStyle(JRBarTokens.Ink.secondary)
         }
         .lineLimit(1)
         .frame(width: 160, height: 30)
@@ -1103,17 +1103,17 @@ struct GraphClusterTitle: View {
     var body: some View {
         HStack(spacing: 6) {
             Image(systemName: cluster.id.isEmpty ? "questionmark.folder" : "folder.fill")
-                .jrbarType(.caption)
                 .foregroundStyle(JRBarTokens.Ink.decorative)
+                .jrbarType(.caption)
             Text(cluster.title)
                 .font(.system(size: 12.5, weight: .semibold))
                 .foregroundStyle(.primary.opacity(0.78))
                 .lineLimit(1)
                 .truncationMode(.middle)
             Text("\(cluster.nodeIDs.count)")
+                .foregroundStyle(JRBarTokens.Ink.tertiary)
                 .jrbarType(.caption).fontWeight(.semibold)
                 .monospacedDigit()
-                .foregroundStyle(JRBarTokens.Ink.tertiary)
             HStack(spacing: 3) {
                 ForEach(Self.order, id: \.self) { activity in
                     if (cluster.counts[activity] ?? 0) > 0 {

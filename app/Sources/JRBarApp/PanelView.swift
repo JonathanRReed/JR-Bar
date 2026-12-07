@@ -664,9 +664,7 @@ struct AskRow: View {
                 .lineLimit(row.ask?.previewLine == nil && row.ask?.hasDetail != true ? 2 : 1)
             if let preview = row.ask?.previewLine, let ask = row.ask {
                 HStack(spacing: 2) {
-                    AskPreviewLine(text: preview, size: 11,
-                                   tint: ask.isDestructive ? Tone.failure.color.opacity(0.9) : Color.primary.opacity(0.75),
-                                   well: true)
+                    AskPreviewLine(text: preview, size: 11, well: true)
                     AskDetailToggle(ask: ask)
                 }
             } else if let ask = row.ask, ask.hasDetail {

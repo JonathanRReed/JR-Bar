@@ -32,8 +32,8 @@ extension AquariumView {
                         hudChip {
                             HStack(spacing: 4) {
                                 Image(systemName: "flame.fill")
-                                    .jrbarType(.caption).fontWeight(.semibold)
                                     .foregroundStyle(Tone.neutral.textColor.gradient)
+                                    .jrbarType(.caption).fontWeight(.semibold)
                                     .symbolEffect(.bounce, options: .nonRepeating, value: reduceMotion ? 0 : game.streakDays)
                                 Text("\(game.streakDays)d")
                             }
@@ -150,8 +150,8 @@ extension AquariumView {
             hudChip {
                 HStack(spacing: 4) {
                     Image(systemName: "leaf.fill")
-                        .jrbarType(.caption).fontWeight(.semibold)
                         .foregroundStyle(Tone.live.textColor.gradient)
+                        .jrbarType(.caption).fontWeight(.semibold)
                     Text("+\(waiting.formatted()) ready")
                         .contentTransition(.numericText())
                 }
@@ -378,8 +378,8 @@ extension AquariumView {
                 }
             }
             Text(TankReefWords.care(game))
-                .jrbarType(.caption)
                 .foregroundStyle(JRBarTokens.Ink.secondary)
+                .jrbarType(.caption)
                 .fixedSize(horizontal: false, vertical: true)
                 .padding(.horizontal, 4)
         }
@@ -395,8 +395,8 @@ extension AquariumView {
                 Text(waiting > 0
                      ? "A tap adds a tenth. A snail brings it in at the plain rate while the tank is closed."
                      : "The reef fills as agents work, finish runs and have their asks answered. It never empties on its own.")
-                    .jrbarType(.caption)
                     .foregroundStyle(JRBarTokens.Ink.secondary)
+                    .jrbarType(.caption)
                     .fixedSize(horizontal: false, vertical: true)
             }
             Spacer(minLength: 6)
@@ -429,9 +429,9 @@ extension AquariumView {
                         .jrbarType(.callout).fontWeight(.medium)
                     if level > 0 {
                         Text("Level \(level)")
+                            .foregroundStyle(JRBarTokens.Ink.secondary)
                             .jrbarType(.caption)
                             .monospacedDigit()
-                            .foregroundStyle(JRBarTokens.Ink.secondary)
                     }
                     if best {
                         Text("Pays back soonest")
@@ -440,8 +440,8 @@ extension AquariumView {
                     }
                 }
                 Text(TankReefWords.line(builder, game: game))
-                    .jrbarType(.caption)
                     .foregroundStyle(JRBarTokens.Ink.secondary)
+                    .jrbarType(.caption)
                     .lineLimit(3)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -488,9 +488,9 @@ extension AquariumView {
             ForEach([shopCategory], id: \.self) { category in
                 VStack(alignment: .leading, spacing: 4) {
                     Text(category.displayName.uppercased())
+                        .foregroundStyle(JRBarTokens.Ink.secondary)
                         .jrbarType(.caption).fontWeight(.semibold)
                         .tracking(0.6)
-                        .foregroundStyle(JRBarTokens.Ink.secondary)
                         .padding(.leading, 4)
                     VStack(spacing: 2) {
                         ForEach(AquariumShopShelf.items(category: category, game: game),
@@ -573,15 +573,15 @@ extension AquariumView {
                     .font(.system(size: 12, weight: .medium))
                 if unlocked {
                     Text(item.detail)
-                        .jrbarType(.caption)
                         .foregroundStyle(JRBarTokens.Ink.secondary)
+                        .jrbarType(.caption)
                         .lineLimit(2)
                         .fixedSize(horizontal: false, vertical: true)
                 } else {
                     Label("Unlocks at tank level \(AquariumProgression.tierUnlockLevel(tier: item.tier))",
                           systemImage: "lock.fill")
-                        .jrbarType(.caption)
                         .foregroundStyle(JRBarTokens.Ink.secondary)
+                        .jrbarType(.caption)
                 }
             }
             Spacer(minLength: 6)
@@ -840,16 +840,16 @@ extension AquariumView {
                             Text(achievement.title)
                                 .font(.system(size: 11.5, weight: .medium))
                             Text(achievement.detail)
-                                .jrbarType(.caption)
                                 .foregroundStyle(JRBarTokens.Ink.secondary)
+                                .jrbarType(.caption)
                                 .lineLimit(2)
                         }
                         Spacer(minLength: 4)
                         if let at {
                             Text(Date(timeIntervalSince1970: at),
                                  format: .dateTime.month(.abbreviated).day())
-                                .jrbarType(.caption)
                                 .foregroundStyle(JRBarTokens.Ink.secondary)
+                                .jrbarType(.caption)
                         }
                     }
                     .opacity(at == nil ? 0.55 : 1)
@@ -859,14 +859,14 @@ extension AquariumView {
         } label: {
             HStack {
                 Text("ACHIEVEMENTS")
+                    .foregroundStyle(JRBarTokens.Ink.secondary)
                     .jrbarType(.caption).fontWeight(.semibold)
                     .tracking(0.6)
-                    .foregroundStyle(JRBarTokens.Ink.secondary)
                 Spacer()
                 Text("\(earned) of \(AquariumAchievement.allCases.count)")
+                    .foregroundStyle(JRBarTokens.Ink.secondary)
                     .jrbarType(.caption)
                     .monospacedDigit()
-                    .foregroundStyle(JRBarTokens.Ink.secondary)
             }
         }
         .padding(.horizontal, 4)

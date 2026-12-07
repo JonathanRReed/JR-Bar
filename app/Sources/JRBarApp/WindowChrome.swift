@@ -87,14 +87,14 @@ struct WindowSectionTitle<Trailing: View>: View {
         HStack(alignment: .firstTextBaseline, spacing: 6) {
             if let symbol {
                 Image(systemName: symbol)
-                    .jrbarType(.section)
                     .foregroundStyle(JRBarTokens.Ink.secondary)
+                    .jrbarType(.section)
             }
             SectionHeader(title)
             Spacer(minLength: 8)
             trailing()
-                .jrbarType(.caption)
                 .foregroundStyle(JRBarTokens.Ink.secondary)
+                .jrbarType(.caption)
                 .monospacedDigit()
         }
     }

@@ -57,13 +57,12 @@ struct AskHoldRing: View {
 struct AskPreviewLine: View {
     let text: String
     var size: CGFloat = 11
-    var tint: Color = JRBarTokens.Ink.secondary
     var well = false
 
     var body: some View {
         Text(text)
             .font(.system(size: size, design: .monospaced))
-            .foregroundStyle(tint)
+            .foregroundStyle(JRBarTokens.Ink.label)
             .lineLimit(1)
             .truncationMode(.middle)
             .padding(.horizontal, well ? 6 : 0)

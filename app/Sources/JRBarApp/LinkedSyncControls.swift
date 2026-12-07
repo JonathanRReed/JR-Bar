@@ -227,8 +227,8 @@ struct DeviceReceiptRow: View {
     var body: some View {
         if let line = DeviceReceiptWords.line(store.core.lights?.deviceReceipts[deviceID], deviceName: deviceName) {
             Label(line, systemImage: "exclamationmark.triangle.fill")
-                .jrbarType(.callout)
                 .foregroundStyle(Tone.neutral.textColor)
+                .jrbarType(.callout)
                 .fixedSize(horizontal: false, vertical: true)
                 .settingRowStyle()
         }

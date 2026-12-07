@@ -393,8 +393,8 @@ struct EffectInspectorPane: View {
             if store.reduceMotion, let fallback = effect.reduceMotionFallback {
                 Label("Reduce Motion is on — “\(store.catalog?.effect(fallback)?.label ?? fallback)” plays instead",
                       systemImage: "figure.walk.motion")
-                    .jrbarType(.caption)
                     .foregroundStyle(JRBarTokens.Ink.secondary)
+                    .jrbarType(.caption)
             }
             HStack(spacing: 10) {
                 LEDStripPreview(program: program, ledCount: leds, style: .band, dotSize: 8, showsBackground: false)
@@ -403,7 +403,7 @@ struct EffectInspectorPane: View {
                 Spacer()
                 if store.rendering {
                     DelayedWait(size: 12)
-                    Text("Rendering…").jrbarType(.caption).foregroundStyle(JRBarTokens.Ink.tertiary)
+                    Text("Rendering…").foregroundStyle(JRBarTokens.Ink.tertiary).jrbarType(.caption)
                 }
                 Button {
                     store.previewOnHardware(effect)
@@ -466,12 +466,12 @@ struct EffectInspectorPane: View {
                     .jrbarType(.callout).fontWeight(.medium)
                 if let cadence {
                     Text("Cadence “\(cadence.label)”: \(cadence.summary).")
-                        .jrbarType(.callout)
                         .foregroundStyle(JRBarTokens.Ink.secondary)
+                        .jrbarType(.callout)
                 }
                 Text("Every program is clamped to 2 Hz (1 Hz for saturated red) by the presentation compiler before it reaches a strip or the Screen Bar; Reduce Motion substitutes the static fallback.")
-                    .jrbarType(.caption)
                     .foregroundStyle(JRBarTokens.Ink.tertiary)
+                    .jrbarType(.caption)
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
@@ -494,7 +494,7 @@ struct EffectInspectorPane: View {
             }
         }
         if effect.parameters.isEmpty {
-            Text("This effect has no parameters.").jrbarType(.callout).foregroundStyle(JRBarTokens.Ink.tertiary)
+            Text("This effect has no parameters.").foregroundStyle(JRBarTokens.Ink.tertiary).jrbarType(.callout)
         } else {
             let values = store.values(for: effect)
             VStack(spacing: 0) {
@@ -620,8 +620,8 @@ struct EffectParameterRow: View {
             HStack(spacing: 8) {
                 Slider(value: Binding(get: { value.doubleValue ?? range.lowerBound }, set: { onChange(.number($0)) }), in: range, step: step)
                 Text(Self.format(value.doubleValue ?? 0, step: step) + unitSuffix)
-                    .jrbarType(.callout).monospacedDigit()
                     .foregroundStyle(JRBarTokens.Ink.secondary)
+                    .jrbarType(.callout).monospacedDigit()
                     .frame(width: 58, alignment: .trailing)
             }
         case .integerSlider(let range):
@@ -629,8 +629,8 @@ struct EffectParameterRow: View {
                 Slider(value: Binding(get: { value.doubleValue ?? Double(range.lowerBound) }, set: { onChange(.number($0.rounded())) }),
                        in: Double(range.lowerBound)...Double(range.upperBound), step: 1)
                 Text("\(Int(value.doubleValue ?? 0))" + unitSuffix)
-                    .jrbarType(.callout).monospacedDigit()
                     .foregroundStyle(JRBarTokens.Ink.secondary)
+                    .jrbarType(.callout).monospacedDigit()
                     .frame(width: 58, alignment: .trailing)
             }
         case .stepper(let range):
@@ -656,7 +656,7 @@ struct EffectParameterRow: View {
             .help(value.stringValue ?? "")
         case .colorWell:
             HStack(spacing: 8) {
-                Text(value.stringValue ?? "").jrbarType(.caption).fontDesign(.monospaced).foregroundStyle(JRBarTokens.Ink.tertiary)
+                Text(value.stringValue ?? "").foregroundStyle(JRBarTokens.Ink.tertiary).jrbarType(.caption).fontDesign(.monospaced)
                 ColorPicker("", selection: Binding(
                     get: { Color(nsColor: NSColor(hex: value.stringValue ?? "#FFFFFF") ?? .white) },
                     set: { if let hex = NSColor($0).hexString { onChange(.string(hex)) } }
@@ -687,8 +687,8 @@ struct PaletteEditor: View {
         HStack(spacing: 6) {
             if colors.isEmpty {
                 Text(allowEmpty ? "None yet — tones come from the session's colour" : "None yet")
-                    .jrbarType(.caption)
                     .foregroundStyle(JRBarTokens.Ink.tertiary)
+                    .jrbarType(.caption)
                     .fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
@@ -779,8 +779,8 @@ struct EffectAssignmentsPane: View {
                     }
                 }
                 Text("Scene assignments apply while that scene is active; asks and failures keep their reserved effects in every scene.")
-                    .jrbarType(.caption)
                     .foregroundStyle(JRBarTokens.Ink.tertiary)
+                    .jrbarType(.caption)
                     .fixedSize(horizontal: false, vertical: true)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -942,8 +942,8 @@ struct EffectLiveOutput: View {
         if let lights, !lights.surfaces.isEmpty {
             VStack(alignment: .leading, spacing: 8) {
                 Text(connected ? "Current output" : "Last output · \(MonitorWords.label.lowercased())")
-                    .jrbarType(.caption).fontWeight(.semibold)
                     .foregroundStyle(JRBarTokens.Ink.secondary)
+                    .jrbarType(.caption).fontWeight(.semibold)
                 ForEach(lights.surfaces.keys.sorted(), id: \.self) { name in
                     if let surface = lights.surfaces[name] {
                         HStack(spacing: 8) {
@@ -1009,8 +1009,8 @@ struct ProviderPlaybackRow: View {
                     Text(playback.name).jrbarType(.callout).lineLimit(1)
                     Spacer(minLength: 4)
                     Text(motionText)
-                        .jrbarType(.caption)
                         .foregroundStyle(playback.provider == nil ? JRBarTokens.Ink.tertiary : JRBarTokens.Ink.secondary)
+                        .jrbarType(.caption)
                         .lineLimit(1)
                 }
                 .contentShape(Rectangle())
@@ -1032,11 +1032,11 @@ struct ProviderPlaybackRow: View {
         Button { store.selectedID = assignment.effectID } label: {
             HStack(spacing: 5) {
                 Image(systemName: "arrow.turn.down.right")
-                    .jrbarType(.caption)
                     .foregroundStyle(JRBarTokens.Ink.decorative)
-                Text("\(effectLabel(assignment)) on \(detail)")
                     .jrbarType(.caption)
+                Text("\(effectLabel(assignment)) on \(detail)")
                     .foregroundStyle(JRBarTokens.Ink.secondary)
+                    .jrbarType(.caption)
                     .lineLimit(1)
                 Spacer(minLength: 0)
             }
@@ -1058,8 +1058,8 @@ struct DevicePlaybackRow: View {
         Button { store.selectedID = assignment.effectID } label: {
             HStack(spacing: 7) {
                 Image(systemName: "lightstrip")
-                    .jrbarType(.caption)
                     .foregroundStyle(JRBarTokens.Ink.secondary)
+                    .jrbarType(.caption)
                     .frame(width: 16)
                 VStack(alignment: .leading, spacing: 1) {
                     Text(store.targetTitle(for: assignment)).jrbarType(.callout).lineLimit(1)
@@ -1070,8 +1070,8 @@ struct DevicePlaybackRow: View {
                 }
                 Spacer(minLength: 4)
                 Text(store.catalog?.effect(assignment.effectID)?.label ?? assignment.effectID)
-                    .jrbarType(.caption)
                     .foregroundStyle(JRBarTokens.Ink.secondary)
+                    .jrbarType(.caption)
                     .lineLimit(1)
             }
             .contentShape(Rectangle())
@@ -1197,44 +1197,44 @@ struct AssignSheet: View {
             .disabled(store.assignmentSavingThisDraft)
             if let error = store.assignmentError {
                 Label(error, systemImage: "exclamationmark.triangle.fill")
-                    .jrbarType(.caption)
                     .foregroundStyle(Tone.failure.textColor)
+                    .jrbarType(.caption)
                     .fixedSize(horizontal: false, vertical: true)
             }
             if !store.assignmentEffectAvailable {
                 Text("This effect is no longer in the library. Close this sheet and choose another effect.")
-                    .jrbarType(.caption)
                     .foregroundStyle(JRBarTokens.Ink.secondary)
+                    .jrbarType(.caption)
                     .fixedSize(horizontal: false, vertical: true)
             }
             if let effect, effect.safety.warns {
                 Label("\(effect.safety.label) effect: it will blink on that scope. The background service clamps it to 2 Hz.", systemImage: "exclamationmark.triangle.fill")
-                    .jrbarType(.caption)
                     .foregroundStyle(effect.safety == .critical ? Tone.failure.textColor : Tone.neutral.textColor)
+                    .jrbarType(.caption)
             }
             if let problem = draft?.problem {
                 Label(Self.describe(problem), systemImage: "xmark.circle")
-                    .jrbarType(.caption)
                     .foregroundStyle(Tone.failure.textColor)
+                    .jrbarType(.caption)
             } else if !store.draftIsMix, let existing = store.existingAssignmentForDraft,
                       let effect, existing.effectID != effect.id {
                 // One assignment per (scope, target): say what this replaces.
                 let name = store.catalog?.effect(existing.effectID)?.label ?? existing.effectID
                 Label("Replaces \(name) on \(draft?.scope.label.lowercased() ?? "") \(store.targetTitle(for: existing))",
                       systemImage: "arrow.triangle.swap")
-                    .jrbarType(.caption)
                     .foregroundStyle(JRBarTokens.Ink.secondary)
+                    .jrbarType(.caption)
             }
             HStack {
                 if let draft, store.isRemoving(draft) {
                     Text("Removing this scope's assignment…")
-                        .jrbarType(.caption)
                         .foregroundStyle(JRBarTokens.Ink.secondary)
+                        .jrbarType(.caption)
                 }
                 if store.assignmentSaving, !store.assignmentSavingThisDraft {
                     Text("Finishing previous assignment…")
-                        .jrbarType(.caption)
                         .foregroundStyle(JRBarTokens.Ink.secondary)
+                        .jrbarType(.caption)
                 }
                 Spacer()
                 Button(store.assignmentSavingThisDraft ? "Close" : "Cancel") { store.assigning = false }
@@ -1258,12 +1258,12 @@ struct AssignSheet: View {
                 ForEach(EffectSemantic.assignable) { Text($0.label).tag($0.rawValue) }
             }
             Text("Ask and Error keep their reserved alerts. Change their colours in \(SurfaceWords.settings) > Devices.")
-                .jrbarType(.caption)
                 .foregroundStyle(JRBarTokens.Ink.secondary)
+                .jrbarType(.caption)
                 .fixedSize(horizontal: false, vertical: true)
             Text("Working, idle and the rest are looks, not events — set them per provider or under Lighting.")
-                .jrbarType(.caption)
                 .foregroundStyle(JRBarTokens.Ink.secondary)
+                .jrbarType(.caption)
                 .fixedSize(horizontal: false, vertical: true)
         case .scene:
             Picker("Scene", selection: $store.draftTarget) {

@@ -29,8 +29,8 @@ struct AquariumControlsView: View {
                         .jrbarType(.callout)
                         .accessibilityLabel(toy.activitySummary)
                     Text(AquariumActivityPresentation.rewardHelp)
-                        .jrbarType(.caption)
                         .foregroundStyle(JRBarTokens.Ink.secondary)
+                        .jrbarType(.caption)
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 SettingGroup("Appearance") {

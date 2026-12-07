@@ -288,10 +288,10 @@ private struct MomentRow: View {
                 Text(moment.name).jrbarType(.body).fontWeight(.medium)
                 Text(moment.meaning).foregroundStyle(JRBarTokens.Ink.secondary).fixedSize(horizontal: false, vertical: true)
                 Text("\(moment.plays) · \(moment.surfaces.map(EffectInspectorPane.surfaceName).joined(separator: ", "))")
-                    .jrbarType(.caption).foregroundStyle(JRBarTokens.Ink.tertiary)
+                    .foregroundStyle(JRBarTokens.Ink.tertiary).jrbarType(.caption)
                     .fixedSize(horizontal: false, vertical: true)
                 if case .cue(let cue) = control, let line = MomentSwitch.milestoneLine(cue) {
-                    Text(line).jrbarType(.caption).foregroundStyle(JRBarTokens.Ink.secondary)
+                    Text(line).foregroundStyle(JRBarTokens.Ink.secondary).jrbarType(.caption)
                 }
             }
             Spacer(minLength: 12)
@@ -304,9 +304,9 @@ private struct MomentRow: View {
                     .accessibilityLabel("\(moment.name) sketch")
                 HStack(spacing: 8) {
                     if moment.id == "ask_heartbeat" {
-                        Label("Ask priority", systemImage: "lock.fill").jrbarType(.caption).foregroundStyle(JRBarTokens.Ink.secondary)
+                        Label("Ask priority", systemImage: "lock.fill").foregroundStyle(JRBarTokens.Ink.secondary).jrbarType(.caption)
                     } else if control == .always {
-                        Text("Always on").jrbarType(.caption).foregroundStyle(JRBarTokens.Ink.tertiary)
+                        Text("Always on").foregroundStyle(JRBarTokens.Ink.tertiary).jrbarType(.caption)
                     } else {
                         Toggle("On", isOn: Binding(get: { isOn }, set: { on in apply(on) }))
                             .toggleStyle(.switch)
@@ -479,7 +479,7 @@ private struct LidTransitionRow: View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(alignment: .firstTextBaseline) {
                 Text(transition.label).jrbarType(.body).fontWeight(.medium)
-                Text(transition.currentName).jrbarType(.caption).foregroundStyle(JRBarTokens.Ink.secondary)
+                Text(transition.currentName).foregroundStyle(JRBarTokens.Ink.secondary).jrbarType(.caption)
                 Spacer(minLength: 8)
                 Button {
                     play()
@@ -555,7 +555,7 @@ private struct LidLookThumbnail: View {
                             .frame(width: 34)
                     }
                 }
-                Text(look.name).jrbarType(.caption).foregroundStyle(selected ? .primary : JRBarTokens.Ink.secondary)
+                Text(look.name).foregroundStyle(selected ? .primary : JRBarTokens.Ink.secondary).jrbarType(.caption)
             }
             .padding(6)
             .background(RoundedRectangle(cornerRadius: JRBarTokens.Radius.group, style: .continuous)
@@ -649,7 +649,7 @@ struct FinishMomentsSection: View {
                 .foregroundStyle(picked ? Color.accentColor : JRBarTokens.Ink.secondary)
             VStack(alignment: .leading, spacing: 2) {
                 Text(look.label).jrbarType(.body).fontWeight(.medium)
-                Text(Self.meanings[look.style] ?? "").jrbarType(.caption).foregroundStyle(JRBarTokens.Ink.secondary)
+                Text(Self.meanings[look.style] ?? "").foregroundStyle(JRBarTokens.Ink.secondary).jrbarType(.caption)
                     .fixedSize(horizontal: false, vertical: true)
             }
             Spacer(minLength: 12)

@@ -129,8 +129,8 @@ struct SettingsSearchResults: View {
                             Text(entry.title)
                                 .lineLimit(1)
                             Text(entry.deviceID.flatMap { id in store.deviceEntries.first { $0.id == id }?.name } ?? entry.destination)
-                                .jrbarType(.caption)
                                 .foregroundStyle(JRBarTokens.Ink.secondary)
+                                .jrbarType(.caption)
                                 .lineLimit(1)
                         }
                     }

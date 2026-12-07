@@ -123,8 +123,8 @@ struct MenuBarUtilityControls: View {
                 utility.setSection(section, for: entry.item.id)
             }
             Text(SettingsWords.menuBarDragHelp)
-                .jrbarType(.caption)
                 .foregroundStyle(JRBarTokens.Ink.secondary)
+                .jrbarType(.caption)
             if content.parked > 0 {
                 CardNote(MenuBarPositionCopy.remainder(count: content.parked), symbol: "tray.full")
             }
@@ -1309,8 +1309,8 @@ struct MenuBarWiFiRuleAccessNote: View {
     var body: some View {
         Text(message ??
              "Location lets this rule read Wi-Fi names, and rules for any Wi-Fi change work without it.")
-            .jrbarType(.caption)
             .foregroundStyle(JRBarTokens.Ink.secondary)
+            .jrbarType(.caption)
     }
 }
 

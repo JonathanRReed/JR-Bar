@@ -34,7 +34,7 @@ struct OverviewGraphView: View {
                 HStack(spacing: 6) {
                     Image(systemName: "bolt.horizontal.circle").foregroundStyle(Tone.neutral.textColor)
                     Text("\(MonitorWords.sentence) Showing the last roster it reported.")
-                        .jrbarType(.caption).foregroundStyle(JRBarTokens.Ink.secondary)
+                        .foregroundStyle(JRBarTokens.Ink.secondary).jrbarType(.caption)
                     Spacer()
                 }
                 .padding(.horizontal, 12).padding(.vertical, 5)
@@ -643,22 +643,22 @@ private struct GraphHoverCard: View {
                 ProviderTile(style: style, size: Self.mark)
                 VStack(alignment: .leading, spacing: 1) {
                     Text(node.label).jrbarType(.callout).fontWeight(.semibold).lineLimit(2)
-                    Text(whereLine).jrbarType(.caption).foregroundStyle(JRBarTokens.Ink.secondary).lineLimit(1)
+                    Text(whereLine).foregroundStyle(JRBarTokens.Ink.secondary).jrbarType(.caption).lineLimit(1)
                 }
             }
             row {
                 Circle().fill(node.activity.tint).frame(width: 7, height: 7)
             } text: {
                 Text(stateLine)
+                    .foregroundStyle(node.activity.wordIsLoud ? node.activity.textTint : .primary)
                     .jrbarType(.caption).fontWeight(.medium)
                     .monospacedDigit()
-                    .foregroundStyle(node.activity.wordIsLoud ? node.activity.textTint : .primary)
             }
             if let provenance = node.provenance { row("square.stack", provenance) }
             if let ask = session.ask {
                 Text(ask.summary ?? ask.preview ?? "Waiting on you")
-                    .jrbarType(.caption)
                     .foregroundStyle(Tone.neutral.textColor)
+                    .jrbarType(.caption)
                     .lineLimit(3)
                     .padding(.horizontal, 8).padding(.vertical, 5)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -676,7 +676,7 @@ private struct GraphHoverCard: View {
                 row("person.2", session.workers == 1 ? "1 worker" : "\(session.workers) workers")
             }
             Text(store.canOpen(entry) ? "Click to inspect · double-click to open" : "On the peer Mac · click to inspect")
-                .jrbarType(.caption).foregroundStyle(JRBarTokens.Ink.tertiary)
+                .foregroundStyle(JRBarTokens.Ink.tertiary).jrbarType(.caption)
                 .padding(.leading, Self.mark + Self.gutter)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -700,8 +700,8 @@ private struct GraphHoverCard: View {
         } text: {
             Text(words).lineLimit(1)
         }
-        .jrbarType(.caption)
         .foregroundStyle(JRBarTokens.Ink.secondary)
+        .jrbarType(.caption)
     }
 
     private var whereLine: String {
@@ -750,7 +750,7 @@ private struct GraphHubCard: View {
                 ProviderTile(style: style, size: GraphHoverCard.mark)
                 VStack(alignment: .leading, spacing: 1) {
                     Text(style.name).jrbarType(.callout).fontWeight(.semibold)
-                    Text(reach).jrbarType(.caption).foregroundStyle(JRBarTokens.Ink.secondary)
+                    Text(reach).foregroundStyle(JRBarTokens.Ink.secondary).jrbarType(.caption)
                 }
             }
             // A busy provider's states wrap onto a second row, words kept.
@@ -784,9 +784,9 @@ private struct GraphZoomControls: View {
             button("minus", help: "Zoom out (⌘−)") { zoom(1 / 1.25) }
                 .keyboardShortcut("-", modifiers: .command)
             Text("\(Int((scale * 100).rounded()))%")
+                .foregroundStyle(JRBarTokens.Ink.secondary)
                 .jrbarType(.caption).fontWeight(.medium)
                 .monospacedDigit()
-                .foregroundStyle(JRBarTokens.Ink.secondary)
                 .frame(width: 42)
             button("plus", help: "Zoom in (⌘+)") { zoom(1.25) }
                 .keyboardShortcut("=", modifiers: .command)

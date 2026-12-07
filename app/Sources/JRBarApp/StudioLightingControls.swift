@@ -120,7 +120,7 @@ struct ColorVisionNote: View {
     private func pairRow<Trailing: View>(_ text: String, @ViewBuilder trailing: () -> Trailing) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
             Text(text)
-                .jrbarType(.callout).foregroundStyle(JRBarTokens.Ink.secondary)
+                .foregroundStyle(JRBarTokens.Ink.secondary).jrbarType(.callout)
                 .fixedSize(horizontal: false, vertical: true)
             Spacer()
             trailing()
@@ -321,11 +321,11 @@ struct FadeRow: View {
         Provided(store, floorPath, ceilingPath) {
             SettingsRow(mode.capitalized) {
                 HStack(spacing: 10) {
-                    Text("Floor").jrbarType(.callout).foregroundStyle(JRBarTokens.Ink.secondary)
+                    Text("Floor").foregroundStyle(JRBarTokens.Ink.secondary).jrbarType(.callout)
                     Slider(value: store.double(floorPath, default: 0.01), in: 0...1).frame(width: 90)
                         .accessibilityLabel("\(mode.capitalized) floor")
                     ValueText(text: SettingsStore.percent(store.values.double(SettingsPath(floorPath)) ?? 0.01), width: 40)
-                    Text("Ceiling").jrbarType(.callout).foregroundStyle(JRBarTokens.Ink.secondary).padding(.leading, 6)
+                    Text("Ceiling").foregroundStyle(JRBarTokens.Ink.secondary).jrbarType(.callout).padding(.leading, 6)
                     Slider(value: store.double(ceilingPath, default: 0.5), in: 0...1).frame(width: 90)
                         .accessibilityLabel("\(mode.capitalized) ceiling")
                     ValueText(text: SettingsStore.percent(store.values.double(SettingsPath(ceilingPath)) ?? 0.5), width: 40)

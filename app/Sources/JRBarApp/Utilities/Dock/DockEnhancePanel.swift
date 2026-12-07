@@ -516,7 +516,7 @@ struct DockPreviewView: View {
                 }
             }
             if content.mediaPending, content.windows.isEmpty, !content.hasNativeCard {
-                Text("Loading playback…").jrbarType(.callout).foregroundStyle(JRBarTokens.Ink.secondary)
+                Text("Loading playback…").foregroundStyle(JRBarTokens.Ink.secondary).jrbarType(.callout)
             }
             if content.musicPlayerEnabled {
                 rule
@@ -524,7 +524,7 @@ struct DockPreviewView: View {
                     DockMusicCard(player: music, actions: actions)
                 } else {
                     DockWidget(title: "Music", symbol: "music.note") {
-                        Text("Loading Music…").jrbarType(.callout).foregroundStyle(JRBarTokens.Ink.secondary)
+                        Text("Loading Music…").foregroundStyle(JRBarTokens.Ink.secondary).jrbarType(.callout)
                     }
                 }
             } else if let media = content.media {
@@ -695,10 +695,10 @@ struct DockPreviewView: View {
                     .truncationMode(.tail)
                 if let channel = appTitle.channel {
                     Text(channel)
+                        .foregroundStyle(JRBarTokens.Ink.secondary)
                         .jrbarType(.caption).fontWeight(.semibold)
                         .lineLimit(1)
                         .fixedSize(horizontal: true, vertical: false)
-                        .foregroundStyle(JRBarTokens.Ink.secondary)
                         .padding(.horizontal, 6)
                         .padding(.vertical, 1.5)
                         .background(Capsule().fill(Color.primary.opacity(0.08)))
@@ -1230,8 +1230,8 @@ struct DockPreviewCard: View {
                     // What the agent in this window is doing — the fact the
                     // panel's row would show, one quiet line.
                     Text(agent.statusLine)
-                        .jrbarType(.caption).fontWeight(agent.isWaiting ? .semibold : .regular)
                         .foregroundStyle(agent.isWaiting ? AnyShapeStyle(agent.accent) : AnyShapeStyle(JRBarTokens.Ink.secondary))
+                        .jrbarType(.caption).fontWeight(agent.isWaiting ? .semibold : .regular)
                         .lineLimit(1)
                         .truncationMode(.tail)
                         .frame(height: Self.captionRow)
@@ -1630,8 +1630,8 @@ private struct DockPreviewCompactRow: View {
                                 Image(systemName: "arrow.up.right.and.arrow.down.left")
                             }
                         }
-                        .jrbarType(.caption).fontWeight(.semibold)
                         .foregroundStyle(JRBarTokens.Ink.secondary)
+                        .jrbarType(.caption).fontWeight(.semibold)
                 }
                 Text(armedNote ?? window.title)
                     .font(.system(size: 12.5, weight: armedNote == nil ? .regular : .semibold))
@@ -1775,8 +1775,7 @@ private struct DockAskRow: View {
                     .foregroundStyle(JRBarTokens.Ink.secondary)
                     .lineLimit(1)
                 if let preview = ask?.previewLine {
-                    AskPreviewLine(text: preview, size: 11,
-                                   tint: destructive ? Tone.failure.color.opacity(0.9) : .secondary)
+                    AskPreviewLine(text: preview, size: 11)
                         .padding(.horizontal, 6)
                         .padding(.vertical, 2)
                         .background(RoundedRectangle(cornerRadius: 5, style: .continuous)
@@ -1955,7 +1954,7 @@ struct DockMediaRow: View {
                     Image(nsImage: image).resizable().scaledToFill()
                 } else {
                     Rectangle().fill(Color.primary.opacity(0.06))
-                        .overlay { Image(systemName: "music.note").jrbarType(.title).foregroundStyle(JRBarTokens.Ink.secondary) }
+                        .overlay { Image(systemName: "music.note").foregroundStyle(JRBarTokens.Ink.secondary).jrbarType(.title) }
                 }
             }
             .frame(width: geometry.size.width, height: geometry.size.height)
@@ -1968,7 +1967,7 @@ struct DockMediaRow: View {
         VStack(alignment: previewSize == .large ? .center : .leading, spacing: 0) {
             Text(media.title).jrbarType(.title3).lineLimit(2)
             if let artist = media.artist { Text(artist).foregroundStyle(JRBarTokens.Ink.secondary).lineLimit(1) }
-            if previewSize == .large, let album = media.album { Text(album).jrbarType(.caption).foregroundStyle(JRBarTokens.Ink.secondary).lineLimit(1) }
+            if previewSize == .large, let album = media.album { Text(album).foregroundStyle(JRBarTokens.Ink.secondary).jrbarType(.caption).lineLimit(1) }
         }
     }
 
@@ -2065,8 +2064,8 @@ private struct DockMediaScrubber: View {
                         .frame(minWidth: 34, alignment: .trailing)
                 }
             }
-            .jrbarType(.caption).fontWeight(.medium).monospacedDigit()
             .foregroundStyle(JRBarTokens.Ink.secondary)
+            .jrbarType(.caption).fontWeight(.medium).monospacedDigit()
         }
         .help("Drag to seek")
     }

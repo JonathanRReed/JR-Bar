@@ -70,8 +70,8 @@ public struct StatusBadge: View {
             }
             Text(text).lineLimit(1).truncationMode(.tail)
         }
-        .jrbarType(.caption).fontWeight(.medium)
         .foregroundStyle(ink)
+        .jrbarType(.caption).fontWeight(.medium)
         .padding(.horizontal, 7).padding(.vertical, 2.5)
         .background(tint.opacity(0.13), in: Capsule())
         .fixedSize(horizontal: false, vertical: true)

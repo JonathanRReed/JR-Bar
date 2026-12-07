@@ -47,7 +47,7 @@ private struct StudioProviderRow: View {
                 if let program = store.lightsStudio.providerPrograms[provider] {
                     LEDStripPreview(program: program, ledCount: 8, style: .band, dotSize: 6,
                                     paused: !store.isLive, showsBackground: true).frame(width: 120)
-                } else { Text("Preview unavailable").jrbarType(.caption).foregroundStyle(JRBarTokens.Ink.secondary) }
+                } else { Text("Preview unavailable").foregroundStyle(JRBarTokens.Ink.secondary).jrbarType(.caption) }
                 ColorPicker("\(ProviderPalette.displayName(for: provider)) colour",
                             selection: settings.color("colors.agent_colors.\(provider)", default: settings.providerStyle(provider).accentHex),
                             supportsOpacity: false).labelsHidden()

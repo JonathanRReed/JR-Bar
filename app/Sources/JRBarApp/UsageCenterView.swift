@@ -318,8 +318,8 @@ struct ProviderFixControls: View {
             FixSignInButton(provider: provider, store: store)
             if let action = provider.action, !action.isEmpty {
                 Text(action)
-                    .jrbarType(.caption)
                     .foregroundStyle(JRBarTokens.Ink.secondary)
+                    .jrbarType(.caption)
                     .lineLimit(1)
                     .help(provider.reason?.replacingOccurrences(of: "_", with: " ") ?? action)
             }
@@ -426,8 +426,8 @@ struct SignInNoteLine: View {
                 .foregroundStyle(Self.tint(note.tone))
                 .accessibilityHidden(true)
             Text(note.text)
-                .jrbarType(.caption)
                 .foregroundStyle(JRBarTokens.Ink.secondary)
+                .jrbarType(.caption)
                 .fixedSize(horizontal: false, vertical: true)
         }
         .accessibilityElement(children: .combine)
@@ -478,8 +478,8 @@ struct AddAccountButton: View {
                 Text("Add a \(providerID) account")
                     .jrbarType(.headline)
                 Text("The instance id distinguishes the account — \"work\", \"personal\". The account's own credential or consented browser session is set up next, from its card's manage row.")
-                    .jrbarType(.caption)
                     .foregroundStyle(JRBarTokens.Ink.secondary)
+                    .jrbarType(.caption)
                     .fixedSize(horizontal: false, vertical: true)
                     .frame(width: 260)
                 TextField("Instance id (e.g. work)", text: $instance)

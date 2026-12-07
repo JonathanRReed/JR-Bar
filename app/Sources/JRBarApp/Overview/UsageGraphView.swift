@@ -238,7 +238,7 @@ struct UsageGraphView: View {
                 if let loaded = store.graphLoadedAt {
                     ViewThatFits(in: .horizontal) {
                         Text("Updated \(loaded.formatted(date: .omitted, time: .shortened))")
-                            .jrbarType(.caption).foregroundStyle(JRBarTokens.Ink.tertiary).fixedSize()
+                            .foregroundStyle(JRBarTokens.Ink.tertiary).jrbarType(.caption).fixedSize()
                         Color.clear.frame(width: 0, height: 0)
                     }
                 }
@@ -353,7 +353,7 @@ struct UsageGraphView: View {
                         .foregroundStyle(.secondary.opacity(0.45))
                         .lineStyle(StrokeStyle(lineWidth: 1, dash: [3, 3]))
                         .annotation(position: .bottom, alignment: .leading, spacing: 1) {
-                            Text("limit").jrbarType(.caption).foregroundStyle(JRBarTokens.Ink.tertiary)
+                            Text("limit").foregroundStyle(JRBarTokens.Ink.tertiary).jrbarType(.caption)
                         }
                 }
                 ForEach(presentation.points, id: \.self) { point in
@@ -396,8 +396,8 @@ struct UsageGraphView: View {
                         if let v = value.as(Double.self) {
                             if let label = Self.axisLabel(v, metric: graph.metric) {
                                 Text(label)
-                                    .jrbarType(.caption)
                                     .foregroundStyle(JRBarTokens.Ink.secondary)
+                                    .jrbarType(.caption)
                             }
                         }
                     }
@@ -412,8 +412,8 @@ struct UsageGraphView: View {
                         AxisGridLine()
                         AxisValueLabel {
                             Text(UsageOverviewChart.dayLabel(graph.labels[index]))
-                                .jrbarType(.caption)
                                 .foregroundStyle(JRBarTokens.Ink.secondary)
+                                .jrbarType(.caption)
                         }
                     }
                 }
@@ -523,17 +523,17 @@ struct UsageGraphView: View {
                     Spacer(minLength: 2)
                     if let series = row.series {
                         Text(Self.legendValueLabel(series, metric: graph.metric))
-                            .jrbarType(.caption).monospacedDigit()
                             .foregroundStyle(JRBarTokens.Ink.secondary)
+                            .jrbarType(.caption).monospacedDigit()
                     } else {
                         Text(Self.noHistoryText(metric: graph.metric))
-                            .jrbarType(.caption)
                             .foregroundStyle(JRBarTokens.Ink.tertiary)
+                            .jrbarType(.caption)
                     }
                     if graph.partialProviderIds.contains(row.id) {
                         Image(systemName: "exclamationmark.triangle")
-                            .jrbarType(.caption)
                             .foregroundStyle(Tone.neutral.textColor)
+                            .jrbarType(.caption)
                             .help("Partial local history in this range")
                     }
                 }
@@ -590,8 +590,8 @@ struct UsageGraphView: View {
                 Label(Self.emptyExplanation(metric: graph.metric), systemImage: "tray")
             }
         }
-        .jrbarType(.caption)
         .foregroundStyle(JRBarTokens.Ink.tertiary)
+        .jrbarType(.caption)
     }
 
     // MARK: States
@@ -603,8 +603,8 @@ struct UsageGraphView: View {
                 .font(.system(size: 12))
                 .foregroundStyle(JRBarTokens.Ink.secondary)
             Text("The transcript scan can take a moment on first load.")
-                .jrbarType(.caption)
                 .foregroundStyle(JRBarTokens.Ink.tertiary)
+                .jrbarType(.caption)
         }
         .delayedReveal()
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -757,8 +757,8 @@ struct UsageHeatmapGrid: View {
                     ForEach(rows, id: \.id) { row in
                         GridRow {
                             Text(row.label)
-                                .jrbarType(.caption)
                                 .foregroundStyle(row.provider.dataStatus == "available" ? JRBarTokens.Ink.secondary : JRBarTokens.Ink.tertiary)
+                                .jrbarType(.caption)
                                 .frame(width: 64, alignment: .trailing)
                                 .lineLimit(1)
                             ForEach(Array(row.provider.cells.enumerated()), id: \.offset) { _, cell in
@@ -781,13 +781,13 @@ struct UsageHeatmapGrid: View {
                 }
             }
             HStack(spacing: 4) {
-                Text("Less").jrbarType(.caption).foregroundStyle(JRBarTokens.Ink.tertiary)
+                Text("Less").foregroundStyle(JRBarTokens.Ink.tertiary).jrbarType(.caption)
                 ForEach(["#E5E7EB", "#DDD6FE", "#C4B5FD", "#A78BFA", "#7C3AED"], id: \.self) { hex in
                     RoundedRectangle(cornerRadius: 1.5).fill(Self.color(hex)).frame(width: 8, height: 8)
                 }
-                Text("More").jrbarType(.caption).foregroundStyle(JRBarTokens.Ink.tertiary)
+                Text("More").foregroundStyle(JRBarTokens.Ink.tertiary).jrbarType(.caption)
                 if !heatmap.timezone.isEmpty {
-                    Text("· \(heatmap.timezone)").jrbarType(.caption).foregroundStyle(JRBarTokens.Ink.tertiary)
+                    Text("· \(heatmap.timezone)").foregroundStyle(JRBarTokens.Ink.tertiary).jrbarType(.caption)
                 }
             }
         }
@@ -888,8 +888,8 @@ struct UsageGraphFacts: View {
     private func fact(_ label: String, _ value: String) -> some View {
         VStack(alignment: .leading, spacing: 2) {
             Text(label)
-                .jrbarType(.caption).fontWeight(.semibold)
                 .foregroundStyle(JRBarTokens.Ink.tertiary)
+                .jrbarType(.caption).fontWeight(.semibold)
             Text(value)
                 .font(.system(size: 11))
                 .foregroundStyle(JRBarTokens.Ink.secondary)
@@ -899,8 +899,8 @@ struct UsageGraphFacts: View {
 
     private func sectionTitle(_ title: String) -> some View {
         Text(title)
-            .jrbarType(.caption).fontWeight(.semibold)
             .foregroundStyle(JRBarTokens.Ink.tertiary)
+            .jrbarType(.caption).fontWeight(.semibold)
             .padding(.top, 4)
     }
 

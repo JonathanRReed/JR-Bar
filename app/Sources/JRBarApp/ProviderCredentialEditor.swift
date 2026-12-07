@@ -168,7 +168,7 @@ struct ProviderCredentialEditor: View {
             Text(model.isFactoryKey ? "Factory API key" : "\(model.providerName) \(model.credentialName)")
                 .jrbarType(.headline)
             Text(model.instance == "default" ? "Default account" : "Account: \(model.instance)")
-                .jrbarType(.caption).foregroundStyle(JRBarTokens.Ink.secondary)
+                .foregroundStyle(JRBarTokens.Ink.secondary).jrbarType(.caption)
             if model.isFactoryKey {
                 Text("Use an API key instead of your browser sign-in.")
                     .jrbarType(.callout).fixedSize(horizontal: false, vertical: true)
@@ -195,7 +195,7 @@ struct ProviderCredentialEditor: View {
             Text(model.isFactoryKey
                  ? "Save checks this key with api.factory.ai, then stores it in JR-Bar's Keychain. It does not turn on ongoing usage requests."
                  : "Stored in JR-Bar's Keychain. Saving a credential does not turn on usage. The usage switch controls requests to \(model.providerName).")
-                .jrbarType(.callout).foregroundStyle(JRBarTokens.Ink.secondary)
+                .foregroundStyle(JRBarTokens.Ink.secondary).jrbarType(.callout)
                 .fixedSize(horizontal: false, vertical: true)
             if model.isFactoryKey {
                 Link("Create a Factory API key", destination: URL(string: "https://app.factory.ai/settings/api-keys")!)
@@ -290,7 +290,7 @@ struct ProviderCredentialControls: View {
                     DisclosureGroup("Manual web session") {
                         VStack(alignment: .leading, spacing: 6) {
                             Text("A saved Kimi web access token for the selected region. Renew it in Kimi when it expires.")
-                                .jrbarType(.caption).foregroundStyle(JRBarTokens.Ink.secondary)
+                                .foregroundStyle(JRBarTokens.Ink.secondary).jrbarType(.caption)
                                 .fixedSize(horizontal: false, vertical: true)
                             ProviderSavedCredentialControls(row: row, core: core, account: "web-session", onChanged: onChanged)
                         }
@@ -299,12 +299,12 @@ struct ProviderCredentialControls: View {
                     .jrbarType(.callout)
                     if row.instance == "default" {
                         Text("A fresh Kimi CLI sign-in can also provide usage for the default China account. Run kimi to renew it.")
-                            .jrbarType(.caption).foregroundStyle(JRBarTokens.Ink.secondary)
+                            .foregroundStyle(JRBarTokens.Ink.secondary).jrbarType(.caption)
                             .fixedSize(horizontal: false, vertical: true)
                     }
                 } else if row.id == "kilo", row.instance == "default" {
                     Text("An existing Kilo CLI sign-in can also provide usage for the default account.")
-                        .jrbarType(.caption).foregroundStyle(JRBarTokens.Ink.secondary)
+                        .foregroundStyle(JRBarTokens.Ink.secondary).jrbarType(.caption)
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
@@ -374,12 +374,12 @@ struct ProviderSavedCredentialControls: View {
             .controlSize(.small)
             .disabled(model.busy || !core.isLive)
             if let message = model.message, !editing {
-                Text(message).jrbarType(.caption).foregroundStyle(JRBarTokens.Ink.secondary)
+                Text(message).foregroundStyle(JRBarTokens.Ink.secondary).jrbarType(.caption)
                     .fixedSize(horizontal: false, vertical: true)
             }
             if !core.isLive {
                 Text("\(MonitorWords.sentence) Reconnect to manage this credential.")
-                    .jrbarType(.caption).foregroundStyle(JRBarTokens.Ink.secondary)
+                    .foregroundStyle(JRBarTokens.Ink.secondary).jrbarType(.caption)
             }
         }
         .onChange(of: connectRequest, initial: true) { _, request in
@@ -516,19 +516,19 @@ struct ProviderSourceOptionsControls: View {
                     if model.cliAvailable { Text("Kimi CLI").tag("cli") }
                 }
                 Text("Use credentials issued for the selected region. CLI sign-in is limited to the default China account.")
-                    .jrbarType(.caption).foregroundStyle(JRBarTokens.Ink.secondary)
+                    .foregroundStyle(JRBarTokens.Ink.secondary).jrbarType(.caption)
                     .fixedSize(horizontal: false, vertical: true)
             } else {
                 TextField("Organization ID, optional", text: Binding(get: { model.organizationID }, set: { model.organizationID = $0 }))
                     .textFieldStyle(.roundedBorder)
                     .accessibilityLabel("Kilo organization ID")
                 Text("Leave empty for personal usage.")
-                    .jrbarType(.caption).foregroundStyle(JRBarTokens.Ink.secondary)
+                    .foregroundStyle(JRBarTokens.Ink.secondary).jrbarType(.caption)
             }
             Button(model.busy ? "Saving…" : "Save source choices") { _ = Task { await model.save() } }
                 .controlSize(.small)
             if let message = model.message {
-                Text(message).jrbarType(.caption).foregroundStyle(JRBarTokens.Ink.secondary)
+                Text(message).foregroundStyle(JRBarTokens.Ink.secondary).jrbarType(.caption)
                     .fixedSize(horizontal: false, vertical: true)
             }
         }

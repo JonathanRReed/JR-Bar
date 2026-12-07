@@ -162,7 +162,7 @@ struct FirmwareSheetContent: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text(label).fontWeight(.medium)
                 if let detail {
-                    Text(detail).jrbarType(.callout).foregroundStyle(JRBarTokens.Ink.secondary)
+                    Text(detail).foregroundStyle(JRBarTokens.Ink.secondary).jrbarType(.callout)
                 }
                 if let figure {
                     Text(figure)
@@ -188,7 +188,7 @@ struct FirmwareSheetContent: View {
                     Text(line).fixedSize(horizontal: false, vertical: true)
                 }
                 if let took = result.tookLine {
-                    Text(took).jrbarType(.callout).foregroundStyle(JRBarTokens.Ink.secondary)
+                    Text(took).foregroundStyle(JRBarTokens.Ink.secondary).jrbarType(.callout)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -234,7 +234,7 @@ struct FirmwareSheetContent: View {
                 Text(title).jrbarType(.title3).fontWeight(.semibold)
                     .fixedSize(horizontal: false, vertical: true)
                 if let subtitle {
-                    Text(subtitle).jrbarType(.callout).foregroundStyle(JRBarTokens.Ink.secondary)
+                    Text(subtitle).foregroundStyle(JRBarTokens.Ink.secondary).jrbarType(.callout)
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }

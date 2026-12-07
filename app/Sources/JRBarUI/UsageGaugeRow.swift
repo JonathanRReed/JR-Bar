@@ -716,8 +716,8 @@ struct PanelUsageCell: View {
     private var captionColor: Color {
         switch reading.captionTone {
         case .secondary: neutralInk.secondary
-        case .attention: Tone.warning.color
-        case .failure: Tone.failure.color
+        case .attention: Tone.warning.textColor
+        case .failure: Tone.failure.textColor
         }
     }
 }
@@ -862,8 +862,8 @@ private struct CompactUsageGaugeColumn: View {
     private var captionColor: Color {
         switch reading.captionTone {
         case .secondary: neutralInk.secondary
-        case .attention: Tone.warning.color
-        case .failure: Tone.failure.color
+        case .attention: Tone.warning.textColor
+        case .failure: Tone.failure.textColor
         }
     }
 }

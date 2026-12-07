@@ -72,8 +72,8 @@ struct RemotePage: View {
                 SettingRow(SettingsFormRows.accessKeyFile.title) {
                     HStack(spacing: 8) {
                         Text(store.values.string("cloud_ingest_token_path") ?? "")
-                            .jrbarType(.callout).fontDesign(.monospaced)
                             .foregroundStyle(JRBarTokens.Ink.secondary)
+                            .jrbarType(.callout).fontDesign(.monospaced)
                             .lineLimit(1)
                             .truncationMode(.middle)
                             .frame(maxWidth: 300, alignment: .trailing)
@@ -237,8 +237,8 @@ struct StreamDeckCard: View {
                     HStack(spacing: 8) {
                         Text("http://127.0.0.1:8737/status.json")
                             .fixedSize()
-                            .jrbarType(.callout).fontDesign(.monospaced)
                             .foregroundStyle(JRBarTokens.Ink.secondary)
+                            .jrbarType(.callout).fontDesign(.monospaced)
                             .textSelection(.enabled)
                         ActionButton("Copy key") { store.copyServeToken() }
                             .disabled(!enabled || !store.isLive)
@@ -280,7 +280,7 @@ struct AdvancedPage: View {
             ConnectionWordRow(store: store)
             SettingsRow("Background service version") { Text(store.core.hello?.coreVersion ?? "—").foregroundStyle(JRBarTokens.Ink.secondary) }
             SettingsRow("Connection") {
-                Text(store.core.socketPath).jrbarType(.callout).fontDesign(.monospaced).foregroundStyle(JRBarTokens.Ink.secondary).lineLimit(1).truncationMode(.middle)
+                Text(store.core.socketPath).foregroundStyle(JRBarTokens.Ink.secondary).jrbarType(.callout).fontDesign(.monospaced).lineLimit(1).truncationMode(.middle)
             }
             SettingsRow("Capabilities") {
                 Text(store.core.hello?.capabilities.joined(separator: ", ") ?? "—")
@@ -308,7 +308,7 @@ struct AdvancedPage: View {
             HStack {
                 Text("Background service log")
                 Spacer()
-                Text("\(store.core.logTail.count) lines").jrbarType(.callout).foregroundStyle(JRBarTokens.Ink.tertiary)
+                Text("\(store.core.logTail.count) lines").foregroundStyle(JRBarTokens.Ink.tertiary).jrbarType(.callout)
             }
         }
 
@@ -421,8 +421,8 @@ struct DoctorSheet: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Doctor").jrbarType(.title3).fontWeight(.semibold)
                     Text("What the background service checked just now.")
-                        .jrbarType(.callout)
                         .foregroundStyle(JRBarTokens.Ink.secondary)
+                        .jrbarType(.callout)
                 }
                 Spacer()
                 if report["ok"]?.boolValue == true {
@@ -454,8 +454,8 @@ struct DoctorSheet: View {
                 .background(InsetPanel())
             }
             Text("Report")
-                .jrbarType(.callout).fontWeight(.semibold)
                 .foregroundStyle(JRBarTokens.Ink.secondary)
+                .jrbarType(.callout).fontWeight(.semibold)
             ScrollView {
                 Text(Self.render(report))
                     .jrbarType(.caption).fontDesign(.monospaced)
@@ -565,7 +565,7 @@ struct SettingsImportSheet: View {
                                  tint: SettingsStore.Chapter.advanced.tint, size: 40)
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Import settings").jrbarType(.title3).fontWeight(.semibold)
-                    Text(origin).jrbarType(.callout).foregroundStyle(JRBarTokens.Ink.secondary)
+                    Text(origin).foregroundStyle(JRBarTokens.Ink.secondary).jrbarType(.callout)
                 }
             }
             if let schema = bundle.schema, schema > knownSchema {
@@ -590,8 +590,8 @@ struct SettingsImportSheet: View {
                                     Text(bundle.summary(of: category)).foregroundStyle(JRBarTokens.Ink.tertiary)
                                 }
                                 Text(needsMonitor(category) ? "Needs the background service running." : category.detail)
-                                    .jrbarType(.callout)
                                     .foregroundStyle(JRBarTokens.Ink.secondary)
+                                    .jrbarType(.callout)
                                     .fixedSize(horizontal: false, vertical: true)
                             }
                         }
@@ -883,8 +883,8 @@ private struct LinksGroup: View {
                             .jrbarType(.callout).fontDesign(.monospaced)
                             .textSelection(.enabled)
                         Text(example.what)
-                            .jrbarType(.callout)
                             .foregroundStyle(JRBarTokens.Ink.secondary)
+                            .jrbarType(.callout)
                     }
                 }
                 .settingRowStyle()

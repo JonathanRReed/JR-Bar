@@ -130,8 +130,8 @@ struct ShortcutRecorderField: View {
             if let takeover {
                 HStack(spacing: 6) {
                     Text("\(takeover.chord.displayString) is “\(takeover.holder.title)”.")
-                        .jrbarType(.caption)
                         .foregroundStyle(JRBarTokens.Ink.secondary)
+                        .jrbarType(.caption)
                     Button("Use Here") {
                         onTakeOver?(takeover.holder.id)
                         onChange(takeover.chord)
@@ -143,8 +143,8 @@ struct ShortcutRecorderField: View {
                 }
             } else if let problem {
                 Text(problem)
-                    .jrbarType(.caption)
                     .foregroundStyle(Tone.neutral.textColor)
+                    .jrbarType(.caption)
                     .fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: 240, alignment: .trailing)
             }
@@ -174,8 +174,8 @@ struct ShortcutRecorderField: View {
             Keycaps(display: chord.displayString)
         } else {
             Text("Record Shortcut")
-                .jrbarType(.callout)
                 .foregroundStyle(JRBarTokens.Ink.secondary)
+                .jrbarType(.callout)
         }
     }
 

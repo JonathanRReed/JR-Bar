@@ -133,8 +133,8 @@ struct SettingsGroupHeader: View {
             Spacer(minLength: SettingsMetrics.s)
             if let trailing {
                 Text(trailing)
-                    .jrbarType(.caption)
                     .foregroundStyle(JRBarTokens.Ink.tertiary)
+                    .jrbarType(.caption)
             }
         }
     }
@@ -340,8 +340,8 @@ struct ChipToggleStyle: ToggleStyle {
                     .jrbarType(.caption).fontWeight(.bold)
                 configuration.label
             }
-            .jrbarType(.callout).fontWeight(.medium)
             .foregroundStyle(on ? AnyShapeStyle(Color.accentColor) : AnyShapeStyle(JRBarTokens.Ink.secondary))
+            .jrbarType(.callout).fontWeight(.medium)
             .padding(.horizontal, 10)
             .padding(.vertical, 4)
             .background(Capsule().fill(on ? Color.accentColor.opacity(0.14) : Color.primary.opacity(0.05)))
@@ -481,8 +481,8 @@ struct SettingGroup<Header: View, Content: View>: View {
                     .id(SettingsStore.groupAnchor(anchor ?? plainTitle))
             } else {
                 header()
-                    .jrbarType(.callout).fontWeight(.semibold)
                     .foregroundStyle(JRBarTokens.Ink.secondary)
+                    .jrbarType(.callout).fontWeight(.semibold)
                     .padding(.top, SettingsMetrics.m)
                     .padding(.bottom, 2)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -821,7 +821,7 @@ struct Provided<Content: View>: View {
                 .settingControl(recordsControl ? paths : [])
                 .disabled(!provided || !store.isLive)
             if let reason = Self.reason(live: store.isLive, hasDocument: store.hasDocument, provided: provided) {
-                Text(reason).jrbarType(.caption).foregroundStyle(JRBarTokens.Ink.secondary) // jrbar-token-exception: SettingAvailability.reason returns a sentence
+                Text(reason).foregroundStyle(JRBarTokens.Ink.secondary).jrbarType(.caption) // jrbar-token-exception: SettingAvailability.reason returns a sentence
             }
         }
     }

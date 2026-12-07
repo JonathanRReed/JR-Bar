@@ -91,8 +91,8 @@ struct OverviewConnectionsStrip: View {
                     .lineLimit(1)
                 if let subtitle = link.subtitle {
                     Text(subtitle)
-                        .jrbarType(.caption)
                         .foregroundStyle(JRBarTokens.Ink.tertiary)
+                        .jrbarType(.caption)
                         .lineLimit(1)
                 }
             }

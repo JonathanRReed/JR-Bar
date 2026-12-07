@@ -16,8 +16,8 @@ struct SettingsProvidersPage: View {
                     Text("Hook").frame(width: 90)
                     Color.clear.frame(width: 20)
                 }
-                .jrbarType(.caption)
                 .foregroundStyle(JRBarTokens.Ink.secondary)
+                .jrbarType(.caption)
                 .padding(.horizontal, JRBarTokens.Space.md)
             }
             SettingsGroup {
@@ -62,11 +62,11 @@ struct SettingsProvidersPage: View {
                         HStack(spacing: JRBarTokens.Space.xs) {
                             StateDot(state(row))
                             Text(row.enabled ? status(row) : "Not watched")
-                                .jrbarType(.caption).foregroundStyle(JRBarTokens.Ink.secondary).lineLimit(1)
+                                .foregroundStyle(JRBarTokens.Ink.secondary).jrbarType(.caption).lineLimit(1)
                         }
                     }
                     if let account = row.accountLabel, !account.isEmpty {
-                        Text(account).jrbarType(.caption).foregroundStyle(JRBarTokens.Ink.secondary).lineLimit(1)
+                        Text(account).foregroundStyle(JRBarTokens.Ink.secondary).jrbarType(.caption).lineLimit(1)
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)

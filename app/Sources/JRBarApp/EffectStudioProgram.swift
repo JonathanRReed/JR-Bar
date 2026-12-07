@@ -477,8 +477,8 @@ struct LEDSStudioView: View {
             budget
             if let note = model.analysis.compilerNote {
                 Label(note, systemImage: "tortoise")
-                    .jrbarType(.callout)
                     .foregroundStyle(JRBarTokens.Ink.secondary)
+                    .jrbarType(.callout)
                     .fixedSize(horizontal: false, vertical: true)
             }
             if model.analysis.compiled.transformed, model.analysis.compiled.accepted {
@@ -502,7 +502,7 @@ struct LEDSStudioView: View {
         let analysis = model.analysis
         if analysis.isBlank {
             Label("Write a program, compose one, or start from an example.", systemImage: "pencil.line")
-                .jrbarType(.callout).foregroundStyle(JRBarTokens.Ink.secondary)
+                .foregroundStyle(JRBarTokens.Ink.secondary).jrbarType(.callout)
         } else if let error = analysis.strip.error {
             errorLabel(error, device: "The strip's firmware")
         } else if let error = analysis.dot.error {
@@ -510,8 +510,8 @@ struct LEDSStudioView: View {
         } else {
             VStack(alignment: .leading, spacing: JRBarTokens.Space.xs) {
                 Label("The firmware accepts this on the 8-LED strip and the 2-LED Dot.", systemImage: "checkmark.circle.fill")
-                    .jrbarType(.callout)
                     .foregroundStyle(Tone.done.textColor)
+                    .jrbarType(.callout)
                 if !analysis.dot.ignoredLines.isEmpty {
                     Text("On the Dot, line\(analysis.dot.ignoredLines.count == 1 ? "" : "s") \(analysis.dot.ignoredLines.map(String.init).joined(separator: ", ")) name only LEDs it does not have; it skips them.")
                         .foregroundStyle(JRBarTokens.Ink.secondary).jrbarType(.caption)
@@ -526,11 +526,11 @@ struct LEDSStudioView: View {
                   ? "\(device) rejects line \(error.line), column \(error.column)"
                   : "\(device) rejects the program",
                   systemImage: "xmark.octagon.fill")
-                .jrbarType(.callout).fontWeight(.medium)
                 .foregroundStyle(Tone.failure.textColor)
+                .jrbarType(.callout).fontWeight(.medium)
             Text(error.kind.explanation + " A rejected program makes the device blink red six times.")
-                .jrbarType(.caption)
                 .foregroundStyle(JRBarTokens.Ink.secondary)
+                .jrbarType(.caption)
                 .fixedSize(horizontal: false, vertical: true)
         }
     }
@@ -610,8 +610,8 @@ struct LEDSStudioView: View {
                  : model.savedProgram.isEmpty
                     ? "Keep this program, then choose Studio program in Studio › Devices › Display."
                     : "Differs from the saved Studio program.")
-                .jrbarType(.callout)
                 .foregroundStyle(JRBarTokens.Ink.secondary)
+                .jrbarType(.callout)
                 .fixedSize(horizontal: false, vertical: true)
             HStack {
                 Button("Use as \(SurfaceWords.studio) program") { model.useAsStudioProgram() }
@@ -630,8 +630,8 @@ struct LEDSStudioView: View {
         VStack(alignment: .leading, spacing: JRBarTokens.Space.sm) {
             Text("Startup program").font(.system(size: 13, weight: .semibold))
             Text("INIT.LED is what a SidePulse plays when it powers up, before anything talks to it.")
-                .jrbarType(.callout)
                 .foregroundStyle(JRBarTokens.Ink.secondary)
+                .jrbarType(.callout)
                 .fixedSize(horizontal: false, vertical: true)
             if model.devices.isEmpty {
                 Text("Plug in a strip or a Dot to burn one.").foregroundStyle(JRBarTokens.Ink.tertiary).jrbarType(.caption)
@@ -665,8 +665,8 @@ struct BudgetBar: View {
                 Text(title).foregroundStyle(JRBarTokens.Ink.secondary).jrbarType(.caption)
                 Spacer()
                 Text("\(used) / \(limit)")
-                    .jrbarType(.caption).monospacedDigit()
                     .foregroundStyle(fraction > 1 ? Tone.failure.textColor : JRBarTokens.Ink.secondary)
+                    .jrbarType(.caption).monospacedDigit()
             }
             GeometryReader { proxy in
                 ZStack(alignment: .leading) {

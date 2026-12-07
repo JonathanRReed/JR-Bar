@@ -88,7 +88,7 @@ struct DockCalendarCard: View {
             if let event = Self.upcoming(events, now: now).first {
                 Text(event.title).jrbarType(.headline).lineLimit(3)
                 Text(Self.timeLine(event, now: now, calendar: calendar, locale: locale))
-                    .jrbarType(.caption).foregroundStyle(JRBarTokens.Ink.secondary)
+                    .foregroundStyle(JRBarTokens.Ink.secondary).jrbarType(.caption)
             } else {
                 Text("No upcoming events").foregroundStyle(JRBarTokens.Ink.secondary)
             }
@@ -106,8 +106,8 @@ struct DockCalendarCard: View {
                     let previousToday = index > 0 && Self.isToday(rows[index - 1], now: now, calendar: calendar)
                     if previewSize == .large && (index == 0 || today != previousToday) {
                         Text(today ? "Today" : "Upcoming")
-                            .jrbarType(.caption).fontWeight(.semibold)
                             .foregroundStyle(JRBarTokens.Ink.secondary)
+                            .jrbarType(.caption).fontWeight(.semibold)
                     }
                     eventRow(event)
                 }
