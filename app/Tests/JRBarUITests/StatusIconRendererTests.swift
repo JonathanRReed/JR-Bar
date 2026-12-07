@@ -389,7 +389,6 @@ struct StatusMetersTests {
         #expect(dimmedInk < Self.ink(renderer.image(for: bright)))
         #expect(StatusIconRenderer.accessibilityLabel(still) == "JR-Bar · 1 snoozed")
         #expect(StatusIconRenderer.accessibilityLabel(moving) == "JR-Bar · 1 needs you")
-        // A snoozed ask beside a live ask: one snoozed, one needs you.
         let mixed = StatusIconSpec(style: .agents, sessions: [snoozed, SessionDot(id: "codex:2", state: .ask)])
         #expect(StatusIconRenderer.accessibilityLabel(mixed) == "JR-Bar · 1 needs you · 1 snoozed")
     }

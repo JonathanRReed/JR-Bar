@@ -203,9 +203,6 @@ def test_the_daemons_incidental_readers_do_not_rebaseline(reader) -> None:
     assert json.loads(target.read_text(encoding="utf-8")) == external
 
 
-# --- adopting a valid outside edit ---------------------------------------------
-
-
 def _mode(path: Path) -> int:
     return path.lstat().st_mode & 0o777
 
@@ -305,7 +302,6 @@ def test_an_invalid_outside_edit_is_never_adopted_and_memory_survives(
     (kept,) = _kept_copies(target)
     assert kept.read_text(encoding="utf-8") == ruined
     assert not target.with_name("settings.json.replaced").exists()
-    # With the file gone, memory can be written out again.
     save_settings(memory, target)
     assert json.loads(target.read_text(encoding="utf-8"))["alert_burst"] == 6
 

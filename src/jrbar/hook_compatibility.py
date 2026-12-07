@@ -183,9 +183,6 @@ def classify(record: CompatibilityRecord | None, version_text: str | None) -> Co
     return Compatibility("unknown", "not a verified version", verified)
 
 
-# --- reading the installed version ----------------------------------------
-
-
 def _search_path(env: dict[str, str] | None = None) -> str:
     environment = os.environ if env is None else env
     # A relative entry (``.``, ``bin``) means whatever folder the daemon is in,

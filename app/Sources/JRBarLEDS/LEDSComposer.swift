@@ -165,7 +165,6 @@ public enum LEDSComposer {
         return LEDSComposed(text: lines.joined(separator: "\n"), dropped: dropped, adjusted: adjusted)
     }
 
-    /// The base's eight colours.
     public static func baseColors(_ base: LEDSComposition.Base) -> [RGB8] {
         switch base {
         case .solid(let color):

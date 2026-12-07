@@ -340,7 +340,6 @@ struct KeepAwakeUtilityControls: View {
             CardNote(failed ? "Last read: " + holder.sentence : holder.sentence,
                      symbol: "cup.and.saucer", tint: .secondary)
         }
-        // A keep-awake app running with no hold of its own yet.
         let rivals = idleRivals(besides: shown)
         if !rivals.isEmpty { RivalGuardView(role: .keepAwake, rivals: rivals) }
     }
@@ -434,7 +433,6 @@ enum KeepAwakeHolders {
         }
     }
 
-    /// The assertion kinds that keep a Mac from sleeping.
     nonisolated static let systemKinds: Set<String> = [
         "PreventUserIdleSystemSleep", "PreventSystemSleep", "NoIdleSleepAssertion",
     ]

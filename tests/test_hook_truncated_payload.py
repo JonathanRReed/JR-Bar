@@ -72,7 +72,6 @@ def test_a_truncated_post_tool_use_resolves_the_request_its_ask_opened() -> None
     assert done.request_facts[0].key == ask.request_facts[0].key
     assert done.work_facts[0].lifecycle is WorkLifecycle.ACTIVE
 
-    # Through the reducer: the ask is live, then the record closes it.
     opened = reduce_operator_state(
         empty_operator_state(), ask, clock=ClockSample(ask.observed_at_epoch, 100.0, BOOT)
     )

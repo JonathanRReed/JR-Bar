@@ -71,12 +71,10 @@ protocol MenuBarActionsDelegate: AnyObject {
     /// Apply a profile by id — names can repeat, ids cannot.
     /// `MenuBarProfiles.noneID` is the built-in "None".
     func menuBarActions(_ actions: MenuBarActions, applyProfileID id: String)
-    /// Switch one rule on or off — the card's toggle.
     func menuBarActions(_ actions: MenuBarActions, setRule id: String, enabled: Bool)
     /// Save the live layout as a profile named `name` — the card's Save
     /// (`MenuBarProfiles.saveCurrent`): a same-named one updates in place.
     func menuBarActions(_ actions: MenuBarActions, saveProfileNamed name: String)
-    /// Rename a saved profile — the card's rename.
     func menuBarActions(_ actions: MenuBarActions, renameProfile id: String, to name: String)
     /// Fold the Item Bar — the palette is about to open, and the
     /// keyboard's bar must not stand under it holding key.
@@ -157,7 +155,6 @@ final class MenuBarActions {
         wireTriggerSource()
     }
 
-    /// The hotkey/palette route in.
     func openCommandBar() { togglePalette() }
 
     /// Every route to the palette — the full set's key, the parked key,
@@ -199,12 +196,10 @@ final class MenuBarActions {
     var paletteBinding: @MainActor () -> MenuBarHotkeyBinding? = { nil } {
         didSet { watchPaletteBinding() }
     }
-    /// The one-binding registry for the parked key.
     let parkedPaletteKey = MenuBarHotkeys(bindings: [])
     /// Set at quit: nothing re-registers on the way out.
     private var shutDown = false
 
-    /// Register the parked key if it should be up, drop it otherwise.
     func syncParkedPaletteKey() {
         let wanted = !shutDown && !hotkeys.started
             ? paletteBinding().flatMap { $0.enabled ? $0 : nil } : nil
@@ -280,7 +275,6 @@ final class MenuBarActions {
         commandBar.rules = { [weak self] in self?.rules() ?? [] }
         commandBar.onAction = { [weak self] action in self?.perform(action) }
         hotkeys.onAction = { [weak self] action in self?.perform(action) }
-        // The parked key has one binding, the palette's.
         parkedPaletteKey.onAction = { [weak self] action in
             guard action == .commandBar else { return }
             self?.togglePalette()

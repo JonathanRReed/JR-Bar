@@ -1,6 +1,5 @@
 import SwiftUI
 
-/// Where a beam runs.
 enum BeamTrack: Equatable, Sendable {
     /// Round the element's rounded rectangle, concentric with its
     /// corners — a card doing the work.
@@ -50,13 +49,10 @@ enum BeamGeometry {
     /// The frame cap: the head moves a couple of points a frame, and a
     /// clock left uncapped runs faster, not slower, off screen.
     static let frameInterval: TimeInterval = 1.0 / 60
-    /// The fade in and out as the beam comes and goes.
     static let fade: TimeInterval = 0.25
-    /// The head's width.
     static let lineWidth: CGFloat = 1.5
     /// How far the glow may spill past the element on every side.
     static let bleed: CGFloat = 4
-    /// The bright head's length along the border.
     static let headLength: CGFloat = 26
     /// The faint trail behind it: this many steps of `trailStep` each,
     /// each fainter than the last.
@@ -65,7 +61,6 @@ enum BeamGeometry {
     /// The trail's opacity, step by step from the head: a geometric
     /// fall-off, so the steps read as one fading tail.
     static let trailOpacity: [Double] = (0..<trailSteps).map { 0.5 * pow(0.74, Double($0)) }
-    /// The glow's blur, and the width of the stroke it blurs.
     static let glowBlur: CGFloat = 2.5
     static let glowWidth: CGFloat = 5
     /// Longer than any border a beam will run: one dash period, so a
@@ -79,7 +74,6 @@ enum BeamGeometry {
     /// Everything the arc draws, head and trail.
     static var visibleLength: CGFloat { headLength + CGFloat(trailSteps) * trailStep }
 
-    /// One lap of a track `length` long, at `speed`.
     static func lap(forTrack length: CGFloat) -> TimeInterval {
         max(minimumLap, TimeInterval(length / speed))
     }
@@ -98,13 +92,11 @@ enum BeamGeometry {
         CGRect(origin: .zero, size: size).insetBy(dx: bleed + lineWidth / 2, dy: bleed + lineWidth / 2)
     }
 
-    /// The ring's corner radius, concentric with the element's.
     static func ringRadius(_ cornerRadius: CGFloat, in rect: CGRect) -> CGFloat {
         let inset = lineWidth / 2
         return max(0, min(cornerRadius - inset, min(rect.width, rect.height) / 2))
     }
 
-    /// The length of a rounded rectangle's border with circular corners.
     static func perimeter(of rect: CGRect, cornerRadius: CGFloat) -> CGFloat {
         let radius = max(0, min(cornerRadius, min(rect.width, rect.height) / 2))
         let straight = 2 * (rect.width + rect.height) - 8 * radius
@@ -168,7 +160,6 @@ struct BorderBeamModifier: ViewModifier {
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.waitStill) private var still
-    /// Drives the fade.
     @ViewState private var shown = false
     /// Keeps the layer through its fade-out; false removes it — and its
     /// clock — entirely.
@@ -308,7 +299,6 @@ struct BorderBeamLayer: View {
         draw(head, on: &canvas, ink: ink, size: size, length: length)
     }
 
-    /// The element's own rounded rectangle, inside the bleed.
     private static func elementShape(size: CGSize, cornerRadius: CGFloat) -> Path {
         let rect = CGRect(origin: .zero, size: size).insetBy(dx: BeamGeometry.bleed, dy: BeamGeometry.bleed)
         let radius = max(0, min(cornerRadius, min(rect.width, rect.height) / 2))

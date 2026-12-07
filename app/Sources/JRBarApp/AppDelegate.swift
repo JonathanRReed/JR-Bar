@@ -296,7 +296,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         self.store = store
         self.panel = panel
 
-        // Status item ↔ panel.
         panel.setAnchorProvider { [weak statusItem] in statusItem?.anchorRect }
         panel.onOpenStateChange = { [weak statusItem] open in
             statusItem?.setPanelOpen(open)

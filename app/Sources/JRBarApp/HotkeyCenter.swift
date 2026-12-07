@@ -148,7 +148,6 @@ final class HotkeyCenter {
         case conflict(Entry)
     }
 
-    /// What is registered now, by id.
     private(set) var entries: [String: Entry] = [:]
     /// What the system refused, by id — kept so Settings can name the
     /// key that is taken instead of pretending it works.
@@ -209,7 +208,6 @@ final class HotkeyCenter {
         unregister(Self.foldEscapeID)
     }
 
-    /// The entry already holding `chord`, other than `id` itself.
     func owner(of chord: HotkeyChord, except id: String? = nil) -> Entry? {
         entries.values.first { $0.chord == chord && $0.id != id }
     }

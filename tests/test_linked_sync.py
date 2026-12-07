@@ -78,9 +78,6 @@ def _gap(left, right) -> int:
     )
 
 
-# --- retiming ------------------------------------------------------------------
-
-
 @pytest.mark.full_suite
 def test_retime_is_exact_over_the_corpus__and_3_more() -> None:
     # --- scenario: every_lap_lands_within_half_a_millisecond
@@ -140,9 +137,6 @@ def test_retime_is_exact_over_the_corpus__and_3_more() -> None:
         assert _gap(first, second) <= 1
 
 
-# --- rotation --------------------------------------------------------------------
-
-
 def test_a_mid_pulse_rotation_equals_the_offset_program__and_1_more() -> None:
     # --- scenario: narrowed_pulses_rotate_within_two_codes
     """The narrowed pulse and breathe effects, cut anywhere mid-flight, play
@@ -175,9 +169,6 @@ def test_a_mid_pulse_rotation_equals_the_offset_program__and_1_more() -> None:
         assert _lap(timed.program, 2) is not None
 
 
-# --- the two-engine simulation ---------------------------------------------------
-
-
 @pytest.mark.full_suite
 @pytest.mark.parametrize("effect", ["idle_roll", "comet"])
 def test_the_pair_holds_the_tolerance_for_ten_minutes(effect: str) -> None:
@@ -206,9 +197,6 @@ def test_another_dot_converges_on_its_own_clock() -> None:
     outcome = simulate(program, effect="idle_roll", planner="new", minutes=6.0, true_rate=0.9690)
     assert outcome.max_error_after(60.0) <= 40.0
     assert 1 <= outcome.reanchors <= 6
-
-
-# --- the loop's arithmetic -------------------------------------------------------
 
 
 def test_the_phase_and_the_predicted_error__and_2_more() -> None:
@@ -364,9 +352,6 @@ def test_linked_read_retries_after_spawn_failure(previous_read: bool) -> None:
     assert len(estimator.samples) == len(previous_samples) + 2
     assert len(reads) == len(previous_samples) + 2
     assert link.read_failures == 0
-
-
-# --- Continue: the light runs on into the Dot ------------------------------------
 
 
 def _luma(color) -> float:

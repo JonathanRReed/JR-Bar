@@ -484,7 +484,6 @@ struct CoreAuthTests {
         #expect(after.error?.message == CoreAuthRefusal.peerIsNotOurDaemon.sentence)
         #expect(model.authState == .refused(CoreAuthRefusal.peerIsNotOurDaemon.sentence))
 
-        // Other replies pass through untouched.
         let other = CoreReply(id: "c-2", ok: false, error: CoreReplyError(code: "not_found", message: "no such session"))
         #expect(model.explaining(other) == other)
 

@@ -181,7 +181,6 @@ struct CardNote: View {
     }
 }
 
-/// A card-body toggle: the system switch, trailing, with a row's air.
 struct CardToggleStyle: ToggleStyle {
     func makeBody(configuration: Configuration) -> some View {
         HStack(spacing: SettingsMetrics.m) {
@@ -419,8 +418,6 @@ extension View {
         .padding(.top, SettingsMetrics.s)
     }
 
-    /// The styles a card body's rows share (`CardToggleStyle`,
-    /// `CardLabeledContentStyle`, `SettingsDisclosureStyle`).
     func cardBodyStyle(flattenDisclosures: Bool = false) -> some View {
         self
             .toggleStyle(CardToggleStyle())
@@ -558,7 +555,6 @@ struct SettingRowStyle: ViewModifier {
 }
 
 extension View {
-    /// The standard settings-row chrome (`SettingRowStyle`).
     func settingRowStyle() -> some View { modifier(SettingRowStyle()) }
 }
 
@@ -665,7 +661,6 @@ struct MultiSelectMenu: View {
     let options: [(value: String, label: String)]
     var providerTiles = false
     var document: SettingsDocument? = nil
-    /// Membership of each option's `value`, toggled from the menu.
     let membership: (String) -> Binding<Bool>
     /// Per-item enablement (`nil` = every item enabled); keeps a provider
     /// whose key is absent from the document dimmed inside the menu.

@@ -253,9 +253,6 @@ class HubClient:
         return self._management("POST", "quota/fetch", {"auth_index": account.auth_index, "provider": account.provider})
 
 
-# --- turning hub answers into snapshots -------------------------------------
-
-
 def _failure(provider_id: str, instance: str, *, now: float, state, reason: str, action: str, label=None):
     return ProviderUsageSnapshot(
         provider_id=provider_id,
@@ -441,9 +438,6 @@ def _quota_snapshot(client: HubClient, account: HubAccount, provider_id: str, no
     )
 
 
-# --- local identities (the dedupe) ------------------------------------------
-
-
 @dataclass(frozen=True, slots=True)
 class LocalIdentities:
     codex_account_id: str | None = None
@@ -485,9 +479,6 @@ def local_identities(home: Path | None = None) -> LocalIdentities:
     except (OSError, ValueError):
         email = None
     return LocalIdentities(codex_id, email)
-
-
-# --- the collector ----------------------------------------------------------
 
 
 def _hub_status(now: float, *, state, reason: str, action: str) -> tuple[ProviderUsageSnapshot, ...]:

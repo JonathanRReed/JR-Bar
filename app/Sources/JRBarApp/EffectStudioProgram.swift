@@ -53,7 +53,6 @@ final class LEDSStudioModel {
     var burnTarget: CoreDevice?
     /// The name field of "Save to shelf…"; non-nil while the sheet is up.
     var shelving: String?
-    /// The layer composer is up.
     var composing = false
 
     @ObservationIgnored var onStatus: ((String) -> Void)?
@@ -253,7 +252,6 @@ final class LEDSStudioModel {
 
     // MARK: Playing
 
-    /// The strip and the Dot that are plugged in now.
     var devices: [CoreDevice] {
         core.devices.filter { ($0.kind == "pro" || $0.kind == "dot") && $0.isPresent }
     }
@@ -682,7 +680,6 @@ struct BudgetBar: View {
     }
 }
 
-/// "Save to shelf…": a name for the current program.
 private struct ShelveSheet: View {
     @Bindable var model: LEDSStudioModel
     @ViewState private var name = ""

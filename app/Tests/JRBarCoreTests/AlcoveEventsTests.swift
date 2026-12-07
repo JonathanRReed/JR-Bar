@@ -324,13 +324,11 @@ struct AlcoveEventsTests {
         #expect(unplug?.kind == .charging)
         #expect(unplug?.subtitle == "On battery · 80%")
         #expect(unplug?.key == AlcovePower.noticeKey)
-        // Plugged in and charging.
         #expect(AlcovePower.notice(from: onBattery, to: battery(onAC: true, charging: true),
                                    id: "p3", kinds: all)?.subtitle == "Charging · 80%")
         // On AC but not charging — a held limit is still a transition.
         #expect(AlcovePower.notice(from: onBattery, to: battery(onAC: true, charging: false),
                                    id: "p4", kinds: all)?.subtitle == "On AC power · 80%")
-        // Full.
         #expect(AlcovePower.notice(from: battery(onAC: true, charging: true, percent: 99),
                                    to: battery(onAC: true, charging: false, percent: 100,
                                                fullyCharged: true),
@@ -353,7 +351,6 @@ struct AlcoveEventsTests {
         let size = NotchIslandLayout.noticeSize(slotWidth: 185, notchDepth: 32)
         #expect(size.width == 185 + 2 * NotchIslandLayout.noticeShoulder)
         #expect(size.height == 32 + NotchIslandLayout.noticeLip)
-        // A huge slot keeps its shoulders.
         #expect(NotchIslandLayout.noticeSize(slotWidth: 400, notchDepth: 32).width == 500)
         // A tiny slot keeps the shoulder cap too — the capsule never
         // outgrows notch-plus-wings, it just truncates its line.
@@ -442,7 +439,6 @@ struct AlcoveEventsTests {
                 #expect(shorter.height - shorterClimb - depth < room, "corner \(rest), depth \(depth)")
             }
         }
-        // No notch, no housing to climb.
         #expect(NotchIslandLayout.housingClimb(size: CGSize(width: 240, height: 22),
                                                notchDepth: 0, restingRadius: 8) == 0)
     }

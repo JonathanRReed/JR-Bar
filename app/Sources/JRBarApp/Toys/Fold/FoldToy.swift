@@ -431,7 +431,6 @@ final class FoldToy: Toy {
             store?.state.fold.enabled = newValue
             store?.save()
             if newValue {
-                // Re-enabling retries the renderer and shader cache immediately.
                 dismissal = FoldDismissal()
                 dismissalKeyUnavailable = false
                 rendererFailed = false
@@ -1858,7 +1857,6 @@ final class FoldToy: Toy {
         store?.state.fold.provider = provider
         store?.save()
         guard provider != .jrbar else {
-            // Taking rendering back retries the shader cache immediately.
             rendererFailed = false
             FoldShaderCache.shared.clearFailures()
             captureRetry.reset()
@@ -1886,7 +1884,6 @@ final class FoldToy: Toy {
         }
     }
 
-    /// Settings deep link for the Screen Recording row.
     func openScreenRecordingSettings() {
         DesktopServices.automatic.open(FoldCapturePermission.settingsURL)
     }
@@ -1973,7 +1970,6 @@ struct FoldLidGlyph: View {
         let hinge = CGPoint(x: size.width * 0.36, y: size.height - 3 * unit)
         let lidLength = Double(size.height) - 7 * unit
         if let activation {
-            // The fold zone: shut up to the start angle.
             let radius = lidLength + 3 * unit
             let sweep = Angle.degrees(-min(180, max(0, activation)))
             var wedge = Path()
@@ -2023,7 +2019,6 @@ struct FoldLidGlyph: View {
                           stroke: StrokeStyle(lineWidth: 3 * unit, lineCap: .round)))
         marks.append(Mark(path: screen, ink: .accent, opacity: 1,
                           stroke: StrokeStyle(lineWidth: 0.9 * unit, lineCap: .round)))
-        // The hinge itself.
         let knuckle = 1.5 * unit
         let pin = CGRect(x: hinge.x - knuckle, y: hinge.y - knuckle, width: knuckle * 2, height: knuckle * 2)
         marks.append(Mark(path: CGPath(ellipseIn: pin, transform: nil), ink: .primary, opacity: 0.7, stroke: nil))

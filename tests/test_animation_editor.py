@@ -48,8 +48,6 @@ from jrbar.animation import (
 from jrbar.led_status import style_to_program
 from jrbar.signals import SIGNAL_PATTERNS, SignalStyle
 
-# --- helpers ---------------------------------------------------------------
-
 
 def _firmware(led_count: int = 8):
     from jrbar.led_wasm import LedWasmUnavailableError, SdLedWasmController
@@ -93,9 +91,6 @@ STAGGERED = Animation(
         RepeatStep(4),
     ),
 )
-
-
-# --- the model compiles to text the firmware accepts -----------------------
 
 
 def test_a_compiled_animation_is_accepted_by_the_real_firmware_parser__and_2_more() -> None:
@@ -338,9 +333,6 @@ def test_a_loop_faster_than_two_hertz_is_flagged_and_blocks_a_burn(tmp_path) -> 
         firmware_parser=lambda text, count: None,
     )
     assert plan.warnings
-
-
-# --- burning to INIT.LED ---------------------------------------------------
 
 
 class _RecordingWriter:

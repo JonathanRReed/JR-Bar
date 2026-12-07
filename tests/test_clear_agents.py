@@ -589,7 +589,6 @@ def test_the_widened_preview_clears_the_rows_the_narrow_one_refused__and_1_more(
 
     assert narrow.clearable_count == 0
     assert {key.agent_id for key in widened.clearable_keys} == {"codex:session:closed", "codex:session:quiet"}
-    # The live row is fenced, not cleared.
     assert [signature.agent_id for signature in widened.fence.protected_signatures] == ["codex:session:working"]
 
     # --- scenario: a_widened_batch_commits_and_undoes_like_any_other

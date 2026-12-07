@@ -74,9 +74,6 @@ def _row(document, session_id):
     return next(row for row in document["sessions"] if row["id"] == session_id)
 
 
-# --- the fact, from the projection ------------------------------------------
-
-
 def test_a_main_row_counts_its_workers_that_wait_quietly() -> None:
     statuses = (
         _main(),
@@ -89,7 +86,6 @@ def test_a_main_row_counts_its_workers_that_wait_quietly() -> None:
     main = _row(document, CLAUDE_ID)
     assert main["workers"] == 2
     assert main["workers_waiting"] == 1
-    # Only a main row carries it.
     assert "workers_waiting" not in _row(document, CLAUDE_WORKER_ID)
     assert "workers_waiting" not in _row(document, SECOND_WORKER_ID)
 
@@ -156,9 +152,6 @@ def test_two_builds_of_the_same_quiet_world_are_one_frame() -> None:
     assert not core_runtime.doc_significant_equal("state", first, opened)
 
 
-# --- which workers are quiet -------------------------------------------------
-
-
 def test_only_a_worker_with_a_hard_ask_is_quiet_and_only_while_the_setting_is_off() -> None:
     waiting = _worker(CLAUDE_WORKER_ID, waiting=True)
     busy = _worker(SECOND_WORKER_ID, waiting=False)
@@ -185,9 +178,6 @@ def test_a_stale_worker_or_one_the_state_no_longer_holds_live_is_not_quiet_waiti
     assert quiet_waiting_worker_ids((_main(), keyed), settings, live_request_keys=frozenset({request})) == frozenset({CLAUDE_WORKER_ID})
     # The state moved the request on (resolved, stale hold): nothing is waiting.
     assert quiet_waiting_worker_ids((_main(), keyed), settings, live_request_keys=frozenset()) == frozenset()
-
-
-# --- the setting on: a worker's ask is a real ask ----------------------------
 
 
 def test_a_workers_ask_counts_as_needs_you_when_worker_asks_are_on() -> None:
@@ -219,9 +209,6 @@ def test_needs_you_counts_every_ask_whichever_listed_session_it_names() -> None:
     assert counts["needs_you"] == 2
     assert counts["total"] == 1
     assert aggregate_mode(counts) == "needs_you"
-
-
-# --- the daemon wires both ---------------------------------------------------
 
 
 def _feed(controller, *statuses) -> None:

@@ -35,9 +35,6 @@ from jrbar.models import AgentMode, AgentStatus
 NOW = datetime(2026, 8, 14, 12, 0, 0, tzinfo=timezone.utc)
 
 
-# --- helpers ----------------------------------------------------------
-
-
 def worst_case_transfer_bytes(limit_kbits, timeout_seconds):
     """Local oracle (deleted from src 2026-08-26; tests were its only
     callers): the most bytes a peer at the -l limit can push before the
@@ -119,9 +116,6 @@ def reader_raising(failure: str):
         raise remote_peers.RemotePeerError(failure)
 
     return read
-
-
-# --- A. Optional and inert -------------------------------------------
 
 
 def test_discovery_is_empty_when_tailscale_is_absent__and_2_more() -> None:
@@ -252,9 +246,6 @@ def test_hostile_remote_paths_are_rejected__and_1_more() -> None:
     # --- scenario: default_remote_path_is_safe
     assert remote_peers.remote_path_is_safe(remote_peers.DEFAULT_REMOTE_LEDGER_PATH) is True
 
-
-
-# --- C. Discovery ----------------------------------------------------
 
 
 def _status_json(**overrides) -> str:
@@ -394,9 +385,6 @@ def test_discovery_never_reads_tailscale_stderr__and_1_more(monkeypatch) -> None
         remote_peers._run_tailscale_cli(("status", "--json"), 1.0)
     assert caught.value.failure == remote_peers.FAILURE_TOO_LARGE
 
-
-
-# --- D. Publishing ---------------------------------------------------
 
 
 def test_sub_agents_are_absent_from_the_payload_entirely__and_2_more() -> None:
@@ -730,9 +718,6 @@ def test_a_hostname_and_a_local_hostname_may_disagree_without_losing_the_peer__a
 
 
 
-# --- F. The transport is a read, not a shell -------------------------
-
-
 def test_the_fetch_argv_contains_no_remote_command__and_1_more() -> None:
     # --- scenario: the_fetch_argv_contains_no_remote_command
     """`sftp host:path local` uses the SFTP subsystem. There is no place
@@ -974,9 +959,6 @@ def test_a_hung_transfer_becomes_a_timeout_not_a_hang(tmp_path, monkeypatch):
     with pytest.raises(remote_peers.RemotePeerError) as caught:
         reader("mac-b", "/x.json", timeout=2.0, max_bytes=1024)
     assert caught.value.failure == remote_peers.FAILURE_TIMED_OUT
-
-
-# --- G. Breaker ------------------------------------------------------
 
 
 def test_the_breaker_opens_after_repeated_failure_and_closes_on_cooldown__and_2_more() -> None:
@@ -1264,10 +1246,6 @@ def test_a_fresh_peer_document_does_not_mark_its_rows_stale__and_2_more() -> Non
     assert merged.dropped_remote_rows == 4 * 40 - remote_peers.MAX_MERGED_REMOTE_ROWS
 
 
-
-# --- J. Muted on this desk -------------------------------------------
-
-
 def _merged_with_remote_ask(**merge_kwargs):
     ledger = remote_peers.parse_remote_ledger_document(
         document(
@@ -1421,9 +1399,6 @@ def test_collect_uses_settings_bounds(monkeypatch):
         now_monotonic=Clock(),
     )
     assert len(contacted) == 2
-
-
-# --- L. The whole path, once -----------------------------------------
 
 
 def test_machine_b_blocked_appears_on_machine_a_and_stays_out_of_its_leds__and_2_more() -> None:

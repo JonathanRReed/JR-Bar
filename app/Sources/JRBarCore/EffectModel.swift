@@ -127,7 +127,6 @@ public struct EffectParameter: Codable, Hashable, Sendable, Identifiable {
         "palette": "Colours",
     ]
 
-    /// The native control for this parameter.
     public var control: EffectParameterControl {
         switch type {
         case .boolean:
@@ -666,7 +665,6 @@ public struct EffectAssignmentDocument: Codable, Hashable, Sendable {
         }
     }
 
-    /// The effects that any assignment uses, for "used by" badges.
     public func usage(of effectID: String) -> [EffectAssignment] { assignments.filter { $0.effectID == effectID } }
 
     /// The parameters an assign draft should open with for (scope,

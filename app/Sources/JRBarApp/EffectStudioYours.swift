@@ -29,7 +29,6 @@ enum EffectStudioYours {
 
     static func isYours(_ effect: EffectDefinition) -> Bool { effect.pack == packID }
 
-    /// The catalog id of a row in Yours.
     static func effectID(local: String) -> String { "pack:\(packID):\(local)" }
 
     /// The id an effect's row is exported under (`build_export_pack`): the
@@ -61,7 +60,6 @@ enum EffectStudioYours {
         return candidate
     }
 
-    /// The row ids of an exported pack, in order.
     static func rowIDs(_ pack: JSONValue?) -> [String] {
         (pack?["effects"]?.arrayValue ?? []).compactMap { $0["id"]?.stringValue }
     }
@@ -147,7 +145,6 @@ enum EffectStudioYours {
         return "{" + body.joined(separator: ",") + "}"
     }
 
-    /// A row's real-number parameters, from the effect's typed parameters.
     static func floatKeys(of effect: EffectDefinition?) -> Set<String> {
         Set((effect?.parameters ?? []).filter { $0.type == .number }.map(\.name))
     }

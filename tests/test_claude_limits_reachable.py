@@ -39,11 +39,6 @@ from jrbar.provider_capacity import CapacityPolicyState
 from jrbar.settings import AgentMonitorSettings
 
 
-# --------------------------------------------------------------------------
-# What now works: the adapter itself.
-# --------------------------------------------------------------------------
-
-
 class _Response(io.BytesIO):
     status = 200
 

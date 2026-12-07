@@ -99,11 +99,6 @@ def test_the_breaker_for_one_socket_does_not_read_another_ones_sentinel(
     assert breaker.should_attempt("PreToolUse", 0.0, tmp_path / "events.sock") is True
 
 
-# --------------------------------------------------------------------------
-# The timing quarantine must be escapable.
-# --------------------------------------------------------------------------
-
-
 _SOURCE = SourceKey("claude", "hooks", "global", "live_agent_events")
 
 

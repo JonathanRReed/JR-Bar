@@ -60,16 +60,13 @@ extension MenuBarUtility {
         ScreenBarGeometry.setEarItemLimits(left: nil, right: nil)
     }
 
-    /// The host's blank stretch was clicked: the hidden run toggles.
     func boundaryClicked() {
         toggleHiddenSection()
     }
 
-    /// The empty-run menu and the list of item actions.
     func hiddenItemsMenu() -> NSMenu? {
         guard running else { return nil }
         let menu = NSMenu()
-        // A bar too full for the icon says so first, with what to do.
         if let help = dividerRoomHelp {
             let note = NSMenuItem(title: "The bar is too full for the JR-Bar icon", action: nil, keyEquivalent: "")
             note.isEnabled = false
@@ -180,7 +177,6 @@ extension MenuBarUtility {
         return menu
     }
 
-    /// The menu's profile rows land here.
     fileprivate func menuProfileActivated(_ sender: NSMenuItem) {
         guard let id = sender.representedObject as? String else { return }
         applyProfile(id: id)
@@ -212,7 +208,6 @@ extension MenuBarUtility {
         trigger(item)
     }
 
-    /// The menu's toggle row lands here.
     fileprivate func menuToggleHiddenActivated() {
         toggleHiddenSection()
     }

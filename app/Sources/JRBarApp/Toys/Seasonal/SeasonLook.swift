@@ -11,7 +11,6 @@ enum SeasonLook {
 
     // MARK: Garland
 
-    /// The string's colour.
     static func string(_ holiday: SeasonalHoliday) -> Color {
         switch holiday {
         case .christmas, .stPatricks, .earthDay: return SeasonArt.paint(0.2, 0.36, 0.22)
@@ -33,7 +32,6 @@ enum SeasonLook {
         return max(3, Int((width / pitch).rounded()))
     }
 
-    /// The `index`th piece on the garland, hanging from `top`, `s` tall.
     static func garlandPiece(_ c: inout Context, _ occasion: SeasonalOccasion, index i: Int, top: CGPoint,
                              size s: Double, phase: Double) {
         let p = CGPoint(x: top.x, y: top.y + s * 0.5)

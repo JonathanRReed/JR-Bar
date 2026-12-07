@@ -120,9 +120,6 @@ _LANDING_SHARE: Final = 0.75
 _CUTS_PER_LINE: Final = 4
 
 
-# --- sampling the strip ------------------------------------------------------
-
-
 @dataclass(frozen=True, slots=True)
 class _Sampler:
     """The strip's loop as per-LED colours at any time within one lap."""
@@ -293,7 +290,7 @@ def travel_ms(program: str, led_count: int) -> float | None:
         return None
     fine = [[_luma(frame[led]) for frame in timeline.frames] for led in range(led_count)]
     if all(max(values) - min(values) < 2.0 for values in fine):
-        return None  # nothing moves at all
+        return None
     if all(max(abs(a - b) for a, b in zip(fine[0], values)) < 2.0 for values in fine[1:]):
         return None  # every LED the same: nothing travels
     per = _coarse_step(timeline)
@@ -344,9 +341,6 @@ def travel_ms(program: str, led_count: int) -> float | None:
     if step_ms > timeline.lap_ms / 2.0:
         step_ms -= timeline.lap_ms
     return step_ms if abs(step_ms) >= 1.0 else None
-
-
-# --- the spellings -----------------------------------------------------------
 
 
 @dataclass(frozen=True, slots=True)
@@ -578,8 +572,6 @@ def _pass_program(
         return None
     return program, origin
 
-
-# --- a fill ------------------------------------------------------------------
 
 #: A cosine ease spends this share of its length between 10% and 90% of
 #: the way: the fill's rise and drain are measured by that span and spelled

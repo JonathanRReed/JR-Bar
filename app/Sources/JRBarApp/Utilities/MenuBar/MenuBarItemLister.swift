@@ -398,7 +398,6 @@ enum MenuBarItemLister {
     private(set) static var axOwnerPIDs: Set<pid_t> = []
     @MainActor
     private static var lastFullScanAt = Date.distantPast
-    /// The launched apps still to be asked, and when.
     @MainActor
     private(set) static var launchProbes = MenuBarLaunchProbes()
     /// Apps that ran out of `MenuBarAX.quickTimeout` on the last scan:
@@ -453,8 +452,6 @@ enum MenuBarItemLister {
         noteBarActivity()
     }
 
-    /// Whether a scan at `now` walks every app: no owners known yet, or
-    /// the last full walk `fullScanInterval` old.
     nonisolated static func walksAll(now: Date, lastFull: Date, ownersKnown: Bool) -> Bool {
         !ownersKnown || now.timeIntervalSince(lastFull) >= fullScanInterval
     }
@@ -631,7 +628,6 @@ struct MenuBarLaunchProbes: Equatable {
         due[pid] = nil
     }
 
-    /// The apps with a look due at `now`.
     func pids(dueAt now: Date) -> Set<pid_t> {
         Set(due.compactMap { pid, times in times.contains { $0 <= now } ? pid : nil })
     }

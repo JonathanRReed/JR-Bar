@@ -31,7 +31,6 @@ struct ProviderLogoTests {
     }
 
     @Test func theParserReadsEveryCommand() throws {
-        // A 10-unit square, absolute and relative.
         let absolute = try SVGPathParser.parse("M0 0H10V10H0Z")
         let relative = try SVGPathParser.parse("m0,0h10v10h-10z")
         #expect(absolute.boundingBoxOfPath == CGRect(x: 0, y: 0, width: 10, height: 10))

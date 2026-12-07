@@ -20,7 +20,6 @@ final class SetupWindowController: NSObject, NSWindowDelegate {
     init(store: SetupStore = SetupStore()) {
         self.store = store
         super.init()
-        // Finish / Open Toys close the window through the store.
         store.onFinished = { [weak self] in self?.close() }
         store.onNewProvider = { agent in
             LaunchNotices.shared.say(.init(key: "new-provider-" + agent.id,

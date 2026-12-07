@@ -28,9 +28,6 @@ ASK = "per_test0000000000000000000001"
 SOURCE = SourceKey("opencode", "hooks", "global", "live_agent_events")
 
 
-# --- through the monitor: rows, asks and keep-awake ---------------------------
-
-
 def _ago(seconds: float) -> str:
     moment = datetime.now(UTC) - timedelta(seconds=seconds)
     return moment.strftime("%Y-%m-%dT%H:%M:%S.%fZ")
@@ -79,7 +76,6 @@ def test_the_childs_stop_completes_the_worker_not_the_session(tmp_path: Path) ->
     root = works[ROOT]
     assert root.lifecycle is WorkLifecycle.ACTIVE
     assert root.parent_key is None
-    # A finished worker leaves the rows; the session is still Working.
     (row,) = snapshot.statuses
     assert row.agent_id == f"opencode:session:{ROOT}" and row.mode is AgentMode.WORKING
 

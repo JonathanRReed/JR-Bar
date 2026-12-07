@@ -78,11 +78,6 @@ NOW = 1_800_000_000.0
 CODEX_QUOTA_SOURCE = SourceKey("codex", "quota", "local", "remote_quota_windows")
 
 
-# --------------------------------------------------------------------------
-# Fixtures
-# --------------------------------------------------------------------------
-
-
 @pytest.fixture
 def controller(request):
     class ControllerCase:
@@ -141,11 +136,6 @@ def _status(
         event_name=event_name,
         session_id=session_id,
     )
-
-
-# --------------------------------------------------------------------------
-# The pure model: bounds, identity, the "left" watermark.
-# --------------------------------------------------------------------------
 
 
 def test_the_ledger_is_bounded_by_entry_count_and_by_bytes__and_2_more() -> None:
@@ -245,11 +235,6 @@ def test_an_unprintable_label_is_refused_rather_than_stored() -> None:
         ActivityEntry(ActivityKind.COMPLETED, NOW, "two\nlines", "claude")
 
 
-# --------------------------------------------------------------------------
-# The store.
-# --------------------------------------------------------------------------
-
-
 def test_a_saved_ledger_restores_exactly(tmp_path: Path) -> None:
     path = tmp_path / ACTIVITY_LEDGER_NAME
     ledger = mark_activity_seen(
@@ -329,11 +314,6 @@ def test_the_store_never_writes_more_than_its_byte_cap(tmp_path: Path) -> None:
     assert load_activity_ledger(path).health is ActivityRestoreHealth.HEALTHY
 
 
-# --------------------------------------------------------------------------
-# The transition detector.
-# --------------------------------------------------------------------------
-
-
 def test_a_first_observation_is_never_news__and_2_more() -> None:
     # --- scenario: a_first_observation_is_never_news
     """Launching the app must not manufacture a while-you-were-away list."""
@@ -397,11 +377,6 @@ def test_an_ancient_transition_is_not_replayed_as_fresh() -> None:
         )
         == ()
     )
-
-
-# --------------------------------------------------------------------------
-# The controller and the dropdown.
-# --------------------------------------------------------------------------
 
 
 def test_a_completion_that_fired_while_you_were_away_is_in_the_ledger(
@@ -555,11 +530,6 @@ def test_a_ledger_that_cannot_be_read_restores_empty_not_a_crash(controller) -> 
 
     assert target.ensure_activity_ledger() == ActivityLedger()
     assert target.activity_ledger == ActivityLedger()
-
-
-# --------------------------------------------------------------------------
-# Threshold crossings, through the real capacity plane.
-# --------------------------------------------------------------------------
 
 
 def _run_codex_refresh(target, status_bar, limits):

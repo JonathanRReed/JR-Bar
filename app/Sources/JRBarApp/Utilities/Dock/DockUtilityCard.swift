@@ -535,7 +535,6 @@ struct DockUtilityControls: View {
         .id(SettingsStore.rowAnchor(row.title))
     }
 
-    /// Whether JR-Bar answers ⌥⇥ and ⌘⇥ — the switcher rows only act then.
     private var ownSwitcher: Bool { utility.settings().switcherProvider == .jrbar }
 
     /// Whether JR-Bar's own hover watcher is the one running — the
@@ -813,8 +812,6 @@ enum DockInstalledApps {
         await installedApps.resolve(0) ?? []
     }
 
-    /// The installed apps the menu's running half and the list don't
-    /// already carry — and never JR-Bar's own family.
     static func notListed(_ installed: [App], excluded: [String], running: [String]) -> [App] {
         let skip = Set(excluded).union(running)
         return installed.filter { !skip.contains($0.bundleID) && !MenuBarUtility.isOwnFamily($0.bundleID) }

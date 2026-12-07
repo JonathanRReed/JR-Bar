@@ -59,9 +59,6 @@ def write_grok_auth(home, *, expires_at=None, email="jr@example.com"):
     )
 
 
-# --- grok ------------------------------------------------------------------
-
-
 def test_grok_auth_status_live_expired_missing__and_2_more(tmp_path) -> None:
     # --- scenario: grok_auth_status_live_expired_missing
     assert grok_auth_status(tmp_path, 1000.0)[0] == "missing"
@@ -88,9 +85,6 @@ def test_grok_auth_status_live_expired_missing__and_2_more(tmp_path) -> None:
     assert result.outcome is RepairOutcome.NEEDS_SIGN_IN
     assert "grok login" in result.message
 
-
-
-# --- claude ----------------------------------------------------------------
 
 
 def claude_payload(*, access="tok", expires_at=None, refresh="refresh-token"):
@@ -134,9 +128,6 @@ def test_repair_claude_names_refresh_token_only_shape_as_provider_owned__and_2_m
     assert result.outcome is RepairOutcome.REPAIRED
     assert result.changed
     assert store.secrets[("claude", "oauth-token")] == "b" * 32
-
-
-# --- codex -----------------------------------------------------------------
 
 
 def make_rollout(home, day, name, mtime):
@@ -435,9 +426,6 @@ def test_codex_app_server_probe_finds_homebrew_under_launchd_path(monkeypatch):
     assert command[0] == "/opt/homebrew/bin/codex"
 
 
-# --- gates -----------------------------------------------------------------
-
-
 def test_transient_gate_backs_off_and_forced_bypasses__and_1_more() -> None:
     # --- scenario: transient_gate_backs_off_and_forced_bypasses
     gate = FailureGate()
@@ -492,9 +480,6 @@ def test_credential_fingerprint_watches_the_gemini_oauth_file(tmp_path):
     # watched; the others have no stable file to stat.
     assert credential_fingerprint(tmp_path, "opencode") is None
     assert credential_fingerprint(tmp_path, "cursor") is None
-
-
-# --- transitions -----------------------------------------------------------
 
 
 class Snap:

@@ -292,9 +292,6 @@ def test_save_refuses_more_than_five_hundred_twelve_records(tmp_path: Path) -> N
     assert not target.exists()
 
 
-# --- an unreadable file or row never costs the person their acknowledgements ---
-
-
 def _kept(target: Path) -> list[Path]:
     return sorted(target.parent.glob(f"{target.name}.corrupt-*"))
 

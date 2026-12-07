@@ -111,7 +111,6 @@ final class DeckStore {
     var needsApproval: Bool { hasDevice && device?.approved == false }
     var hasConflict: Bool { device?.hasConflict == true }
 
-    /// The board's active provider scope ("automatic" or a provider id).
     var scope: String { deck?.scope ?? "automatic" }
 
     /// The provider ids the board cycles through, in the daemon's order.
@@ -168,7 +167,6 @@ final class DeckStore {
         return line.count <= limit ? line : String(line.prefix(limit - 1)).trimmingCharacters(in: .whitespaces) + "…"
     }
 
-    /// The rail should be on screen: the core is live and an edge is chosen.
     var railShown: Bool { isLive && railEdge.isShown }
 
     /// The receipt to show under the device chip: whichever is newer.
@@ -397,7 +395,6 @@ final class DeckStore {
 
     // MARK: Sheets
 
-    /// The hardware layers the Apply sheet writes, on the selected profile.
     var applyTargets: [DeckKeymapLayer] {
         Self.applyTargets(layers: keymap.layers, selected: applyLayer, deviceProfile: device?.profile)
     }
@@ -425,7 +422,6 @@ final class DeckStore {
         loadPlan()
     }
 
-    /// The scope a layer row is written for in the sheet.
     func applyScope(for row: DeckKeymapLayer) -> String { Self.applyScope(applyScopes, for: row) }
 
     /// The sheet's choice for a layer row, else the scope its layer map
@@ -502,7 +498,6 @@ final class DeckStore {
         }
     }
 
-    /// The sheet's confirm button.
     func confirmSheet() {
         guard let sheet, !sheetBusy else { return }
         if sheet == .apply, !canApplyKeymap { return }

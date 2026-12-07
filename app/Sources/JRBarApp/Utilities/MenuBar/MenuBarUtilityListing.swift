@@ -40,7 +40,6 @@ extension MenuBarUtility {
         MenuBarSearchNames.applying(settings().curation.searchNames, to: searchNameInventory)
     }
 
-    /// The Item Bar's tiles: both hidden runs.
     func barItems() -> [MenuBarItem] {
         MenuBarSearchNames.applying(settings().curation.searchNames,
                                     to: lastPlan.hidden + lastPlan.alwaysHidden,

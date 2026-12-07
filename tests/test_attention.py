@@ -242,9 +242,6 @@ def test_the_live_path_carries_the_request_identity_and_the_failure_edge__and_1_
     assert [signal.source_agent_id for signal in projection.transient_signals] == [failed.agent_id]
 
 
-# --- Delegation: a paused main whose sub-agents still work ------------------
-
-
 def _worker(
     mode: AgentMode,
     *,

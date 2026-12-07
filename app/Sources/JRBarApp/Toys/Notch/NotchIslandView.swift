@@ -126,7 +126,6 @@ struct NotchIslandView: View {
         }
     }
 
-    /// The faces, stacked on the black.
     private var faces: some View {
         ZStack(alignment: .top) {
             islandBackground
@@ -317,7 +316,6 @@ struct NotchIslandView: View {
         }
     }
 
-    /// A dot per working provider in its colour, then the working count.
     private func agentRow(summary: NotchIslandSummary) -> some View {
         HStack(spacing: 4) {
             ForEach(summary.workingProviders.prefix(NotchIsland.dotLimit), id: \.self) { provider in

@@ -2,7 +2,6 @@ import CoreGraphics
 import Foundation
 import JRBarCore
 
-/// What a piece is.
 enum ConfettiPieceShape: Equatable, Sendable {
     case rect, dot, streamer, diamond, star, heart
     /// The provider's own mark — its bundled logo, drawn at fleck size.
@@ -563,7 +562,6 @@ struct ConfettiBurst {
                      resting: resting)
     }
 
-    /// Fall and Fade: a late piece's fade in the air as the burst ends.
     private func airOpacity(_ piece: Piece, at t: Double) -> Double {
         guard piece.fadeFrom < piece.end, t > piece.fadeFrom else { return 1 }
         return max(0, (piece.end - t) / (piece.end - piece.fadeFrom))

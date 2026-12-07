@@ -21,8 +21,6 @@ from jrbar.core_server import CommandError
 from jrbar.settings import AgentMonitorSettings
 from tests.test_core_runtime import headless  # noqa: F401  (the headless daemon fixture)
 
-# --- the cue catalogue -----------------------------------------------------------
-
 
 def test_disabled_cues_normalize_to_known_switchable_ids() -> None:
     assert normalize_disabled_cues(["handoff_baton", "firefly_completion", "nope", "rainstick_idle", "handoff_baton"]) == (
@@ -97,9 +95,6 @@ def test_the_lights_document_names_the_cue_on_each_surface(monkeypatch: pytest.M
     # The Dot's own heartbeat is a display, not a cue; nothing is staged on the strip.
     assert "cue" not in document["surfaces"]["dot"]
     assert "cue" not in document["surfaces"]["hardware"]
-
-
-# --- the commands ---------------------------------------------------------------------
 
 
 @pytest.fixture

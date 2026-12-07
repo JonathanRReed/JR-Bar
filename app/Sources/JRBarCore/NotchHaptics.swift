@@ -15,7 +15,6 @@ public enum NotchHaptics {
     public enum Moment: Equatable, Sendable, CaseIterable {
         /// The card grew under a hand.
         case open
-        /// A swipe turned the card's page.
         case pageTurn
         /// A swipe, pinch or pull folded the card (not a click, which
         /// already clicks, and not a hover leaving, which is no touch).

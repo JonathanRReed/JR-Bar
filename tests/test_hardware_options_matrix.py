@@ -49,8 +49,6 @@ def _comet() -> str:
     return next(program for name, program, leds in effect_programs() if name == "effect_comet_8led")
 
 
-# --- which settings the Devices page writes --------------------------------------
-
 _PATH = re.compile(
     r'(?:path: |Provided\((?:store|settings), |(?:store|settings)\.(?:string|bool|double|optionalString|set)\()"([^"]+)"'
 )
@@ -79,9 +77,6 @@ def devices_page_paths() -> set[str]:
         for match in _PATH.finditer(source):
             paths.add(match.group(1).replace("\\(device.prefix)", "devices.N"))
     return paths
-
-
-# --- the rig -------------------------------------------------------------------
 
 
 @dataclass
@@ -199,8 +194,6 @@ def rig(headless_daemon, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Rig
     battery = BatterySnapshot(percent=64)
     return Rig(controller, tmp_path, pro, dot, statuses, battery)
 
-
-# --- the matrix ------------------------------------------------------------------
 
 PRO, DOT = "devices.0", "devices.1"
 
@@ -486,9 +479,6 @@ def test_the_option_does_something(rig: Rig, path: str) -> None:
     MATRIX[path](rig)
 
 
-# --- the linked settings ---------------------------------------------------------
-
-
 def test_the_linked_settings_decode_tolerantly_and_round_trip__and_1_more(tmp_path: Path) -> None:
     # --- scenario: missing_keys_take_the_defaults_continue_first
     """A file from before these keys existed gets the defaults: the Dot
@@ -528,9 +518,6 @@ def test_the_linked_settings_decode_tolerantly_and_round_trip__and_1_more(tmp_pa
     assert {key: written[key] for key in chosen} == {**chosen, "linked_sync_tolerance_ms": 65.0, "linked_dot_phase_trim_ms": 35.0}
     again = settings_from_document(written, scratch_dir=tmp_path).to_dict()
     assert {key: again[key] for key in chosen} == {key: written[key] for key in chosen}
-
-
-# --- the eject guard ----------------------------------------------------------
 
 
 def test_the_eject_guard_reports_what_launchd_really_has__and_2_more(tmp_path: Path) -> None:
@@ -586,9 +573,6 @@ def test_the_eject_guard_reports_what_launchd_really_has__and_2_more(tmp_path: P
     )
     assert status.protects and status.running and status.runs == 3 and status.pid == 4242
     assert status.volume_uuid == "5E1F0C2A-7B3D-4C8E-9A61-0D2F4B6C8E10"
-
-
-# --- the Devices page's commands ---------------------------------------------------
 
 
 def test_check_sync_holds_both_devices_before_it_writes__and_3_more(rig: Rig) -> None:
@@ -756,9 +740,6 @@ def test_the_eject_guard_commands_answer_for_the_mounted_sidepulse__and_3_more(
     assert hops == ["main"]
 
 
-# --- the timing readout ------------------------------------------------------------
-
-
 def test_the_timing_readout_follows_the_measured_error__and_1_more(rig: Rig) -> None:
     # --- scenario: a_new_read_republishes_only_when_the_readout_moves
     """The sync tick used to update the phase error without sending a
@@ -851,9 +832,6 @@ def test_a_dot_write_does_not_read_the_dot_on_the_write_worker(rig: Rig) -> None
     assert reads == []
 
 
-# --- foreign writes ---------------------------------------------------------------
-
-
 def test_a_foreign_write_is_answered_once_then_left_alone(tmp_path: Path, monkeypatch) -> None:
     """At the reassert cadence (never faster) a fresh read compares the
     device with what JR-Bar last wrote. The first foreign write is written
@@ -938,9 +916,6 @@ def test_a_linked_dot_is_never_read_for_a_foreign_write(rig: Rig, monkeypatch) -
     assert rig.dot_controller.last_device_bytes != rewritten, "the strip restart did not rewrite the Dot"
     assert dot_reads == []
     assert rig.dot.device_id not in (rig.controller._core_build_lights().get("device_receipts") or {})
-
-
-# --- Creator Micro 2 and Stream Deck receipts -----------------------------------------
 
 
 def test_the_creator_micro_receipts_stay_truthful__and_2_more(headless_daemon) -> None:  # noqa: F811

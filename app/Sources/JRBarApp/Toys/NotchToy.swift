@@ -752,7 +752,6 @@ final class NotchToy: Toy {
     /// menu-bar items under it.
     var screenBarShown: @MainActor () -> Bool = { false }
 
-    /// Whether the Screen Bar is up.
     var screenBarLive: Bool { screenBarShown() }
 
     /// Whether the Screen Bar draws its ears over the notch's shoulders

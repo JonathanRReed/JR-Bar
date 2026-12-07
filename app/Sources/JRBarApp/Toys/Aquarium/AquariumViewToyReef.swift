@@ -261,7 +261,6 @@ extension AquariumView {
             grooves.clip(to: shape)
             grooves.stroke(flutes, with: .color(TankPaint.color(TankPaint.RGB(0.70, 0.42, 0.50), 0.55)), lineWidth: 1.4)
         }
-        // A giant clam, open, with a pearl.
         let clam = reefPath("ruins-clam", size) {
             scallop(center: CGPoint(x: w * 0.66, y: h * 0.84), width: h * 0.16, height: h * 0.09)
         }
@@ -374,7 +373,6 @@ extension AquariumView {
         paintPainted(ridge, canvas: &canvas, size: size, fill: TankPaint.RGB(0.30, 0.56, 0.78))
         let storeys = coralCityStoreys(in: size)
         for (i, storey) in storeys.enumerated() {
-            // The top storey of each tower wears a round dome.
             let isTop = i + 1 == storeys.count || storeys[i + 1].tower != storey.tower
             let shape = reefPath("city-storey-\(i)", size) {
                 var box = Path(roundedRect: storey.rect,

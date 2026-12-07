@@ -148,7 +148,6 @@ private final class Bench {
     let lane = HandLane()
     let ax = FakeAX()
     var clock: TimeInterval = 1_000
-    /// The tiles the controller presented, in order.
     var presented: [String] = []
     let controller: DockEnhanceController
 
@@ -207,7 +206,6 @@ private final class Bench {
                    title: title, url: nil, kind: .app)
     }
 
-    /// Show `title`'s tile and let its read land.
     func showAndLand(_ title: String) {
         controller.showPreview(for: tile(title))
         lane.runAll()
@@ -517,7 +515,6 @@ struct DockPreviewAsyncTests {
 @MainActor
 @Suite("Dock preview live refresh, off the main thread", .hangGuard)
 struct DockPreviewLiveRefreshTests {
-    /// A preview that has landed with two windows, the lane idle.
     private func landed() -> Bench {
         let bench = Bench()
         bench.ax.answer(pid: Bench.alphaPID, [card(1, "One"), card(2, "Two")])
@@ -593,7 +590,6 @@ struct DockPreviewLiveRefreshTests {
 struct DockPreviewVerbAsyncTests {
     private static let liveTitle = "✳ Build the thing"
 
-    /// A live agent's session, hosted by Ghostty.
     private func liveMarks() -> [DockAgentMark] {
         DockAgentMark.marks(from: [
             CoreSession(id: "claude:session:a", provider: "claude", label: "Build the thing", mode: "working",
@@ -789,7 +785,6 @@ struct DockPreviewVerbAsyncTests {
         off.ax.answer(pid: Bench.alphaPID, [known])
         off.showAndLand("Alpha")
         #expect(off.controller.preview.windows[0].thumbnail == nil)
-        // Thumbnails on, no grant.
         let denied = Bench()
         denied.controller.preferences.read = {
             DockEnhanceSettings(showThumbnails: true, calendarPreview: false, mediaPreview: false)
@@ -1056,7 +1051,6 @@ struct DockPreviewBulkVerbTests {
         ])
     }
 
-    /// Ghostty's tile with a live agent's window (id 2) and two plain ones.
     private func landedWithAgent() -> (Bench, DockPreviewActions) {
         let bench = Bench(agents: liveMarks())
         bench.ax.answer(pid: Bench.alphaPID, [card(1, "zsh"), card(2, Self.liveTitle), card(3, "vim")])

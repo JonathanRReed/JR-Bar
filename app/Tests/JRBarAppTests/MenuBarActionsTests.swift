@@ -160,7 +160,6 @@ struct MenuBarActionsTests {
         #expect(!hits.contains { $0.title == "Cal" })
         _ = hits.first?.primary?.run()
         #expect(fired.actions == [.setAppSection(itemIDs: ["Mail"], .hidden)])
-        // A bare title still opens.
         let plain = PaletteRanking.rank(items, query: "mail", usage: PaletteUsage())
         #expect(plain.first?.primary?.title == "Open")
     }
@@ -240,7 +239,7 @@ struct MenuBarActionsTests {
             MenuBarHotkeyBinding(action: .showAll, keyCode: 4,
                                  modifiers: UInt32(cmdKey), enabled: true), // conflicts
             MenuBarHotkeyBinding(action: .toggleReveal, keyCode: 11,
-                                 modifiers: UInt32(cmdKey), enabled: false), // off
+                                 modifiers: UInt32(cmdKey), enabled: false),
         ])
         hotkeys.registrar = registrar
         var fired: [MenuBarHotkeyAction] = []
@@ -428,7 +427,6 @@ struct MenuBarActionsTests {
         // Same levels again: still nothing.
         #expect(engine.matchedRules(for: .micInUse(true), rules: rules).map(\.action).isEmpty)
         #expect(engine.matchedRules(for: .focusOn(true), rules: rules).map(\.action).isEmpty)
-        // The real edges.
         #expect(engine.matchedRules(for: .micInUse(false), rules: rules).map(\.action) == [.showAll])
         #expect(engine.matchedRules(for: .focusOn(false), rules: rules).map(\.action)
                 == [.reveal(seconds: 3)])

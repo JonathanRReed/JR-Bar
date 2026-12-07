@@ -239,8 +239,6 @@ class UsageSampleBuffer:
         self._dirty = False
         self._saved_at = 0.0
 
-    # -- recording -------------------------------------------------------------
-
     def record(
         self,
         provider: str,
@@ -308,8 +306,6 @@ class UsageSampleBuffer:
                     recorded += 1
         return recorded
 
-    # -- reading ---------------------------------------------------------------
-
     def samples(
         self, provider: str, window_id: str, instance: str | None = None,
         *, account_discriminator: str | None = None,
@@ -334,8 +330,6 @@ class UsageSampleBuffer:
     @property
     def is_empty(self) -> bool:
         return not any(self._table.values())
-
-    # -- persistence -----------------------------------------------------------
 
     def to_document(self) -> dict[str, Any]:
         return {

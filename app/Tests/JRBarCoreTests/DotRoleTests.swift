@@ -232,7 +232,6 @@ struct DotRoleTests {
         // Correction off: only the start is on the beat.
         let off = detail({ $0.phaseErrorMs = 0; $0.clockRate = 1; $0.clockSource = "off" })
         #expect(off.contains("clock correction is off"))
-        // Check sync running.
         let checking = detail({ $0.phaseErrorMs = 3; $0.checkUntil = Date().timeIntervalSince1970 + 30 })
         #expect(checking.contains("Checking sync"))
         // The period lock's fallbacks name what the two LEDs show instead.
@@ -307,7 +306,6 @@ struct DotRoleTests {
         #expect(unloaded?.loaded == false)
         #expect(unloaded?.words.contains("not loaded") == true)
         #expect(unloaded?.words.contains("never told") == false)
-        // Loaded with a volume but not kept alive.
         let idle = EjectGuardReading(installed: true, volumeUUID: "B293", mountedVolumeUUID: "B293", loaded: true)
         #expect(idle.words.contains("not kept running"))
     }

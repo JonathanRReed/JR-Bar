@@ -40,7 +40,6 @@ final class FoldTickDriver {
 
     private let makeLink: Factory
     private var link: FoldTickLink?
-    /// Receives each tick's frame time.
     var onTick: @MainActor (TimeInterval) -> Void = { _ in }
 
     init(makeLink: @escaping Factory) {
@@ -53,7 +52,6 @@ final class FoldTickDriver {
 
     var isRunning: Bool { link != nil }
 
-    /// Matches the link to `wanted`.
     func update(wanted: Bool) -> Change {
         guard wanted else { return stop() ? .stopped : .unchanged }
         guard link == nil else { return .unchanged }

@@ -26,7 +26,6 @@ extension SeasonArt {
                               control: CGPoint(x: p.x, y: p.y - s * 0.12 + dx * 1.15))
         }
         c.stroke(arms, with: .color(metal.mix(with: .black, by: 0.12)), lineWidth: max(0.6, s * 0.045))
-        // Nine candles: index 4 is the shamash.
         let candle = paint(0.78, 0.86, 1)
         for i in 0..<9 {
             let x = p.x - w * 0.5 + Double(i) * w / 8
@@ -45,7 +44,6 @@ extension SeasonArt {
         }
     }
 
-    /// A dreidel, spinning on its point.
     static func dreidel(_ c: inout Context, at p: CGPoint, size s: Double, tilt: Double = 0.2) {
         var local = c
         local.translateBy(x: p.x, y: p.y)
@@ -68,7 +66,6 @@ extension SeasonArt {
         local.stroke(mark, with: .color(gold), style: StrokeStyle(lineWidth: max(0.5, s * 0.06), lineCap: .round))
     }
 
-    /// A six-pointed star, the Hanukkah blue on white.
     static func hexagram(_ c: inout Context, at p: CGPoint, size s: Double, color: Color = hanukkahBlue) {
         for flip in [-Double.pi / 2, Double.pi / 2] {
             var tri = Path()
@@ -122,7 +119,6 @@ extension SeasonArt {
                                                                    width: s * 0.2, height: s * 0.2), light: 0.4))
     }
 
-    /// A string-light bulb hanging from `top`, glowing in `color`.
     static func bulb(_ c: inout Context, top: CGPoint, size s: Double, color: Color, glowing: Double = 1) {
         let cap = CGRect(x: top.x - s * 0.16, y: top.y, width: s * 0.32, height: s * 0.22)
         c.fill(Path(roundedRect: cap, cornerRadius: s * 0.06), with: .color(paint(0.25, 0.36, 0.24)))
@@ -134,7 +130,6 @@ extension SeasonArt {
         gloss(&c, in: glass, opacity: 0.5)
     }
 
-    /// A glass bauble with its cap, `color`, hanging from `top`.
     static func bauble(_ c: inout Context, top: CGPoint, size s: Double, color: Color) {
         let cap = CGRect(x: top.x - s * 0.12, y: top.y, width: s * 0.24, height: s * 0.14)
         c.fill(Path(cap), with: .color(gold))
@@ -216,7 +211,6 @@ extension SeasonArt {
         }
     }
 
-    /// A party hat: a striped cone with a pom, `color` and `stripe`.
     static func partyHat(_ c: inout Context, base: CGPoint, w: Double, h: Double, color: Color, stripe: Color,
                          dots: Bool = false) {
         var cone = Path()
@@ -249,7 +243,6 @@ extension SeasonArt {
         c.fill(Path(ellipseIn: pom), with: lit(stripe, in: pom))
     }
 
-    /// A piece of confetti: a little rotated rectangle.
     static func confettiBit(_ c: inout Context, at p: CGPoint, size s: Double, angle: Double, color: Color) {
         var local = c
         local.translateBy(x: p.x, y: p.y)
@@ -331,7 +324,6 @@ extension SeasonArt {
         gloss(&c, in: body, opacity: 0.3)
     }
 
-    /// A red envelope with a gold seal.
     static func redEnvelope(_ c: inout Context, at p: CGPoint, size s: Double) {
         let rect = CGRect(x: p.x - s * 0.3, y: p.y - s * 0.42, width: s * 0.6, height: s * 0.84)
         shadow(&c, at: CGPoint(x: p.x, y: rect.maxY), width: s * 0.7)
@@ -368,7 +360,6 @@ extension SeasonArt {
             body.fill(Path(ellipseIn: CGRect(x: eye.minX + s * 0.015, y: eye.minY + s * 0.012, width: s * 0.03, height: s * 0.03)),
                       with: .color(.white))
         }
-        // The mound in front.
         var mound = Path()
         mound.move(to: CGPoint(x: p.x - s * 0.62, y: p.y + s * 0.3))
         mound.addQuadCurve(to: CGPoint(x: p.x + s * 0.62, y: p.y + s * 0.3), control: CGPoint(x: p.x, y: p.y - s * 0.08))

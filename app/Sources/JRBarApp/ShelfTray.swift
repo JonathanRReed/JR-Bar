@@ -1390,7 +1390,6 @@ enum ShelfShakeDetector {
         return (Int((4 - t).rounded()), CGFloat(30 - 10 * t))
     }
 
-    /// `isShake` at a sensitivity's thresholds.
     static func isShake(_ samples: [Sample], sensitivity: Double) -> Bool {
         let limits = thresholds(sensitivity: sensitivity)
         return isShake(samples, reversals: limits.reversals, amplitude: limits.amplitude)

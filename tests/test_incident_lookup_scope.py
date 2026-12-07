@@ -83,9 +83,6 @@ def collector_for(provider_id: str, **kwargs):
     )
 
 
-# --- only a provider that was found is looked up ----------------------------------
-
-
 @pytest.mark.parametrize(
     "state",
     [

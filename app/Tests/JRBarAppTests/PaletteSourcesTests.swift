@@ -605,7 +605,6 @@ struct PaletteSourcesTests {
 
     // MARK: The frontmost app's menus
 
-    /// The pressed paths, for a menu source's verbs.
     final class PressLog: @unchecked Sendable {
         private let lock = NSLock()
         private var _pressed: [[Int]] = []

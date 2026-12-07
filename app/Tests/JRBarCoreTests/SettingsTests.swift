@@ -29,7 +29,6 @@ struct SettingsDocumentTests {
         #expect(document.string("colors.blend_mode") == "relay")
         #expect(document.double("devices.0.brightness") == 120)
         #expect(document.string("devices.0.id") == "sidepulse:pro:1")
-        // Missing keys are nil, and so are wrongly typed ones.
         #expect(document.bool("idle_dim_enabled") == nil)
         #expect(document.double("global_brightness_scale") == nil)
         #expect(document.contains("global_brightness_scale"), "present even though it is the wrong type")
@@ -40,7 +39,6 @@ struct SettingsDocumentTests {
         #expect(document.contains("screen_bar_gap_width"))
         #expect(document.value(at: "screen_bar_gap_width")?.isNull == true)
         #expect(document.contains("screen_bar_wing_length") == false)
-        // Lists keep only their strings.
         #expect(document.strings("usage_graph_providers") == ["claude"])
         // Device entries skip the junk and keep indexes honest.
         let devices = document.deviceEntries
@@ -181,7 +179,6 @@ struct SettingsMockTests {
         #expect(await MockCoreIntegrationTests.wait { SettingsDocument(model.settings!.document).string("colors.agent_colors.claude") == "#D97757" })
         #expect(SettingsDocument(model.settings!.document).bool("tips_enabled") == false, "other pages untouched")
 
-        // Hooks and calibration also round-trip through state and settings.
         model.installHooks(providers: ["pi"])
         #expect(await MockCoreIntegrationTests.wait { model.state?.health?["hooks"]?["pi"]?.stringValue == "ok" })
         _ = try await model.applyCalibrationNow(device: "sidepulse:pro:B293A1", profile: ["red_gain": 0.8, "resting_glow": 0.05])

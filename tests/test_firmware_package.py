@@ -186,9 +186,6 @@ def test_the_real_catalog_pins_what_the_hand_update_verified() -> None:
         package.check_package_url(release)
 
 
-# --- downloading -----------------------------------------------------------------------
-
-
 class FakeResponse:
     def __init__(self, data: bytes, url: str, *, length: int | None = None, fail_after: int | None = None) -> None:
         self._buffer = io.BytesIO(data)
@@ -328,9 +325,6 @@ def test_network_and_http_failures_say_nothing_was_written() -> None:
     with pytest.raises(PackageError) as caught:
         package.download_package(release, opener=_opener(lambda r: broken, []))
     assert caught.value.code == "network" and broken.closed
-
-
-# --- the cache ------------------------------------------------------------------------------
 
 
 def test_a_cached_package_is_private_and_reused(tmp_path: Path) -> None:

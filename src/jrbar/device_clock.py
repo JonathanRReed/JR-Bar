@@ -59,9 +59,6 @@ _PROT_READ: Final = 0x01
 _MAP_SHARED: Final = 0x0001
 
 
-# --- fresh reads -------------------------------------------------------------
-
-
 def _libc():
     library = ctypes.CDLL(ctypes.util.find_library("c"), use_errno=True)
     library.mmap.restype = ctypes.c_void_p
@@ -248,9 +245,6 @@ def read_fresh_file(
     return result if isinstance(result, str) else None
 
 
-# --- the estimator -----------------------------------------------------------
-
-
 @dataclass(slots=True)
 class ClockEstimate:
     """Device-ms per real ms, and how much to believe it."""
@@ -336,9 +330,6 @@ def _clamp_rate(value: object) -> float:
     if not math.isfinite(rate):
         return 1.0
     return min(MAX_CLOCK_RATE, max(MIN_CLOCK_RATE, rate))
-
-
-# --- persistence and the per-device registry ---------------------------------
 
 
 def default_clocks_path() -> Path:

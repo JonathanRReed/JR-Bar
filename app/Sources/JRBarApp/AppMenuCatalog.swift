@@ -63,13 +63,10 @@ enum AppMenuVerb: String, CaseIterable, Identifiable, Sendable {
         return allCases.first { $0.key?.character == character }
     }
 
-    /// The key as SwiftUI's `.keyboardShortcut` takes it.
     var shortcut: KeyboardShortcut? {
         key.map { KeyboardShortcut(KeyEquivalent($0.character), modifiers: $0.shift ? [.command, .shift] : .command) }
     }
 
-    /// An AppKit menu item for the verb, its key set; the caller names
-    /// the action and the target.
     func menuItem(action: Selector?, target: AnyObject?) -> NSMenuItem {
         let item = NSMenuItem(title: title, action: action, keyEquivalent: key.map { String($0.character) } ?? "")
         if let key { item.keyEquivalentModifierMask = key.shift ? [.command, .shift] : .command }

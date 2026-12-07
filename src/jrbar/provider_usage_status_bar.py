@@ -120,8 +120,6 @@ else:
                 ProviderUsageState((), None, None, False),
             )
 
-        # --- Native provider usage --------------------------------------
-
         def _provider_usage_service(self) -> ProviderUsageService:
             service = getattr(self, "_jrbar_provider_usage_service", None)
             if type(service) is ProviderUsageService:

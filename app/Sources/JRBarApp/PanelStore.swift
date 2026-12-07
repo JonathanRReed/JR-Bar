@@ -330,7 +330,6 @@ final class PanelStore {
     /// delegate publishes it as `AskAnswerDesk.shared`).
     let askDesk: AskAnswerDesk
 
-    // Fallback (file feeds) and app-owned state.
     var fallbackState: AgentAggregateState = .idle
     var fallbackDetail: String = AgentMonitorFeed.noStateDetail
     var screenBarShown = true {
@@ -344,7 +343,6 @@ final class PanelStore {
     @ObservationIgnored private var mediaReader: UUID?
     @ObservationIgnored private let mediaFeed: MediaFeed
 
-    // UI state.
     var isOpen = false
     @ObservationIgnored private var panelGeneration = 0
     @ObservationIgnored private var openRequestGeneration = 0
@@ -387,7 +385,6 @@ final class PanelStore {
     /// the panel at a fraction of it.
     var screenHeight: Double = 900
 
-    // Wiring back to AppKit.
     var onToggleScreenBar: (@MainActor (Bool) -> Void)?
     var onQuit: (@MainActor () -> Void)?
     var onClose: (@MainActor () -> Void)?
@@ -611,7 +608,6 @@ final class PanelStore {
     /// because they were acknowledged, which `list_history` still has.
     var hiddenCount: Int { isLive ? core.hiddenSessionCount : 0 }
 
-    /// "3 earlier in History", the footer row's words.
     var hiddenFooterText: String {
         hiddenCount == 1 ? "1 earlier in History" : "\(hiddenCount) earlier in History"
     }
@@ -1180,7 +1176,6 @@ final class PanelStore {
         return min(1, (share * 12).rounded(.down) / 12)
     }
 
-    /// "4 min" once an ask has waited a minute; nil before.
     nonisolated static func askWaitWords(opened: Double, now: Double) -> String? {
         let minutes = Int(saturating: max(0, now - opened) / 60)
         guard minutes >= 1 else { return nil }
@@ -1955,10 +1950,8 @@ final class PanelStore {
         }
     }
 
-    /// The picks so far for a multi-question or multi-select ask.
     func picks(for ask: CoreAsk) -> AskChoicePicks { askDesk.picks(for: ask) }
 
-    /// Send Answers: the collected picks, every question answered.
     func sendPicks(_ ask: CoreAsk) {
         guard let choices = ask.decision?.choices,
               let answers = askDesk.picks(for: ask).answers(choices) else {
@@ -2217,7 +2210,6 @@ final class PanelStore {
         return labels[index]
     }
 
-    /// Which ask a chord answers, if any.
     enum AskChordTarget: Equatable {
         /// Nothing to answer here: the key is left to whoever else wants it.
         case none

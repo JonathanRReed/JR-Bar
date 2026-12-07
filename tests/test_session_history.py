@@ -48,9 +48,6 @@ def _write_ledger(root: Path, provider: str, rows: list, *, tail: str = "") -> P
     return path
 
 
-# --- ledger_session_days ------------------------------------------------------
-
-
 def test_session_days_count_distinct_work_ids_per_day(tmp_path: Path) -> None:
     day = _noon(2026, 9, 10)
     _write_ledger(
@@ -142,9 +139,6 @@ def test_session_days_skip_a_ledger_over_the_size_bound(tmp_path: Path) -> None:
     assert ledger_first_event_epochs(tmp_path, provider_ids=("devin",)) == {}
 
 
-# --- ledger_first_event_epochs ------------------------------------------------
-
-
 def test_first_event_is_the_earliest_event_of_any_name(tmp_path: Path) -> None:
     early = _noon(2026, 9, 8)
     _write_ledger(
@@ -209,9 +203,6 @@ def test_first_event_does_not_depend_on_any_window(tmp_path: Path) -> None:
     )
     assert days == {"devin": {"2026-09-10": 1}}
     assert ledger_first_event_epochs(tmp_path, provider_ids=("devin",)) == {"devin": first}
-
-
-# --- one read for both answers ------------------------------------------------
 
 
 def _devin_ledger(root: Path) -> Path:

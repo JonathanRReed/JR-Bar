@@ -2539,7 +2539,6 @@ def canonical_event_name(value: Any) -> str | None:
             # Kiro natives (camelCase normalizes to snake_case first).
             "agent_spawn": "SessionStart",
             "stop_failure": "StopFailure",
-            # Gemini CLI natives.
             "before_agent": "UserPromptSubmit",
             "before_tool": "PreToolUse",
             "after_tool": "PostToolUse",
@@ -2550,7 +2549,6 @@ def canonical_event_name(value: Any) -> str | None:
             "before_mcp_execution": "PreToolUse",
             "after_mcp_execution": "PostToolUse",
             "before_submit_prompt": "UserPromptSubmit",
-            # Hermes Agent natives.
             "pre_tool_call": "PreToolUse",
             "post_tool_call": "PostToolUse",
             "pre_llm_call": "UserPromptSubmit",

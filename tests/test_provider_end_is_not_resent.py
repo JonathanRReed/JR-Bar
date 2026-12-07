@@ -151,10 +151,6 @@ def _t3_row(provider: str, session: str, mode: AgentMode, event: str, at: float,
     )
 
 
-# --------------------------------------------------------------------------
-# The registry: every provider, both kinds of record
-
-
 @pytest.mark.parametrize("provider", ["claude", "codex"])
 def test_a_provider_end_is_delivered_and_never_said_again(tmp_path: Path, provider: str) -> None:
     table = {1: LAUNCHD, 300: pr.ProcessEntry(300, 1, 5.0, provider)}
@@ -242,10 +238,6 @@ def test_each_record_of_a_session_gets_its_own_grace_window(tmp_path: Path) -> N
     assert sweeper.sweep([("codex", "s")]) == []
     clock[0] += pr.REEMIT_AFTER_SECONDS
     assert [d.repeat for d in sweeper.sweep([("codex", "s")])] == [True]
-
-
-# --------------------------------------------------------------------------
-# Through the real hook path
 
 
 @pytest.mark.parametrize("provider", ["claude", "codex"])

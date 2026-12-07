@@ -283,8 +283,6 @@ final class ScreenBarController {
     /// the person on the call; an ask stays a steady amber.
     static let stillOnCameraDefaultsKey = "jrbar.screenBarStillOnCamera"
     private var stillOnCamera = UserDefaults.standard.object(forKey: ScreenBarController.stillOnCameraDefaultsKey) as? Bool ?? true
-    /// Whether the band is held still right now: Reduce Motion, or the
-    /// camera hold with a camera rolling.
     private var holdsStill: Bool { reduceMotion || (stillOnCamera && sensors.cameraInUse) }
     /// Whether the ears can draw the privacy dots right now: shown, the
     /// wings on, no external capsule holding the flanks. The read the
@@ -1500,29 +1498,21 @@ final class ScreenBarController {
 
     // MARK: The menu bar's peek
 
-    /// Whether the ears are up to carry the menu bar's marks: shown, the
-    /// wings on, no external capsule holding the flanks, not stepped
-    /// aside for a video.
     var carriesMenuBarMarks: Bool {
         isShown && notchWingsEnabled && capsule == nil && !steppedAsideForVideo
     }
 
-    /// Whether the right ear opens the peek right now: the ears carry
-    /// the menu bar, the feed has something to show, and the ear draws.
     var peekAvailable: Bool {
         carriesMenuBarMarks && (panel?.isVisible ?? false) && view.rightWingRect != nil
             && !(menuBarFeed?.isEmpty ?? true)
     }
 
-    /// Whether a screen point is on the right ear, which answers with the
-    /// peek. False while there is nothing to peek at.
     func peekZone(atScreenPoint point: NSPoint) -> Bool {
         guard peekAvailable, let ear = view.rightWingRect else { return false }
         return panel.convertToScreen(view.convert(ear, to: nil))
             .insetBy(dx: -2, dy: -3).contains(point)
     }
 
-    /// The hanging peek's frame; nil while it is down.
     var peekFrame: NSRect? { peek.frame }
 
     /// Whether a screen point is on the corridor from the ear down to the
@@ -1541,8 +1531,6 @@ final class ScreenBarController {
         return panel.convertToScreen(view.convert(rect, to: nil))
     }
 
-    /// Where the peek hangs: the right ear, the band it stays under, the
-    /// band's screen.
     private var peekAnchor: ScreenBarPeekAnchor? {
         guard let ear = rightEarScreenRect,
               let screen = panel?.screen ?? ScreenBarGeometry.preferredScreen() else { return nil }
@@ -1964,7 +1952,6 @@ final class ScreenBarLiveStatus {
     /// Why the band is not moving ("still under Reduce Motion"), or nil.
     var motionNote: String?
     var followingAlcove = false
-    /// True while the band has stepped aside for a full-screen video.
     var steppedAsideForVideo = false
     /// The listed app the band has stepped aside for right now, by name;
     /// nil while none of them is in front.

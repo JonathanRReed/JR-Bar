@@ -52,7 +52,6 @@ public enum ControlCenterRestore {
         }
     }
 
-    /// The Control Center preference key for one item.
     static func defaultsKey(_ name: String) -> String { "NSStatusItem Visible \(name)" }
 
     /// Runs the restore. `relaunchControlCenter` is called once, only when a

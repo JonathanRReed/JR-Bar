@@ -166,9 +166,6 @@ struct WindowContentLifecycleTests {
 
     // MARK: Every titled window
 
-    /// Attaches a controller's content to a plain window, lays it out so
-    /// the SwiftUI graph is really built, closes it through the
-    /// controller's own delegate method, and checks the graph went.
     private func expectCloseReleasesContent(
         of delegate: NSWindowDelegate, window: NSWindow = window(), profile: String? = nil,
         attach: (NSWindow) -> NSViewController,

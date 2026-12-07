@@ -297,7 +297,6 @@ enum MenuBarAX {
         return (items, answer.status, watch)
     }
 
-    /// A scan's answer: the items, and the apps that ran out of time.
     struct Scan: Sendable {
         var items: [MenuBarItem]
         var timedOut: Set<pid_t>

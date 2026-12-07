@@ -115,7 +115,6 @@ public enum FishSpecies: String, Equatable, Sendable, CaseIterable {
 /// hash of the session id, so a fish keeps its swim across reduces —
 /// only the state word changes under it.
 public struct Fish: Equatable, Sendable, Identifiable {
-    /// The session id.
     public var id: String
     /// What the panel calls the session (`CoreSession.displayLabel`).
     public var label: String

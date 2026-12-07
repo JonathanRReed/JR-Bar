@@ -51,7 +51,6 @@ final class LaunchNotices {
         }
     }
 
-    /// The panel just opened: one waiting notice, the oldest.
     func panelOpened() {
         if let notice = next() { show(notice) }
     }
@@ -69,7 +68,6 @@ final class LaunchNotices {
         }
     }
 
-    /// The notice and its banner no longer apply.
     func withdraw(key: String) {
         waiting.removeAll { $0.key == key }
         withdrawBanner(key)

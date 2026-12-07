@@ -21,8 +21,6 @@ from typing import Any
 
 from .provider_homes import normalized_extra_homes
 
-# --- Usage hooks ---------------------------------------------------------
-
 #: The seven usage-hook events (CodexBar's set, which we reimplement).
 USAGE_HOOK_EVENTS = (
     "quota_low",
@@ -194,8 +192,6 @@ def legacy_usage_hook_rule(path: str) -> dict[str, Any]:
     }
 
 
-# --- CLIProxyAPI hub ------------------------------------------------------
-
 DEFAULT_CLIPROXY_HUB_URL = "http://127.0.0.1:8317"
 DEFAULT_CLIPROXY_MIN_INTERVAL_SECONDS = 300
 MIN_CLIPROXY_INTERVAL_SECONDS = 300
@@ -226,15 +222,10 @@ def normalize_cliproxy_hub(raw: object) -> dict[str, Any]:
     }
 
 
-# --- Account homes --------------------------------------------------------
-
-
 def normalize_provider_extra_homes(raw: object) -> dict[str, list[str]]:
     """``provider_extra_homes``: absolute folders per provider (claude, codex)."""
     return {provider: list(paths) for provider, paths in normalized_extra_homes(raw).items()}
 
-
-# --- Pricing overrides ----------------------------------------------------
 
 PRICING_OVERRIDE_FIELDS = ("input", "output", "cache_read", "cache_write")
 _MAX_PRICING_OVERRIDES = 64

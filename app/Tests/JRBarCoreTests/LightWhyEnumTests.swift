@@ -101,7 +101,6 @@ struct LightWhyEnumTests {
         // In state.asks; the session's own `since` is much newer.
         let inList = Self.explain("waiting", [asking], detail: detail, asks: [pinned])
         #expect(Self.inThisState(inList) == "5m")
-        // Embedded in the session.
         var embedded = asking
         embedded.ask = pinned
         let inSession = Self.explain("waiting", [embedded], detail: detail)
@@ -132,7 +131,6 @@ struct LightWhyEnumTests {
         // Idle names no session: the frame's number is all there is.
         let idle = Self.explain("idle", [], detail: Self.detail(session: nil, label: nil, provider: nil, seconds: 30))
         #expect(Self.inThisState(idle) == "30s")
-        // A session the state no longer lists.
         let ghost = Self.explain("working", [Self.main], detail: Self.detail(session: "claude:session:gone", seconds: 75))
         #expect(Self.inThisState(ghost) == "1m 15s")
         // A since in the future, or an epoch's worth of garbage, is not aged.
@@ -144,7 +142,6 @@ struct LightWhyEnumTests {
         #expect(Self.inThisState(Self.explain("working", [garbage], detail: Self.detail(seconds: 30))) == "30s")
         #expect(Self.inThisState(Self.explain("working", [garbage], detail: Self.detail(seconds: nil))) == nil,
                 "never a number like 20704 d")
-        // A session with no since at all.
         var unstamped = Self.main
         unstamped.since = nil
         #expect(Self.inThisState(Self.explain("working", [unstamped], detail: Self.detail(seconds: 30))) == "30s")

@@ -60,7 +60,6 @@ struct SettingsSearchEntry: Hashable, Identifiable, Sendable {
 }
 
 enum SettingsSearch {
-    /// The daemon pages' titled rows, by page and group.
     nonisolated static let rows: [SettingsSearchEntry] = listed.compactMap(currentEntry).map(withHint)
 
     /// What makes a conditional row appear, by page, group and title.
@@ -402,7 +401,6 @@ enum SettingsSearch {
         .init(.devices, "Calibration profiles", "Calibration profiles", subtitle: "Saved brightness and colour calibrations, one per slot, that a Focus can apply.",
               keywords: ["calibration", "day", "night", "travel", "focus", "profile"]),
         .init(.advanced, "Reset to defaults", "Reset to defaults", subtitle: "Puts one page's settings back."),
-        // Seasonal touches, below the toys on the Utilities & Toys page.
         SettingsFormRows.shelfSwitches,
         .init(.toys, "Seasonal touches", "Seasonal touches",
               subtitle: "On a holiday the notch, the tank and the buddy dress for it.",

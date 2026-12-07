@@ -68,7 +68,6 @@ struct HooksDoctorEntry: Equatable, Sendable {
 }
 
 enum HooksDoctor {
-    /// The report's providers, by id.
     static func entries(from result: JSONValue?) -> [String: HooksDoctorEntry] {
         var out: [String: HooksDoctorEntry] = [:]
         for value in result?["providers"]?.arrayValue ?? [] {

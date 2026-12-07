@@ -124,9 +124,6 @@ def _serve(sock_dir: Path, dispatch, documents=(), **overrides) -> CoreServer:
     return instance
 
 
-# -- 1. a number that is not finite never reaches the wire ---------------------
-
-
 @pytest.mark.parametrize("bad", (float("nan"),), ids=("nan",))
 def test_a_frame_with_a_non_finite_number_is_still_json_the_app_can_decode(bad: float) -> None:
     document = {
@@ -284,9 +281,6 @@ def test_a_reply_whose_result_cannot_even_be_shown_still_answers_and_the_connect
         instance.stop()
 
 
-# -- 2. a reply obeys the frame limit -----------------------------------------
-
-
 def test_an_oversize_reply_becomes_a_frame_too_large_error_for_that_command(sock_dir: Path) -> None:
     watch = _LogWatch()
 
@@ -335,9 +329,6 @@ def test_a_reply_just_under_the_limit_is_delivered_whole(sock_dir: Path) -> None
         client.close()
     finally:
         instance.stop()
-
-
-# -- 3. the short reads do not wait behind a scan ------------------------------
 
 
 def test_a_history_read_is_answered_while_a_usage_scan_is_still_running(sock_dir: Path) -> None:
@@ -484,9 +475,6 @@ def test_every_slow_lane_command_belongs_to_exactly_one_lane() -> None:
     assert SCAN_LANE_COMMANDS | READ_LANE_COMMANDS | ACTION_LANE_COMMANDS | DECK_LANE_COMMANDS == SLOW_LANE_COMMANDS
     # History's pair shares a lane: the mark must wait behind the read.
     assert {"list_history", "mark_history_seen"} <= READ_LANE_COMMANDS
-
-
-# -- 5. a peer cannot turn the frame parser into a crash or a growing file -------
 
 
 def test_a_deeply_nested_frame_is_refused_as_not_json_and_the_connection_lives(sock_dir: Path) -> None:

@@ -26,7 +26,6 @@ struct SnailSim: Equatable {
     /// The slow creep, in tank widths a second — about four minutes a
     /// crossing.
     static let creepSpeed = 0.0037
-    /// The hustle toward a pearl.
     static let hustleSpeed = 0.12
     /// How fast `facing` swings, per second: −1 → +1 in 0.6 s.
     static let turnRate = 2 / 0.6

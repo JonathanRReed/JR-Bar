@@ -52,13 +52,11 @@ public enum NotchPixelGrid {
         scale.isFinite && scale >= 1 ? scale : 1
     }
 
-    /// `value` rounded to the nearest device pixel.
     public static func nearest(_ value: CGFloat, scale: CGFloat) -> CGFloat {
         let scale = sanitized(scale)
         return (value * scale).rounded() / scale
     }
 
-    /// `rect` grown outward to whole device pixels on every side.
     public static func snapOut(_ rect: CGRect, scale: CGFloat) -> CGRect {
         let scale = sanitized(scale)
         // A tolerance so a coordinate that is a whole pixel up to float

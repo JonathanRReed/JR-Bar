@@ -346,9 +346,6 @@ def snapshot_from_reading(
     )
 
 
-# --- statusline.txt ----------------------------------------------------------
-
-
 def statusline_text(state: dict[str, Any]) -> str:
     """``JR-Bar · 2 working · 1 needs you · 5h 42% used`` from the core
     state document. Numbers and words only, never a block-character bar."""
@@ -419,8 +416,6 @@ def publish_statusline_text(controller: object, document: dict[str, Any]) -> Non
     except Exception:
         pass
 
-
-# --- install / uninstall ------------------------------------------------------
 
 STATUSLINE_FLAG = "--statusline"
 

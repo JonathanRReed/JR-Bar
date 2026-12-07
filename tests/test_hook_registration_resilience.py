@@ -44,7 +44,6 @@ def test_hook_command_uses_the_compiled_shim_when_one_is_named(
     arguments = hook_command_arguments("codex", Path("/tmp/codex.jsonl"))
     assert arguments == [str(shim), "--provider", "codex", "--log", "/tmp/codex.jsonl"]
     assert _is_jrbar_hook_invocation(arguments) is True
-    # An explicit interpreter still means the python client.
     explicit = hook_command_arguments("codex", Path("/tmp/codex.jsonl"), python_executable=sys.executable)
     assert explicit[1:3] == ["-m", "jrbar.hook_client"]
     # A shim that does not exist falls back rather than registering a dead command.

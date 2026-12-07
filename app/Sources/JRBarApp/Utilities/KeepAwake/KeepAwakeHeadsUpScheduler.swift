@@ -108,7 +108,6 @@ final class KeepAwakeHeadsUpScheduler {
     }
 }
 
-/// One scheduled heads-up, cancellable.
 @MainActor
 protocol KeepAwakeHeadsUpTicket: AnyObject {
     func cancel()

@@ -147,7 +147,7 @@ struct AquariumSaveTests {
         #expect(save.game.pearls == 17)
         #expect(save.game.themeID == "lagoon")
         #expect(save.game.pets.isEmpty)                 // mistyped → default
-        #expect(save.game.owns(.snail))                 // known items keep
+        #expect(save.game.owns(.snail))
         #expect(save.game.inventory["not-an-item"] == nil)
         #expect(save.game.hat(for: "a") == .hatBeanie)  // real hats keep
         #expect(save.game.hats["b"] == nil && save.game.hats["c"] == nil)
@@ -227,7 +227,6 @@ struct AquariumSaveTests {
         let b = try #require(save.game.pets["sess-b"])
         #expect(b.stage == 1)
         #expect(b.feedings == 0)
-        // And a present label/provider still parse.
         let full = """
         {"game": {"pets": {"c": {"stage": 0, "label": "Nemo",
                                 "provider": "codex",

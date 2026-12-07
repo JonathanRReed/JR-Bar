@@ -31,8 +31,6 @@ public struct RecencyCache<Key: Hashable, Value> {
         entries[key]?.value
     }
 
-    /// Store `value` for `key`, marking it used, and forget the least
-    /// recently used key while there are more than `limit`.
     public mutating func set(_ value: Value, for key: Key) {
         clock &+= 1
         entries[key] = (value, clock)

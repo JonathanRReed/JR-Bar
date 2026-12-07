@@ -469,9 +469,6 @@ def test_failed_scratch_write_preserves_prior_complete_target__and_1_more(tmp_pa
 
 
 
-# --- a linked Dot's timing, after the gate (lane led-link) --------------------
-
-
 def test_the_dot_timing_runs_after_the_gate__and_2_more(tmp_path: Path) -> None:
     # --- scenario: the_gate_judges_real_ms_and_the_scaled_text_is_never_recompiled
     """The safety gate reasons in real milliseconds; the Dot's retimed text

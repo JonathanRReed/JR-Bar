@@ -47,7 +47,6 @@ extension MenuBarUtility {
         }
     }
 
-    /// The photographed glyph for an item in the bar's appearance.
     func glyphFace(for item: MenuBarItem) -> MenuBarGlyphCache.Face? {
         glyphCamera?.cache.face(for: item, dark: barIsDark())
     }

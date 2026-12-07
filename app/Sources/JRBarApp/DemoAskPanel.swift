@@ -7,13 +7,11 @@ import SwiftUI
 /// cannot be taken for a real one. It is not one of `rows`: the header's
 /// count, the Screen Bar's focus and the menu bar icon never see it.
 extension PanelStore {
-    /// The demo while it is up, as a card row.
     var demoRow: SessionRow? {
         guard let ask = DemoAskStore.shared.current(at: now) else { return nil }
         return SessionRow(orphanAsk: ask)
     }
 
-    /// How many ask cards the list draws: the daemon's, and the demo.
     var askCardCount: Int { visibleAskRows.count + (demoRow == nil ? 0 : 1) }
 
     /// How many of them the person has opened.

@@ -68,7 +68,6 @@ struct AquariumProgressionTests {
         #expect(game.totals.completions == 26)
         #expect(game.totals.purchases == 12)
         #expect(game.totals.dropsCollected == 7)
-        // New fields, defaulted.
         #expect(game.accessories.isEmpty)
         #expect(game.substrateID == "classic")
         #expect(game.backdropID == "classic")

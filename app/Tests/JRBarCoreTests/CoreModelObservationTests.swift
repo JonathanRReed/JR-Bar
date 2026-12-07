@@ -11,7 +11,6 @@ import Testing
 struct CoreModelObservationTests {
     final class Tripped: @unchecked Sendable { var fired = false }
 
-    /// Whether `change` wakes an observer that ran `read`.
     func wakes(_ read: () -> Void, when change: () -> Void) -> Bool {
         let tripped = Tripped()
         withObservationTracking(read) { tripped.fired = true }

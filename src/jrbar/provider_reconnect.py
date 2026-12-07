@@ -85,10 +85,6 @@ class RepairResult:
     changed: bool = False
 
 
-# ---------------------------------------------------------------------------
-# Credential-source fingerprints: "did the user just sign in somewhere?"
-
-
 #: Providers whose sign-in lives in the Keychain rather than a file.
 #: Their fingerprint has to come from the item's ATTRIBUTES, or a
 #: terminal gate can never lift (2026-08-27: this machine has no

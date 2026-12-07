@@ -83,8 +83,6 @@ except Exception:  # pragma: no cover -- parse of our own constant program
     RESET_CELEBRATION_SECONDS = 6.75
 
 
-# --- The done celebration's other looks -----------------------------------
-
 #: How a finish is celebrated. Bloom is the shipped twinkle-then-bloom
 #: (``led_status._done_celebration_program``); Land drops a light to the far
 #: end with a splash -- "it arrived"; Ripple sends one ring out from the

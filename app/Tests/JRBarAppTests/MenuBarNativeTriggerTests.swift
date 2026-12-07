@@ -65,7 +65,6 @@ struct MenuBarNativeTriggerTests {
         #expect(engine.matchedRules(for: .agentState(.needsInput), rules: rules).map(\.action) == [.hideAll])
         // Answered back into work: started-working fires, finished does not.
         #expect(engine.matchedRules(for: .agentState(.working), rules: [rules[0]]).map(\.action) == [.hideAll])
-        // Done.
         #expect(engine.matchedRules(for: .agentState(.completed), rules: [rules[2]]).map(\.action) == [.hideAll])
         // Completed → idle is not another finish.
         #expect(engine.matchedRules(for: .agentState(.idle), rules: rules).map(\.action).isEmpty)

@@ -12,7 +12,6 @@ import Foundation
 /// window's edge never lands with a snap. Reduce Motion takes the new
 /// stance in one step. Pure, so every frame is pinned.
 struct BuddyTurn: Equatable, Sendable {
-    /// Where the pose stands between turns.
     struct Stance: Equatable, Sendable {
         /// Which way the body faces, -1 left … +1 right.
         var facing: Double
@@ -32,7 +31,6 @@ struct BuddyTurn: Equatable, Sendable {
         }
     }
 
-    /// One drawn frame of the turn.
     struct Frame: Equatable, Sendable {
         var facing: Double
         var look: Double
@@ -98,12 +96,10 @@ struct BuddyTurn: Equatable, Sendable {
         return eased(from: start, to: end, elapsed: elapsed, still: still)
     }
 
-    /// The frame drawn at `now`.
     func frame(at now: Date, still: Bool = false) -> Frame {
         Self.eased(from: from, to: to, elapsed: now.timeIntervalSince(began), still: still)
     }
 
-    /// Nothing to draw: back in the patrol and settled there.
     func isResting(at now: Date) -> Bool {
         to.weight == 0 && frame(at: now).settled
     }
@@ -159,7 +155,6 @@ struct BuddyTurn: Equatable, Sendable {
 
     // MARK: Easing
 
-    /// Smoothstep, clamped.
     static func smooth(_ t: Double) -> Double {
         let t = min(max(t.isFinite ? t : 1, 0), 1)
         return t * t * (3 - 2 * t)
@@ -174,7 +169,6 @@ struct BuddyTurn: Equatable, Sendable {
 /// (the ask's crouch, the slump's tumble) still plays; it just starts
 /// from where the body was.
 struct BuddyHandoff: Equatable, Sendable {
-    /// The mood it is leaving.
     var from: NotchBuddyToy.Mood
     /// Seconds since the change.
     var age: TimeInterval
@@ -211,7 +205,6 @@ struct BuddyHandoff: Equatable, Sendable {
 /// Through one, each part takes every mood's own value by its share, so
 /// it swings over the same 0.24 s as the pose instead of jumping.
 struct BuddyMoodShares: Equatable, Sendable {
-    /// The mood being handed into.
     var mood: NotchBuddyToy.Mood
     /// Each mood's share, summing to 1.
     var shares: [NotchBuddyToy.Mood: Double]

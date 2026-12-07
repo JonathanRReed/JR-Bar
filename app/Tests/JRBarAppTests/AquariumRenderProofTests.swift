@@ -174,7 +174,6 @@ struct AquariumRenderProofTests {
         return sum / Double(w * h)
     }
 
-    /// A day tank in `theme` with nobody in it.
     private static func quietTank(theme: String, substrate: String = "classic") -> AquariumView.Fixture {
         var fixture = Self.fixture(themeID: theme, substrateID: substrate,
                                    backdropID: "classic", night: 0, visitor: nil)
@@ -257,7 +256,6 @@ struct AquariumRenderProofTests {
 
     // MARK: Pearls that stay put
 
-    /// Draws one drops pass at `time` and returns the first drop's box.
     private static func dropBox(_ tank: AquariumView, layouts: [String: AquariumView.Layout],
                                 at time: Double) -> CGRect? {
         let renderer = ImageRenderer(content: Canvas { canvas, size in

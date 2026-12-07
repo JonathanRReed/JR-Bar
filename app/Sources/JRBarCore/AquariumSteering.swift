@@ -141,7 +141,6 @@ public struct SwimContext: Sendable {
     public var startled: Bool
     /// The idle state's lazy turns.
     public var idling: Bool
-    /// The tank's swim pace.
     public var pace: SwimPace
     /// The swimming-speed setting: 2 covers twice the ground in the
     /// same time along the same shape of path — speed and turning scale
@@ -410,7 +409,6 @@ public enum AquariumSteering {
             stationBack = false
         }
 
-        // Turn back, or wait for it.
         if let kind = backKind {
             body.backFor += dt
             let since = t - body.lastTurnEnd

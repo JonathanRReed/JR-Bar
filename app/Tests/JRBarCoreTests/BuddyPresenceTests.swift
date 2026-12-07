@@ -74,7 +74,6 @@ struct BuddyPresenceTests {
         #expect(BuddyFocus.pick(from: [
             session("s-done", label: "shipped", lifecycle: "completed", updatedAt: 50),
         ])?.phrase == .done)
-        // …but live work still outranks it.
         #expect(BuddyFocus.pick(from: [
             session("s-done", label: "shipped", lifecycle: "completed", updatedAt: 50),
             session("s-work", label: "still going", mode: "working", updatedAt: 5),

@@ -220,7 +220,6 @@ enum DockSwitcherList {
         var offByPID: [pid_t: [SwitcherWindowRow]] = [:]
         for row in offRows where !excludedPIDs.contains(row.pid) { offByPID[row.pid, default: []].append(row) }
 
-        // Off-screen and minimized windows, app by app in recency.
         let pids = Set(unmatched.keys).union(offByPID.keys)
             .sorted { (appRank[$0] ?? .max) < (appRank[$1] ?? .max) }
         for pid in pids {

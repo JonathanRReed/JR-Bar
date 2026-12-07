@@ -118,9 +118,6 @@ def _park_and_serve(broker: DecisionBroker, facts: PermissionFacts, *, deliver: 
     return slot, received, thread
 
 
-# --- the payload ---------------------------------------------------------------
-
-
 def test_permission_facts_key_the_request_the_way_canonical_state_does__and_3_more() -> None:
     # --- scenario: the parked id is the one minimize_hook_event writes
     for provider, text in (("claude", _claude_payload()), ("codex", _codex_payload())):
@@ -410,9 +407,6 @@ def test_pathological_commands_are_scanned_linearly__and_1_more() -> None:
         assert tool_risk("Bash", {"command": command}) == "destructive", command[-20:]
 
 
-# --- the broker ------------------------------------------------------------------
-
-
 def test_a_click_sends_the_verdict_to_the_parked_hook__and_4_more() -> None:
     # --- scenario: approve reaches the waiting hook and reports sent
     broker = _broker()
@@ -675,8 +669,6 @@ def test_a_held_codex_prompt_lets_go_when_its_terminal_comes_forward__and_3_more
     assert watch(_facts(), 4321) is False
     assert watch(codex, None) is False
 
-
-# --- one call from a main and from a sub-agent ----------------------------------
 
 MAIN_WORK = "claude-session-1"
 WORKER_WORK = "claude-agent-9"
@@ -961,9 +953,6 @@ def test_the_decided_cap_is_the_ask_lifetime_not_the_old_hour() -> None:
     assert DECIDED_TOMBSTONE_CAP_SECONDS > 3600.0
 
 
-# --- answer_ask through the lane -----------------------------------------------
-
-
 class _Journal:
     def __init__(self) -> None:
         self.begun: list = []
@@ -1146,9 +1135,6 @@ def test_a_second_answer_is_refused_until_the_agent_moves_on__and_3_more() -> No
     assert call(controller, status, "approve", broker) is None
 
 
-# --- previews for every PermissionRequest ----------------------------------------
-
-
 def test_every_permission_request_leaves_its_card_a_preview__and_3_more() -> None:
     clock = _Clock()
     previews = AskPreviews(clock=clock)
@@ -1206,8 +1192,6 @@ def _request_identity_for(text: str) -> str:
     assert request_id is not None
     return request_id
 
-
-# --- a question held as a choice ----------------------------------------------------
 
 QUESTION_INPUT = {
     "questions": [

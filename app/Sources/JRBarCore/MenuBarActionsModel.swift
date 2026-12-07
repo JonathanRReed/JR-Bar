@@ -26,7 +26,6 @@ public enum MenuBarTrigger: Equatable, Codable, Sendable {
     /// The first sample after the source starts is a baseline — it
     /// never fires a rule the machine was already inside.
     case chargerConnected
-    /// AC → battery.
     case chargerDisconnected
     /// The internal battery's charge crossed `percent` downward —
     /// the sample landed at or under it while the previous read was
@@ -74,7 +73,6 @@ public enum MenuBarTrigger: Equatable, Codable, Sendable {
     case lidOpened
     /// An app with this bundle id launched (case-insensitive).
     case appLaunched(bundleID: String)
-    /// An app with this bundle id quit.
     case appQuit(bundleID: String)
     /// A display joined the desk.
     case displayConnected
@@ -441,7 +439,6 @@ public struct MenuBarCuration: Equatable, Codable, Sendable {
     }
 }
 
-/// Where the Item Bar hangs.
 public enum MenuBarItemBarAnchor: String, Codable, CaseIterable, Sendable {
     case icon
     case pointer
@@ -489,13 +486,11 @@ public enum MenuBarCondition: Equatable, Codable, Sendable {
     case appRunning(bundleID: String)
     /// JR-Bar's own feed: an agent is working.
     case agentsWorking
-    /// An agent is waiting on you.
     case agentNeedsYou
     /// Nothing is working and nothing is asking.
     case agentsIdle
     /// The tightest measured usage window has this share or less left.
     case quotaAtOrBelow(percent: Int)
-    /// A SidePulse strip or Dot is attached.
     case sidePulseConnected
     /// The lid is shut with the Mac awake on an external display.
     case lidClosed

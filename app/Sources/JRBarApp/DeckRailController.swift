@@ -518,7 +518,6 @@ struct RailOverflowCell: View {
 }
 
 extension DeckStore {
-    /// The word an answered key's second line says.
     nonisolated static let answeredSubtitle = "Answered"
 
     /// The second line of a key's hover pill, tooltip and VoiceOver label.

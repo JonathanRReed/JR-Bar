@@ -581,7 +581,6 @@ import Testing
                                            point: CGPoint(x: 53, y: 700), slop: 6))
         #expect(!DockEnhanceMath.inCorridor(item: item, panel: panel, edge: .left,
                                             point: CGPoint(x: 53, y: 100), slop: 6))
-        // Right dock: panel sits left of the tile.
         let rItem = CGRect(x: 1392, y: 100, width: 48, height: 48)
         let rPanel = CGRect(x: 992, y: 350, width: 200, height: 200)
         #expect(DockEnhanceMath.inCorridor(item: rItem, panel: rPanel, edge: .right,

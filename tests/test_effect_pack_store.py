@@ -453,8 +453,6 @@ def test_fingerprint_refuses_an_unsafe_root_like_list_does(tmp_path: Path) -> No
         store.fingerprint()
 
 
-# --- a file that is not a pack never takes the pack list down ---
-
 _DAY = 24 * 60 * 60.0
 
 

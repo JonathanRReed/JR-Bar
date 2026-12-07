@@ -86,7 +86,6 @@ struct CardPopoverHoldTests {
         defer { withExtendedLifetime(store) {} }
         toy.expand(held: false)
         toy.setHovered(true)
-        // The Custom timer entry opens, and the pointer goes toward it.
         toy.cardModel.popoverHold.note("timerEntry", open: true)
         pointerLeavesAndTheCheckFires(toy)
         #expect(toy.islandExpanded, "the pointer is on its way to the popover, not away")

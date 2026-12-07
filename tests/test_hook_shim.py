@@ -114,7 +114,6 @@ def test_shim_sends_the_ingress_frame_with_its_parent_pid(shim: Path, sock_dir: 
         assert request.provider == "claude"
         assert request.log_path == str(sock_dir / "claude.jsonl")
         assert request.payload_text == payload
-        # The shim's parent is this test process.
         assert request.ppid == os.getpid()
         assert request.ppid_start is not None and abs(request.ppid_start - _own_start_time()) < 5.0
     finally:
@@ -540,9 +539,6 @@ def test_shim_spools_a_hook_that_arrives_past_every_ingress_slot(
     assert [row["payload"] for row in rows] == [payload]
 
 
-# --- --statusline (lane oss): Claude Code's statusLine command ---------------
-
-
 def _run_statusline(shim: Path, state_dir: Path, payload: str, *extra: str) -> subprocess.CompletedProcess:
     env = dict(os.environ, JRBAR_STATE_DIR=str(state_dir))
     return subprocess.run(
@@ -572,7 +568,6 @@ def test_statusline_sends_a_statusline_frame_and_prints_the_daemons_line(shim: P
 
 
 def test_statusline_with_no_text_file_prints_nothing_and_never_spools(shim: Path, sock_dir: Path) -> None:
-    # No daemon listening and no statusline.txt.
     result = _run_statusline(shim, sock_dir, json.dumps({"session_id": "s"}))
     assert result.returncode == 0
     assert result.stdout == b""

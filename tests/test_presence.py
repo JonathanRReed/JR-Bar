@@ -38,9 +38,6 @@ UTC = ZoneInfo("UTC")
 NOW = datetime(2026, 9, 22, 15, 0, tzinfo=UTC).timestamp()
 
 
-# --- the fact ------------------------------------------------------------------
-
-
 def test_a_report_is_a_call_until_it_goes_stale() -> None:
     facts = parse_presence({"mic": True}, now=NOW)
     assert facts.on_call(NOW) and facts.call_since == NOW
@@ -135,9 +132,6 @@ def test_settings_round_trip_the_quiet_modes(tmp_path) -> None:
     assert loaded.meeting_quiet_mode == "off"
     save_settings(loaded, path)
     assert load_settings(path).call_quiet_mode == "asks_only"
-
-
-# --- the quiet policy ----------------------------------------------------------------
 
 
 def test_a_call_drops_the_sounds_and_keeps_the_lights() -> None:
@@ -259,9 +253,6 @@ def test_the_apps_focus_reading_stands_in_when_the_daemon_cannot_read_focus() ->
     assert off.projection.active_sources == ()
 
 
-# --- the escalation ladder -----------------------------------------------------------
-
-
 def test_a_call_holds_the_ladder_at_the_light_and_away_skips_the_pulse() -> None:
     assert presence_escalation_stage(3, tier=ESCALATION_TIER_CHIME, call_ceiling=1) == 1
     assert presence_escalation_stage(2, tier=ESCALATION_TIER_CHIME, call_ceiling=1, away=True) == 1
@@ -275,9 +266,6 @@ def test_a_call_holds_the_ladder_at_the_light_and_away_skips_the_pulse() -> None
     assert presence_escalation_ceiling(facts, now=NOW, call_quiet_mode="sounds") == 1
     assert presence_escalation_ceiling(facts, now=NOW, call_quiet_mode="off") is None
     assert presence_escalation_ceiling(None, now=NOW, call_quiet_mode="sounds") is None
-
-
-# --- the Dot ---------------------------------------------------------------------------
 
 
 def test_the_call_role_is_a_steady_busylight_and_a_beacon_between_calls() -> None:
@@ -313,9 +301,6 @@ def test_a_shut_lid_turns_an_extend_dot_into_the_beacon() -> None:
     assert "auto:lid_closed" in shut.reasons
     # Status keeps its own display whatever the lid does.
     assert plan_dot_surface(role="status", facts=DotBeaconFacts(lid_closed=True)) is None
-
-
-# --- a ceiling per provider ----------------------------------------------------------
 
 
 def test_a_provider_ceiling_only_ever_lowers_the_stage() -> None:

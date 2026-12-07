@@ -38,16 +38,12 @@ class HeadlessScreenBar:
         self._pointer_interaction_relevant = False
         self._terminating = False
 
-    # --- the program ---------------------------------------------------
-
     def set_program(self, program: str, **kwargs: Any) -> None:
         """Remember the program the bar was last asked to play.
 
         ``core_runtime`` reads it back as the live call. Nothing is drawn.
         """
         self._live_program_call = (str(program), dict(kwargs))
-
-    # --- lifecycle -----------------------------------------------------
 
     def hide(self) -> None:
         """There is nothing to hide. The timers are told again that the
@@ -60,8 +56,6 @@ class HeadlessScreenBar:
             return
         self._terminating = True
         self._publish_presentation_schedule()
-
-    # --- presentation timers -------------------------------------------
 
     def set_presentation_schedule_reconciler(self, reconciler) -> None:
         if reconciler is not None and not callable(reconciler):

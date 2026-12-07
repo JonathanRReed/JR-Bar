@@ -269,7 +269,6 @@ struct NotchHardwareTests {
         let notch: CGFloat = 186
         #expect(NotchSilhouetteGeometry.topFlare(size: CGSize(width: notch, height: 32),
             notchWidth: notch, notchDepth: 32) == 0)
-        // No notch width, no depth, no shoulders.
         #expect(NotchSilhouetteGeometry.topFlare(size: CGSize(width: 340, height: 200),
             notchWidth: 0, notchDepth: 32) == 0)
         #expect(NotchSilhouetteGeometry.topFlare(size: CGSize(width: 180, height: 24),

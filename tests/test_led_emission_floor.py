@@ -99,9 +99,6 @@ def _emitted_here(program: str) -> float:
     return peak * level / 255.0
 
 
-# --- the reproduction ----------------------------------------------------------------
-
-
 def test_two_working_sessions_at_the_floor_reach_the_die__and_idle_does_not_glow_green(
     tmp_path: Path,
 ) -> None:
@@ -190,9 +187,6 @@ def test_explicit_zero_still_switches_the_strip_off(tmp_path: Path) -> None:
     )
     assert re.search(r"(?m)^brightness 0$", program)
     assert emitted_peak_drive(program) == 0.0
-
-
-# --- the helpers ---------------------------------------------------------------------
 
 
 def test_lift_changes_only_the_scalar_and_keeps_every_colour_ratio() -> None:

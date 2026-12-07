@@ -74,7 +74,6 @@ final class SetupStore {
     private(set) var step: Step = .agents
     /// Steps left by the primary button this run.
     private(set) var completedSteps: Set<Step> = []
-    /// Steps left by Skip this run.
     private(set) var skippedSteps: Set<Step> = []
 
     /// The persisted bookkeeping (`setup.json`); `finishedAt` and
@@ -304,8 +303,6 @@ final class SetupStore {
         commit(candidate)
     }
 
-    /// The Done step's "Open Toys" — finishes like Finish and opens the
-    /// Toys page too.
     func finishToToys() {
         guard finish() else { return }
         onOpenToys?()
@@ -389,7 +386,6 @@ final class SetupStore {
         setUsage(provider, on: true)
     }
 
-    /// "Turn off" for a provider that was already on.
     @discardableResult
     func turnOffUsage(for provider: String) -> Task<Void, Never>? {
         setUsage(provider, on: false)

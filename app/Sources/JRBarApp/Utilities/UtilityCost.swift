@@ -31,10 +31,8 @@ final class UtilityEventLog {
     }
 }
 
-/// The counters the utility cards read.
 @MainActor
 enum UtilityCost {
-    /// Dock previews that opened.
     static let dockPreviews = UtilityEventLog()
     /// Window stills actually captured (a cached still is not counted).
     static let dockCaptures = UtilityEventLog()

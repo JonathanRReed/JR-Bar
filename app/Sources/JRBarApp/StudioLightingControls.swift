@@ -83,7 +83,6 @@ struct ColorVisionNote: View {
         }
     }
 
-    /// "Colour vision: 2 pairs close — Review".
     static func summary(_ count: Int) -> String {
         "Colour vision: \(count) \(count == 1 ? "pair" : "pairs") close — Review"
     }

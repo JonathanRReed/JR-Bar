@@ -183,8 +183,6 @@ enum ShelfActions {
 
     // MARK: Copy Text
 
-    /// Whether Copy Text has something to read in `url`: an image, a
-    /// PDF, or a text file.
     nonisolated static func hasText(_ url: URL) -> Bool {
         guard let type = UTType(filenameExtension: url.pathExtension) else { return false }
         return type.conforms(to: .image) || type.conforms(to: .pdf) || type.conforms(to: .text)
@@ -246,7 +244,6 @@ enum ShelfActions {
         return lines.isEmpty ? nil : lines.joined(separator: "\n")
     }
 
-    /// The CPU among the devices Vision may run this request's main stage on.
     nonisolated static func cpuDevice(for request: VNRequest) throws -> MLComputeDevice? {
         try request.supportedComputeStageDevices[.main]?.first { device in
             if case .cpu = device { return true }
@@ -396,7 +393,6 @@ extension ShelfTrayModel {
         }
     }
 
-    /// Copy Text: every file's text, joined, on the pasteboard.
     @discardableResult
     func copyText(
         _ entries: [ShelfEntry], to board: NSPasteboard = .general,
@@ -545,7 +541,6 @@ struct ShelfActionMenuItems: View {
     }
 }
 
-/// Copy Text's reading and its one line.
 extension ShelfActions {
     /// What reading a set of files for Copy Text found: the text of the
     /// ones that had some, and the names of the ones that could not be

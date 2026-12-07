@@ -25,9 +25,6 @@ from jrbar.settings import SettingsConcurrentWriteError, SettingsWriteRefusedErr
 pytest_plugins = ("test_core_runtime",)
 
 
-# --- the pack list -------------------------------------------------------------
-
-
 def test_a_stray_file_in_the_pack_folder_leaves_the_daemons_pack_list_cached(
     headless, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
@@ -58,9 +55,6 @@ def test_a_stray_file_in_the_pack_folder_leaves_the_daemons_pack_list_cached(
         "second-pack",
     }
     assert reads.count == 2
-
-
-# --- settings.json edited under the daemon --------------------------------------
 
 
 class _Daemon:
@@ -336,7 +330,7 @@ def test_an_invalid_file_seen_twice_by_quit_is_set_aside_and_memory_is_written_o
     daemon.toggle(6)
     daemon.path.write_text("{ not json", encoding="utf-8")
     assert controller._core_flush_settings() is False
-    _tick(controller)  # the first look
+    _tick(controller)
     assert daemon.kept() == []
 
     controller._core_quit_flush()  # the second look finds it unchanged

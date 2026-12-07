@@ -91,9 +91,6 @@ HOSTS = {
 }
 
 
-# --- the tripwire -------------------------------------------------------------------------------
-
-
 class Tripwire:
     """Records every attempt to ask, probe, spawn or read a sign-in."""
 
@@ -114,8 +111,6 @@ class Tripwire:
         for owners, _kind, _detail in self.events:
             found |= owners
         return found
-
-    # -- the seams ---
 
     def http_json(self, method, url, **_kwargs):
         host = url.split("/")[2]
@@ -285,9 +280,6 @@ def _consented(settings, *provider_ids: str, source: str = "settings"):
     return settings
 
 
-# --- fresh state is off -------------------------------------------------------------------------
-
-
 def test_a_saved_document_from_before_consent_existed_loads_as_off(tmp_path: Path) -> None:
     path = tmp_path / "provider-usage.json"
     path.write_text(
@@ -387,9 +379,6 @@ def test_a_newer_consent_version_asks_again(monkeypatch: pytest.MonkeyPatch) -> 
     assert not on.preference("claude").usage_consented
 
 
-# --- the proof: a full refresh with default settings asks and reads nothing ---------------------
-
-
 def test_a_full_refresh_on_fresh_settings_asks_and_reads_nothing(home: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     with armed(monkeypatch) as wire:
         service = _service(home, wire, default_provider_usage_settings())
@@ -454,9 +443,6 @@ def test_a_collector_handed_off_settings_never_reaches_its_granted_path() -> Non
     with pytest.raises(AssertionError):
         collector(on, Path("."), NOW, None)
     assert reached == ["granted"]
-
-
-# --- local reads stay on ------------------------------------------------------------------------
 
 
 def test_codex_with_usage_off_keeps_the_numbers_its_own_rollouts_recorded(tmp_path: Path) -> None:
@@ -548,9 +534,6 @@ def test_opencode_with_usage_off_counts_tokens_and_reads_no_key(
     assert [kind for kind in wire.kinds() if kind.startswith("file:")] == [], "auth.json was not read"
     assert snapshot.reason_code == USAGE_OFF_REASON
     assert (snapshot.input_tokens, snapshot.output_tokens) == (700, 300)
-
-
-# --- an honest state, never an invented lane ----------------------------------------------------
 
 
 def test_a_provider_whose_usage_is_off_is_not_degraded_and_not_retried(
@@ -656,9 +639,6 @@ def test_overlay_keeps_local_readings_and_replaces_gated_ones() -> None:
     replaced = overlay_usage_off(live, off)
     assert replaced.reason_code == USAGE_OFF_REASON and replaced.lanes == ()
     assert replaced.input_tokens == 7, "token totals counted on this Mac stay"
-
-
-# --- the migration: keep what works, and only that ----------------------------------------------
 
 
 def _reading(provider_id: str, source_id: str, *, state=ProviderSourceState.READY) -> ProviderUsageSnapshot:
@@ -767,7 +747,6 @@ def test_the_migration_runs_once_and_is_idempotent(tmp_path: Path) -> None:
     assert path.read_text(encoding="utf-8") == first
     assert len(logs) == 3
 
-    # A reading that appears later cannot migrate anything.
     later = ProviderUsageState((_reading("devin", "devin-account-api"),), NOW, None, False)
     migrate_usage_consent(path, lambda: later, log=logs.append)
     assert not load_provider_usage_settings(path).settings.preference("devin").usage_consented
@@ -821,9 +800,6 @@ def test_which_readings_count_as_working() -> None:
     assert not reading_came_from_consented_source(
         _reading("cursor", "cursor-account-api", state=ProviderSourceState.ERROR)
     )
-
-
-# --- the commands and the CLI -------------------------------------------------------------------
 
 
 def test_the_provider_rows_carry_the_switch_and_its_words(home: Path) -> None:
@@ -1136,9 +1112,6 @@ def test_the_cli_carries_a_working_install_forward_before_it_shows_anything(tmp_
     assert "Cursor · Weekly 60% used" in output.getvalue()
 
 
-# --- the words ----------------------------------------------------------------------------------
-
-
 def test_every_provider_has_a_plain_disclosure_that_names_who_is_asked() -> None:
     assert {item.provider_id for item in usage_disclosures()} == set(PROVIDERS)
     for item in usage_disclosures():
@@ -1168,9 +1141,6 @@ def test_the_disclosed_hosts_are_the_hosts_the_collectors_use() -> None:
     declared = {host for item in usage_disclosures() for host in item.hosts}
     assert used <= declared, f"a host is asked that no disclosure names: {sorted(used - declared)}"
     assert usage_consent_row(default_provider_usage_settings().preference("cursor"))["hosts"] == ["cursor.com"]
-
-
-# --- the cross-Mac usage sync is off on a fresh install too -------------------------------------
 
 
 def test_usage_sync_between_macs_is_off_on_a_fresh_install(tmp_path: Path) -> None:

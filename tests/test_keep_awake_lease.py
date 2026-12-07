@@ -93,9 +93,6 @@ def _controller(clock: _Clock, factory: _Factory | None = None, **kwargs) -> Kee
     return controller
 
 
-# --- parsing the command ------------------------------------------------------
-
-
 def test_lease_from_args_reads_each_shape() -> None:
     lease = lease_from_args({"seconds": 3600}, now=NOW, pending_ids=frozenset())
     assert (lease.kind, lease.until, lease.display, lease.source) == (LEASE_DURATION, NOW + 3600, False, "app")
@@ -218,9 +215,6 @@ def test_lease_verdict_ends_on_time_or_on_a_real_observation() -> None:
     # Nobody has looked yet: never a finish.
     assert lease_verdict(agents, now=NOW, pending_ids=None) is None
     assert lease_verdict(agents, now=NOW + 3600, pending_ids=None) == LEASE_END_EXPIRED
-
-
-# --- the controller ------------------------------------------------------------
 
 
 def test_a_lease_holds_with_no_agents_and_ends_when_its_time_is_up() -> None:
@@ -373,9 +367,6 @@ def test_the_hold_document_counts_agents_and_its_grace() -> None:
     assert document["grace_until"] == pytest.approx(NOW + 300)
 
 
-# --- persistence -------------------------------------------------------------------
-
-
 def test_a_lease_survives_a_daemon_restart_and_an_expired_one_does_not(tmp_path: Path) -> None:
     clock = _Clock()
     first = _controller(clock)
@@ -459,9 +450,6 @@ def test_history_rows_merge_newest_first_within_the_limit() -> None:
     power = [{"at": 20.0, "kind": "power"}]
     merged = merge_history_rows(rows, power, limit=2)
     assert [row["kind"] for row in merged] == ["completed", "power"]
-
-
-# --- Low Power Mode (lane oss) ------------------------------------------------
 
 
 def test_low_power_mode_suspends_the_hold_and_keeps_the_countdown() -> None:

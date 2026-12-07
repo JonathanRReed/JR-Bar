@@ -150,7 +150,6 @@ def test_buffer_records_on_change_or_heartbeat_and_stays_bounded__and_2_more(tmp
     assert loaded.path == path
     forecast = loaded.forecast("claude", "five-hour", used_pct=70.0, resets_at=NOW + 5 * HOUR, now=NOW)
     assert forecast["pace"] == "ahead" and forecast["exhausts_at"] == pytest.approx(NOW + HOUR, abs=30.0)
-    # A window with no samples at all is guarded, not null.
     guarded = loaded.forecast("claude", None, used_pct=60.0, resets_at=None, now=NOW)
     assert guarded["pace"] == "guarded" and guarded["reason"] == "insufficient_samples"
 
@@ -159,7 +158,6 @@ def test_buffer_records_on_change_or_heartbeat_and_stays_bounded__and_2_more(tmp
     assert UsageSampleBuffer.load(path).is_empty
     assert UsageSampleBuffer.load(tmp_path / "nowhere.json").is_empty
     assert UsageSampleBuffer.from_document({"schema": 1, "windows": {"bad": 1, "x|y": [[1, "z"], [2.0, 5.0], [1.0, 6.0]]}}).samples("x", "y") == [UsageSample(2.0, 5.0)]
-    # No path: nothing to save.
     assert UsageSampleBuffer().save() is False
 
     # --- scenario: save_if_due_throttles_writes

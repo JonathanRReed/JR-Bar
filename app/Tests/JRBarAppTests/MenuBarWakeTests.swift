@@ -55,7 +55,6 @@ struct MenuBarWakeTests {
         var scanned = true
         var hider: MenuBarItemHider { utility.hider }
 
-        /// One pass at the current time and listing.
         func pass() { hider.reconcile() }
 
         /// Advance the clock and take a fresh listing, then one pass.
@@ -458,7 +457,6 @@ struct MenuBarWakeTests {
         // The next pass writes the spacer again, at once.
         rig.fresh(after: 0.4)
         #expect(rig.host.spacers.last == settledSpacer)
-        // Still overlapped after the settle: JR-Bar stops and says so.
         rig.fresh(after: 3)
         rig.fresh(after: 1)
         #expect(rig.hider.wake.verdict == .stuck(.overlapped(["Typeless"])))

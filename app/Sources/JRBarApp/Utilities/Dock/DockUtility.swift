@@ -41,8 +41,6 @@ final class DockUtility {
     /// Approve / Deny from a preview pins its answer to.
     var asks: @MainActor () -> [CoreAsk] = { [] }
 
-    /// The live sessions as Dock marks — what the switcher and the
-    /// previews both read.
     func agentMarks() -> [DockAgentMark] {
         DockAgentMark.marks(from: sessions(), asks: asks())
     }
@@ -418,7 +416,6 @@ final class DockUtility {
         defaults.removeObject(forKey: DockEnhancePreferences.legacyThumbnailsKey)
     }
 
-    /// The card's "Open Settings" for the Accessibility row.
     func openAccessibilitySettings() {
         AppleDockReader.forgetBlockedTargets()
         Task { await SetupModel.act(on: .accessibility) }

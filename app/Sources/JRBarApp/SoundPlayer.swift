@@ -40,7 +40,6 @@ enum SoundRole: String, CaseIterable, Sendable {
         }
     }
 
-    /// The role whose default `name` is, if any.
     init?(defaultName name: String) {
         guard let role = SoundRole.allCases.first(where: {
             $0.defaultSound.caseInsensitiveCompare(name) == .orderedSame
@@ -391,7 +390,6 @@ extension SoundPlayer {
     /// steps, so a handful of files covers every pop.
     nonisolated static let pitchSteps: [Double] = [0.94, 0.96, 0.98, 1.0, 1.02, 1.04, 1.06]
 
-    /// The step nearest `rate`.
     nonisolated static func pitchStep(_ rate: Double) -> Double {
         guard rate.isFinite else { return 1 }
         return pitchSteps.min { abs($0 - rate) < abs($1 - rate) } ?? 1

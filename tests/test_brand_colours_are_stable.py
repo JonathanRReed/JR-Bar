@@ -53,9 +53,6 @@ def _glance(semantic: GlanceSemantic) -> ResolvedGlance:
     )
 
 
-# --- stability -------------------------------------------------------------
-
-
 def test_registering_a_tenth_provider_moves_nobody(monkeypatch) -> None:
     """Identity that moves is not identity.
 

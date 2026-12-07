@@ -327,7 +327,6 @@ struct MenuBarCoverSeatTests {
         // A length write grows the seat over part of the cover.
         rig.host.onBoundarySeatChange?(CGRect(x: 1084, y: 0, width: 56, height: 24), 56)
         #expect(hider.standingCovers == [1140...1158])
-        // Over all of it.
         rig.host.onBoundarySeatChange?(CGRect(x: 1084, y: 0, width: 120, height: 24), 120)
         #expect(hider.standingCovers.isEmpty)
         hider.reconcile()

@@ -157,7 +157,6 @@ final class SettingsStore {
             return nil
         }
 
-        /// Every name a link may use: the pages and the chapters.
         static var linkNames: Set<String> {
             Set(allCases.map(\.rawValue)).union(Chapter.allCases.map(\.rawValue)).union(["providers", "lights", "notch-and-tools"])
         }
@@ -887,7 +886,6 @@ final class SettingsStore {
     /// The scroll anchor a group's header carries on its page.
     nonisolated static func groupAnchor(_ group: String) -> String { "group:\(group)" }
 
-    /// Open or fold one card by hand.
     func setCard(_ card: String, expanded: Bool) {
         if expanded { expandedCards.insert(card) } else { expandedCards.remove(card) }
     }
@@ -1457,7 +1455,6 @@ final class SettingsStore {
         )
     }
 
-    /// Membership of `item` in a string list as a toggle.
     func listMember(_ path: String, _ item: String) -> Binding<Bool> {
         Binding(
             get: { (self.values.strings(SettingsPath(path)) ?? []).contains(item) },
@@ -1476,7 +1473,6 @@ final class SettingsStore {
         return value.isNull
     }
 
-    /// A hex colour string as a SwiftUI `Color`.
     func color(_ path: String, default fallback: String) -> Binding<Color> {
         Binding(
             get: {
@@ -1614,7 +1610,6 @@ final class SettingsStore {
         return facts.peers
     }
 
-    /// A Pro strip is connected now.
     var stripPresent: Bool {
         refreshFacts()
         _ = deviceFactsMirror.value
@@ -2457,7 +2452,6 @@ struct SettingsValues {
         string(SettingsPath("colors.agent_colors.\(provider)")).flatMap(normalizedColorHex)
     }
 
-    /// `devices[]`'s index for a device id, from the store's device list.
     func deviceIndex(id: String) -> Int? {
         store.deviceEntries.first { $0.id == id }?.index
     }

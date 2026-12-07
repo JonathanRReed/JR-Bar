@@ -120,9 +120,6 @@ def _project(statuses) -> AttentionProjection:
     return project_attention(_Snapshot(statuses), AgentMonitorSettings())
 
 
-# --- the source ------------------------------------------------------------
-
-
 def test_one_main_agent_fanning_out_is_still_one_row__and_2_more() -> None:
     # --- scenario: one_main_agent_fanning_out_is_still_one_row
     statuses = [_main("main", AgentMode.WORKING)] + [
@@ -254,9 +251,6 @@ def test_a_lone_main_agent_is_not_a_crowd__and_2_more() -> None:
     assert rows[0].worker_count == _OBSERVED_FANOUT
     assert mailbox.active_count == 1
 
-
-
-# --- every other counted surface -------------------------------------------
 
 
 def _source(provider: str = "claude") -> SourceKey:

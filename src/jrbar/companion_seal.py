@@ -82,9 +82,6 @@ def normalize_companion_seals(raw: object) -> dict[str, str]:
     }
 
 
-# -- what each file's consent is ------------------------------------------
-
-
 def _usage_rows(document: Mapping[str, Any]) -> dict[str, list[Any]]:
     rows: dict[str, list[Any]] = {}
     providers = document.get("providers")
@@ -374,9 +371,6 @@ SPECS: Final[dict[str, CompanionSpec]] = {
 }
 
 
-# -- the seals ---------------------------------------------------------------
-
-
 class CompanionSeals:
     """The daemon's seals for the consent files beside ``settings.json``."""
 
@@ -437,8 +431,6 @@ class CompanionSeals:
             return path is not None and Path(target).expanduser().absolute() == path
         except (OSError, ValueError):
             return False
-
-    # -- reading ---------------------------------------------------------------
 
     def guard(self, name: str, target: Path, document: dict[str, Any]) -> dict[str, Any]:
         """``document`` as the daemon may use it."""
@@ -504,8 +496,6 @@ class CompanionSeals:
             if isinstance(document, dict):
                 self.guard(name, path, document)
 
-    # -- writing ---------------------------------------------------------------
-
     def record(self, name: str, target: Path, document: Mapping[str, Any]) -> None:
         """The daemon wrote ``document`` as ``target``: seal it."""
         if not self.applies_to(name, target) or self._seal.state is SealState.UNAVAILABLE:
@@ -563,8 +553,6 @@ class CompanionSeals:
             merged = spec.merge(document, kept)
             self._write_json(path, merged)
             self._seal_projection(name, kept, digest)
-
-    # -- the files -------------------------------------------------------------
 
     def _seal_projection(self, name: str, projection: Any, digest: str) -> None:
         self._pending[name] = digest
@@ -632,8 +620,6 @@ class CompanionSeals:
         except (OSError, TypeError, ValueError):
             self._log(f"core: could not write {path.name}")
 
-
-# -- the process-wide seals --------------------------------------------------
 
 _INSTALLED: CompanionSeals | None = None
 

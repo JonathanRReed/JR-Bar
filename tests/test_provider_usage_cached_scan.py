@@ -215,9 +215,6 @@ def test_cached_and_cold_provider_scans_agree(tmp_path: Path) -> None:
     assert _card_tokens(cached) == 140
 
 
-# --- Claude: the reader must find the cache the scan writes -----------------
-
-
 def _claude_projects(home: Path) -> Path:
     return home / ".claude" / "projects"
 
@@ -600,9 +597,6 @@ def test_codex_cached_scan_keeps_the_primary_home_when_extra_homes_cannot_be_lis
     lines = [line for line in capsys.readouterr().err.splitlines() if line.strip()]
     assert len(lines) == 1, lines
     assert "codex" in lines[0]
-
-
-# --- Codex: one start for every home ----------------------------------------
 
 
 def _codex_source_key():

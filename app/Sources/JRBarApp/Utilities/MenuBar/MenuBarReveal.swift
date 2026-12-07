@@ -114,7 +114,6 @@ final class MenuBarReveal {
     /// Whether the hover poll runs — between `startHoverPoll()` and
     /// `stop()`, parked or not.
     private var polling = false
-    /// Why the hover poll is parked, if it is.
     private(set) var parkReasons: Set<ParkReason> = []
     private var presenceObservers: [(center: NotificationCenter, token: NSObjectProtocol)] = []
     /// The armed rehide's cancel token, whatever clock supplied it.
@@ -295,7 +294,6 @@ final class MenuBarReveal {
     /// Whether the pointer watch is armed — the subscription or the
     /// poll; false while parked or stopped.
     var hoverPollArmed: Bool { hoverTimer != nil || moveToken != nil }
-    /// Whether a timer of the reveal's own is armed right now.
     var hoverTimerArmed: Bool { hoverTimer != nil }
 
     // MARK: Parking

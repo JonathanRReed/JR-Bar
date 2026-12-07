@@ -48,7 +48,6 @@ enum SingleInstanceLock {
 
         /// No waiting: contention yields at once.
         static var none: Wait { Wait(quitting: 0, unknown: 0) }
-        /// The launch's: wait out a predecessor that is quitting.
         static var launch: Wait { Wait() }
     }
 

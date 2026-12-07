@@ -111,11 +111,6 @@ def controller(request):
     return case.controller, case.status_bar
 
 
-# --------------------------------------------------------------------------
-# The mapping boundary.
-# --------------------------------------------------------------------------
-
-
 def test_only_declared_windows_become_lanes__and_2_more() -> None:
     # --- scenario: only_declared_windows_become_lanes
     """An undeclared window must be dropped, not borrow a declared lane."""
@@ -287,11 +282,6 @@ def test_the_evidence_stays_used_first_until_the_single_conversion__and_2_more()
     assert weekly.reset.window_minutes == 10_080.0
 
 
-# --------------------------------------------------------------------------
-# The scope invariant, and the authority pass.
-# --------------------------------------------------------------------------
-
-
 def test_the_refresh_scope_matches_the_lanes_the_producer_emits(controller) -> None:
     """A scope mismatch throws every reading away, and says nothing about it.
 
@@ -382,11 +372,6 @@ def test_a_lane_this_context_cannot_speak_for_never_reaches_the_ledger(
         scoped = status_bar.authorised_capacity_lanes(snapshot, now=NOW)
 
     assert tuple(lane.semantic_name for lane in scoped) == ("5-hour", "Weekly Sonnet")
-
-
-# --------------------------------------------------------------------------
-# End to end: a refresh reaches the dropdown, with every window.
-# --------------------------------------------------------------------------
 
 
 def _run_claude_refresh(target, status_bar, payload_windows):

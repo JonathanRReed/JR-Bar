@@ -517,7 +517,6 @@ def test_hermes_finalize_and_api_error_preserve_provider_meaning__and_1_more() -
 # Literal conformance fixtures intentionally do not import the legacy registry.
 # A provider-specific table regression must fail this suite even if that registry changes.
 _CONFORMANCE = (
-    # Codex
     ("codex", "SessionStart", "session_start", WorkLifecycle.IDLE, False),
     ("codex", "UserPromptSubmit", "user_prompt_submit", WorkLifecycle.ACTIVE, False),
     ("codex", "PreToolUse", "pre_tool_use", WorkLifecycle.ACTIVE, False),
@@ -528,7 +527,6 @@ _CONFORMANCE = (
     ("codex", "SubagentStart", "subagent_start", WorkLifecycle.ACTIVE, False),
     ("codex", "SubagentStop", "subagent_stop", WorkLifecycle.COMPLETED, False),
     ("codex", "Stop", "stop", WorkLifecycle.COMPLETED, False),
-    # Claude
     ("claude", "SessionStart", "session_start", WorkLifecycle.IDLE, False),
     ("claude", "UserPromptSubmit", "user_prompt_submit", WorkLifecycle.ACTIVE, False),
     ("claude", "PreToolUse", "pre_tool_use", WorkLifecycle.ACTIVE, False),
@@ -546,7 +544,6 @@ _CONFORMANCE = (
     # Not a hook Claude sends: the liveness sweep ends an Esc-stopped turn
     # from the session's own pid file and reduces it as Codex's Interrupt.
     ("claude", "Interrupt", "interrupt", WorkLifecycle.UNKNOWN, False),
-    # Devin
     ("devin", "SessionStart", "session_start", WorkLifecycle.IDLE, False),
     ("devin", "UserPromptSubmit", "user_prompt_submit", WorkLifecycle.ACTIVE, False),
     ("devin", "PreToolUse", "pre_tool_use", WorkLifecycle.ACTIVE, False),
@@ -555,7 +552,6 @@ _CONFORMANCE = (
     ("devin", "PostCompaction", "post_compact", WorkLifecycle.ACTIVE, False),
     ("devin", "Stop", "stop", WorkLifecycle.COMPLETED, False),
     ("devin", "SessionEnd", "session_end", WorkLifecycle.COMPLETED, False),
-    # Grok
     ("grok", "SessionStart", "session_start", WorkLifecycle.IDLE, False),
     ("grok", "UserPromptSubmit", "user_prompt_submit", WorkLifecycle.ACTIVE, False),
     ("grok", "PreToolUse", "pre_tool_use", WorkLifecycle.ACTIVE, False),
@@ -574,7 +570,6 @@ _CONFORMANCE = (
     # The persisted normalized record's spelling, which a replay re-reads.
     ("grok", "Interrupt", "interrupt", WorkLifecycle.UNKNOWN, False),
     ("grok", "SessionEnd", "session_end", WorkLifecycle.COMPLETED, False),
-    # Cursor native names
     ("cursor", "sessionStart", "session_start", WorkLifecycle.IDLE, False),
     ("cursor", "beforeSubmitPrompt", "user_prompt_submit", WorkLifecycle.ACTIVE, False),
     ("cursor", "preToolUse", "pre_tool_use", WorkLifecycle.ACTIVE, False),
@@ -589,7 +584,6 @@ _CONFORMANCE = (
     ("cursor", "preCompact", "pre_compact", WorkLifecycle.ACTIVE, False),
     ("cursor", "stop", "stop", WorkLifecycle.COMPLETED, False),
     ("cursor", "sessionEnd", "session_end", WorkLifecycle.COMPLETED, False),
-    # Hermes native names
     ("hermes", "on_session_start", "session_start", WorkLifecycle.IDLE, False),
     ("hermes", "pre_llm_call", "user_prompt_submit", WorkLifecycle.ACTIVE, False),
     ("hermes", "pre_tool_call", "pre_tool_use", WorkLifecycle.ACTIVE, False),
@@ -597,12 +591,10 @@ _CONFORMANCE = (
     ("hermes", "subagent_start", "subagent_start", WorkLifecycle.ACTIVE, False),
     ("hermes", "subagent_stop", "subagent_stop", WorkLifecycle.COMPLETED, False),
     ("hermes", "on_session_end", "session_end", WorkLifecycle.COMPLETED, False),
-    # OpenClaw
     ("openclaw", "SessionStart", "session_start", WorkLifecycle.IDLE, False),
     ("openclaw", "UserPromptSubmit", "user_prompt_submit", WorkLifecycle.ACTIVE, False),
     ("openclaw", "Stop", "stop", WorkLifecycle.COMPLETED, False),
     ("openclaw", "SessionEnd", "session_end", WorkLifecycle.COMPLETED, False),
-    # OpenCode plugin bridge canonical events
     ("opencode", "SessionStart", "session_start", WorkLifecycle.IDLE, False),
     ("opencode", "UserPromptSubmit", "user_prompt_submit", WorkLifecycle.ACTIVE, False),
     ("opencode", "PreToolUse", "pre_tool_use", WorkLifecycle.ACTIVE, False),

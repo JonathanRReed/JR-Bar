@@ -243,9 +243,6 @@ def append_claude_messages(
     return before
 
 
-# --- Codex -------------------------------------------------------------------
-
-
 @dataclass
 class CodexTruth:
     """What the rollouts hold, one entry per event that is its own session's."""

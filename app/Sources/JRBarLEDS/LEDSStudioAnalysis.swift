@@ -10,7 +10,6 @@ import Foundation
 /// `sdled.wasm`, so a program the editor calls clean is one the device
 /// will play instead of blinking red six times.
 public struct LEDSStudioAnalysis: Equatable, Sendable {
-    /// One device shape's verdict.
     public struct Verdict: Equatable, Sendable {
         public let ledCount: Int
         /// nil when the firmware parses the text.
@@ -22,7 +21,6 @@ public struct LEDSStudioAnalysis: Equatable, Sendable {
         public var accepted: Bool { error == nil }
     }
 
-    /// The whole program as the compiler will play it on the strip.
     public struct Compiled: Equatable, Sendable {
         /// The text the strip, the Dot and the Screen Bar would be sent.
         public let program: String
@@ -59,7 +57,6 @@ public struct LEDSStudioAnalysis: Equatable, Sendable {
     public var byteFraction: Double { Double(bytes) / Double(LEDSLimits.maxProgramBytes) }
     /// Share of the line budget spent, 0…1+.
     public var lineFraction: Double { Double(lines) / Double(LEDSLimits.maxProgramLines) }
-    /// Whether the text is empty or only blank space — nothing to play.
     public var isBlank: Bool { text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
 
     /// Ready to play or burn: the strip's firmware parses it and the

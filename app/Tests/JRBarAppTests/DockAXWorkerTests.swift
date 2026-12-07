@@ -84,7 +84,6 @@ struct DockAXWorkerTests {
         thread.stop()
     }
 
-    /// The worker's work, in the order it ran and where.
     private final class Order: @unchecked Sendable {
         let lock = NSLock()
         var ran: [Int] = []
@@ -111,7 +110,6 @@ struct DockAXWorkerTests {
         }
     }
 
-    /// Main-actor answers, in the order they landed.
     @MainActor
     private final class Answers {
         var values: [Int] = []

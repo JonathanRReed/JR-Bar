@@ -381,7 +381,6 @@ enum SeasonParticles {
         }
     }
 
-    /// Each set's particle colours.
     static func palette(_ holiday: SeasonalHoliday) -> [Color] {
         switch holiday {
         case .halloween: return [SeasonArt.paint(0.98, 0.55, 0.13), SeasonArt.paint(0.55, 0.35, 0.7)]
@@ -405,7 +404,6 @@ enum SeasonParticles {
         }
     }
 
-    /// One flat path at `p`, turned by `angle`.
     private static func flat(_ c: inout Context, _ path: Path, at p: CGPoint, angle: Double, color: Color) {
         var local = c
         local.translateBy(x: p.x, y: p.y)

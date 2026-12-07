@@ -34,7 +34,6 @@ public enum DemoAsk {
     /// a folder that does not exist.
     public static let command = "cd ~/demo-project\nrm -rf ./build-that-does-not-exist\nnpm ci && npm run build"
 
-    /// A fresh demo ask, "opened" at `now`.
     public static func make(now: Date) -> CoreAsk {
         CoreAsk(session: sessionID, kind: "permission", openedAt: now.timeIntervalSince1970, summary: summary,
                 answerable: true, replyable: false, request: requestID,

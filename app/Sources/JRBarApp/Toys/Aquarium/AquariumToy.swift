@@ -734,7 +734,6 @@ final class AquariumToy: Toy {
         AquariumSound.play(voice, volume: preferences.volume)
     }
 
-    /// Apply an owned theme.
     func selectTheme(_ item: ShopItem) {
         let now = Date()
         note(game.apply(.selectTheme(item), now: now), now: now)

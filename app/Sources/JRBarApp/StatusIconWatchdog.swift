@@ -1,9 +1,7 @@
 import AppKit
 import Foundation
 
-/// What the watchdog can see of JR-Bar's own icon.
 struct StatusIconProof: Equatable {
-    /// The status item's `isVisible` flag.
     var itemVisibleFlag = true
     /// The real item's window stands on a bar row.
     var itemOnRow = false

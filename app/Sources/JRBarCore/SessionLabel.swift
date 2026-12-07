@@ -70,7 +70,6 @@ public enum SessionLabel {
         session.displayLabel
     }
 
-    /// A notice uses the current session title, then its saved event title.
     public static func eventTitle(_ event: CoreEvent, session: CoreSession?) -> String? {
         if let session { return session.displayLabel }
         if let id = event.session {
@@ -115,7 +114,6 @@ extension CoreSession {
     /// offer a local action for it.
     public var isRemote: Bool { Self.isRemoteID(id) }
 
-    /// Whether a session id names a remote-peer row.
     public static func isRemoteID(_ id: String) -> Bool { id.hasPrefix("remote:") }
 
     /// The machine a remote id runs on (`remote:studio-mac:…` →

@@ -34,9 +34,6 @@ def script(directory: Path, name: str, body: str) -> str:
     return str(path)
 
 
-# --- the environment and the executable ---------------------------------------
-
-
 def test_a_child_gets_the_owners_environment_plus_login_shell_folders_and_no_daemon_settings(
     tmp_path: Path,
 ) -> None:
@@ -242,7 +239,6 @@ def test_a_symlink_is_judged_by_where_it_lands_and_stays_allowed(tmp_path: Path)
     (links / "agent-dir").symlink_to(tmp_path / "versions")
     (links / "agent-gone").symlink_to(tmp_path / "gone")
     assert find(links, "agent-dir") is None and find(links, "agent-gone") is None
-    # A chain of links is followed to its end.
     (links / "agent-chain").symlink_to(links / "agent-tool")
     assert find(links, "agent-chain") == str(links / "agent-chain")
 
@@ -288,9 +284,6 @@ def test_an_unsafe_directory_earlier_in_the_path_is_skipped_not_chosen(tmp_path:
 
 def test_the_real_homebrew_prefixes_are_the_only_group_writable_ones() -> None:
     assert provider_cli.GROUP_WRITABLE_ROOTS == ("/opt/homebrew", "/usr/local")
-
-
-# --- the bounded runner -------------------------------------------------------
 
 
 def test_a_run_is_an_argv_list_with_stdin_closed_and_reports_its_exit_code(tmp_path: Path) -> None:
@@ -368,9 +361,6 @@ def test_a_command_that_cannot_start_is_a_result_not_an_exception(tmp_path: Path
     assert result.output == ""
 
 
-# --- words that are safe to say -------------------------------------------------
-
-
 def test_scrub_removes_escapes_and_anything_that_looks_like_a_credential() -> None:
     dirty = (
         "\x1b[32mDownloading\x1b[0m 2.1.290\n"
@@ -390,9 +380,6 @@ def test_scrub_removes_escapes_and_anything_that_looks_like_a_credential() -> No
     # An ordinary path and version survive.
     assert "/Users/someone/.local/share/claude/versions/2.1.290" in clean
     assert "authorization failed" in scrub("authorization failed for the update")
-
-
-# --- versions -------------------------------------------------------------------
 
 
 def test_a_version_is_read_from_a_node_cli_package_without_running_it(tmp_path: Path) -> None:

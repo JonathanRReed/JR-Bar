@@ -299,7 +299,6 @@ import JRBarCore
         tray.dissolve(stackEntry)
         #expect(tray.entries.map(\.displayName) == ["1.png", "2.png", "3.png"])
 
-        // Merge pulls the next chip into the first's stack.
         tray.mergeWithNext(tray.entries[0])
         #expect(tray.entries.count == 2)
         guard case .stack(let merged) = tray.entries[0] else {

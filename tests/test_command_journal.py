@@ -43,7 +43,6 @@ def test_retry_replays_first_receipt(tmp_path):
     again = journal.settle(record.command_id,
                            receipt={"answered": False}, now=102.0)
     assert again.receipt == {"answered": True}
-    # And re-beginning the same id is the same record, not a new command.
     rebegin = journal.begin("answer_ask", {"session": "s1"},
                             command_id=record.command_id, now=103.0)
     assert rebegin.status == "completed"

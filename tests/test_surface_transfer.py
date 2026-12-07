@@ -99,9 +99,6 @@ def _as_hex(light: tuple[float, ...]) -> str:
     return "#" + "".join(f"{round(linear_to_srgb(c) * 255.0):02X}" for c in light)
 
 
-# --- the reconciliation ----------------------------------------------------
-
-
 def test_both_surfaces_emit_the_same_relative_light_for_the_same_hex__and_1_more() -> None:
     # --- scenario: both_surfaces_emit_the_same_relative_light_for_the_same_hex
     """The headline. Every state, both surfaces, channel by channel."""
@@ -280,9 +277,6 @@ def test_the_controller_writes_transferred_bytes_to_the_device__and_1_more(tmp_p
     calibrated = controller._for_strip("#00E5FF 1600ms pulse")
     assert neutral != calibrated
 
-
-
-# --- the transfer itself ---------------------------------------------------
 
 
 def test_srgb_transfer_matches_the_standard_at_its_named_points__and_2_more() -> None:

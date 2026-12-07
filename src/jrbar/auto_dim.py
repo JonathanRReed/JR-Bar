@@ -249,9 +249,6 @@ def evaluate_auto_dim(
     return AutoDimResult(mode, "display", max(settings.display_min_fraction, fraction), available, fraction)
 
 
-# --- readers ---------------------------------------------------------------
-
-
 class AmbientLightUnavailableError(RuntimeError):
     pass
 

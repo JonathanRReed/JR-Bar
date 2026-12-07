@@ -44,7 +44,6 @@ struct MenuBarWriteBudget {
     /// Each admitted write that changed the length.
     private(set) var writes: [MenuBarElapsed] = []
     private(set) var drawn: [(at: MenuBarElapsed, length: CGFloat)] = []
-    /// The hold: its length and the moment it ends.
     private(set) var held: (length: CGFloat, until: MenuBarElapsed)?
     private(set) var exhaustions = 0
     /// When the last hold ended, and the lengths written lately. A budget
@@ -56,7 +55,6 @@ struct MenuBarWriteBudget {
     /// The last length admitted, so a repeated fold to the mark is not
     /// counted twice.
     private var lastAdmitted: CGFloat?
-    /// The latest moment handed in.
     private(set) var latest: MenuBarElapsed?
     /// For a budget driven by wall dates — a test's — the clock that turns
     /// them into elapsed time. The hider hands in its own elapsed time and
@@ -69,7 +67,6 @@ struct MenuBarWriteBudget {
         return time
     }
 
-    /// A length seen drawn on the row.
     mutating func noteDrawn(_ length: CGFloat, at now: MenuBarElapsed) {
         let time = advance(now)
         prune(time)

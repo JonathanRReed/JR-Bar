@@ -597,7 +597,6 @@ extension SetupModel {
         _ = AXIsProcessTrustedWithOptions(["AXTrustedCheckOptionPrompt": true] as CFDictionary)
     }
 
-    /// How a row opens its System Settings pane.
     static var openSettingsPane: @MainActor (URL) -> Void = { DesktopServices.automatic.open($0) }
 
     /// Location privacy, for a denied row (and Location Services off).

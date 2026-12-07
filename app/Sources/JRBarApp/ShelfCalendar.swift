@@ -294,7 +294,6 @@ final class ShelfMeetingWatch {
     /// The longest the watch goes without a read — events move.
     nonisolated static let safetyRead: TimeInterval = 300
 
-    /// A meeting is about to start.
     var onSoon: (Event) -> Void = { _ in }
     /// The meeting running now changed (one began, or it ended).
     var onLiveChange: (Event?) -> Void = { _ in }

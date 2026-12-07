@@ -403,9 +403,6 @@ def test_a_v2_file_missing_a_required_column_fails_closed(tmp_path: Path) -> Non
     assert snapshot.threads == ()
 
 
-# -- Which file is live -----------------------------------------------------
-
-
 def _legacy(base: Path) -> Path:
     target = base / "userdata" / "state.sqlite"
     target.parent.mkdir(parents=True, exist_ok=True)

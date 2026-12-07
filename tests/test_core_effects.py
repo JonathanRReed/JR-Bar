@@ -190,11 +190,9 @@ def test_the_catalog_generation_describes_the_catalog_not_a_save_counter(registr
     # Same content, same number -- across calls and across processes.
     assert core_effects.catalog_generation(EFFECT_REGISTRY, ()) == builtins
 
-    # An installed pack is a different catalog.
     with_pack = core_effects.catalog_generation(registry, (pack,))
     assert with_pack != builtins
 
-    # The registry moving without the pack list is a change too.
     assert core_effects.catalog_generation(registry, ()) not in (builtins, with_pack)
 
     # And an assignment save still moves it: the cache's counter is folded in.

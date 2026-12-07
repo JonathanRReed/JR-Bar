@@ -85,9 +85,6 @@ def home(tmp_path: Path) -> Path:
     return tmp_path
 
 
-# --- the generations ---------------------------------------------------------
-
-
 def test_the_frozen_v1_generator_equals_the_checked_in_copy() -> None:
     """A later template edit cannot silently redefine what v1 means."""
     arguments = _arguments(Path("/synthetic/state/opencode.jsonl"))
@@ -521,8 +518,6 @@ def test_the_template_only_sends_notification_and_request_names_the_adapter_read
     assert {name for name in assigned if "request" in name} <= set(_REQUEST_ID_FIELDS)
     assert "notification_type" in assigned and "request_id" in assigned
 
-
-# --- the bridge itself, under bun --------------------------------------------
 
 _RUNNER = """
 const captured = [];

@@ -948,8 +948,6 @@ class KeepAwakeController:
         self.ensure_awake()
         return self.process_running()
 
-    # -- the lease -------------------------------------------------------
-
     def attach_store(self, state_dir: Path, *, power_log: PowerLog | None = None) -> None:
         """Persist the lease under ``state_dir`` and restore one that is
         still in force, so a daemon restart does not drop the person's

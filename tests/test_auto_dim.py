@@ -201,9 +201,6 @@ def test_set_setting_round_trips_auto_dim_by_dot_path(headless) -> None:  # noqa
     assert reset["reset"] == ["auto_dim"] and controller.settings.auto_dim == AutoDimSettings()
 
 
-# --- temporal smoothing ---------------------------------------------------------
-
-
 class _Clock:
     def __init__(self) -> None:
         self.now = 0.0
@@ -260,9 +257,6 @@ def test_the_readout_carries_the_raw_reading_beside_the_smoothed_one() -> None:
     assert result.reading == 80.0 and result.raw == 80.0
     assert result.to_dict()["raw"] == 80.0
     assert "raw" not in AutoDimResult("display", "display", 0.6, True, 0.6).to_dict()
-
-
-# --- learning from the slider ------------------------------------------------------
 
 
 def _votes_from(curve, base, luxes):

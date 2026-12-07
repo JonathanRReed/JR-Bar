@@ -120,8 +120,6 @@ class LinkedSync:
         self._pending: tuple[str, DeviceStatus | None] | None = None
         self._reading = False
 
-    # -- the epoch ---------------------------------------------------------
-
     def note_epoch(self, epoch: LinkedEpoch) -> None:
         self.epoch = epoch
 
@@ -142,8 +140,6 @@ class LinkedSync:
         self.check_until = None
         self.check_until_epoch = None
 
-    # -- forcing the Dot ---------------------------------------------------
-
     def request_force(self, reason: str) -> None:
         self._force_reason = reason
 
@@ -152,8 +148,6 @@ class LinkedSync:
         says, once. Read on the write worker."""
         reason, self._force_reason = self._force_reason, None
         return reason
-
-    # -- the rate ----------------------------------------------------------
 
     def rate_for_write(self, dot_id: str, *, correction: bool, commit: bool) -> float:
         """The rate the Dot's next program is retimed for.
@@ -214,8 +208,6 @@ class LinkedSync:
                 # Counted when written, not when asked for: a re-anchor the
                 # write path refused never reached the Dot.
                 self.reanchors.append(self.now())
-
-    # -- the closed loop (main thread) -------------------------------------
 
     def _deliver(self, dot_id: str, status: DeviceStatus | None) -> None:
         with self._lock:
@@ -325,8 +317,6 @@ class LinkedSync:
 
     def read_due(self, now: float) -> bool:
         return self.last_read_at is None or now - self.last_read_at >= SYNC_INTERVAL_SECONDS
-
-    # -- the lights document -----------------------------------------------
 
     def document(self, *, dot_id: str | None, tolerance_ms: object, correction: bool) -> dict[str, Any]:
         """The additive ``lights.dot_link`` fields (``docs/CORE-PROTOCOL.md``)."""

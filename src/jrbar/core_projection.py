@@ -180,9 +180,6 @@ _LEDGER_KINDS: Final = {
 }
 
 
-# --- facts the runtime gathers ---------------------------------------------
-
-
 @dataclass(frozen=True, slots=True)
 class DeviceFacts:
     """One row of ``state.devices``: a strip, a Dot, or the Screen Bar."""
@@ -282,9 +279,6 @@ class PowerFacts:
 class EscalationFacts:
     stage: int = 0
     since: float | None = None
-
-
-# --- small pure helpers -------------------------------------------------------
 
 
 def epoch(value: object) -> float | None:
@@ -803,9 +797,6 @@ def managed_hooks(intake_report: object) -> list[str]:
         if isinstance(getattr(intake, "provider", None), str)
         and getattr(intake, "installed", False)
     )
-
-
-# --- documents ----------------------------------------------------------------
 
 
 class _OperatorIndex:

@@ -183,7 +183,6 @@ enum KeepAwakeMenu {
         }
     }
 
-    /// The live list for a store right now.
     @MainActor
     static func items(for store: SystemTogglesStore, now: Date = Date()) -> [Item] {
         var result = items(durations: durations(), reading: store.state.awakeReading,

@@ -161,7 +161,6 @@ struct NotchSurfaceRenderProofTests {
                                          depth: depth, canvas: CGSize(width: 520, height: 70)),
                               size: CGSize(width: 520, height: 70), name: "notch-idle-media")
 
-        // Every one-line notice.
         let notices: [(String, AlcoveNotice)] = [
             ("completed", AlcoveNotice(id: "c", kind: .completed, title: "Claude · review-patch",
                                        subtitle: "finished", provider: "claude", key: "c")),
@@ -194,7 +193,6 @@ struct NotchSurfaceRenderProofTests {
         toy.activeCapsule = nil
         toy.stage.noticeMorph = nil
 
-        // The level HUD, each key.
         let levels: [(String, AlcoveNotice)] = [
             ("volume", AlcoveNotice(id: "v", kind: .level, title: "Volume", subtitle: "", key: "v",
                                     glyph: "speaker.wave.3.fill", fraction: 0.62)),
@@ -443,7 +441,6 @@ struct NotchSurfaceRenderProofTests {
         }
     }
 
-    /// The glass card — the fallback surface — in both appearances.
     @Test(.enabled(if: enabled, "set JRBAR_RENDER_PROOF=1 to write PNGs"))
     func glassCard() throws {
         let (toy, store, monitor) = Self.makeToy()

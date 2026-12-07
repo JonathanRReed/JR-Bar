@@ -12,7 +12,6 @@ import JRBarCore
 /// A surface that collapses itself waits for nil before it goes.
 @MainActor
 enum SessionOpener {
-    /// The daemon and the Dock, as opening needs them.
     struct Wiring {
         /// `open_session {session}`, awaited — `CoreModel.send` in
         /// production; tests stage the reply.
@@ -32,7 +31,6 @@ enum SessionOpener {
     static let notAnswering = MonitorWords.sentence
     static let cancelled = "Opening cancelled"
 
-    /// Open `id` through the published wiring.
     static func open(_ id: String) async -> String? {
         await open(id, via: wiring)
     }

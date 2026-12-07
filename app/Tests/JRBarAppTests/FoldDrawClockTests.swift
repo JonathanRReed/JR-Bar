@@ -14,7 +14,6 @@ struct FoldDrawClockTests {
         func invalidate() { invalidated = true }
     }
 
-    /// A factory that counts the links it makes.
     @MainActor
     final class Links {
         private(set) var made: [FakeLink] = []

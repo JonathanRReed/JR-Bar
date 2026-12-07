@@ -177,7 +177,6 @@ def test_a_busy_claude_month_is_totalled_whole_and_stays_whole(
     ), "the month fits the cache; it proves nothing"
     cache = _cache(tmp_path)
 
-    # --- (1) the 30-day card equals the expectation exactly, and the scan agrees
     scanned = _timed("claude cold 30-day scan", lambda: _scan_claude(tmp_path, since=_start()), report)
     assert scanned.input_tokens == window["input"]
     assert scanned.output_tokens == window["output"]
@@ -191,7 +190,6 @@ def test_a_busy_claude_month_is_totalled_whole_and_stays_whole(
     assert 0 < kept < window["messages"], "the entries were meant to overflow; the card must not need them"
     assert "complete_since" not in document
 
-    # --- (5) a 7-day graph scan leaves the 30-day coverage intact
     narrow = _timed(
         "claude 7-day graph scan", lambda: _scan_claude(tmp_path, since=NOW - 7 * DAY), report
     )
@@ -204,7 +202,6 @@ def test_a_busy_claude_month_is_totalled_whole_and_stays_whole(
     _scan_claude(tmp_path, since=NOW - 365 * DAY)
     assert _claude_card(tmp_path) == card
 
-    # --- (3) an incremental scan changes the total by exactly the new records
     reads: list[tuple[Path, int, int]] = []
     real_read = usage_stats._read_verified_prefix
 
@@ -250,7 +247,6 @@ def test_a_busy_claude_month_is_totalled_whole_and_stays_whole(
     monkeypatch.undo()
     legacy_cards._local_tokens_memo.clear()
 
-    # --- (4) a duplicate of an old record in a new file is ignored
     old_ids = sorted(
         mid for mid, row in truth.messages.items() if NOW - 25 * DAY <= row[0] <= NOW - 15 * DAY
     )[:600]
@@ -271,12 +267,10 @@ def test_a_busy_claude_month_is_totalled_whole_and_stays_whole(
     assert duplicated["output_tokens"] - after_append["output_tokens"] == 44
     assert duplicated["cached_input_tokens"] - after_append["cached_input_tokens"] == 22
 
-    # --- an unchanged scan is warm and changes nothing
     warm = _timed("claude warm scan (nothing changed)", lambda: _scan_claude(tmp_path, since=_start()), report)
     assert warm.source_coverage["claude"].files_read == 0
     assert _claude_card(tmp_path) == duplicated
 
-    # --- (6) an old-version cache and a corrupt one are rebuilt, never trusted
     document = json.loads(cache.read_text(encoding="utf-8"))
     document["version"] = usage_stats.CACHE_VERSION - 1
     cache.write_text(json.dumps(document), encoding="utf-8")
@@ -313,7 +307,6 @@ def test_a_busy_claude_month_is_totalled_whole_and_stays_whole(
     assert _claude_card(tmp_path) == duplicated
     _assert_inside_the_bound(cache)
 
-    # --- (7) the card's own read never scans, and is quick
     def refuse(*_args, **_kwargs):
         raise AssertionError("the card read scanned the transcripts")
 
@@ -362,26 +355,22 @@ def test_a_busy_codex_month_is_totalled_whole_and_stays_whole(
         ),
     )
 
-    # --- (1)
     scanned = _timed("codex cold 30-day scan", lambda: _scan_codex(tmp_path, since=_start()), report)
     assert scanned.codex_tokens == (
         window["input"] + window["cached"] + window["write"] + window["output"]
     )
     card = _assert_codex_card(_codex_card(tmp_path), truth, label="after the 30-day scan")
 
-    # --- (2)
     size = _assert_inside_the_bound(codex_cache)
     document = json.loads(codex_cache.read_text(encoding="utf-8"))
     kept = sum(len(entry["records"]) for entry in document["files"].values())
     assert 0 < kept < window["events"], "the entries were meant to overflow"
     assert "complete_since" not in document
 
-    # --- (5)
     _timed("codex 7-day graph scan", lambda: _scan_codex(tmp_path, since=NOW - 7 * DAY), report)
     assert _codex_card(tmp_path) == card, "a 7-day graph scan narrowed the card"
     _assert_inside_the_bound(codex_cache)
 
-    # --- (3) a rollout grows and a new one starts
     reads: list[tuple[Path, int, int]] = []
     real_read = usage_stats._read_verified_prefix
 
@@ -425,7 +414,6 @@ def test_a_busy_codex_month_is_totalled_whole_and_stays_whole(
     monkeypatch.undo()
     legacy_cards._local_tokens_memo.clear()
 
-    # --- (4) a whole copy and a fork of old rollouts add nothing of their own
     old_session = next(
         name for name in sorted(truth.rollouts)
         if truth.rollouts[name][len(truth.rollouts[name]) // 2][0] < NOW - 20 * DAY
@@ -447,12 +435,10 @@ def test_a_busy_codex_month_is_totalled_whole_and_stays_whole(
     )
     assert forked["input_tokens"] - after_append["input_tokens"] == own
 
-    # --- warm, and the card read never scans
     warm = _timed("codex warm scan (nothing changed)", lambda: _scan_codex(tmp_path, since=_start()), report)
     assert warm.source_coverage["codex"].files_read == 0
     assert _codex_card(tmp_path) == forked
 
-    # --- (6)
     document = json.loads(codex_cache.read_text(encoding="utf-8"))
     document["version"] = usage_stats.CACHE_VERSION - 1
     codex_cache.write_text(json.dumps(document), encoding="utf-8")

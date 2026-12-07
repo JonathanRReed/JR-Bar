@@ -60,8 +60,6 @@ struct MenuBarCoverAppearance: Equatable, Sendable {
         return String(format: "#%02X%02X%02X", r, g, b)
     }
 
-    /// The visual-effect material the cover's `NSVisualEffectView`
-    /// draws.
     var effectMaterial: NSVisualEffectView.Material {
         switch material {
         case .blend: return .menu

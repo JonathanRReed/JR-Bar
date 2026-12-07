@@ -292,9 +292,6 @@ def test_an_interrupt_in_the_workers_continuation_puts_the_line_back_and_lets_li
     assert _seen(later) == [("claude", 3), ("claude", 4)]
 
 
-# --- live hooks wait behind the backlog ---------------------------------------
-
-
 class _Gate(threading.Event):
     """The hold: an Event that says when the ingress worker starts waiting on
     it, and can let an injected clock move while it waits."""
@@ -458,9 +455,6 @@ def test_the_hold_limit_belongs_to_the_hold_not_to_each_hook(tmp_path: Path) -> 
         assert not gate.is_set()
     finally:
         assert service.close(timeout_seconds=WAIT)
-
-
-# --- the launch wires it ------------------------------------------------------
 
 
 def test_the_launch_bounds_its_drain_and_hands_the_ingress_the_hold(

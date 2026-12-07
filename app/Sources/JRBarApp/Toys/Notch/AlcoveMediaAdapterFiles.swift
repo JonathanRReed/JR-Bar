@@ -10,7 +10,6 @@ import Foundation
 /// not hash right is deleted and written again. The folder and file names
 /// older builds used in the temporary folder are removed.
 struct AlcoveMediaAdapterFiles {
-    /// The private folder the dylib is written into.
     var directory: URL
     /// Folders an older build wrote into; their dylibs are removed.
     var legacyDirectories: [URL]
@@ -36,7 +35,6 @@ struct AlcoveMediaAdapterFiles {
     }
 
     enum Failure: Error, Equatable {
-        /// The embedded bytes do not hash to the pinned value.
         case embeddedBytesMismatch
         /// The folder is a link, belongs to someone else, or cannot be made private.
         case folderNotPrivate

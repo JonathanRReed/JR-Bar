@@ -171,7 +171,6 @@ public struct AquariumReef: Codable, Equatable, Sendable {
     /// The most a level counter may read from a file.
     public static let levelCeiling = 10_000
 
-    /// The builder's level: the free one plus the ones bought.
     public func level(_ builder: ReefBuilder) -> Int {
         builder.freeLevels + max(0, bought[builder.rawValue] ?? 0)
     }

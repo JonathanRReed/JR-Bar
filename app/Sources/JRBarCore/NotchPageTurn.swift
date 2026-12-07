@@ -36,7 +36,6 @@ public enum NotchPageTurn {
     /// the rows are readable before they have stopped moving.
     public static let opaqueBy: CGFloat = 0.6
 
-    /// The arriving page's opacity at `level`.
     public static func opacity(level: CGFloat) -> CGFloat {
         let t = min(1, max(0, level / opaqueBy))
         return t * t * (3 - 2 * t)
@@ -48,7 +47,6 @@ public enum NotchPageTurn {
         CGFloat(direction.rawValue) * travel * (1 - min(1, max(0, level)))
     }
 
-    /// The arriving page's blur radius at `level`.
     public static func blurRadius(level: CGFloat) -> CGFloat {
         blur * (1 - min(1, max(0, level)))
     }

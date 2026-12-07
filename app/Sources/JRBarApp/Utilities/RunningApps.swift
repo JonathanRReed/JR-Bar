@@ -97,7 +97,6 @@ final class RunningApps {
         return cachedBundleURLs?.contains(url.standardizedFileURL) ?? false
     }
 
-    /// The running app with this pid, if one runs.
     func app(pid: pid_t) -> RunningApp? {
         _ = version
         return byPID[pid]

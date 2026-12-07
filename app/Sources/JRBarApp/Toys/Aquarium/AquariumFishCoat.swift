@@ -49,7 +49,6 @@ extension CartoonFish {
         (Double((value >> 16) & 0xFF) / 255, Double((value >> 8) & 0xFF) / 255, Double(value & 0xFF) / 255)
     }
 
-    /// Every species' coat.
     static func coat(for species: FishSpecies) -> Coat {
         switch species {
         case .clownfish:

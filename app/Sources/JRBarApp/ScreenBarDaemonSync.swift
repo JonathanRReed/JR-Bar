@@ -20,7 +20,6 @@ struct ScreenBarDaemonSync {
         case agree
         /// The daemon still shows the old value while our write lands.
         case wait
-        /// Write this value to the daemon.
         case push(Bool)
         /// Follow the daemon: it holds a newer choice than the app's.
         case adopt(Bool)

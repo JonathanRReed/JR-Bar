@@ -105,7 +105,6 @@ enum DotLinkReading {
             && (store.values.string("dot_extend_style") ?? "continue") == "continue"
     }
 
-    /// The Strip direction row's note while Continue reads it.
     static let continueDirectionNote =
         "Linked with Continue: the light enters the Dot at the LED nearest the strip, so set which way round it sits."
 }

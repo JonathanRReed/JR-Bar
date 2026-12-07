@@ -1,7 +1,6 @@
 import Foundation
 import JRBarCore
 
-/// Which page of the tank's sheet is showing.
 enum TankSheetPage: Hashable, Sendable {
     case reef, shop, goals
 }

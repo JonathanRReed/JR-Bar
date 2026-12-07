@@ -38,7 +38,6 @@ extension CartoonFish {
         /// The two eyes, left then right.
         var eyes: (CGPoint, CGPoint)
         var eyeR: Double
-        /// The mouth's centre.
         var mouth: CGPoint
         /// Under the chin, where a bow tie knots.
         var chin: CGPoint

@@ -15,7 +15,6 @@ import Security
 
 // MARK: - The key
 
-/// The seal key and whether anything has been sealed under it yet.
 public struct SettingsSealKey: Equatable, Sendable {
     public static let byteCount = 32
     public var bytes: Data
@@ -30,7 +29,6 @@ public struct SettingsSealKey: Equatable, Sendable {
     }
 }
 
-/// Why the app has no seal key, in words it can show.
 public enum SettingsSealKeyProblem: Equatable, Sendable {
     /// The Keychain would have had to ask (it is locked, or this build is not
     /// the one the item trusts), and the app does not ask on its own.
@@ -400,7 +398,6 @@ public struct SettingsSealStatus: Equatable, Sendable {
         canKeep = changed?["can_keep"]?.boolValue ?? false
     }
 
-    /// The names a person knows these settings by.
     public static func displayName(of key: String) -> String {
         switch key {
         case "serve_enabled": return "Status server"

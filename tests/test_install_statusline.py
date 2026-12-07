@@ -47,7 +47,6 @@ def test_a_fresh_install_adds_ours_and_uninstall_removes_it(places) -> None:
     assert is_ours(data["statusLine"])
     assert shlex.split(data["statusLine"]["command"]) == [str(shim), "--statusline"]
     assert data["theme"] == "dark" and data["hooks"] == {"Stop": []}
-    # Installing again changes nothing.
     assert install_statusline(shim=shim, settings_path=settings, state_dir=state)["changed"] is False
 
     undone = uninstall_statusline(settings_path=settings, state_dir=state)

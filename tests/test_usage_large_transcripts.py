@@ -27,11 +27,6 @@ NOW = 1_790_000_000.0
 DAY = 86_400.0
 
 
-# --------------------------------------------------------------------------
-# Synthetic transcripts
-# --------------------------------------------------------------------------
-
-
 def _stamp(epoch: float) -> str:
     import time
 
@@ -180,11 +175,6 @@ def _parse_tail(path: Path, provider: str, earlier: usage_stats._ParseResult, **
     )
 
 
-# --------------------------------------------------------------------------
-# Reading in two halves counts what reading whole counts
-# --------------------------------------------------------------------------
-
-
 @pytest.mark.parametrize(
     ("provider", "lines"),
     [
@@ -291,11 +281,6 @@ def test_a_resume_with_no_saved_checksum_still_works(tmp_path: Path) -> None:
     assert tail.read_ok and len(tail.records) == 4
 
 
-# --------------------------------------------------------------------------
-# The last line, CRLF, bytes that are not UTF-8
-# --------------------------------------------------------------------------
-
-
 def test_a_last_line_without_a_newline_counts_only_when_it_is_a_whole_record(tmp_path: Path) -> None:
     path = tmp_path / "session.jsonl"
     complete = _dump(_claude_row("tail-ok", tokens=40))
@@ -334,11 +319,6 @@ def test_crlf_and_invalid_utf8_follow_the_streaming_rules(tmp_path: Path) -> Non
 
     assert [record[4] for record in result.records] == [5, 6]
     assert result.malformed_lines == 1
-
-
-# --------------------------------------------------------------------------
-# Long lines
-# --------------------------------------------------------------------------
 
 
 def test_a_marker_line_between_one_and_sixteen_mib_is_parsed(tmp_path: Path) -> None:
@@ -423,11 +403,6 @@ def test_only_a_pathological_file_is_skipped_and_it_is_said(tmp_path: Path) -> N
     assert coverage.oversized_files == 1
     assert coverage.status is UsageSourceStatus.PARTIAL
     assert totals.input_tokens == 7
-
-
-# --------------------------------------------------------------------------
-# The time budget
-# --------------------------------------------------------------------------
 
 
 class _Clock:
@@ -579,11 +554,6 @@ def test_a_partial_pass_never_shrinks_the_month_the_card_reads(tmp_path: Path, m
     partial = usage_stats.scan_usage(root, cache, provider_ids=("claude",), now=NOW, budget=ScanBudget(0.5, clock))
     assert partial.source_coverage["claude"].pending_files >= 1
     assert card() == complete
-
-
-# --------------------------------------------------------------------------
-# Incremental scans through the cache
-# --------------------------------------------------------------------------
 
 
 def test_a_rewritten_file_is_read_again_not_continued(tmp_path: Path) -> None:

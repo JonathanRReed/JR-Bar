@@ -112,7 +112,6 @@ struct ScreenBarAwakeMarkTests {
         // The agents' own hold comes and goes with every run: not a mark.
         let agents = CorePower(keepAwake: true, hold: CoreAwakeHold(state: "agents", agents: 2, active: true))
         #expect(ScreenBarEarMarks.awake(power: agents) == nil)
-        // A lid policy that is not holding right now is not a mark either.
         let armed = CorePower(closedLid: CoreClosedLid(policy: "agents", holding: false))
         #expect(ScreenBarEarMarks.awake(power: armed) == nil)
     }
@@ -154,7 +153,6 @@ struct ScreenBarAwakeMarkTests {
         let open = try #require(ScreenBarEarMarks.awake(power: power))
         #expect(open.symbol == ScreenBarEarMarks.leaseSymbol)
         #expect(open.text == "Held awake until you turn it off")
-        // With no lease either, an armed lid hold draws nothing.
         let armed = CorePower(closedLid: CoreClosedLid(policy: "agents", holding: true, lidClosed: false))
         #expect(ScreenBarEarMarks.awake(power: armed) == nil)
         let unknown = CorePower(closedLid: CoreClosedLid(policy: "agents", holding: true))

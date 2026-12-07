@@ -55,9 +55,6 @@ def target(**overrides) -> LocalAnswerTarget:
     return LocalAnswerTarget(**base)
 
 
-# --- the measured keys --------------------------------------------------------
-
-
 def test_the_two_providers_that_can_be_answered_carry_measured_keys__and_2_more() -> None:
     # --- scenario: the_two_providers_that_can_be_answered_carry_measured_keys
     assert set(ANSWER_KEYS) == {"claude", "codex"}
@@ -286,9 +283,6 @@ def test_reply_text_normalizes_to_one_bounded_printable_line__and_2_more() -> No
 
 
 
-# --- delivery -----------------------------------------------------------------
-
-
 def test_delivery_posts_the_key_once_to_the_frontmost_process__and_2_more() -> None:
     # --- scenario: delivery_posts_the_key_once_to_the_frontmost_process
     sent = []
@@ -306,9 +300,6 @@ def test_delivery_posts_the_key_once_to_the_frontmost_process__and_2_more() -> N
     )
     assert outcome.delivered and outcome.code == "sent"
     assert sent == [(4200, 16)]
-
-
-# --- the registered handler ---------------------------------------------------
 
 
 class _Action:
@@ -470,9 +461,6 @@ def test_an_outcome_document_carries_the_mechanism_and_the_key__and_1_more() -> 
     with pytest.raises(ValueError):
         AnswerRefusal("made_up", "no")
 
-
-
-# --- resolving the host -------------------------------------------------------
 
 
 class _Entry:

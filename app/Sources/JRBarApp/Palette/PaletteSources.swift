@@ -243,7 +243,6 @@ enum AgentPaletteRows {
         return actions
     }
 
-    /// A session. Return opens it; the rest are the panel row's menu.
     @MainActor
     static func sessionItem(row: SessionRow, now: Date, verbs: AgentPaletteVerbs) -> PaletteItem {
         var actions = [PaletteAction(id: "open", title: "Open session", symbol: "macwindow") {
@@ -996,7 +995,6 @@ enum ToyPaletteRows {
 
 // MARK: - Open (windows) and Settings
 
-/// The windows the palette can raise.
 struct PaletteWindowVerbs {
     var overview: @MainActor () -> Void
     var usageCenter: @MainActor () -> Void

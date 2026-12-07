@@ -74,7 +74,6 @@ struct ScreenBarEarMarksTests {
         let marks = ScreenBarEarMarks(askAge: Self.age(provider: "claude"))
         let asking = ScreenBarWings(left: ScreenBarWingSlot(text: "Needs you", provider: "claude", tone: .attention))
         #expect(ScreenBarEarMarks.apply(marks, to: asking).left?.askAge == Self.age(provider: "claude"))
-        // A working ear is not an ask; another provider's ear is not this ask.
         let working = ScreenBarWings(left: ScreenBarWingSlot(text: "Working", provider: "claude"))
         #expect(ScreenBarEarMarks.apply(marks, to: working).left?.askAge == nil)
         let other = ScreenBarWings(left: ScreenBarWingSlot(text: "Needs you", provider: "codex", tone: .attention))

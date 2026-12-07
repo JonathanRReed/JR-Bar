@@ -223,7 +223,6 @@ final class ExternalFileMetadata {
         return standard
     }
 
-    /// The running app whose bundle is at `url`, if one is.
     private func runningApp(at url: URL) -> RunningApp? {
         let path = standardPath(url)
         return RunningApps.shared.apps.first { app in
