@@ -166,6 +166,35 @@ def test_new_identical_row_written_as_old_copy_is_removed(tmp_path, monkeypatch,
 
 
 @pytest.mark.parametrize("provider", PROVIDERS)
+def test_rewrite_matches_identical_replies_within_their_turn(tmp_path, monkeypatch, provider):
+    replay = ObservedReplay(tmp_path, provider, monkeypatch)
+    path = replay.path
+    prelude = header(provider, 1) + record(provider, 10)
+    empty = untimed(record(provider, 20, ending=True, text=""))
+    if provider == "gemini":
+        message = json.loads(empty)
+        del message["id"]
+        empty = line({"$push": {"messages": message}})
+    ignored = line({"ignore": "context"})
+    next_turn = record(provider, 30) + record(provider, 40, ending=True, text="Which option should I use?")
+    path.write_bytes(prelude + empty + ignored * 4)
+    touch(path, 20)
+    replay.flush("first reply", 20)
+    append(path, next_turn, 40)
+    replay.flush("ask", 40)
+    assert replay.mode(1) is AgentMode.WAITING_FOR_INPUT
+    alerts_before_reply = len(replay.alerts)
+
+    path.write_bytes(prelude + next_turn + empty + ignored * 3)
+    touch(path, 43)
+    assert replay.flush("rewritten reply", 43) == ("Stop",)
+    assert replay.mode(1) is AgentMode.COMPLETED
+    completions = [alert for alert in replay.alerts[alerts_before_reply:]
+                   if isinstance(alert, tuple) and alert[0] == "completion"]
+    assert len(completions) == 1
+
+
+@pytest.mark.parametrize("provider", PROVIDERS)
 def test_edit_parity(tmp_path, monkeypatch, provider):
     replay = ObservedReplay(tmp_path, provider, monkeypatch)
     path = replay.path
@@ -249,17 +278,22 @@ def test_append_delivers_an_identical_stop_after_earlier_copy_leaves_tail(tmp_pa
     assert len(completions) == 1
 
 
+def identified(provider, raw):
+    row = json.loads(raw)
+    if provider == "claude":
+        row["uuid"] = "provider-reply-id"
+    elif provider == "codex":
+        row["payload"]["id"] = "provider-reply-id"
+    else:
+        row["id"] = "provider-reply-id"
+    return row
+
+
 @pytest.mark.parametrize("provider", PROVIDERS)
 def test_compaction_keeps_provider_row_identity_after_reserializing(tmp_path, monkeypatch, provider):
     replay = ObservedReplay(tmp_path, provider, monkeypatch)
     path = replay.path
-    stop = json.loads(untimed(record(provider, 20, ending=True, text="Which option should I use?")))
-    if provider == "claude":
-        stop["uuid"] = "provider-reply-id"
-    elif provider == "codex":
-        stop["payload"]["id"] = "provider-reply-id"
-    elif provider == "pi":
-        stop["id"] = "provider-reply-id"
+    stop = identified(provider, untimed(record(provider, 20, ending=True, text="Which option should I use?")))
     before = header(provider, 1) + record(provider, 10)
     path.write_bytes(before + line(stop))
     touch(path, 20)
@@ -278,3 +312,29 @@ def test_compaction_keeps_provider_row_identity_after_reserializing(tmp_path, mo
 
     assert not replay.flush("compacted", 40)
     assert replay.mode(1) is AgentMode.WORKING
+
+
+@pytest.mark.parametrize("provider", PROVIDERS)
+def test_rewrite_delivers_a_question_under_the_same_row_id(tmp_path, monkeypatch, provider):
+    replay = ObservedReplay(tmp_path, provider, monkeypatch)
+    path = replay.path
+    before = header(provider, 1) + record(provider, 10)
+    stop = identified(provider, record(provider, 20, ending=True))
+    path.write_bytes(before + line(stop) + line({"padding": "x" * 256}))
+    touch(path, 20)
+    replay.flush("completion", 20)
+    assert replay.mode(1) is AgentMode.COMPLETED
+    previous = path.stat()
+
+    question = identified(provider, record(provider, 40, ending=True, text="Which option should I use?"))
+    path.write_bytes(before + line(question))
+    assert path.stat().st_ino == previous.st_ino
+    assert path.stat().st_size < previous.st_size
+    touch(path, 40)
+    assert replay.flush("rewritten question", 40) == ("Stop",)
+    assert replay.mode(1) is AgentMode.WAITING_FOR_INPUT
+
+    path.write_bytes(before + json.dumps(question, sort_keys=True).encode() + b"\n")
+    touch(path, 42)
+    assert not replay.flush("reserialized question", 42)
+    assert replay.mode(1) is AgentMode.WAITING_FOR_INPUT

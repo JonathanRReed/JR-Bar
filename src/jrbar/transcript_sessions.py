@@ -105,8 +105,11 @@ def _text_of(content: object) -> str | None:
     return None
 
 
-def _message_id(row):
-    return _string(row.get("id")) if isinstance(row, dict) else None
+def _pi_row_identity(row):
+    message = row.get("message")
+    starts_turn = (row.get("type") == "message" and isinstance(message, dict)
+                   and message.get("role") == "user" and bool(_text_of(message.get("content"))))
+    return _string(row.get("id")), starts_turn
 
 
 def _event(provider: str, source: str, name: str, *, session_id: str, cwd: str | None, at: datetime, path: Path, **extra: Any) -> HookEvent:
@@ -159,7 +162,7 @@ def iter_pi_transcript_file(path: Path, *, tail: TranscriptTail | None = None) -
     cwd = _string(header.get("cwd"))
     previous = _stamp(header.get("timestamp"), _mtime(path))
     lines = tail.lines(TRANSCRIPT_MAX_LINES, legacy=True) if tail else _recent_lines(path, TRANSCRIPT_MAX_LINES)
-    for item in transcript_rows(lines, tail, _message_id):
+    for item in transcript_rows(lines, tail, _pi_row_identity):
         row = item.value
         if not isinstance(row, dict) or row.get("type") != "message":
             continue
@@ -228,6 +231,11 @@ def _gemini_message_event(message: dict[str, Any], *, session_id: str, cwd: str 
     return None, at
 
 
+def _gemini_row_identity(row):
+    prompt = _text_of(row.get("content")) if row.get("type") == "user" else None
+    return _string(row.get("id")), bool(prompt) and not prompt.lstrip().startswith("<session_context>")
+
+
 def iter_gemini_transcript_file(path: Path, *, tail: TranscriptTail | None = None) -> Iterable[HookEvent]:
     header = _header_row(tail.header_data) if tail is not None and tail.header_data is not None else gemini_chat_header(path)
     if header is None or not isinstance(header.get("sessionId"), str):
@@ -237,7 +245,7 @@ def iter_gemini_transcript_file(path: Path, *, tail: TranscriptTail | None = Non
     previous = _stamp(header.get("startTime"), _mtime(path))
     lines = tail.lines(TRANSCRIPT_MAX_LINES, legacy=True) if tail else _recent_lines(path, TRANSCRIPT_MAX_LINES)
     replay = tail is not None and tail.first_seen is not None
-    for item in transcript_rows(lines, tail, _message_id, expand=_gemini_messages if replay else None):
+    for item in transcript_rows(lines, tail, _gemini_row_identity, expand=_gemini_messages if replay else None):
         messages = (item.value,) if replay else _gemini_messages(item.value)
         for message in messages:
             if not isinstance(message, dict):

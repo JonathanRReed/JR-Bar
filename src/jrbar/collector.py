@@ -270,6 +270,16 @@ def _transcript_metadata(record: HookEvent) -> HookEvent:
     return replace(record, raw={key: value for key, value in record.raw.items() if key != "tool_response"})
 
 
+def _transcript_event_fingerprint(record: HookEvent) -> bytes:
+    # A rebuilt tail can inherit different context from surrounding rows.
+    # Fingerprint the event without the path or inherited session context.
+    raw = {key: value for key, value in record.raw.items()
+           if key not in {"transcript_path", "cwd", "turn_id", "session_id", "source"}}
+    payload = (record.logged_at.astimezone(timezone.utc).isoformat(), record.event_name,
+               record.message, record.tool_name, record.agent_id, record._terminal_provenance is not None, raw)
+    return hashlib.blake2b(json.dumps(payload, sort_keys=True).encode(), digest_size=16).digest()
+
+
 def _transcript_cached_bytes(
     records: tuple[HookEvent, ...],
     previous: dict[int, tuple[HookEvent, int]],
@@ -343,7 +353,7 @@ class TranscriptFileProgress:
     pending: set[bytes] = field(default_factory=set)
     incomplete: bool = False
     window: tuple[int, bytes, bytes | None] | None = None
-    rows: dict[tuple[int, ...], bytes] = field(default_factory=dict)
+    rows: dict[tuple[int, ...], tuple[bytes, bool]] = field(default_factory=dict)
     next_occurrence: int = 1
 
 
@@ -1775,18 +1785,22 @@ class AgentMonitor(LiveSessionMemory):
         ordinal = 0
         try:
             for record in parser(path, tail=tail):
-                row = tail.current_key
-                if row is None:
+                record = _transcript_metadata(record)
+                if tail.current_row is None:
                     # A synthetic file heartbeat is tied to the captured
                     # content. A metadata-only touch must not start one.
                     if (progress.stamp is not None and tail.stamp[3] == progress.stamp[3]
                             and all(key in progress.keys for key in keys)):
                         continue
                     row = hashlib.blake2b(tail.data, digest_size=16).digest()
+                else:
+                    row, has_id = tail.current_row
+                    if has_id:
+                        row += _transcript_event_fingerprint(record)
                 ordinal = ordinal + 1 if row == previous else 0
                 previous = row
                 keys.append(row + ordinal.to_bytes(4, "big"))
-                records.append(_transcript_metadata(record))
+                records.append(record)
         finally:
             tail.first_seen = None
             tail.header_data = None
@@ -3446,7 +3460,7 @@ def iter_codex_transcript_file(path: Path, *, tail: TranscriptTail | None = None
     turn_id = None
     previous_stamp = _transcript_mtime_fallback(path)
     lines = tail.lines(CODEX_TRANSCRIPT_MAX_LINES) if tail else read_recent_lines(path, CODEX_TRANSCRIPT_MAX_LINES)
-    for item in transcript_rows(lines, tail, _codex_transcript_row_id):
+    for item in transcript_rows(lines, tail, _codex_transcript_row_identity):
         context = (previous_stamp, cwd, turn_id)
         def parse(row):
             stamp, next_cwd, next_turn = context
@@ -3471,11 +3485,14 @@ def iter_codex_transcript_file(path: Path, *, tail: TranscriptTail | None = None
             yield event
 
 
-def _codex_transcript_row_id(row):
-    payload = row.get("payload") if isinstance(row, dict) else None
-    if isinstance(payload, dict):
-        return _string_or_none(payload.get("id"))
-    return None
+def _codex_transcript_row_identity(row):
+    payload = row.get("payload")
+    if not isinstance(payload, dict):
+        return None, False
+    starts_turn = row.get("type") == "turn_context" or (
+        payload.get("type") == "message" and payload.get("role") == "user"
+    )
+    return _string_or_none(payload.get("id")), starts_turn
 
 
 def codex_session_id_from_path(path: Path) -> str | None:
@@ -3740,7 +3757,7 @@ def iter_claude_transcript_file(path: Path, *, tail: TranscriptTail | None = Non
     emitted_event = False
     previous_stamp = _transcript_mtime_fallback(path)
     lines = tail.lines(CLAUDE_TRANSCRIPT_MAX_LINES) if tail else read_recent_lines(path, CLAUDE_TRANSCRIPT_MAX_LINES)
-    for item in transcript_rows(lines, tail, _claude_transcript_row_id):
+    for item in transcript_rows(lines, tail, _claude_transcript_row_identity):
         def parse(row):
             if not isinstance(row, dict):
                 return previous_stamp, None, None
@@ -3790,8 +3807,16 @@ def iter_claude_transcript_file(path: Path, *, tail: TranscriptTail | None = Non
     )
 
 
-def _claude_transcript_row_id(row):
-    return _string_or_none(row.get("uuid")) if isinstance(row, dict) else None
+def _claude_transcript_row_identity(row):
+    row_id = _string_or_none(row.get("uuid"))
+    if row.get("type") != "user" or row.get("isMeta") is True or row.get("toolUseResult") is not None:
+        return row_id, False
+    message = row.get("message")
+    content = message.get("content") if isinstance(message, dict) else None
+    if claude_content_has_tool_result(content):
+        return row_id, False
+    prompt = message_text_from_content(content)
+    return row_id, bool(prompt) and not prompt.strip().startswith("<task-notification>")
 
 
 def claude_mtime_can_extend_event(event_name: str | None) -> bool:

@@ -24,6 +24,8 @@ class TranscriptRow:
     retained_bytes: int | None = None
     first_seen: datetime | None = None
     key: bytes | None = None
+    starts_turn: bool = False
+    has_id: bool = False
 
     @property
     def value(self):
@@ -65,9 +67,9 @@ class TranscriptTail:
     partial_capture: bool = False
     reused_prefix: bool = False
     header_data: bytes | None = None
-    replay_rows: dict[tuple[int, ...], bytes] | None = None
+    replay_rows: dict[tuple[int, ...], tuple[bytes, bool]] | None = None
     first_seen: Callable[[bytes, bytes | None], tuple[bytes, datetime]] | None = None
-    current_key: bytes | None = None
+    current_row: tuple[bytes, bool] | None = None
     header_digest: bytes | None = None
 
     def update(
@@ -219,10 +221,11 @@ class TranscriptTail:
                         retained[(*position, index)] = TranscriptRow(line, decoded=value, loaded=True)
                 else:
                     retained[position] = TranscriptRow(line, loaded=True)
-        positions = tuple(retained)
         for item in retained.values():
             if item.key is None:
-                row_id = identify(item.value) if identify else None
+                row = item.value
+                row_id, item.starts_turn = identify(row) if identify and isinstance(row, dict) else (None, False)
+                item.has_id = bool(row_id)
                 if row_id:
                     content = "\0" + row_id
                 elif expand is not None and item.decoded is not None:
@@ -233,31 +236,55 @@ class TranscriptTail:
 
         previous = self.replay_rows or {}
         if self.reused_prefix:
-            matched = {position: key for position, key in previous.items()
+            matched = {position: key for position, (key, _) in previous.items()
                        if position in retained and retained[position].key == key[:16]}
         else:
-            # A rewrite can move surviving lines. Match them in order before
-            # assigning keys to new copies of the same line.
-            old_keys = tuple(previous.values())
-            matcher = SequenceMatcher(None, [key[:16] for key in old_keys],
-                                      [item.key for item in retained.values()], autojunk=False)
-            matched = {positions[new + index]: old_keys[old + index]
-                       for old, new, size in matcher.get_matching_blocks() for index in range(size)}
+            matched = _match_rewritten_rows(previous, retained)
 
         self.replay_rows = {}
         for position, item in retained.items():
             key, stamp = self.first_seen(item.key, matched.get(position))
-            self.replay_rows[position] = key
+            self.replay_rows[position] = key, item.starts_turn
             if item.first_seen is not None and item.first_seen != stamp:
                 item.context = None
             item.first_seen = stamp
-            self.current_key = key
+            self.current_row = key, item.has_id
             try:
                 yield item
             finally:
                 item.text = None
-                self.current_key = None
+                self.current_row = None
         self.rows = retained
+
+
+def _match_rewritten_rows(previous, retained):
+    if not previous or not retained:
+        return {}
+    old_rows = tuple(previous.values())
+    new_positions = tuple(retained)
+    old_keys = [key[:16] for key, _ in old_rows]
+    new_keys = [item.key for item in retained.values()]
+    old_turns = [index for index, (_, starts_turn) in enumerate(old_rows) if starts_turn]
+    new_turns = [index for index, item in enumerate(retained.values()) if item.starts_turn]
+    turns = SequenceMatcher(None, [old_keys[index] for index in old_turns],
+                            [new_keys[index] for index in new_turns], autojunk=False)
+    boundaries = [(old_turns[old + offset], new_turns[new + offset])
+                  for old, new, size in turns.get_matching_blocks() for offset in range(size)]
+    boundaries.append((len(old_rows), len(new_positions)))
+
+    # Repeated replies or ignored lines cannot match across a surviving turn.
+    matched = {}
+    old_start = new_start = 0
+    for old_end, new_end in boundaries:
+        span = SequenceMatcher(None, old_keys[old_start:old_end],
+                               new_keys[new_start:new_end], autojunk=False)
+        for old, new, size in span.get_matching_blocks():
+            for offset in range(size):
+                matched[new_positions[new_start + new + offset]] = old_rows[old_start + old + offset][0]
+        if old_end < len(old_rows):
+            matched[new_positions[new_end]] = old_rows[old_end][0]
+        old_start, new_start = old_end + 1, new_end + 1
+    return matched
 
 
 def transcript_rows(lines, tail: TranscriptTail | None = None, identify=None, expand=None):
