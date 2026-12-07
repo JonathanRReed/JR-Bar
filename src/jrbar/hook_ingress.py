@@ -210,6 +210,11 @@ class AppOwnedHookIngressProcessor:
 
         first = requests[0]
         owned_requests = list(requests)
+        times = admitted_times if admitted_times is not None else (None,) * len(requests)
+        received_times = tuple(
+            request.received_at_epoch if request.received_at_epoch is not None else admitted
+            for request, admitted in zip(requests, times, strict=True)
+        )
 
         def route(position: int) -> tuple[str, Path, bool] | None:
             request, infer_provider = _route_shim_hook(requests[position], state_dir=self.confine_to)
@@ -225,7 +230,7 @@ class AppOwnedHookIngressProcessor:
             deduplicator_for=self.deduplicator_for,
             publish=self.appended_handler or self._publish_batch_hint,
             before_apply=lambda position: register_shim_process(owned_requests[position]),
-            admitted_times=admitted_times,
+            admitted_times=received_times,
             route=route,
         )
 

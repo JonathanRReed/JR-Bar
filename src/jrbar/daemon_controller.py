@@ -167,6 +167,7 @@ from .collector import (
     CLAUDE_TRANSCRIPT_PROVIDER,
     CODEX_TRANSCRIPT_PROVIDER,
     COMPLETED_VISIBLE_SECONDS,
+    LATEST_STATE_MAX_BYTES,
     AgentMonitor,
     LiveAgentMonitor,
     MonitorSnapshot,
@@ -1521,27 +1522,54 @@ def replay_recent_debug_logs(
     providers: tuple[str, ...] = HOOK_PROVIDERS,
     max_lines: int = STATUS_BAR_STARTUP_REPLAY_LINES,
 ) -> int:
-    # Restoring the persisted canonical state already covers old events. The
-    # startup tail exists to recover sessions that changed while JR-Bar was
-    # stopped, so replay only the newest observation for each session/agent.
-    # Replaying every Pre/PostToolUse pair made startup cost grow with log
-    # volume and reduced the same large state hundreds of times.
+    """Recover the ordered hook suffix after the saved reducer watermarks."""
+    from .private_io import read_private_log_slice
+
+    recovering = monitor.latest_state_path is not None
+    checkpoints = {
+        (source.provider_id, mark.event_token.value, mark.occurred_at_epoch)
+        for source, mark in monitor.operator_state.source_watermarks
+        if source.adapter_id == "hooks"
+    }
+    checkpoint_providers = {provider for provider, _, _ in checkpoints}
     latest_by_status_key = {}
+    unapplied = []
     for provider in providers:
         try:
             path = detect_log_path(provider)
-            lines = read_recent_lines(path, max_lines) if path.exists() else []
+            if recovering:
+                text, _ = read_private_log_slice(
+                    path, cursor=None, max_bytes=LATEST_STATE_MAX_BYTES, tighten=False,
+                )
+                lines = text.splitlines()
+            else:
+                lines = read_recent_lines(path, max_lines)
+        except FileNotFoundError:
+            continue
         except Exception as exc:
             log_status_bar(f"startup_replay {provider} error: {exc}")
             continue
 
-        for line in lines:
+        suffix = []
+        for index, line in enumerate(reversed(lines)):
             record = parse_log_line(provider, line)
             if record is None:
                 continue
+            normalized = record.raw.get("record_kind") == "normalized"
+            if recovering and (normalized or provider in checkpoint_providers):
+                if normalized and (
+                    provider, record.raw["event_token"], record.raw["occurred_at_epoch"],
+                ) in checkpoints:
+                    break
+                suffix.append(record)
+                continue
+            # Legacy debug rows have no durable application identity.
+            if index >= max_lines:
+                continue
             previous = latest_by_status_key.get(record.status_key)
-            if previous is None or record.logged_at >= previous.logged_at:
+            if previous is None or record.logged_at > previous.logged_at:
                 latest_by_status_key[record.status_key] = record
+        unapplied.extend(reversed(suffix))
 
     selected = sorted(
         latest_by_status_key.values(),
@@ -1551,9 +1579,9 @@ def replay_recent_debug_logs(
             record.status_key,
         ),
     )
-    for record in selected:
+    for record in (*selected, *unapplied):
         monitor.ingest_record(record)
-    return len(selected)
+    return len(selected) + len(unapplied)
 
 
 def refresh_timing_line(

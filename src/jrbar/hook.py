@@ -83,7 +83,9 @@ def format_hook_payload(
     if isinstance(payload, dict):
         line = dict(payload)
         supplied = line.get("logged_at")
-        line["logged_at"] = supplied if logged_at is None and parse_utc_datetime(supplied) is not None else timestamp
+        if logged_at is None and admitted_at is None and parse_utc_datetime(supplied) is not None:
+            timestamp = supplied
+        line["logged_at"] = timestamp
         return line
     return {"logged_at": timestamp, "event": payload}
 
@@ -268,7 +270,7 @@ def process_live_hook_batch(
     deduplicator_for: Callable[[Path], object],
     publish: Callable[[ProviderRefreshHint, AppendedLine | None], object],
     before_apply: Callable[[int], None] = lambda _position: None,
-    admitted_times: Sequence[float] | None = None,
+    admitted_times: Sequence[float | None] | None = None,
     route: Callable[[int], tuple[str, Path, bool] | None] | None = None,
 ) -> tuple[HookProcessingOutcome | Exception, ...]:
     """Persist a ready group, then apply the effects of each event in order."""

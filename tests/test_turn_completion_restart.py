@@ -8,6 +8,7 @@ import pytest
 from jrbar import daemon_controller, hook_ingress, hook_pending
 from jrbar.activity_ledger import ActivityKind
 from jrbar.activity_ledger_store import load_activity_ledger
+from jrbar.hook import HookProcessingOutcome, process_live_hook_batch
 from jrbar.operator_state import TransitionKind
 from tests.hook_sequence import START, HookSequence
 from tests.test_completion_order import send
@@ -47,6 +48,63 @@ def done_times(run, controller):
         round(call.args[0].updated_at.timestamp() - START, 3)
         for call in controller.post_completion_notification.call_args_list
     ]
+
+
+@pytest.mark.parametrize("interruption", ["none", "before_apply", "receipt_write"])
+def test_synced_turns_reach_history_after_restart(run, monkeypatch, interruption):
+    run.event("claude", "UserPromptSubmit", prompt="First turn", turn_id="t1")
+    run.monitor.write_latest_state()
+    log = run.root / "claude.jsonl"
+    rows = (
+        ("Stop", {"turn_id": "t1"}),
+        ("UserPromptSubmit", {"prompt": "Second turn", "turn_id": "t2"}),
+        ("Stop", {"turn_id": "t2"}),
+        ("UserPromptSubmit", {"prompt": "Third turn", "turn_id": "t3"}),
+    )
+    times = tuple(run.wall + index for index in range(1, len(rows) + 1))
+    payloads = tuple(json.dumps(dict(hook_event_name=name, session_id="s1", **fields))
+                     for name, fields in rows)
+    run.tick(5)
+
+    def publish(hint, line):
+        run.monitor.reconcile_appended_line(hint, line, log_path=log)
+
+    def interrupt(_position):
+        raise KeyboardInterrupt
+
+    def batch(**kwargs):
+        return process_live_hook_batch(
+            "claude", log, payloads, admitted_times=times, publish=publish,
+            deduplicator_for=run.deduplicators, **kwargs,
+        )
+
+    def fail_receipt(*_):
+        raise OSError("fixture receipt write failed")
+
+    with monkeypatch.context() as patch:
+        if interruption == "before_apply":
+            with pytest.raises(KeyboardInterrupt):
+                batch(before_apply=interrupt)
+        else:
+            if interruption == "receipt_write":
+                patch.setattr("jrbar.completion_inbox.CompletionInbox._save", fail_receipt)
+            assert batch() == (HookProcessingOutcome.WRITTEN,) * len(rows)
+            run.monitor.write_latest_state()
+    assert [json.loads(line)["occurred_at_epoch"] for line in log.read_text().splitlines()[-len(rows):]] == list(times)
+
+    monkeypatch.setattr(daemon_controller, "detect_log_path", lambda _: log)
+    for attempt in range(2):
+        run.tick(5)
+        run.monitor = restart_monitor(run)
+        expected_replay = len(rows) if attempt == 0 and interruption != "none" else 0
+        assert daemon_controller.replay_recent_debug_logs(run.monitor, providers=("claude",)) == expected_replay
+        recovered = controller_for(run)
+        refresh(run, recovered)
+        assert sorted(history(recovered)) == [
+            (ActivityKind.COMPLETED, times[0]),
+            (ActivityKind.COMPLETED, times[2]),
+        ]
+        run.monitor.write_latest_state()
 
 
 @pytest.mark.parametrize("provider", ["claude", "codex"])

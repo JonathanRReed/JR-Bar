@@ -3,6 +3,7 @@
 import json
 import os
 import sqlite3
+import stat
 import subprocess
 import sys
 import threading
@@ -12,7 +13,7 @@ from types import SimpleNamespace
 import pytest
 
 from jrbar import private_io, token_history_index, usage_percent_history
-from jrbar.hook import process_hook_payload
+from jrbar.hook import _append_hook_lines, process_hook_payload
 from jrbar.hook_dedupe import HookEventDeduplicator, ResidentDeduplicators
 from jrbar.hook_ingress import AppOwnedHookIngressProcessor, HookIngressOutcome, HookIngressRequest, HookIngressService
 from jrbar.hook_ingress_protocol import HookIngressDisposition
@@ -27,6 +28,22 @@ def history_clock(monkeypatch):
     monkeypatch.setattr(token_history_index, "time", SimpleNamespace(
         time=lambda: 1796572800, monotonic=lambda: 0.0, tzname=("UTC", "UTC"), timezone=0,
     ))
+
+
+def test_a_hook_log_syncs_its_parent_only_on_creation(tmp_path, monkeypatch):
+    log = tmp_path / "claude.jsonl"
+    fsync = os.fsync
+    calls = []
+
+    def observe(descriptor):
+        calls.append("directory" if stat.S_ISDIR(os.fstat(descriptor).st_mode) else "file")
+        fsync(descriptor)
+
+    monkeypatch.setattr(os, "fsync", observe)
+    _append_hook_lines(log, "claude", ("{}\n", "{}\n"), compact=False)
+    _append_hook_lines(log, "claude", ("{}\n",), compact=False)
+
+    assert calls == ["file", "directory", "file"]
 
 
 def test_unchanged_token_history_start_has_no_wal_frames(tmp_path, history_clock):

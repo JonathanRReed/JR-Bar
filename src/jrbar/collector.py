@@ -2856,10 +2856,14 @@ class LiveAgentMonitor(LiveSessionMemory):
                             self._latest_state_flush_timer = None
                             self._latest_state_flush_at = None
                     return
-            with self.lock:
-                state = self.operator_state
-                overlays = dict(self._status_overlays_by_work_key)
             try:
+                with self.lock:
+                    # The saved watermarks are the startup replay checkpoints.
+                    # Keep them behind any activity that still needs a receipt.
+                    if self._completion_inbox is not None:
+                        self._completion_inbox.flush()
+                    state = self.operator_state
+                    overlays = dict(self._status_overlays_by_work_key)
                 serialized = _serialize_latest_state(
                     state,
                     overlays=MappingProxyType(overlays),
