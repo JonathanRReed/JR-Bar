@@ -7,6 +7,13 @@ import JRBarCore
 @Suite("Rail ask pill")
 @MainActor
 struct DeckRailAskTests {
+
+    @Test(arguments: [1e15, 1e300])
+    func distantDeadlinesUseTheCountdownHorizon(deadline: Double) {
+        let now = Date(timeIntervalSince1970: 1_000)
+        let ask = CoreAsk(decision: CoreAskDecision(holdUntil: deadline))
+        #expect(RailHoldRing.secondsLeft(of: ask, at: now) == Int(RailHoldRing.maximumHorizon))
+    }
     @Test("an asking key names the ask; other keys say nothing more")
     func detail() {
         let core = CoreModel()
@@ -47,6 +54,14 @@ struct DeckRailAskTests {
         #expect(RailHoldRing.stepped(0.5) == 5.0 / 9.0)
         #expect(RailHoldRing.stepped(0.01) == 1.0 / 9.0)
         #expect(RailHoldRing.stepped(0) == 0)
+    }
+
+    @Test("the ring redraws until the deadline and then stops")
+    func holdRingTicks() {
+        let now = Date(timeIntervalSince1970: 1_000)
+        let ticks = RailHoldRing.ticks(from: now, until: now.addingTimeInterval(3.5), every: 1)
+        #expect(ticks.map(\.timeIntervalSince1970) == [1_000, 1_001, 1_002, 1_003, 1_003.5])
+        #expect(RailHoldRing.ticks(from: now, until: now, every: 1) == [now])
     }
 
     @Test("a long ask is cut to one bounded line")

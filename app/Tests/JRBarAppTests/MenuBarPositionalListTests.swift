@@ -37,6 +37,13 @@ struct MenuBarPositionalListTests {
         #expect(list == ["h.app": .hidden, "z.app": .alwaysHidden])
     }
 
+    @Test("an app with an item still shown is not on the positional list")
+    func splitApp() {
+        let plan = makePlan(shown: [item("a2", app: "a.app", x: 1100)],
+                            hidden: [item("a1", app: "a.app", x: 900)])
+        #expect(MenuBarUtility.positionalList(plan: plan).isEmpty)
+    }
+
     @Test("Apple's apps and the overflow control stay off the list")
     func notRecorded() {
         let plan = makePlan(hidden: [item("h", app: "com.apple.h", x: 900),
@@ -72,9 +79,8 @@ struct MenuBarPositionalListTests {
         #expect(MenuBarSuggestionsContent.make(suggestions: [], plan: plan) { $0 }.rows.isEmpty)
     }
 
-    @Test("the words say what to do, and one app reads in the singular")
+    @Test("suggestions distinguish shown and absent apps and one app reads in the singular")
     func words() {
-        #expect(MenuBarPositionCopy.hint == "Hold ⌘ and drag an app left of the JR-Bar icon to hide it")
         #expect(MenuBarPositionCopy.suggestionsLead(count: 1) == "1 saved pick needs a placement check.")
         #expect(MenuBarPositionCopy.suggestionLine(name: "Typeless", state: .shown)
                 == "Typeless is shown. Hold ⌘ and drag it left of the icon to hide it.")

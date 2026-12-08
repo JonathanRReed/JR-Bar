@@ -94,11 +94,20 @@ def test_capacity_cause_survives_normalized_replay_and_saved_canonical_facade(pr
     assert status.terminal_cause is cause and status.is_capacity_limited
 
 
-@pytest.mark.parametrize("error", ["permission_error", "overloaded", "Rate_limit", "rate_limit exceeded", {"type": "rate_limit"}, None])
-def test_claude_capacity_classification_accepts_only_the_exact_typed_hook_error(error):
+@pytest.mark.parametrize(("error", "cause"), [
+    ("authentication_failed", ProviderTerminalCause.NONE),
+    ("permission_error", ProviderTerminalCause.NONE),
+    ("overloaded", ProviderTerminalCause.CAPACITY_LIMIT),
+    ("Rate_limit", ProviderTerminalCause.CAPACITY_LIMIT),
+    ("rate_limit exceeded", ProviderTerminalCause.NONE),
+    ({"type": "rate_limit"}, ProviderTerminalCause.CAPACITY_LIMIT),
+    (None, ProviderTerminalCause.NONE),
+])
+def test_only_the_exact_claude_rate_limit_earns_its_provider_specific_cause(error, cause):
     normalized = record(error=error)
-    assert normalized.terminal_cause is ProviderTerminalCause.NONE
-    assert not agent_status_from_canonical_work(reduce(normalized).works[0]).is_capacity_limited
+    assert normalized.terminal_cause is cause
+    status = agent_status_from_canonical_work(reduce(normalized).works[0])
+    assert status.is_capacity_limited is (cause is ProviderTerminalCause.CAPACITY_LIMIT)
 
 
 def test_old_normalized_and_saved_work_shapes_remain_valid():
@@ -112,7 +121,7 @@ def test_old_normalized_and_saved_work_shapes_remain_valid():
     assert _work_from_payload(saved).terminal_cause is ProviderTerminalCause.NONE
 
 
-@pytest.mark.parametrize("value", ["unknown", "codex_usage_limit"])
+@pytest.mark.parametrize("value", ["unknown", None, 1, "codex_usage_limit"])
 def test_unknown_or_wrong_provider_causes_are_rejected(value):
     payload = normalized_provider_record_to_payload(record())
     payload["terminal_cause"] = value
@@ -140,6 +149,7 @@ def test_serialized_codex_cause_cannot_gain_private_transcript_authority():
 def test_raw_codex_hook_cannot_claim_private_usage_limit_provenance():
     normalized = record("codex", error="usage_limit_exceeded")
     assert normalized.terminal_cause is ProviderTerminalCause.NONE
+    assert not batch(normalized).work_facts[0].has_codex_usage_limit_provenance
 
 
 def test_a_later_active_turn_clears_the_terminal_capacity_cause():

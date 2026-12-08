@@ -98,6 +98,7 @@ if [ "$PORTABLE" -eq 1 ]; then
         tests/test_performance_metrics.py \
         tests/test_presentation_safety_compiler.py \
         tests/test_firmware_write_boundary.py \
+        tests/test_firmware_validation_cache.py \
         tests/test_release_gate_contract.py \
         tests/test_installer_safety_contract.py \
         tests/test_launch_agent_safety.py \

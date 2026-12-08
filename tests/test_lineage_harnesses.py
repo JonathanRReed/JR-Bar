@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 import json
+import subprocess
+import sys
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -15,6 +17,25 @@ from jrbar.providers import parse_log_line
 
 NOW = 1_790_000_000.0
 FIXTURES = Path(__file__).parent / 'fixtures' / 'lineage' / 'v1'
+
+
+def test_missing_sqlite_leaves_native_lineage_unavailable(tmp_path):
+    database = tmp_path / "lineage.db"
+    database.touch()
+    result = subprocess.run(
+        [sys.executable, "-c", """
+import sys
+from pathlib import Path
+
+sys.modules["_sqlite3"] = None
+from jrbar.lineage_adapters import read_devin_links, read_hermes_links, read_opencode_links
+
+for reader in (read_devin_links, read_hermes_links, read_opencode_links):
+    assert reader(Path(sys.argv[1]), observed_at=1790000000.0) == ()
+""", str(database)],
+        capture_output=True, text=True, timeout=10,
+    )
+    assert result.returncode == 0, result.stderr
 
 
 def fixture(name):
@@ -94,6 +115,13 @@ def test_hermes_hook_and_database_use_the_same_session_identity(tmp_path):
     assert 'synthetic content' not in json.dumps(encoded)
 
 
+def test_hermes_missing_parent_is_unlinked():
+    data = fixture('hermes-state-db-v0-docs-2026-10-25.json')
+    data['parent_session_id'] = None
+    child, _ = replay('hermes', data)
+    assert resolve_agent_groups([child], now=NOW).unlinked_workers == {child.agent_id}
+
+
 def test_hermes_nested_hook_and_agent_only_fallback():
     data = fixture('hermes-state-db-v0-docs-2026-10-25.json')
     parent, _ = replay('hermes', data)
@@ -165,6 +193,12 @@ def test_openclaw_registry_recovers_newer_native_parent_id(tmp_path):
     group, = resolve_agent_groups([row('openclaw:session:agent:synthetic:main'), *rows], now=NOW).groups
     assert len(group.members) == 2
     assert path.read_bytes() == before
+
+
+def test_openclaw_missing_parent_is_unlinked():
+    child, _ = replay('openclaw', {'hook_event_name': 'UserPromptSubmit',
+                                 'session_id': 'agent:synthetic:subagent:worker', 'spawnedBy': ''})
+    assert resolve_agent_groups([child], now=NOW).unlinked_workers == {child.agent_id}
 
 
 def test_openclaw_bridge_forwards_only_bounded_parent_fields(tmp_path):
@@ -311,6 +345,12 @@ def test_cursor_and_hermes_links_survive_later_parentless_hooks_and_restart(tmp_
         assert recovered == LocalLineageReader(tmp_path).read(frozenset({provider}), now=NOW)
         group, = resolve_agent_groups([row(f'{provider}:session:{root_id}'), *recovered], now=NOW).groups
         assert len(group.members) == 2
+
+
+def test_kiro_and_antigravity_workers_with_no_parent_stay_unlinked():
+    for provider in ('kiro', 'antigravity'):
+        child = row(f'{provider}:agent:synthetic-worker')
+        assert resolve_agent_groups([child], now=NOW).unlinked_workers == {child.agent_id}
 
 
 def test_live_hint_preserves_cursor_lineage_after_a_parentless_progress_event(tmp_path):

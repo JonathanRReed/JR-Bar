@@ -771,8 +771,9 @@ def _authority_privacy_evidence(root: Path, source: object) -> tuple[dict[str, i
         )
         assert batch.work_facts == ()
         assert batch.request_facts == ()
-        assert batch.source_health is SourceHealth.PARTIAL
-        assert batch.source_freshness is SourceFreshness.PARTIAL
+        assert batch.source_health is SourceHealth.HEALTHY
+        assert batch.source_freshness is SourceFreshness.FRESH
+        assert batch.unusable_hook
         assert tuple(
             diagnostic.identifier.value for diagnostic in batch.diagnostics
         ) == ("missing_request_identity", "missing_work_identity")
@@ -1099,7 +1100,7 @@ def test_exact_ten_step_canonical_runtime_sequence(tmp_path: Path) -> None:
         _StepReceipt(
             1,
             2,
-            ("stale_hold",),
+            ("live_unacknowledged",),
             (),
             (),
             ("claude:healthy", "codex:healthy"),
@@ -1111,7 +1112,7 @@ def test_exact_ten_step_canonical_runtime_sequence(tmp_path: Path) -> None:
         _StepReceipt(
             2,
             2,
-            ("stale_hold",),
+            ("live_unacknowledged",),
             (),
             (),
             ("claude:healthy", "codex:healthy"),

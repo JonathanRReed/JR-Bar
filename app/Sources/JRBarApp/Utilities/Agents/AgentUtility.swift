@@ -23,7 +23,7 @@ final class AgentUtility: Toy {
     /// The "Open the Overview" button's target — the delegate wires it
     /// to `OverviewWindowController.show()`. Left unset the button hides,
     /// so the utility stands alone.
-    @ObservationIgnored var connectionDescription: @MainActor () -> String = { MonitorWords.label }
+    @ObservationIgnored var connectionDescription: @MainActor () -> String = { MonitorWords.unavailable }
     @ObservationIgnored var onOpenMonitorDetails: (@MainActor () -> Void)?
     @ObservationIgnored var onOpenOverview: (@MainActor () -> Void)?
 
@@ -36,6 +36,7 @@ final class AgentUtility: Toy {
         var connected = false
         var connecting = false
         var stateRejected: String?
+        var service = MonitorWords.unavailable
         var reporting: Set<String> = []
     }
 
@@ -68,7 +69,8 @@ final class AgentUtility: Toy {
         var connecting = false
         if case .connecting = core.connection { connecting = true }
         return Snapshot(live: core.isLive, connected: core.connection.isConnected,
-                        connecting: connecting, stateRejected: core.stateRejected, reporting: reporting)
+                        connecting: connecting, stateRejected: core.stateRejected, service: core.serviceHeadline,
+                        reporting: reporting)
     }
 
     // MARK: Toy
@@ -89,7 +91,7 @@ final class AgentUtility: Toy {
         if snapshot.stateRejected != nil { return .paused("Background service update unreadable") }
         if snapshot.connected { return .paused("Waiting for background service state") }
         if snapshot.connecting { return .paused("Connecting to background service") }
-        return .paused(MonitorWords.label)
+        return .paused(snapshot.service)
     }
 
     var controls: AnyView { AnyView(AgentUtilityControls(utility: self)) }

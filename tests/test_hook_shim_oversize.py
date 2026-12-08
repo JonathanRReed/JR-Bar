@@ -4,26 +4,35 @@ A PostToolUse that carries base64 screenshots, or a PermissionRequest for a very
 large Write, used to vanish: the daemon never saw the tool finish or the ask.
 The shim now hands the daemon a small record for it instead -- the event, the
 session, the tool and ``"payload_truncated": true`` -- found by a single pass
-over the head of the payload it already holds, never forwarding the content.
+over stdin in fixed-size chunks.
 """
 
 from __future__ import annotations
 
+import io
 import json
 import os
 import shutil
 import subprocess
+import sys
+import tempfile
+import threading
 import time
 from pathlib import Path
 
 import pytest
 
-from jrbar.hook_ingress import HookIngressService
+from jrbar import hook_client
+from jrbar.hook import _normalized_hook_record, format_hook_payload
+from jrbar.hook_doctor import rejected_hook_frames
+from jrbar.hook_ingress import AppOwnedHookIngressProcessor, HookIngressService
 from jrbar.hook_ingress_protocol import HookIngressRequest
+from jrbar.hook_pending import drain_pending_hooks
+from jrbar.provider_adapters import normalized_provider_record_from_payload
+from jrbar.providers import HOOK_PROVIDERS
 from tests.test_hook_shim import _FakeIngress
 
 ROOT = Path(__file__).resolve().parents[1]
-SHIM = ROOT / "hook" / "build" / "jrbar-hook"
 MIB = 1024 * 1024
 # Bounds a hang, never a slow machine.
 HANG_BOUND_SECONDS = 15.0
@@ -38,15 +47,6 @@ def sock_dir(short_tmp_path):
         yield path
     finally:
         shutil.rmtree(path, ignore_errors=True)
-
-
-@pytest.fixture(scope="module")
-def shim() -> Path:
-    if not Path("/usr/bin/clang").exists() and shutil.which("clang") is None:
-        pytest.skip("clang not available")
-    if not SHIM.exists() or SHIM.stat().st_mtime < (ROOT / "hook" / "jrbar-hook.c").stat().st_mtime:
-        subprocess.run([str(ROOT / "hook" / "build.sh")], check=True, capture_output=True)
-    return SHIM
 
 
 def _compact(document: object) -> str:
@@ -106,7 +106,7 @@ def _delivered(shim: Path, state_dir: Path, provider: str, payload: str | bytes,
 
 
 def test_an_oversize_post_tool_use_reaches_the_daemon_as_a_metadata_record(shim: Path, sock_dir: Path) -> None:
-    payload = _compact(_post_tool_use())
+    payload = _compact({"tool_use_id": "toolu_01", **_post_tool_use()})
     assert len(payload) > MIB
     request = _delivered(shim, sock_dir, "claude", payload)
     assert request.provider == "claude"
@@ -116,6 +116,7 @@ def test_an_oversize_post_tool_use_reaches_the_daemon_as_a_metadata_record(shim:
         "hook_event_name": "PostToolUse",
         "session_id": "session-1",
         "tool_name": "mcp__shots__capture",
+        "tool_use_id": "toolu_01",
         "transcript_path": TRANSCRIPT,
         # The call's own input, small: it is what names the request this
         # PostToolUse resolves. The giant tool_response is gone.
@@ -256,6 +257,17 @@ def test_an_ask_and_its_post_tool_use_carry_the_same_fingerprint_whatever_follow
     assert json.loads(ask.payload_text)["payload_fingerprint"] == json.loads(done.payload_text)["payload_fingerprint"]
 
 
+def test_an_input_that_was_kept_needs_no_fingerprint_and_a_missing_one_gets_none(shim: Path, sock_dir: Path) -> None:
+    kept = _delivered(shim, sock_dir, "claude", _compact(_post_tool_use()))
+    assert "payload_fingerprint" not in json.loads(kept.payload_text)
+    (sock_dir / "hook-ingress.sock").unlink()
+    no_input = _compact(_post_tool_use(tool_input=None))
+    no_input = no_input.replace('"tool_input":null,', "")
+    assert "tool_input" not in no_input
+    record = json.loads(_delivered(shim, sock_dir, "claude", no_input).payload_text)
+    assert "tool_input" not in record and "payload_fingerprint" not in record
+
+
 def test_values_that_could_not_be_copied_safely_are_left_out(shim: Path, sock_dir: Path) -> None:
     """A value that is not plain printable ASCII (an escape, a control byte,
     UTF-8) or is too long is not copied: the record keeps what it can."""
@@ -284,19 +296,12 @@ def test_a_value_that_is_not_ascii_is_left_out_as_raw_utf8_and_as_no_utf8_at_all
     assert "tool_name" not in record and record["hook_event_name"] == "PostToolUse"
     (sock_dir / "hook-ingress.sock").unlink()
 
-    # A session id that is not plain ASCII leaves nothing to place the event
-    # by: it is dropped, whichever way it is not ASCII.
-    ingress = _FakeIngress(sock_dir)
-    try:
-        raw_session = json.dumps(_post_tool_use(session_id="s\u00e9"), separators=(",", ":"), ensure_ascii=False)
-        bad_session = _compact(_post_tool_use()).encode("utf-8").replace(b"session-1", b"sess\xffion")
-        for payload in (raw_session.encode("utf-8"), bad_session):
-            result = _run(shim, sock_dir, "claude", payload)
-            assert result.returncode == 0 and result.stdout == b""
-        assert not ingress.wait_for_request(0.5)
-    finally:
-        ingress.close()
-    assert not (sock_dir / "claude.pending.jsonl").exists()
+    raw_session = json.dumps(_post_tool_use(session_id="s\u00e9"), separators=(",", ":"), ensure_ascii=False)
+    bad_session = _compact(_post_tool_use()).encode("utf-8").replace(b"session-1", b"sess\xffion")
+    for payload in (raw_session.encode("utf-8"), bad_session):
+        request = _delivered(shim, sock_dir, "claude", payload)
+        assert json.loads(request.payload_text) == {"payload_unreadable": "oversize_identity_unreadable"}
+        (sock_dir / "hook-ingress.sock").unlink()
 
 
 def _payload_of_exactly(size: int) -> bytes:
@@ -305,6 +310,58 @@ def _payload_of_exactly(size: int) -> bytes:
     padded = _compact(_post_tool_use(tool_response={"image": "A" * (size - len(empty))})).encode("ascii")
     assert len(padded) == size
     return padded
+
+
+@pytest.mark.parametrize("client", ["shim", "python"])
+@pytest.mark.parametrize("case", ["at_cap", "past_cap", "incomplete"])
+def test_hook_exits_with_an_oversize_pipe_still_open(shim, sock_dir, client, case) -> None:
+    payload = _payload_of_exactly(MIB if case == "at_cap" else MIB + 1)
+    if case == "incomplete":
+        payload = payload[:-1]
+    if client == "shim":
+        command = [str(shim), "--provider", "claude"]
+    else:
+        command = [sys.executable, "-c", (
+            "import json; from jrbar.hook_client import _read_bounded_payload;"
+            " print(json.dumps(_read_bounded_payload('claude')))"
+        )]
+    with tempfile.TemporaryFile(dir=sock_dir) as stdout, subprocess.Popen(
+        command, stdin=subprocess.PIPE, stdout=stdout, stderr=subprocess.PIPE,
+        env=dict(os.environ, JRBAR_STATE_DIR=str(sock_dir), PYTHONPATH=str(ROOT / "src")),
+    ) as process:
+        try:
+            process.stdin.write(payload)
+            process.stdin.flush()
+            # The producer stays open until after the hook exits.
+            process.wait(timeout=5)
+            assert process.returncode == 0, process.stderr.read()
+            if client == "python":
+                stdout.seek(0)
+                received, shortened = json.load(stdout)
+                assert shortened == (case != "at_cap")
+            else:
+                row = json.loads((sock_dir / "claude.pending.jsonl").read_text())
+                received = row["payload"]
+        finally:
+            if process.poll() is None:
+                process.kill()
+                process.wait(timeout=5)
+    if case == "at_cap":
+        assert received.encode() == payload
+    elif case == "past_cap":
+        record = json.loads(received)
+        assert record["payload_truncated"] is True
+        assert record["hook_event_name"] == "PostToolUse" and record["session_id"] == "session-1"
+    else:
+        assert json.loads(received) == {"payload_unreadable": "oversize_scan_timeout"}
+        processor = AppOwnedHookIngressProcessor(lambda _: None, confine_to=sock_dir)
+        if client == "shim":
+            assert drain_pending_hooks(processor, state_dir=sock_dir) == 1
+        else:
+            processor(HookIngressRequest("claude", str(sock_dir / "claude.jsonl"), received))
+        report = rejected_hook_frames(sock_dir)
+        assert report["today"] == 1 and report["newest_detail"] == "oversize_scan_timeout"
+        assert not (sock_dir / "claude.jsonl").exists()
 
 
 def test_a_payload_of_exactly_the_cap_is_kept_whole_and_one_byte_more_becomes_the_record(
@@ -327,32 +384,48 @@ def test_a_payload_of_exactly_the_cap_is_kept_whole_and_one_byte_more_becomes_th
     assert record["payload_truncated"] is True and len(rows[0]["payload"]) < 4096
 
 
-def test_an_oversize_payload_whose_identity_is_not_in_the_head_is_still_dropped(
-    shim: Path, sock_dir: Path
+@pytest.mark.parametrize("escape_unicode", [False, True])
+def test_an_oversize_payload_can_keep_identity_after_the_large_field(
+    shim: Path, sock_dir: Path, escape_unicode: bool
 ) -> None:
-    """The scan reads the first MiB it already holds and nothing more: an
-    event named only after more than a MiB of content, or never named a
-    session, gives the daemon nothing to place, so it is dropped as before."""
-    after_the_head = (
-        '{"tool_response":{"image":"' + "A" * (MIB + 10) + '"},'
-        '"hook_event_name":"PostToolUse","session_id":"s"}'
+    after_the_head = json.dumps({
+        "tool_response": {"image": "A" * (MIB + 10), "session_id": "decoy"},
+        "hook_event_name": "PostToolUse", "session_id": "s",
+        "transcript_path": "/fixture/プロジェクト/café-🚀.jsonl",
+    }, ensure_ascii=escape_unicode)
+    record = json.loads(_delivered(shim, sock_dir, "claude", after_the_head).payload_text)
+    assert record == {
+        "hook_event_name": "PostToolUse", "session_id": "s",
+        "transcript_path": "/fixture/プロジェクト/café-🚀.jsonl", "payload_truncated": True,
+    }
+
+
+def test_an_oversize_payload_without_a_session_is_counted_after_spool_replay(shim: Path, sock_dir: Path) -> None:
+    no_session = '{"hook_event_name":"PostToolUse","nested":{"session_id":"nested"},"blob":"'
+    no_session += r'\"session_id\":\"quoted\"' + "A" * (MIB + 10) + '"}'
+    result = _run(shim, sock_dir, "claude", no_session)
+    assert result.returncode == 0 and result.stdout == b""
+
+    processor = AppOwnedHookIngressProcessor(lambda _: None, confine_to=sock_dir)
+    assert drain_pending_hooks(processor, state_dir=sock_dir) == 1
+    report = rejected_hook_frames(sock_dir)
+    assert report["today"] == 1
+    assert report["newest_detail"] == "oversize_identity_unreadable"
+    assert not (sock_dir / "claude.jsonl").exists()
+
+
+def test_oversize_statusline_passes_all_of_stdin_to_the_previous_command(shim: Path, sock_dir: Path) -> None:
+    payload = b"x" * (MIB + 200_000)
+    result = subprocess.run(
+        [str(shim), "--statusline", "--then", "/usr/bin/wc -c"], input=payload,
+        capture_output=True, env={**os.environ, "JRBAR_STATE_DIR": str(sock_dir)}, timeout=5,
     )
-    no_session = '{"hook_event_name":"PostToolUse","tool_name":"Read","blob":"' + "A" * (MIB + 10) + '"}'
-    ingress = _FakeIngress(sock_dir)
-    try:
-        for payload in (after_the_head, no_session):
-            result = _run(shim, sock_dir, "claude", payload)
-            assert result.returncode == 0 and result.stdout == b""
-        assert not ingress.wait_for_request(0.5)
-    finally:
-        ingress.close()
-    assert not (sock_dir / "claude.pending.jsonl").exists()
+    assert result.returncode == 0
+    assert result.stdout.strip() == str(len(payload)).encode()
 
 
-def test_only_claude_and_codex_get_a_metadata_record(shim: Path, sock_dir: Path) -> None:
-    """Other providers name their identity differently (Cursor's conversation,
-    Antigravity's envelope); a record that carried only a session id would be
-    read as a malformed one, so their oversize payloads are dropped as before."""
+def test_metadata_records_keep_each_providers_stdout_contract(shim: Path, sock_dir: Path) -> None:
+    """A shorter hook record still gets the normal provider reply."""
     payload = _compact(_post_tool_use())
     ingress = _FakeIngress(sock_dir)
     try:
@@ -360,7 +433,9 @@ def test_only_claude_and_codex_get_a_metadata_record(shim: Path, sock_dir: Path)
             result = _run(shim, sock_dir, provider, payload)
             assert result.returncode == 0
             assert result.stdout == (b"{}\n" if provider == "gemini" else b"")
-        assert not ingress.wait_for_request(0.5)
+        assert ingress.wait_for_request()
+        assert [request.provider for request in ingress.requests] == ["gemini", "opencode", "pi"]
+        assert all(json.loads(request.payload_text)["payload_truncated"] for request in ingress.requests)
     finally:
         ingress.close()
     assert not list(sock_dir.glob("*.pending.jsonl"))
@@ -489,3 +564,189 @@ def test_grok_oversize_keeps_child_identity_and_native_aliases(shim: Path, sock_
     assert record['subagentId'] == 'grok-child'
     assert record['subagentType'] == 'general-purpose'
     assert 'description' not in record
+
+
+@pytest.fixture(scope="module")
+def stdin_accounting(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    output = tmp_path_factory.mktemp("shim-accounting") / "count.dylib"
+    subprocess.run(
+        ["/usr/bin/clang", "-dynamiclib", "-o", str(output), str(ROOT / "tests/fixtures/hook_stdin_accounting.c")],
+        check=True, capture_output=True,
+    )
+    return output
+
+
+def _run_large_pipe(shim, sock_dir, stdin_accounting, provider, size, identity, *, identity_first=False):
+    # Generate one reusable block. No large temporary files or byte strings.
+    fields = _compact(identity).encode()[1:-1]
+    prefix = br'{"nested":{"hook_event_name":"Stop","session_id":"decoy"},"blob":"\"session_id\":\"decoy\"'
+    if identity_first:
+        prefix = b"{" + fields + b"," + prefix[1:]
+        suffix = b'"}'
+    else:
+        suffix = b'",' + fields + b"}"
+    complete = threading.Event()
+
+    def write(pipe):
+        try:
+            with pipe:
+                pipe.write(prefix)
+                block = b"A" * MIB
+                for _ in range(size):
+                    pipe.write(block)
+                pipe.write(suffix)
+        except BrokenPipeError:
+            return
+        complete.set()
+
+    with subprocess.Popen(
+        [str(shim), "--provider", provider], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+        env=dict(os.environ, JRBAR_STATE_DIR=str(sock_dir), DYLD_INSERT_LIBRARIES=str(stdin_accounting)),
+    ) as process:
+        writer = threading.Thread(target=write, args=(process.stdin,))
+        writer.start()
+        process.stdin = None
+        try:
+            _, stderr = process.communicate(timeout=HANG_BOUND_SECONDS)
+        finally:
+            if process.poll() is None:
+                process.kill()
+            writer.join(timeout=HANG_BOUND_SECONDS)
+        assert process.returncode == 0 and not writer.is_alive()
+    assert stderr.startswith(b"stdin_bytes="), stderr
+    return int(stderr.split(b"=", 1)[1]), len(prefix) + size * MIB + len(suffix), complete.is_set()
+
+
+def _provider_identity(provider: str) -> dict:
+    if provider == "cursor":
+        return {"hook_event_name": "afterShellExecution", "conversation_id": "fixture"}
+    if provider == "antigravity":
+        return {"hook_event_name": "PostToolUse", "antigravity": {"conversationId": "fixture"}}
+    if provider == "grok":
+        return {"hookEventName": "PostToolUse", "sessionId": "fixture"}
+    if provider == "openclaw":
+        return {"hook_event_name": "SessionStart", "session_id": "fixture"}
+    return {"hook_event_name": "PostToolUse", "session_id": "fixture"}
+
+
+@pytest.mark.parametrize("size", [2, 16, 64])
+@pytest.mark.parametrize("provider", HOOK_PROVIDERS)
+def test_large_pipe_keeps_identity_after_the_result(shim, sock_dir, stdin_accounting, provider, size) -> None:
+    processor = AppOwnedHookIngressProcessor(lambda _: None, confine_to=sock_dir)
+    service = HookIngressService(
+        process=processor, socket_path=sock_dir / "hook-ingress.sock",
+        rejection_path=sock_dir / "rejections.jsonl",
+    )
+    service.start()
+    try:
+        read, total, complete = _run_large_pipe(shim, sock_dir, stdin_accounting, provider, size, _provider_identity(provider))
+        assert complete and read == total
+        assert service.wait_idle(timeout_seconds=HANG_BOUND_SECONDS)
+    finally:
+        assert service.close(timeout_seconds=2)
+    # The shim can spend its socket budget and spool under scheduler load.
+    drain_pending_hooks(processor, state_dir=sock_dir)
+    log_path = sock_dir / f"{provider}.jsonl"
+    event = normalized_provider_record_from_payload(json.loads(log_path.read_text()))
+    small_event = _normalized_hook_record(provider, format_hook_payload(provider, _compact(_provider_identity(provider))))
+    assert event is not None and small_event is not None
+    assert event.provider_work_id == small_event.provider_work_id
+    assert event.provider_work_id is not None
+    assert event.event_name == small_event.event_name
+
+
+def test_large_pipe_past_the_scan_limit_is_counted(tmp_path, sock_dir, stdin_accounting) -> None:
+    # Use a smaller ceiling so this check reaches the byte limit even on a
+    # busy host. The open-pipe test covers the independent time limit.
+    limit_mib = 4
+    shim = tmp_path / "jrbar-hook"
+    subprocess.run(
+        ["/usr/bin/clang", "-O2", "-std=c11", f"-DMETA_SCAN_BYTES={limit_mib * MIB}",
+         "-o", str(shim), str(ROOT / "hook/jrbar-hook.c")],
+        capture_output=True, check=True,
+    )
+    processor = AppOwnedHookIngressProcessor(lambda _: None, confine_to=sock_dir)
+    service = HookIngressService(
+        process=processor, socket_path=sock_dir / "hook-ingress.sock",
+        rejection_path=sock_dir / "rejections.jsonl",
+    )
+    service.start()
+    try:
+        read, total, _ = _run_large_pipe(
+            shim, sock_dir, stdin_accounting, "claude", limit_mib + 1, _provider_identity("claude"), identity_first=True,
+        )
+        assert read == limit_mib * MIB + 1 < total
+        assert service.wait_idle(timeout_seconds=HANG_BOUND_SECONDS)
+    finally:
+        assert service.close(timeout_seconds=2)
+    drain_pending_hooks(processor, state_dir=sock_dir)
+    report = rejected_hook_frames(sock_dir)
+    assert report["today"] == 1
+    assert report["newest_detail"] == "oversize_scan_limit"
+    assert "256 MiB scan limit" in report["sentence"]
+    assert not (sock_dir / "claude.jsonl").exists()
+
+
+def test_large_file_keeps_identity_between_two_large_fields(shim, sock_dir) -> None:
+    block = b"A" * MIB
+    with (sock_dir / "input").open("w+b") as source:
+        source.write(b'{"before":"')
+        source.write(block)
+        source.write(b'","hook_event_name":"PostToolUse","session_id":"fixture","after":"')
+        source.write(block)
+        source.write(b'"}')
+        source.seek(0)
+        subprocess.run(
+            [str(shim), "--provider", "claude"], stdin=source, capture_output=True, check=True,
+            env=dict(os.environ, JRBAR_STATE_DIR=str(sock_dir)), timeout=HANG_BOUND_SECONDS,
+        )
+    row = json.loads((sock_dir / "claude.pending.jsonl").read_text())
+    assert json.loads(row["payload"]) == {
+        "hook_event_name": "PostToolUse", "session_id": "fixture", "payload_truncated": True,
+    }
+
+
+@pytest.mark.parametrize("provider", HOOK_PROVIDERS)
+def test_every_provider_delivers_an_oversize_record(shim, sock_dir, monkeypatch, provider) -> None:
+    identity = _provider_identity(provider)
+    payload = _compact({**identity, "result": "A" * MIB}).encode()
+    monkeypatch.setattr(sys, "stdin", type("Input", (), {"buffer": io.BytesIO(payload)})())
+    fallback, shortened = hook_client._read_bounded_payload(provider)
+    ingress = _FakeIngress(sock_dir)
+    try:
+        result = _run(shim, sock_dir, provider, payload)
+        arrived = ingress.wait_for_request(0.5)
+    finally:
+        ingress.close()
+    assert result.returncode == 0
+    assert arrived, "no shortened record reached the daemon"
+    assert shortened and fallback is not None
+    for record in (json.loads(ingress.requests[0].payload_text), json.loads(fallback)):
+        assert record["payload_truncated"] is True
+        assert record["hook_event_name"] == next(iter(identity.values()))
+        session_key, session_value = list(identity.items())[1]
+        if session_key == "sessionId":
+            session_key = "session_id"
+        assert record[session_key] == session_value
+
+
+@pytest.mark.parametrize("kind", ["link", "public"])
+def test_shim_leaves_an_unsafe_state_directory_alone(shim, sock_dir, kind) -> None:
+    target = sock_dir / "real"
+    target.mkdir(mode=0o700)
+    path = sock_dir / "state"
+    if kind == "link":
+        path.symlink_to(target, target_is_directory=True)
+    else:
+        path = target
+        target.chmod(0o755)
+    result = _run(shim, path, "claude", b'{"hook_event_name":"Stop","session_id":"fixture"}')
+    assert result.returncode == 0 and result.stdout == b""
+    assert list(target.iterdir()) == []
+
+
+def test_invalid_utf8_does_not_make_the_spool_unreadable(shim, sock_dir) -> None:
+    payload = b'{"hook_event_name":"Stop","session_id":"fixture","text":"\xff"}'
+    assert _run(shim, sock_dir, "claude", payload).returncode == 0
+    row = json.loads((sock_dir / "claude.pending.jsonl").read_text(encoding="utf-8"))
+    assert json.loads(row["payload"])["text"] == "\ufffd"

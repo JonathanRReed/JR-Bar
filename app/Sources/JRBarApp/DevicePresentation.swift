@@ -6,16 +6,24 @@ enum DeviceConnectionState: String, CaseIterable {
     case off = "Off"
     case connected = "Connected"
     case notConnected = "Not connected"
+    case checking = "Checking"
+    case stillChecking = "Still checking"
+    case unavailable = "Unavailable"
 
-    init(enabled: Bool?, connected: Bool?, live: Bool) {
+    init(enabled: Bool?, connected: Bool?, live: Bool, checking: Bool = false, stillChecking: Bool = false,
+         unavailable: Bool = false) {
         if enabled == false { self = .off }
         else if !live { self = .notConnected }
+        else if checking { self = stillChecking ? .stillChecking : .checking }
+        else if unavailable { self = .unavailable }
         else if let connected { self = connected ? .connected : .notConnected }
         else { self = .notConnected }
     }
 
-    static func device(_ device: CoreDevice?, enabled: Bool? = nil, live: Bool) -> Self {
-        Self(enabled: enabled ?? device?.enabled, connected: device?.connected, live: live)
+    static func device(_ device: CoreDevice?, enabled: Bool? = nil, live: Bool, checking: Bool = false,
+                       stillChecking: Bool = false, unavailable: Bool = false) -> Self {
+        Self(enabled: enabled ?? device?.enabled, connected: device?.connected, live: live,
+             checking: checking, stillChecking: stillChecking, unavailable: unavailable)
     }
 
     static func creatorMicro(_ deck: DeckState?, live: Bool) -> Self {
@@ -59,7 +67,8 @@ extension SettingsStore {
     func deviceConnection(_ id: String) -> DeviceConnectionState {
         let entry = deviceEntries.first { $0.id == id }
         let enabled = entry.flatMap { values.bool(SettingsPath("\($0.prefix).enabled")) }
-        return .device(deviceFacts(id), enabled: enabled, live: isLive)
+        return .device(deviceFacts(id), enabled: enabled, live: isLive, checking: core.devicesChecking,
+                       stillChecking: core.devicesStillChecking, unavailable: core.deviceInventoryError != nil)
     }
 
     var creatorMicroConnection: DeviceConnectionState { .creatorMicro(deck, live: isLive) }
@@ -90,6 +99,7 @@ extension PanelStore {
         let entry = entries.first { $0.id == reported?.id } ?? entries.first {
             SettingsStore.guessKind(id: $0.id, name: $0.entry["name"]?.stringValue ?? "") == kind
         }
-        return .device(reported, enabled: entry?.entry["enabled"]?.boolValue, live: isLive)
+        return .device(reported, enabled: entry?.entry["enabled"]?.boolValue, live: isLive, checking: core.devicesChecking,
+                       stillChecking: core.devicesStillChecking, unavailable: core.deviceInventoryError != nil)
     }
 }

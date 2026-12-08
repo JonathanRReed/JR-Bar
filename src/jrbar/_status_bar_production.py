@@ -267,14 +267,12 @@ else:
             replay = getattr(self, "_transcript_replay", None)
             if replay is not None and replay.source is monitor:
                 return
+            signature = getattr(self, "transcript_fallback_signature", None)
             self._transcript_service().request(
                 monitor,
-                known_signature=getattr(
-                    self,
-                    "transcript_fallback_signature",
-                    None,
-                ),
+                known_signature=signature,
                 callback=self._transcript_batch_ready,
+                cutoff=getattr(self, "transcript_watermark", None) if signature is None else None,
             )
             retry = getattr(self, "_transcript_replay_retry", None)
             if retry is not None and retry.source is monitor:
@@ -304,6 +302,13 @@ else:
             revision = (batch.monitor_identity, batch.generation)
             if previous is not None and previous[0] == revision[0] and previous[1] >= revision[1]:
                 return
+            if batch.settlements:
+                edge = self._event_refresh_edge()
+                for settlement in batch.settlements:
+                    self.monitor.ingest_record(settlement)
+                self.monitor.statuses_by_key = self.monitor.current_statuses_by_key()
+                if getattr(self, "_runtime_started", False) and edge != self._event_refresh_edge():
+                    self.schedule_event_refresh(urgent=True)
             active = getattr(self, "_transcript_replay", None) or getattr(self, "_transcript_replay_retry", None)
             if active is not None and active.source is monitor:
                 pending = getattr(self, "_transcript_pending_batch", None)
@@ -318,6 +323,9 @@ else:
                 _legacy.log_status_bar(
                     f"transcript fallback unavailable: {batch.reason}"
                 )
+                return
+            if not batch.records:
+                self.transcript_fallback_signature = batch.signature
                 return
             replay = TranscriptReplay(batch, monitor, getattr(self, "transcript_watermark", None))
             self._transcript_replay = replay
@@ -351,14 +359,16 @@ else:
                 replay.pending_edge = self._event_refresh_edge()
             end = min(len(records), start + TRANSCRIPT_CHUNK_RECORDS)
             deadline = time.thread_time() + TRANSCRIPT_CHUNK_CPU_SECONDS
+            progress = getattr(replay.batch, "progress", None)
             for index in range(start, end):
                 if index > start and time.thread_time() >= deadline:
                     break
                 record = records[index]
                 logged_at = getattr(record, "logged_at", None)
-                if logged_at is None or (
-                    replay.cutoff is not None and logged_at <= replay.cutoff
-                ):
+                key = progress[index] if progress is not None else None
+                already_applied = (replay.source.transcript_record_delivered(key) if key is not None else
+                                   replay.cutoff is not None and logged_at is not None and logged_at <= replay.cutoff)
+                if logged_at is None or already_applied:
                     replay.index = index + 1
                     continue
                 try:
@@ -369,6 +379,8 @@ else:
                     )
                     replay.index = index + 1
                     continue
+                if key is not None:
+                    replay.source.acknowledge_transcript_record(key)
                 replay.index = index + 1
                 if replay.pending_watermark is None or logged_at > replay.pending_watermark:
                     replay.pending_watermark = logged_at

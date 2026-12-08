@@ -14,7 +14,7 @@ from pathlib import Path
 import pytest
 
 from jrbar import cli_control, cli_entry
-from jrbar.cli_control import ControlError, parse_duration, seconds_until
+from jrbar.cli_control import ControlError, parse_duration, render_status, seconds_until
 
 
 class FakeCore:
@@ -130,6 +130,69 @@ def test_durations_take_the_links_grammar_and_refuse_typos() -> None:
             parse_duration(bad)
 
 
+@pytest.mark.parametrize("operation", ["document", "command", "doctor"])
+def test_unrelated_frames_do_not_extend_the_cli_reply_deadline(tmp_path, monkeypatch, operation) -> None:
+    from jrbar.doctor import core_doctor_document
+
+    now = 0.0
+    reads = 0
+
+    class StreamingPeer:
+        def connect(self, _path):
+            pass
+
+        def settimeout(self, timeout):
+            self.timeout = timeout
+
+        def sendall(self, _request):
+            pass
+
+        def recv(self, _size):
+            nonlocal now, reads
+            reads += 1
+            now += 0.25
+            if reads <= 8:
+                return b'{"t":"lights"}\n'
+            return (b'{"t":"state"}\n' if operation == "document" else
+                    b'{"t":"reply","id":"cli-1","ok":true,"result":{"unexpected":true}}\n'
+                    b'{"t":"reply","id":"doctor","ok":true,"result":{"unexpected":true}}\n')
+
+        def close(self):
+            pass
+
+    monkeypatch.setattr(socket, "socket", lambda *_args: StreamingPeer())
+    monkeypatch.setattr(time, "monotonic", lambda: now)
+    path = tmp_path / "core.sock"
+    if operation == "doctor":
+        assert core_doctor_document(path, timeout=1.0) is None
+    else:
+        with cli_control.CoreConnection(path, timeout=1.0) as connection:
+            with pytest.raises(ControlError, match="did not answer in time"):
+                if operation == "document":
+                    connection.document("state")
+                else:
+                    connection.command("status", {})
+    assert reads == 4
+
+
+def test_top_level_help_lists_the_routed_commands(capsys) -> None:
+    with pytest.raises(SystemExit) as exit_help:
+        cli_entry.jrbar_main(["--help"])
+    assert exit_help.value.code == 0
+    help_text = capsys.readouterr().out
+    for name in cli_control.VERBS | {"usage", "usage-hooks", "providers", "integrations"}:
+        assert name in help_text
+
+
+def test_toggle_rejects_a_typo_before_opening_a_link(capsys) -> None:
+    opened: list[str] = []
+    with pytest.raises(SystemExit) as error:
+        run(["toggle", "tyop"], opened=opened)
+    assert error.value.code == 2
+    assert "tyop" in capsys.readouterr().err
+    assert not opened
+
+
 def test_status_lists_the_waiting_ask_first(core, capsys) -> None:
     assert run(["status"], core) == 0
     out = capsys.readouterr().out.splitlines()
@@ -238,6 +301,12 @@ def test_set_writes_json_values_and_says_what_the_monitor_kept(core, capsys) -> 
     assert "kept 1.0 instead of 1.4" in captured.err
 
 
+def test_get_reads_a_dot_path_from_the_settings_document(core, capsys) -> None:
+    assert run(["get", "colors.agent_colors.claude"], core) == 0
+    assert json.loads(capsys.readouterr().out) == "#D97757"
+    assert run(["get", "colors.nope"], core) == 1
+
+
 def test_a_refused_reply_carries_the_daemons_words(core, capsys) -> None:
     core.replies["snooze"] = {"ok": False, "error": {"code": "not_found", "message": "no such session"}}
     assert run(["snooze", "claude:session:9", "15m"], core) == 1
@@ -248,6 +317,12 @@ def test_snooze_all_names_what_it_snoozed(core, capsys) -> None:
     assert run(["snooze", "all", "1h"], core) == 0
     assert core.commands[-1]["args"] == {"session": "all", "seconds": 3600}
     assert "snoozed 1 session" in capsys.readouterr().out
+
+
+def test_no_daemon_is_said_plainly(capsys) -> None:
+    missing = Path(tempfile.gettempdir()) / "jrc-missing" / "core.sock"
+    assert run(["status"], socket_path=missing) == cli_control.EXIT_NO_CORE
+    assert "not running" in capsys.readouterr().err
 
 
 def test_app_verbs_become_links() -> None:
@@ -298,6 +373,10 @@ def test_the_public_router_sends_the_verbs_here(monkeypatch) -> None:
     assert cli_entry.jrbar_main(["status", "--json"]) == 41
     assert cli_entry.jrbar_main(["doctor"]) == 7
     assert calls == [["quiet", "1h"], ["status", "--json"], ("legacy", ["doctor"])]
+
+
+def test_render_status_survives_a_sparse_state() -> None:
+    assert render_status({}) == "JR-Bar core -- 0 sessions"
 
 
 def test_confetti_asks_the_daemon_in_a_sessions_colours(core, capsys) -> None:

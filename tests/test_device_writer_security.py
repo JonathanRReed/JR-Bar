@@ -40,6 +40,7 @@ def _capture_write_error(
     (
         "",
         ".",
+        "..",
         "../LEDS.LED",
         "nested/LEDS.LED",
         "/tmp/LEDS.LED",
@@ -427,6 +428,33 @@ def test_readback_mismatch_never_reports_success(
         pytest.raises(device_writer.DeviceWriteError, match="readback"),
     ):
         device_writer.write_led_program(PROGRAM_B, device_path=tmp_path)
+
+
+@pytest.mark.parametrize("partial_bytes", [0, 7])
+def test_full_drive_keeps_the_previous_program_after_in_place_write_failure(
+    tmp_path: Path, partial_bytes: int
+) -> None:
+    target = device_writer.write_led_program(PROGRAM_A, device_path=tmp_path)
+    original = target.read_bytes()
+    inode = target.stat().st_ino
+    real_write = os.write
+    calls = 0
+
+    def write(descriptor, data):
+        nonlocal calls
+        calls += 1
+        if calls == 1 and partial_bytes:
+            return real_write(descriptor, data[:partial_bytes])
+        if calls == (2 if partial_bytes else 1):
+            raise OSError(errno.ENOSPC, "the drive is full")
+        return real_write(descriptor, data)
+
+    with patch.object(device_writer.os, "write", side_effect=write), pytest.raises(OSError) as caught:
+        device_writer.write_led_program(PROGRAM_B, device_path=tmp_path, preserve_existing_inode=True)
+
+    assert caught.value.errno == errno.ENOSPC
+    assert target.read_bytes() == original
+    assert target.stat().st_ino == inode
 
 
 def test_failed_scratch_write_preserves_prior_complete_target__and_1_more(tmp_path: Path,) -> None:

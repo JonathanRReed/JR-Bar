@@ -112,3 +112,54 @@ def test_explicit_exit_asks_worker_for_a_fresh_table():
     controller._core_submit_liveness = lambda *, fresh: requested.append(fresh)
     controller.coreLivenessExited_(None)
     assert requested == [True]
+
+
+def test_mount_edge_requests_an_inventory_read_and_keeps_a_slow_recovery():
+    controller = core_runtime.build_headless_controller_class()()
+    controller._core_liveness_watch = SimpleNamespace(watching_mounts=True)
+    controller._device_inventory_active = True
+    controller._runtime_termination_started = False
+    controller._device_inventory_stable_polls = 20
+    controller._presentation_monotonic = lambda: 100.0
+    reads = []
+    controller.reconcile_lid_observation = lambda: None
+    controller._device_inventory_timer_fired = lambda: reads.append(True)
+    assert controller._device_inventory_interval() == 30.0
+    controller.coreMountChanged_(None)
+    assert reads == [True] and controller._device_inventory_interval() == 2.0
+    assert controller._device_inventory_fire_at == 102.0
+    controller._core_liveness_watch.watching_mounts = False
+    controller._device_inventory_stable_polls = 20
+    assert controller._device_inventory_interval() == 10.0
+
+
+def test_a_dead_shared_watch_is_restarted_on_the_next_unchanged_sweep(monkeypatch):
+    controller = core_runtime.build_headless_controller_class()()
+    controller._device_inventory_active = True
+    controller._core_liveness_watch_lock = threading.Lock()
+    controller._core_liveness_watch = None
+    controller._core_liveness_watch_closed = False
+    controller._runtime_worker_monotonic = lambda: 100.0
+    ident = {500: 2000}
+    seen = []
+
+    class Watch:
+        def __init__(self, _on_exit):
+            self.alive = True
+            self.mount = None
+            seen.append(self)
+
+        def update(self, identities):
+            self.identities = dict(identities)
+
+        def watch_mounts(self, callback):
+            self.mount = callback
+
+    monkeypatch.setattr("jrbar.process_watch.ProcessExitSet", Watch)
+    controller._core_update_liveness_watches(ident)
+    seen[0].alive = False
+    controller.reap_dead_agent_processes = lambda: False
+    controller._core_run_liveness(None)
+    assert len(seen) == 2
+    assert seen[1].identities == ident
+    assert seen[1].mount == controller._core_mount_changed

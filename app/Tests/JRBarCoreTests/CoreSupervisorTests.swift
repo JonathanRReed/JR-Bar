@@ -1,5 +1,6 @@
 import Foundation
 import JRBarTestSupport
+import Synchronization
 import Testing
 @testable import JRBarCore
 
@@ -19,6 +20,47 @@ struct CoreSupervisorTests {
         var states: [CoreSupervisor.State] { lock.lock(); defer { lock.unlock() }; return _states }
         func add(_ line: String) { lock.lock(); _lines.append(line); lock.unlock() }
         func add(_ state: CoreSupervisor.State) { lock.lock(); _states.append(state); lock.unlock() }
+    }
+
+    @Test("a confirmed listener retries without a crash count and recovers")
+    func externalDaemonRecovers() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let occupied = directory.appendingPathComponent("occupied")
+        try Data().write(to: occupied)
+        let scheduled = TestSignal()
+        let retry = Mutex<(@Sendable () -> Void)?>(nil)
+        let script = """
+        if [ -f "$1" ]; then exit 75; fi
+        echo '\(CoreSupervisor.socketReadyLine)'
+        exec /usr/bin/python3 -u -c 'import signal; print("ready"); signal.pause()'
+        """
+        let supervisor = CoreSupervisor(
+            executable: "/bin/sh", arguments: ["-c", script, "fixture", occupied.path], maxFailures: 1,
+            waitsForSocket: true
+        )
+        let ready = TestSignal()
+        let log = Log()
+        supervisor.onStateChange = { log.add($0) }
+        supervisor.onOutput = { _, line in if line == "ready" { ready.signal() } }
+        supervisor.externalRetryHook = { delay, action in
+            #expect(delay == 10)
+            retry.withLock { $0 = action }
+            scheduled.signal()
+        }
+        defer { supervisor.stop(gracePeriod: 0) }
+        supervisor.start()
+        #expect(await scheduled.wait())
+        #expect(supervisor.state == .externalDaemon)
+        #expect(log.states == [.externalDaemon])
+        #expect(supervisor.recentFailures == 0)
+        try FileManager.default.removeItem(at: occupied)
+        let action = try #require(retry.withLock { $0 })
+        action()
+        #expect(await ready.wait())
+        #expect(supervisor.isRunning)
+        #expect(supervisor.recentFailures == 0)
     }
 
     @Test("a child that exits at once is restarted on the backoff schedule, then given up on")
@@ -137,6 +179,12 @@ struct CoreSupervisorTests {
         #expect(odd?.hasSuffix(" bad") == true, "\(lines)")
     }
 
+    @Test("a non-ASCII character arrives whole")
+    func emDashArrives() async {
+        let log = await output(of: "printf '\\342\\200\\224 dash\\n'; exit 0")
+        #expect(log.lines.contains("stdout: \u{2014} dash"), "\(log.lines)")
+    }
+
     @Test("CRLF line endings split into lines without the carriage return")
     func crlfSplits() async {
         let log = await output(of: "printf 'one\\r\\ntwo\\n'; exit 0")
@@ -228,7 +276,7 @@ struct CoreSupervisorTests {
     enum SyntheticLaunchError: Error { case refused }
 
     @Test("a stop during a launch error keeps the stopped state and does not schedule a retry",
-          arguments: [1])
+          arguments: [1, 2])
     func stopFromLaunchFailure(maxFailures: Int) {
         let supervisor = CoreSupervisor(executable: "/synthetic/jrbar-core", maxFailures: maxFailures)
         supervisor.processRunHook = { _ in throw SyntheticLaunchError.refused }
@@ -339,7 +387,9 @@ struct CoreSupervisorTests {
         #expect(await Self.wait { log.lines.contains("stdout: up") })
         guard case .running(let pid) = supervisor?.state else { Issue.record("expected running"); return }
 
+        let started = Date()
         supervisor = nil
+        #expect(Date().timeIntervalSince(started) < 0.5, "the destructor waited on the child")
         #expect(await Self.wait { kill(pid, 0) != 0 })
     }
 }

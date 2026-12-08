@@ -36,6 +36,7 @@ def take_new_lines(
     log_path: Path,
     *,
     max_bytes: int,
+    through: tuple[int, int, int] | None = None,
 ) -> list[str] | None:
     """Lines appended to ``log_path`` since this source's last reconcile.
 
@@ -55,6 +56,8 @@ def take_new_lines(
             cursors = {}
             setattr(monitor, _CURSORS_ATTR, cursors)
         cursor = cursors.get(source_key)
+        if through is not None and cursor is not None and cursor[:2] == through[:2] and cursor[2] >= through[2]:
+            return []
         try:
             path = Path(log_path).expanduser()
             text, next_cursor = read_private_log_slice(
@@ -62,6 +65,7 @@ def take_new_lines(
                 cursor=cursor,
                 max_bytes=max_bytes,
                 tighten_parent=path == default_log_path(source_key.provider_id).expanduser(),
+                through=through,
             )
         except OSError:
             return None
@@ -96,6 +100,18 @@ def take_own_append(
             return False
         cursors[source_key] = (device, inode, end)
     return True
+
+
+def hook_log_covered(monitor: object, source_key: SourceKey, path: Path) -> bool:
+    try:
+        stat = path.stat()
+    except OSError:
+        return False
+    return hook_log_cursor(monitor, source_key) == (stat.st_dev, stat.st_ino, stat.st_size)
+
+
+def hook_log_cursor(monitor: object, source_key: SourceKey) -> tuple[int, int, int] | None:
+    return getattr(monitor, _CURSORS_ATTR, {}).get(source_key)
 
 
 __all__ = ["FRESH_START_MAX_LINES", "take_new_lines", "take_own_append"]

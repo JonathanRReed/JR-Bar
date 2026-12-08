@@ -93,7 +93,11 @@ def test_a_hung_launchctl_still_unlinks_the_plist__and_1_more(tmp_path, monkeypa
 
 
 def test_setup_and_stop_never_install_a_launch_agent__and_2_more(tmp_path, monkeypatch, capsys) -> None:
+    # --- scenario: setup_has_no_status_bar_step
     parser = cli.build_jrbar_parser()
+    assert "--no-status-bar" not in parser._subparsers._group_actions[0].choices["setup"].format_help()
+    assert not hasattr(status_bar_launch, "install_launch_agent")
+    assert not hasattr(status_bar_launch, "build_launch_agent_plist")
 
     # --- scenario: the_hidden_stop_only_removes_the_retired_plists
     agents = _launch_agents(tmp_path)

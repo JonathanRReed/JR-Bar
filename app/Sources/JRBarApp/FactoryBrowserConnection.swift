@@ -278,7 +278,7 @@ final class FactoryBrowserConnectionModel {
 
     private func failureWords(_ error: Error) -> String {
         if let client = error as? CoreClientError, client == .notConnected {
-            return "\(MonitorWords.sentence) Reconnect and try again."
+            return MonitorWords.tryAgainLater
         }
         switch (error as? CoreReplyError)?.code {
         case "browser_token_unavailable":
@@ -319,10 +319,10 @@ struct DevinBrowserConnectionSheet: View {
                     Text("Choose the browser profile where you signed in to \(model.name).")
                     Link("Sign in to \(model.name) in your browser", destination: URL(string: "https://app.\(model.provider).ai")!)
                     Text("After signing in, return here. Choose that browser profile, approve access, then click Import.")
-                        .jrbarType(.caption).foregroundStyle(.secondary)
+                        .foregroundStyle(JRBarTokens.Ink.secondary).jrbarType(.caption)
                     if model.profiles.isEmpty {
                         Text(model.busy ? "Loading browser profiles…" : "No browser profile selected.")
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(JRBarTokens.Ink.secondary)
                     } else {
                         Picker("Browser profile", selection: $model.selected) {
                             ForEach(model.profiles) { profile in
@@ -334,12 +334,12 @@ struct DevinBrowserConnectionSheet: View {
                     Button("Reload profiles") { _ = Task { await model.load() } }
                         .disabled(model.busy)
                     Text(instance == "default" ? "Default \(model.name) account" : "\(model.name) account: \(instance)")
-                        .jrbarType(.caption).foregroundStyle(.secondary)
+                        .foregroundStyle(JRBarTokens.Ink.secondary).jrbarType(.caption)
                     Toggle("Allow \(model.name) access to this browser profile", isOn: $model.approved)
                         .toggleStyle(.checkbox)
                         .disabled(model.busy)
                     Text("Read app.devin.ai sign-in and organization from this profile, save the sign-in in Keychain, and allow this profile to repair it while Devin usage is enabled. Usage requests go to app.devin.ai. Importing does not turn on usage.")
-                        .jrbarType(.callout).foregroundStyle(.secondary)
+                        .foregroundStyle(JRBarTokens.Ink.secondary).jrbarType(.callout)
                         .fixedSize(horizontal: false, vertical: true)
                     if let message = model.message, !model.needsAPIKey {
                         Text(message).jrbarType(.callout).fixedSize(horizontal: false, vertical: true)
@@ -436,13 +436,13 @@ struct ProviderBrowserConnectionControls: View {
             .disabled(!core.isLive || model.busy)
             if model.available && row.id != "factory" {
                 Text("Browser sign-in saved. The usage switch controls requests.")
-                    .jrbarType(.caption).foregroundStyle(.secondary)
+                    .foregroundStyle(JRBarTokens.Ink.secondary).jrbarType(.caption)
             }
             if row.id == "factory" {
                 FactorySavedProfiles(model: model)
             }
             if let message = model.message, !editing, row.id != "factory" {
-                Text(message).jrbarType(.caption).foregroundStyle(.secondary)
+                Text(message).foregroundStyle(JRBarTokens.Ink.secondary).jrbarType(.caption)
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
@@ -533,7 +533,7 @@ struct FactoryConnectionSheet: View {
             Text("Factory may ask you to sign in again in \(browserName).")
                 .fixedSize(horizontal: false, vertical: true)
             Text("JR-Bar reads this profile's Factory sign-in and saves it in Keychain. When usage is on, JR-Bar renews it through api.workos.com and reads usage from api.factory.ai. Browser files stay unchanged. Connecting does not turn on usage. A saved API key is used first.")
-                .jrbarType(.callout).foregroundStyle(.secondary)
+                .foregroundStyle(JRBarTokens.Ink.secondary).jrbarType(.callout)
                 .fixedSize(horizontal: false, vertical: true)
             Text(model.factoryStatus).jrbarType(.callout).fixedSize(horizontal: false, vertical: true)
             FactorySavedProfiles(model: model)

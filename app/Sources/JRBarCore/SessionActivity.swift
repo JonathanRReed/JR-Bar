@@ -52,13 +52,13 @@ public enum SessionActivity: String, Equatable, Sendable, CaseIterable {
     /// `waiting_for_input` and `next_actor: user` but an empty `ask`.
     /// Nobody was given a question, so no surface may say "Waiting on
     /// you" for it. With the setting on, the worker carries its ask and
-    /// stays waiting. A main session is never quieted, and neither is a
-    /// worker that names no parent: the panel lists that one as a
-    /// main row (`CoreState.mainSessions`), so it reads as it always did.
+    /// stays waiting. A quieted card leaves the session's activity to
+    /// its lifecycle, mode and next actor.
     public static func reduce(_ session: CoreSession) -> SessionActivity {
+        let hasAsk = session.ask?.isQuieted == false
         let activity = reduce(lifecycle: session.lifecycle, mode: session.mode,
-                              hasAsk: session.ask != nil, nextActor: session.nextActor)
-        guard activity == .waiting, session.ask == nil, session.isChildWorker else { return activity }
+                              hasAsk: hasAsk, nextActor: session.nextActor)
+        guard activity == .waiting, !hasAsk, session.isChildWorker else { return activity }
         return .working
     }
 
@@ -133,7 +133,7 @@ public enum AgentAggregateState: String, Equatable, Sendable, CaseIterable {
 
     /// Retained panel failures cannot keep a menu bar signal alive.
     public static func from(state: CoreState, now: Double) -> AgentAggregateState {
-        if !state.asks.isEmpty || state.aggregate.needsYou > 0 { return .needsInput }
+        if state.hasAlertingAsks || state.aggregate.needsYou > 0 { return .needsInput }
         if state.sessions.contains(where: { $0.signalsFailure(at: now) }) { return .failed }
         if state.aggregate.active > 0 { return .working }
         if state.aggregate.ready > 0 { return .completed }
@@ -184,8 +184,14 @@ public enum AgentMonitorFeed {
     public static let staleAfter: TimeInterval = 5 * 60
 
     public static func reduce(_ data: Data?, now: Date = Date(), fileModifiedAt: Date? = nil) -> (state: AgentAggregateState, detail: String) {
+        let reading = readSnapshot(data, now: now, fileModifiedAt: fileModifiedAt)
+        return (reading.state, reading.detail)
+    }
+
+    public static func readSnapshot(_ data: Data?, now: Date = Date(), fileModifiedAt: Date? = nil)
+        -> (state: AgentAggregateState, detail: String, expiresAt: Date?) {
         guard let data, let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
-            return (.idle, noStateDetail)
+            return (.idle, noStateDetail, nil)
         }
         // When the file was last written: the v2 document's own clock
         // stamp first (robust to the file being copied), then the caller's
@@ -220,15 +226,13 @@ public enum AgentMonitorFeed {
                 }
             }
         } else {
-            return (.idle, "Unrecognised latest.json")
+            return (.idle, "Unrecognised latest.json", nil)
         }
         // A recognised document older than `staleAfter` collapsed to idle:
         // "the file stopped moving" is the only claim left standing.
-        if let writtenAt {
-            let age = now.timeIntervalSince1970 - writtenAt
-            if age > staleAfter {
-                return (.idle, "Background service quiet — last update \(ageText(age)) ago")
-            }
+        let expiresAt = writtenAt.map { Date(timeIntervalSince1970: $0 + staleAfter) }
+        if let expiresAt, now >= expiresAt {
+            return (.idle, staleDetail(expiredAt: expiresAt, now: now), nil)
         }
         let active = (lifecycle["active"] ?? 0)
         let failed = lifecycle["failed"] ?? 0
@@ -243,9 +247,14 @@ public enum AgentMonitorFeed {
         if failed > 0 { parts.append("\(failed) failed") }
         if active > 0 { parts.append("\(active) working") }
         if recentlyCompleted > 0 { parts.append("\(recentlyCompleted) just finished") }
-        let total = lifecycle.values.reduce(0, +)
-        let detail = parts.isEmpty ? (total > 0 ? "\(total) sessions, nothing live" : "No sessions") : parts.joined(separator: " · ")
-        return (state, detail)
+        let total = lifecycle.values.reduce(0) { $0.saturatingAdd(max(0, $1)) }
+        let detail = parts.isEmpty ? (total > 0 ? UsageFormat.count(total, "session") + ", nothing live" : "No sessions") : parts.joined(separator: " · ")
+        return (state, detail, expiresAt)
+    }
+
+    public static func staleDetail(expiredAt: Date, now: Date) -> String {
+        let age = now.timeIntervalSince(expiredAt) + staleAfter
+        return "Background service quiet. Last update \(ageText(age)) ago"
     }
 
     /// A `works` entry is a sub-agent when it names a parent. The daemon

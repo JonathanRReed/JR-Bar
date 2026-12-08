@@ -22,7 +22,7 @@ import pytest
 
 from jrbar import process_registry as pr
 from jrbar.collector import LiveAgentMonitor
-from jrbar.completions import detect_completion_batch
+from jrbar.completions import canonical_current_statuses, detect_completion_batch
 from jrbar.hook import HookProcessingOutcome, process_hook_payload
 from jrbar.liveness_sweep import LIVE_MODES, reap_dead_agents
 from jrbar.models import AgentMode, AgentStatus, ParentLink
@@ -32,6 +32,7 @@ T0 = 1_790_000_000.0
 PARENT = "aaaaaaaa-1111-4222-8333-444444444444"
 CHILD = "bbbbbbbb-1111-4222-8333-444444444444"
 LAUNCHD = pr.ProcessEntry(1, 0, 0.0, "/sbin/launchd")
+REGISTERED = [p for p in pr.PROVIDER_PROCESS_NAMES if p not in pr.SHARED_HOST_PROVIDERS]
 
 
 def _at(epoch: float) -> datetime:
@@ -59,6 +60,7 @@ class Desk:
         self.resent: list[dict] = []
         self.finished: list[str] = []
         self.previous_modes: dict[str, AgentMode] = {}
+        self.held_completions = set()
         # While set, every synthetic end the sweep writes fails (a wedged disk).
         self.wedged = False
 
@@ -108,10 +110,11 @@ class Desk:
 
     def tick(self) -> None:
         """A refresh: the completion check the daemon runs on every change."""
-        statuses = self.monitor.snapshot().statuses
-        batch = detect_completion_batch(self.previous_modes, statuses, _at(self.now))
+        snapshot = self.monitor.snapshot()
+        statuses = (*snapshot.statuses, *snapshot.stale_statuses)
+        batch = detect_completion_batch(self.previous_modes, statuses, _at(self.now), held=self.held_completions)
         self.finished.extend(status.agent_id for status in batch.statuses)
-        self.previous_modes = {status.agent_id: status.mode for status in statuses}
+        self.previous_modes = {key: row.mode for key, row in canonical_current_statuses(statuses).items()}
 
     def wait(self, seconds: float, *, every: float = 5.0) -> None:
         end = self.now + seconds
@@ -151,7 +154,7 @@ def _t3_row(provider: str, session: str, mode: AgentMode, event: str, at: float,
     )
 
 
-@pytest.mark.parametrize("provider", ["claude", "codex"])
+@pytest.mark.parametrize("provider", REGISTERED)
 def test_a_provider_end_is_delivered_and_never_said_again(tmp_path: Path, provider: str) -> None:
     table = {1: LAUNCHD, 300: pr.ProcessEntry(300, 1, 5.0, provider)}
     clock = [1000.0]
@@ -172,7 +175,7 @@ def test_a_provider_end_is_delivered_and_never_said_again(tmp_path: Path, provid
     assert said == []
 
 
-@pytest.mark.parametrize("provider", ["claude", "codex"])
+@pytest.mark.parametrize("provider", REGISTERED)
 def test_a_sweep_end_the_provider_then_confirms_is_not_said_again(tmp_path: Path, provider: str) -> None:
     """A one-shot CLI exits before its SessionEnd lands, the sweep ends it
     first and its write fails; the provider's own end then arrives."""

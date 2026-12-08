@@ -51,7 +51,7 @@ struct ShelfMeetingPermissionTests {
     }
 
     @Test("revocation while fetching drops meeting titles and stops the watch",
-          arguments: [EKAuthorizationStatus.denied])
+          arguments: [EKAuthorizationStatus.denied, .restricted, .notDetermined])
     func revokeBeforeReply(status: EKAuthorizationStatus) async {
         let watch = ShelfMeetingWatch()
         defer { watch.stop() }

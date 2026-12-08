@@ -1,6 +1,8 @@
 import JRBarTestSupport
+import AppKit
 import JRBarCore
 import JRBarLEDS
+import SwiftUI
 import Testing
 @testable import JRBarApp
 
@@ -29,4 +31,45 @@ struct StudioRepairRenderProofTests {
             #expect(codes.contains { $0.b > 0 })
         }
     }
+
+    @Test(.enabled(if: ProcessInfo.processInfo.environment["JRBAR_RENDER_PROOF"] == "1"))
+    func currentOutputAndFactoryConsent() async throws {
+        let path = ProcessInfo.processInfo.environment["JRBAR_RENDER_PROOF_DIR"] ?? "/tmp/jrbar-studio-repair"
+        let directory = URL(fileURLWithPath: path, isDirectory: true)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let lights = CoreLights(surfaces: ["screen_bar": CoreLightSurface(program: "#168CFF", ledCount: 8)])
+        let connection = ProviderCredentialEditorModel(provider: "factory", instance: "default", account: "api-key",
+            available: false, save: { _ in }, remove: {})
+        for dark in [false, true] {
+            let output = EffectLiveOutput(lights: lights, connected: true).padding(16)
+                .frame(width: 330, height: 160).background(Color(nsColor: .windowBackgroundColor))
+            let bitmap = try SettingsRenderProofTests.snapshot(output, size: CGSize(width: 330, height: 160), dark: dark)
+            let png = try #require(bitmap.representation(using: .png, properties: [:]))
+            try png.write(to: directory.appendingPathComponent("studio-output-\(dark).png"))
+            try await U5Proof.render(ProviderCredentialEditor(model: connection, dismiss: {}),
+                name: "factory-consent", width: 420, dark: dark)
+        }
+    }
+    @Test(.enabled(if: ProcessInfo.processInfo.environment["JRBAR_RENDER_PROOF"] == "1"))
+    func sweepBackgroundControl() throws {
+        let path = ProcessInfo.processInfo.environment["JRBAR_RENDER_PROOF_DIR"] ?? "/tmp/jrbar-sweep-background"
+        let directory = URL(fileURLWithPath: path, isDirectory: true)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let background = EffectParameter(name: "background_glow", type: .number, defaultValue: .number(0),
+                                         description: "Brightness behind the moving head.", minimum: 0, maximum: 100, unit: "%")
+        let width = EffectParameter(name: "beam_width", type: .integer, defaultValue: .number(3), minimum: 2, maximum: 6)
+        for dark in [false, true] {
+            let view = VStack(alignment: .leading, spacing: 12) {
+                Text("Knight Rider").font(.title2.weight(.semibold))
+                EffectParameterRow(parameter: background, value: .number(0), onChange: { _ in })
+                EffectParameterRow(parameter: width, value: .number(3), onChange: { _ in })
+            }
+            .padding(20).frame(width: 560, height: 190)
+            .background(Color(nsColor: .windowBackgroundColor))
+            let image = try SettingsRenderProofTests.snapshot(view, size: CGSize(width: 560, height: 190), dark: dark)
+            let png = try #require(image.representation(using: .png, properties: [:]))
+            try png.write(to: directory.appendingPathComponent("sweep-controls-\(dark).png"))
+        }
+    }
+
 }

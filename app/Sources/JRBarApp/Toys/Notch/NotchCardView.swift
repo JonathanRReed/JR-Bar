@@ -329,6 +329,7 @@ final class NotchCardModel {
     /// answer path only ever offers the click-to-open. Tests hand in
     /// their own.
     @ObservationIgnored var askDesk: @MainActor () -> AskAnswerDesk? = { AskAnswerDesk.shared }
+    @ObservationIgnored weak var core: CoreModel?
     /// How long an open's refusal stays under its row.
     @ObservationIgnored var openNoteLife: TimeInterval = 4
     @ObservationIgnored var openNoteTimer: @MainActor (TimeInterval, DispatchWorkItem) -> Void = { delay, work in
@@ -729,6 +730,7 @@ struct NotchCardView: View {
             }
             .buttonStyle(.plain)
             .help("Don't show this hint again")
+            .accessibilityLabel("Don't show this hint again")
         }
     }
 
@@ -1057,6 +1059,14 @@ struct NotchCardView: View {
         return failed > 0 ? "\(count) · \(failed) failed" : count
     }
 
+    func askChoices(for ask: CoreAsk, desk: AskAnswerDesk, busy: Bool) -> NotchAskChoices {
+        NotchAskChoices(ask: ask, desk: desk, style: style, busy: busy) { [model] in
+            let live = NotchIsland.liveAskForAnswer(session: ask.session, request: ask.request,
+                                                   state: model.core?.state)
+            return live.map(AskVerbs.chooses) == true
+        }
+    }
+
     /// One live session under the header: the provider's dot, its label,
     /// and the same activity word the island would say. A click opens
     /// the session. A waiting row carries its verbs inline instead of
@@ -1105,7 +1115,7 @@ struct NotchCardView: View {
                     NotchVerbButton(title: "Deny", style: style, prominent: false, busy: pending) {
                         Task { await desk.answer(ask, .deny) }
                     }
-                    NotchAskChoices(ask: ask, desk: desk, style: style, busy: pending)
+                    askChoices(for: ask, desk: desk, busy: pending)
                 } else if answering, let ask, let desk {
                     NotchVerbButton(title: "Deny", style: style, prominent: false,
                                     busy: pending) {
@@ -1523,7 +1533,8 @@ private struct ShelfMediaRow: View {
     }
 
     private static func clock(_ seconds: Double) -> String {
-        let total = max(0, Int(seconds.rounded(.down)))
+        // Now Playing reports a stream's length as infinity: no trap.
+        let total = Int(clampingFinite: seconds.rounded(.down), to: 0...Int.max) ?? 0
         return String(format: "%d:%02d", total / 60, total % 60)
     }
 
@@ -3053,6 +3064,7 @@ struct NotchAskChoices: View {
     var busy = false
     /// The verb the keyboard's ring is on, if it is one of these.
     var focus: NotchAskVerbKey?
+    let isCurrent: @MainActor () -> Bool
 
     private var choices: [CoreAskChoice] { ask.decision?.choices ?? [] }
 
@@ -3062,16 +3074,14 @@ struct NotchAskChoices: View {
             ForEach(Array(labels.enumerated()), id: \.offset) { index, label in
                 NotchVerbButton(title: label, style: style, prominent: index == 0, busy: busy,
                                 focused: focus == .choice(label), hint: "Answers the question") {
-                    if let choice = choices.first { desk.pick(label, in: choice, of: ask) }
+                    if let choice = choices.first { pick(label, in: choice) }
                 }
                 .help("Answer “\(label)”")
             }
         case .menu:
             let picks = desk.picks(for: ask)
             Menu {
-                AskChoiceMenuItems(choices: choices, picks: picks,
-                                   pick: { desk.pick($0, in: $1, of: ask) },
-                                   send: { Task { await desk.sendPicks(for: ask) } })
+                AskChoiceMenuItems(choices: choices, picks: picks, pick: { _ = pick($0, in: $1) }, send: { send() })
             } label: {
                 Text(AskChoiceLayout.menuTitle(choices, picks: picks))
                     .font(.system(size: 10, weight: .semibold)) // jrbar-token-exception: preserve the 0.9.17.2 notch layout
@@ -3083,9 +3093,23 @@ struct NotchAskChoices: View {
             .help(choices.count == 1 ? choices[0].question : "\(choices.count) questions — pick an answer for each")
             if picks.isComplete(choices), choices.count > 1 || choices.first?.multi == true {
                 NotchVerbButton(title: "Send", style: style, prominent: true, busy: busy) {
-                    Task { await desk.sendPicks(for: ask) }
+                    send()
                 }
             }
+        }
+    }
+
+    @discardableResult
+    func pick(_ label: String, in choice: CoreAskChoice) -> Task<Void, Never>? {
+        guard isCurrent() else { return nil }
+        return desk.pick(label, in: choice, of: ask, whileCurrent: isCurrent)
+    }
+
+    @discardableResult
+    func send() -> Task<Void, Never> {
+        Task {
+            guard isCurrent() else { return }
+            _ = await desk.sendPicks(for: ask)
         }
     }
 }

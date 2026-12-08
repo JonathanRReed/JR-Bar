@@ -59,24 +59,51 @@ struct UsageConsentRenderProofTests {
         let (core, process) = try await WindowsRenderProofTests.mock(startAt: 6, extra: ["--usage-scenario", "consent"])
         defer { process.terminate(); core.stop() }
         let settings = SettingsStore(core: core)
-        settings.open(chapter: .usage)
-        let model = ProviderUsageSwitchesModel()
-        model.refresh(core: core)
-        try await WindowsRenderProofTests.settle { model.switchRows.count == 4 }
-        try write("usage-consent-settings-usage",
+        await settings.providerList.refresh()
+        let cursor = try #require(settings.providerList.providers.first { $0.id == "cursor" })
+        let hits = settings.searchEntries.filter { $0.card == "provider:cursor" && $0.chapter == .usage }
+        settings.reveal(try #require(hits.first))
+        let provider = try #require(settings.selectedProvider)
+        try write("usage-consent-settings-provider",
                   size: CGSize(width: SettingsRenderProofTests.paneWidth, height: 900),
-                  Form {
-                      Section { SettingsPageHeader(page: .agents) }
-                      ProviderUsageSwitchesGroup(store: settings, model: model)
-                  }
-                  .formStyle(.grouped)
-                  .environment(settings))
-        // Turning one on changes that provider's row and no other.
-        let cursor = try #require(model.switchRows.first { $0.id == "cursor" })
-        model.set(cursor, on: true, core: core)
-        try await WindowsRenderProofTests.settle {
-            model.switchRows.first { $0.id == "cursor" }?.usageConsent?.granted == true
+                  SettingsProviderDetail(store: settings, provider: provider).environment(settings))
+        try await settings.providerList.setUsageConsent(cursor, true)
+        #expect(settings.providerList.providers.filter { $0.usageConsent?.granted == true }.map(\.id) == ["cursor"])
+    }
+
+    @Test(.enabled(if: WindowsRenderProofTests.enabled))
+    func setupAgentsStep() async throws {
+        var model = SetupModel()
+        model.monitorLive = { true }
+        model.agents = {
+            [SetupAgent(id: "claude", name: "Claude", detected: true, hookStatus: "ok"),
+             SetupAgent(id: "cursor", name: "Cursor", detected: true, hookStatus: "missing"),
+             SetupAgent(id: "codex", name: "Codex", detected: true, hookStatus: "ok"),
+             SetupAgent(id: "grok", name: "Grok", detected: false, hookStatus: "missing")]
         }
-        #expect(model.switchRows.filter { $0.usageConsent?.granted == true }.map(\.id) == ["cursor"])
+        model.usageOffers = {
+            [SetupUsageOffer(
+                id: "claude", name: "Claude", question: "Show Claude usage?",
+                summary: "JR-Bar will ask Anthropic for your usage with the sign-in Claude Code already has. Nothing else is sent.",
+                isOn: false),
+             SetupUsageOffer(
+                id: "cursor", name: "Cursor", question: "Show Cursor usage?",
+                summary: "JR-Bar will ask Cursor for your plan usage with the sign-in the Cursor app already has. Nothing else is sent.",
+                isOn: false),
+             SetupUsageOffer(
+                id: "codex", name: "Codex", question: "Show Codex usage?",
+                summary: "JR-Bar will ask OpenAI for your Codex limits, by running Codex's own app server with the sign-in Codex already has. Nothing else is sent.",
+                isOn: false)]
+        }
+        model.setUsage = { _, _ in SetupNote("Usage on", isError: false) }
+        let store = SetupStore(model: model, load: { SetupState() }, persist: { _ in })
+        await store.refreshUsageOffers()
+        // Claude: yes. Cursor: not now. Codex: still asking.
+        await store.turnOnUsage(for: "claude")?.value
+        store.declineUsage(for: "cursor")
+        try write("usage-consent-setup-agents", size: CGSize(width: 680, height: 760), VStack(alignment: .leading, spacing: 8) {
+            Text("Connect your agents").font(.system(size: 24, weight: .semibold)).padding(.horizontal, 24)
+            SetupAgentsStep(store: store)
+        }.padding(.top, 24))
     }
 }

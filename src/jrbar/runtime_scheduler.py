@@ -404,6 +404,7 @@ class RuntimeWorkCommand:
     payload: object
     priority: RuntimeWorkPriority = RuntimeWorkPriority.COALESCIBLE
     coalesce_key: str | None = None
+    accept_late_result: bool = False
 
     def __post_init__(self) -> None:
         if type(self.domain) is not RuntimeWorkerDomain:
@@ -677,6 +678,7 @@ class LatestWinsWorker:
 
     def _run(self) -> None:
         while True:
+            command = result = victim = None
             command = self._take_next_command()
             if command is None:
                 return
@@ -691,7 +693,11 @@ class LatestWinsWorker:
                 self._running = None
                 self._increment("completed")
                 now = self._now()
-                stale = not self._accepting or command.generation <= self._cancelled_through or command.deadline <= now
+                stale = (
+                    not self._accepting
+                    or command.generation <= self._cancelled_through
+                    or (not command.accept_late_result and command.deadline <= now)
+                )
                 if failed:
                     self._increment("failed")
                 elif stale:
@@ -784,7 +790,7 @@ class LatestWinsWorker:
                 valid = (
                     self._accepting
                     and item.command.generation > self._cancelled_through
-                    and item.command.deadline > self._now()
+                    and (item.command.accept_late_result or item.command.deadline > self._now())
                 )
                 if not valid:
                     self._increment("stale_results")

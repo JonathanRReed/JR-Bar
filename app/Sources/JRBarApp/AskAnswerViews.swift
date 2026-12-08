@@ -49,6 +49,68 @@ struct AskHoldRing: View {
     }
 }
 
+/// The hold's ring with its words: "40s left" says what the ring counts, and
+/// the tooltip and VoiceOver say what happens when it runs out.
+struct AskHoldCountdown: View {
+    let ask: CoreAsk
+    let fraction: Double
+    let now: Date
+    let reduced: Bool
+
+    var body: some View {
+        HStack(spacing: 4) {
+            AskHoldRing(fraction: fraction, reduced: reduced)
+            if let words = AskHold.words(ask, at: now) {
+                Text(words)
+                    .font(JRBarTokens.TypeStyle.caption.font).monospacedDigit()
+                    .foregroundStyle(JRBarTokens.Ink.secondary).lineLimit(1).fixedSize()
+            }
+        }
+        .help(AskHold.help(ask, at: now) ?? "")
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(AskHold.help(ask, at: now) ?? "")
+    }
+}
+
+/// The countdown as the ask card mounts it.
+struct AskHoldReadout: View {
+    let ask: CoreAsk
+    @Bindable var store: PanelStore
+    let now: Date
+
+    var body: some View {
+        ClockedReadout(clock: store.readoutClock) { tick in
+            let shown = max(tick, now)
+            if let left = AskHold.remaining(ask, at: shown) {
+                AskHoldCountdown(ask: ask, fraction: left, now: shown, reduced: store.reduceMotion)
+            }
+        }
+    }
+}
+
+/// What a card says about its keys, in its tooltips and to VoiceOver.
+enum AskKeyHints {
+    static func option(_ label: String, index: Int, owns: Bool) -> String {
+        let key = owns ? " (⌘\(index + 1))" : ""
+        return "Answer “\(label)” through the agent's own hook\(key)"
+    }
+
+    static func choosing(ownsOption: Bool, ownsDeny: Bool) -> String {
+        let keys = ownsOption ? " with ⌘1 and up" : ""
+        let deny = ownsDeny ? " with ⌘D" : ""
+        return "Pick one of its options\(keys), or deny\(deny)"
+    }
+
+    static func verdict(ownsApprove: Bool, ownsDeny: Bool) -> String {
+        switch (ownsApprove, ownsDeny) {
+        case (true, true): "Approve with ⌘Return, deny with ⌘D"
+        case (true, false): "Approve with ⌘Return"
+        case (false, true): "Deny with ⌘D"
+        case (false, false): "Select this ask with the arrow keys to answer it with the keyboard"
+        }
+    }
+}
+
 /// What the agent wants to run, one line: the command, the file, the
 /// URL. Monospaced, cut in the middle so both ends of a path survive.
 /// `well` sets the line in a small code well — the panel's ask card,
@@ -56,14 +118,52 @@ struct AskHoldRing: View {
 /// runs rather than more of the sentence.
 struct AskPreviewLine: View {
     let text: String
+    let ask: CoreAsk
     var size: CGFloat = 11
-    var tint: Color = .secondary
     var well = false
+    var showsDetailBelow = true
+    var allowsDisclosure = true
+    var onDetailChange: (@MainActor () -> Void)?
+    @ViewState private var localExpansion = AskExpansion()
 
     var body: some View {
+        if allowsDisclosure {
+            disclosablePreview
+        } else {
+            preview
+        }
+    }
+
+    private var disclosablePreview: some View {
+        let expansion = showsDetailBelow ? localExpansion : AskExpansion.shared
+        let open = expansion.isShowing(ask, includingPreview: true)
+        return VStack(alignment: .leading, spacing: 4) {
+            if ask.hasDetail || open {
+                disclosedLine(expansion)
+            } else {
+                ViewThatFits(in: .horizontal) {
+                    preview.fixedSize(horizontal: true, vertical: false)
+                    disclosedLine(expansion)
+                }
+            }
+            if showsDetailBelow && open {
+                AskDetailView(ask: ask, height: CGFloat(PanelLayout.askDetailHeight), includingPreview: true)
+            }
+        }
+        .onChange(of: open) { _, _ in onDetailChange?() }
+    }
+
+    private func disclosedLine(_ expansion: AskExpansion) -> some View {
+        HStack(spacing: 2) {
+            preview
+            AskDetailToggle(ask: ask, expansion: expansion, includingPreview: true)
+        }
+    }
+
+    private var preview: some View {
         Text(text)
             .font(.system(size: size, design: .monospaced))
-            .foregroundStyle(tint)
+            .foregroundStyle(JRBarTokens.Ink.label)
             .lineLimit(1)
             .truncationMode(.middle)
             .padding(.horizontal, well ? 6 : 0)
@@ -128,12 +228,17 @@ struct AskChoiceMenuItems: View {
 extension AskAnswerDesk {
     /// A click on an option from any surface's menu or button: the whole
     /// answer when it is one (`oneClick`), else one more pick.
-    func pick(_ label: String, in choice: CoreAskChoice, of ask: CoreAsk) {
+    @discardableResult
+    func pick(_ label: String, in choice: CoreAskChoice, of ask: CoreAsk,
+              whileCurrent: @escaping @MainActor () -> Bool = { true }) -> Task<Void, Never>? {
         let choices = ask.decision?.choices ?? []
         if let verdict = AskChoicePicks.oneClick(label, choices: choices) {
-            Task { await self.answer(ask, verdict) }
-        } else {
-            toggle(label, in: choice, of: ask)
+            return Task {
+                guard whileCurrent() else { return }
+                _ = await self.answer(ask, verdict)
+            }
         }
+        toggle(label, in: choice, of: ask)
+        return nil
     }
 }

@@ -54,6 +54,7 @@ struct AppCoreRefresh {
         let presence: CorePresence?
         let usage: CoreUsage?
         let devices: [CoreDevice]
+        let deviceInventoryPending: Bool
         let settings: CoreSettings?
         let lights: CoreLights?
         let hello: CoreHello?
@@ -71,6 +72,7 @@ struct AppCoreRefresh {
             presence = core.presence
             usage = core.state?.usage
             devices = core.devices
+            deviceInventoryPending = core.devicesChecking || core.deviceInventoryError != nil
             settings = core.settings
             lights = core.lights
             hello = core.hello
@@ -96,8 +98,15 @@ struct AppCoreRefresh {
             changes.insert(.roster)
         }
         if liveChanged || old.usage != next.usage { changes.insert(.usage) }
-        if liveChanged || old.devices != next.devices { changes.insert(.devices) }
+        if liveChanged || old.devices != next.devices || old.deviceInventoryPending != next.deviceInventoryPending {
+            changes.insert(.devices)
+        }
         if liveChanged || old.lights != next.lights { changes.insert(.lights) }
         return changes
+    }
+
+    @MainActor
+    static func screenBarHardware(_ core: CoreModel) -> [CoreDevice]? {
+        core.isLive && !core.devicesChecking && core.deviceInventoryError == nil ? core.devices : nil
     }
 }

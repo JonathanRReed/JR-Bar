@@ -190,10 +190,17 @@ class CoreConnection:
             self._socket.close()
             self._socket = None
 
-    def _frames(self) -> Iterator[dict[str, Any]]:
+    def _time_left(self, deadline: float) -> float:
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            raise ControlError("the monitor did not answer in time")
+        return remaining
+
+    def _frames(self, deadline: float) -> Iterator[dict[str, Any]]:
         assert self._socket is not None
         while True:
             while b"\n" in self._buffer:
+                self._time_left(deadline)
                 line, _, rest = bytes(self._buffer).partition(b"\n")
                 self._buffer = bytearray(rest)
                 try:
@@ -205,6 +212,7 @@ class CoreConnection:
             if len(self._buffer) > 1 << 20:
                 raise ControlError("the monitor sent an oversized frame", 1)
             try:
+                self._socket.settimeout(self._time_left(deadline))
                 chunk = self._socket.recv(65536)
             except TimeoutError:
                 raise ControlError("the monitor did not answer in time", 1) from None
@@ -219,7 +227,7 @@ class CoreConnection:
         for frame in self._seen:
             if frame.get("t") == kind:
                 return frame
-        for frame in self._frames():
+        for frame in self._frames(time.monotonic() + self.timeout):
             self._seen.append(frame)
             if frame.get("t") == kind:
                 return frame
@@ -237,15 +245,17 @@ class CoreConnection:
         """Send one command and return its reply's ``result``; a refused
         reply raises with the daemon's own words."""
         assert self._socket is not None
+        deadline = time.monotonic() + self.timeout
         self._next_id += 1
         identifier = f"cli-{self._next_id}"
         frame = {"t": "command", "v": 1, "id": identifier, "name": name, "args": args}
         payload = (json.dumps(frame, separators=(",", ":"), ensure_ascii=True) + "\n").encode("ascii")
         try:
+            self._socket.settimeout(self._time_left(deadline))
             self._socket.sendall(payload)
         except OSError as exc:
             raise ControlError(f"could not send {name}: {exc}", 1) from None
-        for reply in self._frames():
+        for reply in self._frames(deadline):
             if reply.get("t") != "reply" or reply.get("id") != identifier:
                 self._seen.append(reply)
                 continue
@@ -455,6 +465,18 @@ def cmd_confetti(
     return 0
 
 
+def _toggle_name(name: str) -> str:
+    key = name.lower().replace("-", "").replace("_", "")
+    if key in TOGGLE_NAMES or key in {
+        "keepawake", "caffeinate", "darkmode", "appearance", "desktopicons", "icons",
+        "hiddenfiles", "dotfiles", "sound", "output", "screensaver", "lockscreen",
+        "dockautohide", "autohide", "microphone", "micmute", "mutemic",
+        "unmount", "ejectall", "sleepnow", "suspend",
+    }:
+        return name
+    raise argparse.ArgumentTypeError(f"unknown toggle {name!r}. Choose from {', '.join(TOGGLE_NAMES)}.")
+
+
 def cmd_toggle(args: argparse.Namespace, opener: Callable[[str], None]) -> int:
     query = "" if args.state == "flip" else "?" + urlencode({"on": "1" if args.state == "on" else "0"})
     opener(f"jrbar://toggle/{quote(args.name)}{query}")
@@ -520,30 +542,30 @@ def cmd_awake_while(
         print(f"jrbar awake: {command[0]}: {exc.strerror or exc}", file=sys.stderr)
         return 126
     fallback = None
-    try:
-        _hold_while(child.pid, label, connect)
-        print(f"jrbar awake: holding the Mac awake while {label} runs", file=sys.stderr)
-    except ControlError as exc:
-        if exc.status == EXIT_NO_CORE:
-            try:
-                fallback = spawn(
-                    [*CAFFEINATE_WHILE, str(child.pid)],
-                    stdin=subprocess.DEVNULL,
-                    stdout=subprocess.DEVNULL,
-                    stderr=subprocess.DEVNULL,
-                )
-                print(
-                    f"jrbar awake: the monitor is not running; caffeinate holds the Mac awake while {label} runs",
-                    file=sys.stderr,
-                )
-            except OSError as spawn_error:
-                print(f"jrbar awake: nothing could hold the Mac awake: {spawn_error}", file=sys.stderr)
-        else:
-            print(f"jrbar awake: {exc}; {label} runs without a hold", file=sys.stderr)
-    # Ctrl-C reaches the command through the terminal; this process waits
-    # for it to finish and reports its status rather than dying first.
+    # The terminal sends Ctrl-C to the child too. Keep waiting for its status
+    # even if the signal arrives while the monitor is connecting.
     restore = (ignore_interrupts or _ignore_interrupts)()
     try:
+        try:
+            _hold_while(child.pid, label, connect)
+            print(f"jrbar awake: holding the Mac awake while {label} runs", file=sys.stderr)
+        except ControlError as exc:
+            if exc.status == EXIT_NO_CORE:
+                try:
+                    fallback = spawn(
+                        [*CAFFEINATE_WHILE, str(child.pid)],
+                        stdin=subprocess.DEVNULL,
+                        stdout=subprocess.DEVNULL,
+                        stderr=subprocess.DEVNULL,
+                    )
+                    print(
+                        f"jrbar awake: the monitor is not running; caffeinate holds the Mac awake while {label} runs",
+                        file=sys.stderr,
+                    )
+                except OSError as spawn_error:
+                    print(f"jrbar awake: nothing could hold the Mac awake: {spawn_error}", file=sys.stderr)
+            else:
+                print(f"jrbar awake: {exc}; {label} runs without a hold", file=sys.stderr)
         returncode = child.wait()
     finally:
         restore()
@@ -665,7 +687,7 @@ def build_parser() -> argparse.ArgumentParser:
     confetti.add_argument("--why", help="what earned it, for History and Event Replay")
 
     toggle = commands.add_parser("toggle", help="Flip or set a quick toggle in the app.")
-    toggle.add_argument("name", help=", ".join(TOGGLE_NAMES))
+    toggle.add_argument("name", type=_toggle_name, help=", ".join(TOGGLE_NAMES))
     toggle.add_argument("state", nargs="?", choices=("flip", "on", "off"), default="flip")
 
     awake = commands.add_parser(

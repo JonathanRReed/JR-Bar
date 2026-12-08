@@ -3,7 +3,9 @@ from __future__ import annotations
 import json
 import os
 import stat
+import subprocess
 import sys
+import tomllib
 from pathlib import Path
 from unittest.mock import patch
 
@@ -14,6 +16,7 @@ from jrbar.install import (
     install_codex_hooks,
     install_openclaw_hooks,
     install_provider_hooks,
+    uninstall_provider_hooks,
 )
 
 MAX_CONFIG_BYTES = 1024 * 1024
@@ -35,6 +38,234 @@ def _private_log(path: Path) -> None:
 
 def _assert_no_installer_scratch(root: Path) -> None:
     assert list(root.rglob("*.tmp")) == []
+
+
+@pytest.mark.parametrize("uninstall", [False, True], ids=["install", "uninstall"])
+def test_hook_edits_refuse_read_only_configs(tmp_path: Path, uninstall: bool) -> None:
+    config = tmp_path / "claude/settings.json"
+    log = tmp_path / "state/claude.jsonl"
+    _private_file(config, '{"theme":"dark"}')
+    if uninstall:
+        install_claude_hooks(log, config, python_executable="python3")
+    before = config.read_bytes()
+    config.chmod(0o444)
+
+    with pytest.raises(PermissionError, match=r"read-only.*settings\.json"):
+        if uninstall:
+            uninstall_provider_hooks("claude", config_path=config, log_path=log)
+        else:
+            install_claude_hooks(log, config, python_executable="python3")
+
+    assert config.read_bytes() == before
+    assert stat.S_IMODE(config.stat().st_mode) == 0o444
+
+
+@pytest.mark.skipif(sys.platform != "darwin", reason="macOS config metadata")
+def test_hook_edits_preserve_config_mode_owner_and_extended_attributes(tmp_path: Path) -> None:
+    config = tmp_path / "claude/settings.json"
+    log = tmp_path / "state/claude.jsonl"
+    original = '{"theme":"dark"}'
+    _private_file(config, original)
+    config.chmod(0o640)
+    attribute = "com.example.fixture"
+    subprocess.run(["/usr/bin/xattr", "-w", attribute, "present", str(config)], check=True)
+    before = config.stat()
+
+    assert install_claude_hooks(log, config, python_executable="python3").changed
+    for phase in ("installed", "uninstalled"):
+        if phase == "uninstalled":
+            assert uninstall_provider_hooks("claude", config_path=config, log_path=log).changed
+        info = config.stat()
+        assert (info.st_mode, info.st_uid, info.st_gid) == (before.st_mode, before.st_uid, before.st_gid)
+        assert subprocess.check_output(["/usr/bin/xattr", "-p", attribute, str(config)]) == b"present\n"
+    assert config.read_text() == original
+
+
+@pytest.mark.parametrize("replace", [False, True], ids=["in-place", "rename"])
+def test_hook_install_preserves_an_editor_save_during_scratch_sync(tmp_path: Path, monkeypatch, replace: bool) -> None:
+    config = tmp_path / "claude/settings.json"
+    log = tmp_path / "state/claude.jsonl"
+    _private_file(config, '{"theme":"dark"}')
+    replacement = '{"theme":"changed during sync"}'
+    real_fsync = os.fsync
+    saved = False
+
+    def save_while_syncing(descriptor: int) -> None:
+        nonlocal saved
+        real_fsync(descriptor)
+        opened = os.fstat(descriptor)
+        if saved or not any(opened.st_ino == path.stat().st_ino for path in config.parent.glob("settings.json.*.tmp")):
+            return
+        saved = True
+        if replace:
+            editor = config.with_name("editor-save")
+            _private_file(editor, replacement)
+            editor.replace(config)
+        else:
+            config.write_text(replacement)
+
+    monkeypatch.setattr(os, "fsync", save_while_syncing)
+    with pytest.raises(OSError, match="changed during transaction"):
+        install_claude_hooks(log, config, python_executable="python3")
+    assert saved
+    assert config.read_text() == replacement
+    _assert_no_installer_scratch(tmp_path)
+
+
+@pytest.mark.parametrize("original", [
+    '["features"]\nfoo = true\n',
+    '[ features ]\nhooks = false\n',
+    'features = { hooks = false }\nmodel = "fixture"\n',
+    'features = { other = true }\nmodel = "fixture"\n',
+    'features.hooks = false\nmodel = "fixture"\n',
+    'features.other = true\nmodel = "fixture"\n',
+    "[ 'features' ] # people can quote table names\n'hooks' = false # keep my note\n",
+    '[features]\n"hooks" = false # keep my note\n',
+])
+def test_codex_accepts_valid_feature_spellings_and_keeps_the_original_bytes(tmp_path: Path, original: str) -> None:
+    config = tmp_path / "codex/config.toml"
+    log = tmp_path / "state/codex.jsonl"
+    _private_file(config, original)
+    parsed = tomllib.loads(original)
+    assert install_codex_hooks(log, config).changed
+    assert tomllib.loads(config.read_text())["features"] == {**parsed["features"], "hooks": True}
+    assert uninstall_provider_hooks("codex", config_path=config, log_path=log).changed
+    assert config.read_bytes() == original.encode()
+
+
+@pytest.mark.parametrize("original", ["[features]", "[features]\nfoo = true"])
+def test_codex_install_keeps_unterminated_features_table_valid(tmp_path: Path, original: str) -> None:
+    config = tmp_path / "codex" / "config.toml"
+    log = tmp_path / "state" / "codex.jsonl"
+    _private_file(config, original)
+
+    assert install_codex_hooks(log, config).changed
+
+    installed = tomllib.loads(config.read_text())
+    assert installed["features"] == {**tomllib.loads(original)["features"], "hooks": True}
+
+
+@pytest.mark.parametrize(
+    ("provider", "event"),
+    [("claude", "PreToolUse"), ("grok", "PreToolUse"), ("devin", "PreToolUse"), ("gemini", "BeforeTool")],
+)
+def test_shared_json_hook_edits_keep_unknown_entries_and_utf8(
+    tmp_path: Path, provider: str, event: str
+) -> None:
+    config = tmp_path / provider / "settings.json"
+    log = tmp_path / "state" / f"{provider}.jsonl"
+    entries = [{"matcher": "Bash", "command": "echo café"}, {"hooks": []}, "custom", {"hooks": [17]}]
+    original = {"label": "café 🚀", "hooks": {event: entries}}
+    _private_file(config, json.dumps(original, ensure_ascii=False, indent=2) + "\n")
+
+    assert install_provider_hooks(provider, config_path=config, log_path=log).changed
+    installed = config.read_text()
+    assert ("café 🚀" in installed, json.loads(installed)["hooks"][event][:-1]) == (True, entries)
+
+    assert uninstall_provider_hooks(provider, config_path=config, log_path=log).changed
+    assert json.loads(config.read_text()) == original
+    assert "café 🚀" in config.read_text()
+
+
+@pytest.mark.parametrize("jrbar_first", [False, True])
+def test_codex_uninstall_keeps_foreign_hooks_and_only_their_trust(tmp_path: Path, jrbar_first: bool) -> None:
+    from jrbar.codex_hook_trust import hook_state_key, trusted_hashes_for_config
+    from jrbar.install import uninstall_codex_hooks, update_codex_trusted_hashes
+
+    config = tmp_path / "codex" / "config.toml"
+    old_log = tmp_path / "old" / "codex.jsonl"
+    foreign = f'[[hooks.Stop.hooks]]\ncommand = "echo {old_log}"\n'
+    owned = f'[[hooks.Stop.hooks]]\ncommand = "/fixture/jrbar-hook --provider codex --log {old_log}"\n'
+    text = "[features]\nhooks = true\n\n[[hooks.Stop]]\n"
+    text += owned + foreign if jrbar_first else foreign + owned
+    old_foreign_key = hook_state_key(config, "Stop", 0, int(jrbar_first))
+    new_foreign_key = hook_state_key(config, "Stop", 0, 0)
+    hashes = trusted_hashes_for_config(text, config, is_ours=lambda _command: True)
+    _private_file(config, update_codex_trusted_hashes(text, hashes))
+
+    assert uninstall_codex_hooks(tmp_path / "new" / "codex.jsonl", config).changed
+
+    installed = tomllib.loads(config.read_text())
+    assert installed["hooks"]["Stop"] == [{"hooks": [{"command": f"echo {old_log}"}]}]
+    assert installed["hooks"]["state"] == {new_foreign_key: {"trusted_hash": hashes[old_foreign_key]}}
+
+
+def test_updating_codex_trust_keeps_an_unterminated_state_table_valid() -> None:
+    from jrbar.install import update_codex_trusted_hashes
+
+    original = '[hooks.state]\n[hooks.state."fixture:stop:0:0"]'
+    updated = update_codex_trusted_hashes(original, {"fixture:stop:0:0": "sha256:fixture"})
+    assert tomllib.loads(updated)["hooks"]["state"]["fixture:stop:0:0"]["trusted_hash"] == "sha256:fixture"
+
+
+def test_codex_edits_tables_without_changing_markers_inside_user_text(tmp_path: Path) -> None:
+    config = tmp_path / "codex/config.toml"
+    log = tmp_path / "state/codex.jsonl"
+    original = (
+        "instructions = '''\n"
+        "# >>> jrbar hooks >>>\n"
+        "[[hooks.Stop]]\n[[hooks.Stop.hooks]]\n"
+        'command = "/fixture/jrbar-hook --provider codex"\n'
+        "[features]\n"
+        "# <<< jrbar hooks <<<\n"
+        "'''\n\n"
+        "[features] # my flags\n"
+        "sample = true\n"
+    )
+    _private_file(config, original)
+    expected = tomllib.loads(original)
+
+    assert install_codex_hooks(log, config).changed
+    installed = tomllib.loads(config.read_text())
+    assert installed["instructions"] == expected["instructions"]
+    assert installed["features"] == {"sample": True, "hooks": True}
+
+    assert uninstall_provider_hooks("codex", config_path=config, log_path=log).changed
+    assert config.read_bytes() == original.encode()
+
+
+@pytest.mark.parametrize("value", ["enabled", "{command: 'echo keep me'}", "true"])
+def test_hermes_install_refuses_to_replace_an_unknown_event_value(tmp_path: Path, value: str) -> None:
+    from jrbar.install import install_hermes_hooks
+
+    config = tmp_path / "hermes" / "config.yaml"
+    log = tmp_path / "state" / "hermes.jsonl"
+    original = f"hooks:\n  pre_tool_call: {value}\n"
+    _private_file(config, original)
+
+    with pytest.raises(ValueError, match=r"hooks\.pre_tool_call"):
+        install_hermes_hooks(log, config)
+
+    assert config.read_text() == original
+    assert not log.exists()
+
+
+@pytest.mark.parametrize("in_place", [False, True])
+def test_hook_uninstall_refuses_a_config_changed_after_reading(tmp_path, monkeypatch, in_place) -> None:
+    from jrbar import install
+
+    config = tmp_path / "claude" / "settings.json"
+    log = tmp_path / "state" / "claude.jsonl"
+    _private_file(config, '{"ui":"before"}')
+    install_claude_hooks(log, config)
+    changed_by_user = b'{"ui":"concurrent edit"}'
+    remove = install.remove_claude_hooks_for_log
+
+    def edit_during_remove(entries, target_log):
+        if in_place:
+            config.write_bytes(changed_by_user)
+        else:
+            outside = config.with_name("write-by-editor")
+            outside.write_bytes(changed_by_user)
+            outside.chmod(0o600)
+            outside.replace(config)
+        return remove(entries, target_log)
+
+    monkeypatch.setattr(install, "remove_claude_hooks_for_log", edit_during_remove)
+    with pytest.raises(OSError, match="changed"):
+        uninstall_provider_hooks("claude", config_path=config, log_path=log)
+
+    assert config.read_bytes() == changed_by_user
 
 
 @pytest.mark.parametrize(
@@ -140,6 +371,29 @@ def test_codex_trust_refresh_failure_rolls_back_only_this_provider__and_1_more(t
     assert sibling.read_text() == sibling_original
     assert log.read_text() == ""
     _assert_no_installer_scratch(tmp_path)
+
+    # --- scenario: claude_post_verify_failure_rolls_back_config_and_preserves_log
+    """Removing post-verify or rollback would report or retain an unverified install."""
+    config = tmp_path / "claude" / "settings.json"
+    log = tmp_path / "state" / "claude.jsonl"
+    original = '{"permissions": {"allow": ["Bash(date)"]}}\n'
+    _private_file(config, original)
+    _private_log(log)
+
+    with (
+        patch(
+            "jrbar.install._verify_provider_install",
+            side_effect=OSError("post-verify"),
+            create=True,
+        ),
+        pytest.raises(OSError, match="post-verify"),
+    ):
+        install_claude_hooks(log, config, python_executable="python3")
+
+    assert config.read_text() == original
+    assert log.read_text() == ""
+    _assert_no_installer_scratch(tmp_path)
+
 
 
 def test_rollback_failure_is_reported_without_overwriting_replacement(tmp_path: Path) -> None:
@@ -335,26 +589,50 @@ def test_openclaw_late_write_failure_rolls_back_all_provider_owned_files__and_1_
     assert log.read_text() == ""
     _assert_no_installer_scratch(tmp_path)
 
+    # --- scenario: provider_install_failure_does_not_mutate_sibling_provider
+    """Sharing one install transaction across providers would couple their mutations."""
+    claude_config = tmp_path / "claude" / "settings.json"
+    codex_config = tmp_path / "codex" / "config.toml"
+    claude_log = tmp_path / "state" / "claude.jsonl"
+    original_codex = "# sibling provider remains byte-identical\n"
+    _private_file(claude_config, '{"hooks": {}, "hooks": {}}\n')
+    _private_file(codex_config, original_codex)
+    _private_log(claude_log)
 
-def test_provider_backups_are_bounded_and_retain_exact_preinstall_bytes(
-    tmp_path: Path,
-) -> None:
-    """Dropping retention would grow private provider backups without bound."""
-    config = tmp_path / "claude" / "settings.json"
-    log = tmp_path / "state" / "claude.jsonl"
+    with pytest.raises(ValueError, match="duplicate"):
+        # sys.executable, not "python3": the registration gate probe-runs
+        # the command first, and the system python3 (no sidepulse) is now
+        # correctly refused before validation ever sees the config.
+        install_provider_hooks(
+            "claude",
+            log_path=claude_log,
+            config_path=claude_config,
+            python_executable=sys.executable,
+        )
+
+    assert codex_config.read_text() == original_codex
+
+
+
+def test_provider_edit_receipts_do_not_accumulate_after_config_changes(tmp_path: Path, monkeypatch) -> None:
+    from jrbar.state_paths import default_state_dir
+
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
+    config = tmp_path / "claude/settings.json"
+    log = tmp_path / "state/claude.jsonl"
     _private_log(log)
-    expected_snapshots: list[bytes] = []
-
     for revision in range(8):
-        original = json.dumps({"unrelated": revision}, indent=2).encode() + b"\n"
-        _private_file(config, original.decode())
-        expected_snapshots.append(original)
+        original = json.dumps({"private": f"fixture-private-{revision}"}, indent=2) + "\n"
+        _private_file(config, original)
         install_claude_hooks(log, config, python_executable="python3")
 
-    backups = sorted(config.parent.glob(f"{config.name}.bak.*"))
-    assert len(backups) == 5
-    assert {backup.read_bytes() for backup in backups}.issubset(set(expected_snapshots))
-    assert json.loads(config.read_text())["unrelated"] == 7
+    assert list(config.parent.glob(f"{config.name}.bak.*")) == []
+    receipts = list((default_state_dir() / "hook-edits").glob("*.json"))
+    assert len(receipts) == 1
+    assert "fixture-private" not in receipts[0].read_text()
+    assert uninstall_provider_hooks("claude", config_path=config, log_path=log).changed
+    assert config.read_text() == original
+    assert not receipts[0].exists()
 
 
 @pytest.mark.parametrize(
@@ -403,23 +681,47 @@ def test_each_provider_post_verify_failure_rolls_back_only_its_owned_files(
     assert log.read_text() == ""
 
 
-def test_retention_trims_only_the_backups_the_installer_made(tmp_path: Path) -> None:
-    from jrbar.install import BACKUP_MAX_FILES, backup_file
+def test_purge_leaves_handmade_provider_backups_alone(tmp_path: Path) -> None:
+    from jrbar.install import purge_config_backups
 
     config = tmp_path / "settings.json"
     _private_file(config, "{}")
-    # Copies a person made by hand sit beside the config and share its prefix.
-    own = []
-    for index in range(1, BACKUP_MAX_FILES + 2):
-        mine = tmp_path / f"settings.json.bak.before-experiment-{index}"
-        mine.write_text(f"hand-made {index}")
-        own.append(mine)
+    manual = config.with_name(f"{config.name}.bak.before-experiment")
+    manual.write_text("hand-made copy")
+    generated = config.with_name(f"{config.name}.bak.20260101T000000.000000Z.1.2." + "a" * 32)
+    generated.write_text("previous installer copy")
 
-    for index in range(BACKUP_MAX_FILES + 3):
-        config.write_text(str(index))
-        backup_file(config)
+    assert purge_config_backups(config) == [generated]
+    assert manual.read_text() == "hand-made copy"
+    assert not generated.exists()
 
-    assert all(path.read_text().startswith("hand-made") for path in own if path.exists())
-    assert all(path.exists() for path in own), "a person's own copies are never trimmed"
-    made = [path for path in tmp_path.glob("settings.json.bak.*") if path not in own]
-    assert len(made) == BACKUP_MAX_FILES
+
+def test_codex_removes_old_shim_after_log_moves_but_keeps_user_pipeline(tmp_path: Path) -> None:
+    from jrbar.install import uninstall_codex_hooks
+
+    path = tmp_path / "config.toml"
+    owned = "/fixture/bin/jrbar-hook --provider codex --log /fixture/old.jsonl"
+    pipeline = f"{owned} && echo own-hook"
+    start = '[[hooks.Stop]]\n[[hooks.Stop.hooks]]\ncommand = '
+    _private_file(path, f'{start}{owned!r}\n{start}{pipeline!r}\n')
+
+    assert uninstall_codex_hooks(config_path=path, log_path=tmp_path / "new.jsonl").changed
+    hooks = tomllib.loads(path.read_text())["hooks"]["Stop"]
+    assert [group["hooks"][0]["command"] for group in hooks] == [pipeline]
+
+
+def test_codex_uninstall_removes_its_trust_at_the_old_index(tmp_path: Path) -> None:
+    from jrbar.codex_hook_trust import trusted_hashes_for_config
+    from jrbar.install import uninstall_codex_hooks, update_codex_trusted_hashes
+
+    path = tmp_path / "config.toml"
+    start = '[[hooks.Stop]]\n[[hooks.Stop.hooks]]\ncommand = '
+    kept = f"{start}'echo keep-me'\n"
+    removed = f"{start}'echo removed-before-uninstall'\n"
+    owned = f"{start}'/fixture/bin/jrbar-hook --provider codex --log /fixture/old.jsonl'\n"
+    hashes = trusted_hashes_for_config(kept + removed + owned, path, is_ours=lambda command: "jrbar-hook" in command)
+    config = update_codex_trusted_hashes(kept + removed + owned, hashes)
+    _private_file(path, config.replace(removed, ""))
+
+    assert uninstall_codex_hooks(config_path=path, log_path=tmp_path / "new.jsonl").changed
+    assert tomllib.loads(path.read_text())["hooks"] == tomllib.loads(kept)["hooks"]

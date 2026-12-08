@@ -52,6 +52,35 @@ def _status(
 
 
 def test_clearable_completions_current_rows_shadow_stale_duplicates__and_2_more() -> None:
+    # --- scenario: clearable_completions_current_rows_shadow_stale_duplicates
+    now = datetime(2026, 8, 29, 12, 0, tzinfo=timezone.utc)
+    current_completion = _status(
+        "claude:session:current",
+        updated_at=now - timedelta(minutes=2),
+    )
+    current_active = _status(
+        "claude:session:active",
+        mode=AgentMode.WORKING,
+        updated_at=now,
+    )
+    stale_newer_duplicate = _status(
+        current_completion.agent_id,
+        updated_at=now - timedelta(minutes=1),
+    )
+    stale_completion_blocked_by_active = _status(
+        current_active.agent_id,
+        updated_at=now - timedelta(seconds=1),
+    )
+
+    selected = select_clearable_completions(
+        (current_completion, current_active),
+        (stale_newer_duplicate, stale_completion_blocked_by_active),
+        collected_at=now,
+        within_seconds=20 * 60,
+    )
+
+    assert selected == (current_completion,)
+
     # --- scenario: clearable_completions_preserve_exclusions_and_newest_first_order
     now = datetime(2026, 8, 29, 12, 0, tzinfo=timezone.utc)
     latest_b = _status("claude:session:b", updated_at=now - timedelta(seconds=5))
@@ -83,6 +112,28 @@ def test_clearable_completions_current_rows_shadow_stale_duplicates__and_2_more(
         within_seconds=1_200,
         include_subagents=True,
     ) == (subagent,)
+
+    # --- scenario: clearable_completions_keep_same_agent_from_distinct_sources
+    now = datetime(2026, 8, 29, 12, 0, tzinfo=timezone.utc)
+    first = _status(
+        "claude:session:shared",
+        updated_at=now,
+        source_instance="local.one",
+    )
+    second = _status(
+        first.agent_id,
+        updated_at=now - timedelta(seconds=1),
+        source_instance="local.two",
+    )
+
+    selected = select_clearable_completions(
+        (first, second),
+        (),
+        collected_at=now,
+        within_seconds=300,
+    )
+
+    assert selected == (first, second)
 
 
 
@@ -121,8 +172,7 @@ def test_unseen_completions_apply_every_acknowledgement_exclusion__and_2_more() 
                 completed_at_epoch=now.timestamp(),
             )
         },
-        attended_prompt_monotonic={attended.agent_id: 900.0},
-        now_monotonic=1_020.0,
+        attended_prompt_epoch={attended.agent_id: now.timestamp() - 120.0},
         attended_quiet_seconds=120.0,
     )
 
@@ -147,8 +197,7 @@ def test_unseen_completions_apply_every_acknowledgement_exclusion__and_2_more() 
         collected_at=now,
         within_seconds=300,
         acknowledged_keys=frozenset(),
-        attended_prompt_monotonic={},
-        now_monotonic=10_000.0,
+        attended_prompt_epoch={},
         attended_quiet_seconds=120.0,
     )
 
@@ -164,8 +213,7 @@ def test_unseen_completions_apply_every_acknowledgement_exclusion__and_2_more() 
         collected_at=now,
         within_seconds=300,
         acknowledged_keys=set(),
-        attended_prompt_monotonic={completion.agent_id: 900.0},
-        now_monotonic=1_020.001,
+        attended_prompt_epoch={completion.agent_id: now.timestamp() - 120.001},
         attended_quiet_seconds=120.0,
     )
 
@@ -208,8 +256,7 @@ def test_unseen_completion_receipts_are_exact_to_event_time_and_source__and_2_mo
         collected_at=now,
         within_seconds=300,
         acknowledged_keys={old_event_receipt, other_source_receipt},
-        attended_prompt_monotonic={},
-        now_monotonic=10_000.0,
+        attended_prompt_epoch={},
         attended_quiet_seconds=120.0,
     )
 
@@ -234,8 +281,7 @@ def test_unseen_completion_receipts_are_exact_to_event_time_and_source__and_2_mo
         collected_at=now,
         within_seconds=300,
         acknowledged_keys=frozenset(),
-        attended_prompt_monotonic={},
-        now_monotonic=10_000.0,
+        attended_prompt_epoch={},
         attended_quiet_seconds=120.0,
     )
 
@@ -266,8 +312,7 @@ def test_unseen_completion_receipts_are_exact_to_event_time_and_source__and_2_mo
         collected_at=now,
         within_seconds=300,
         acknowledged_keys={unrelated_receipt},
-        attended_prompt_monotonic={},
-        now_monotonic=10_000.0,
+        attended_prompt_epoch={},
         attended_quiet_seconds=120.0,
     )
 

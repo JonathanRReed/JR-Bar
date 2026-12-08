@@ -33,6 +33,7 @@ struct FoldedIconCache {
 
 @MainActor
 final class StatusItemController: NSObject, NSMenuDelegate, MenuBarBoundaryHost {
+    /// The `AXIdentifier` JR-Bar's own status item carries.
     nonisolated static let accessibilityIdentifier = "com.jonathanreed.jrbar.status-item"
     /// The one autosave name the item registers under — the key macOS
     /// files the person's ⌘-drag placement under.
@@ -46,9 +47,15 @@ final class StatusItemController: NSObject, NSMenuDelegate, MenuBarBoundaryHost 
     private let detailItem = NSMenuItem()
     private let feedItem = NSMenuItem()
     private let coreItem = NSMenuItem()
+    /// "Restart background service", listed only while the service is stopped.
+    private let restartItem = NSMenuItem()
+    /// The tooltip's line about a stopped service, nil while it is not.
+    private var offlineTip: String?
     /// One line per metered provider, under the lights line.
     private(set) var usageItems: [NSMenuItem] = []
     private var lastCoreDescription: String?
+    private var coreIsLive = false
+    private var retainingCounts = false
     private let snoozedItem = NSMenuItem()
     private let escalationItem = NSMenuItem()
     private let showBarItem: NSMenuItem
@@ -116,6 +123,7 @@ final class StatusItemController: NSObject, NSMenuDelegate, MenuBarBoundaryHost 
     var onOpenProviderUsage: (@MainActor (String) -> Void)?
     var onOpenEffects: (@MainActor () -> Void)?
     var onOpenControlCenter: (@MainActor () -> Void)?
+    /// The ⇧⌘K palette.
     var onOpenPalette: (@MainActor () -> Void)?
     /// What's New, through the same route `jrbar://window/whats-new` takes.
     var onOpenWhatsNew: (@MainActor () -> Void)? = {
@@ -127,6 +135,8 @@ final class StatusItemController: NSObject, NSMenuDelegate, MenuBarBoundaryHost 
     /// its item is listed only then (`PanelStore.hasCreatorMicro`).
     var showsCreatorMicro: (@MainActor () -> Bool)?
     var onUnsnoozeAll: (@MainActor () -> Void)?
+    /// Restart the background service: the action every offline surface offers.
+    var onRestartService: (@MainActor () -> Void)?
     var isScreenBarShown = true { didSet { showBarItem.state = isScreenBarShown ? .on : .off } }
     private(set) var iconStyle: StatusIconStyle = .mark
 
@@ -206,6 +216,10 @@ final class StatusItemController: NSObject, NSMenuDelegate, MenuBarBoundaryHost 
         detailItem.isEnabled = false
         feedItem.isEnabled = false
         coreItem.isEnabled = false
+        restartItem.title = MonitorWords.restartAction
+        restartItem.target = self
+        restartItem.action = #selector(restartService(_:))
+        restartItem.isHidden = true
         snoozedItem.isHidden = true
         snoozedItem.target = self
         snoozedItem.action = #selector(unsnoozeAll(_:))
@@ -223,6 +237,7 @@ final class StatusItemController: NSObject, NSMenuDelegate, MenuBarBoundaryHost 
         menu.addItem(detailItem)
         menu.addItem(coreItem)
         menu.addItem(feedItem)
+        menu.addItem(restartItem)
         menu.addItem(snoozedItem)
         menu.addItem(escalationItem)
         // The verbs come from the catalog the panel's More menu shares;
@@ -251,7 +266,7 @@ final class StatusItemController: NSObject, NSMenuDelegate, MenuBarBoundaryHost 
         }
         menu.autoenablesItems = false
         menu.delegate = self
-        update(state: .idle, detail: "Starting")
+        update(state: .idle, detail: "")
         setFeed(description: StatusMenuLines.lightsStarting)
         setCore(connection: .connecting(attempt: 1), hasState: false, isLive: false)
     }
@@ -556,6 +571,10 @@ final class StatusItemController: NSObject, NSMenuDelegate, MenuBarBoundaryHost 
     }
 
     // MARK: MenuBarBoundaryHost
+
+    var boundaryScreen: NSScreen? {
+        statusItem.button?.window?.screen ?? MenuBarItemLister.managedScreen
+    }
 
     /// The icon's frame in Quartz coordinates (top-left origin), the
     /// space the Menu Bar utility measures in.
@@ -946,10 +965,12 @@ final class StatusItemController: NSObject, NSMenuDelegate, MenuBarBoundaryHost 
     }
 
     private func syncTooltip() {
+        let headline = retainingCounts ? "\(stateSummary) · Last known" : stateSummary
         guard let button = statusItem.button else { return }
         var tip = currentSpec.map {
-            StatusIconRenderer.tooltip($0, headline: stateSummary, sessionLines: sessionLines)
-        } ?? stateSummary
+            StatusIconRenderer.tooltip($0, headline: headline, sessionLines: sessionLines)
+        } ?? headline
+        if let offlineTip { tip += "\n" + offlineTip }
         if let desiredLabel { tip += "\n" + desiredLabel }
         if hiddenCount > 0 {
             tip += "\n\(hiddenCount) hidden. Hover or click the blank stretch to show."
@@ -963,16 +984,33 @@ final class StatusItemController: NSObject, NSMenuDelegate, MenuBarBoundaryHost 
     }
 
     func update(state: AgentAggregateState, detail: String) {
+        let hidesSummary = detail.isEmpty || detail == AgentMonitorFeed.noStateDetail
+        if !coreIsLive, !Self.hasUsableCount(detail), Self.hasUsableCount(menuDetail) {
+            if !retainingCounts {
+                retainingCounts = true
+                refreshMenuDetail()
+                syncTooltip()
+            }
+            return
+        }
+        retainingCounts = false
         headerItem.attributedTitle = NSAttributedString(string: "JR-Bar · \(state.label)", attributes: [
             .font: NSFont.menuBarFont(ofSize: 0).withWeight(.semibold),
             .foregroundColor: NSColor.labelColor,
         ])
         menuDetail = detail
+        headerItem.isHidden = hidesSummary
+        detailItem.isHidden = hidesSummary
+        feedItem.isHidden = hidesSummary
         refreshMenuDetail()
         aggregateTint = state.tint
         stateSummary = "JR-Bar · \(state.label)" + (detail.isEmpty ? "" : " · \(detail)")
         syncTooltip()
         redraw()
+    }
+
+    private static func hasUsableCount(_ detail: String) -> Bool {
+        detail.first?.isNumber == true || detail == "No agents running" || detail == "No sessions"
     }
 
     /// "JR-Bar · Working · 2 working · 1 needs you", the tooltip's first half.
@@ -982,7 +1020,8 @@ final class StatusItemController: NSObject, NSMenuDelegate, MenuBarBoundaryHost 
     private func refreshMenuDetail() {
         let alert = showsMark && visibleLabelWidth == 0 ? markState.face(for: .mark).label : nil
         let extra = alert.flatMap { menuDetail.contains($0) ? nil : $0 }
-        let parts = [menuDetail.isEmpty ? nil : menuDetail, extra, boundaryRoomNotice?()]
+        let retained = retainingCounts ? "Last known" : nil
+        let parts = [menuDetail.isEmpty ? nil : menuDetail, retained, extra, boundaryRoomNotice?()]
         let text = parts.compactMap { $0 }.joined(separator: " · ")
         detailItem.attributedTitle = NSAttributedString(string: text, attributes: [
             .font: NSFont.menuFont(ofSize: NSFont.smallSystemFontSize),
@@ -1003,7 +1042,7 @@ final class StatusItemController: NSObject, NSMenuDelegate, MenuBarBoundaryHost 
                              lowPower: ProcessInfo.processInfo.isLowPowerModeEnabled)
     }
 
-    private var shouldAnimateMark: Bool { showsMark && markState.working > 0 && canAnimateMark }
+    private var shouldAnimateMark: Bool { showsMark && (markState.working ?? 0) > 0 && canAnimateMark }
 
     nonisolated static func faceSpec(style: StatusIconStyle, tint: NSColor? = nil,
                                      markCap: StatusIconSpec.MarkCap = .neutral, markBarVisible: Bool = true,
@@ -1146,7 +1185,7 @@ final class StatusItemController: NSObject, NSMenuDelegate, MenuBarBoundaryHost 
         guard active else { return }
         let what = stage >= 3 ? "Chime" : "Menu bar"
         escalationItem.attributedTitle = NSAttributedString(
-            string: "Escalating: \(what.lowercased()) — an ask is unanswered", attributes: [
+            string: "Escalating: \(what.lowercased()), an ask is unanswered", attributes: [
                 .font: NSFont.menuFont(ofSize: NSFont.smallSystemFontSize),
                 .foregroundColor: NSColor.systemOrange,
             ])
@@ -1159,16 +1198,18 @@ final class StatusItemController: NSObject, NSMenuDelegate, MenuBarBoundaryHost 
 
     /// The background service line, whole (`StatusMenuLines.monitor`).
     func setCore(connection: CoreModel.Connection, hasState: Bool, isLive: Bool,
-                 supervisor: CoreSupervisor.State? = nil) {
-        let hidesSummary: Bool
-        if case .connecting = connection { hidesSummary = !hasState }
-        else { hidesSummary = false }
-        if headerItem.isHidden != hidesSummary {
-            headerItem.isHidden = hidesSummary
-            detailItem.isHidden = hidesSummary
-            feedItem.isHidden = hidesSummary
+                 supervisor: CoreSupervisor.State? = nil, startup: CoreModel.SupervisedStartup? = nil) {
+        coreIsLive = isLive
+        let offline = MonitorWords.isOffline(connection, supervisor: supervisor, hasState: hasState, startup: startup)
+        let canRestart = offline && onRestartService != nil
+        restartItem.isHidden = !canRestart
+        let tip = canRestart
+            ? MonitorWords.menuHint(connection, supervisor: supervisor, hasState: hasState, startup: startup) : nil
+        if tip != offlineTip {
+            offlineTip = tip
+            syncTooltip()
         }
-        let monitor = StatusMenuLines.monitor(connection, hasState: hasState, supervisor: supervisor)
+        let monitor = StatusMenuLines.monitor(connection, hasState: hasState, supervisor: supervisor, startup: startup)
         let description = hasState && !isLive ? "\(monitor) · Last known state" : monitor
         guard description != lastCoreDescription else { return }
         lastCoreDescription = description
@@ -1207,7 +1248,7 @@ final class StatusItemController: NSObject, NSMenuDelegate, MenuBarBoundaryHost 
     private static func infoLine(_ text: String) -> NSAttributedString {
         NSAttributedString(string: text, attributes: [
             .font: NSFont.menuFont(ofSize: NSFont.smallSystemFontSize),
-            .foregroundColor: NSColor.tertiaryLabelColor,
+            .foregroundColor: NSColor.secondaryLabelColor,
         ])
     }
 
@@ -1218,7 +1259,7 @@ final class StatusItemController: NSObject, NSMenuDelegate, MenuBarBoundaryHost 
         snoozedItem.isHidden = count <= 0
         guard count > 0 else { return }
         let noun = count == 1 ? "1 session snoozed" : "\(count) sessions snoozed"
-        snoozedItem.attributedTitle = NSAttributedString(string: "\(noun) — unsnooze all", attributes: [
+        snoozedItem.attributedTitle = NSAttributedString(string: "\(noun): unsnooze all", attributes: [
             .font: NSFont.menuFont(ofSize: NSFont.smallSystemFontSize),
             .foregroundColor: NSColor.secondaryLabelColor,
         ])
@@ -1262,6 +1303,7 @@ final class StatusItemController: NSObject, NSMenuDelegate, MenuBarBoundaryHost 
         return button.convert(window.convertPoint(fromScreen: screenPoint), from: nil)
     }
 
+    /// Refresh the menu just before it opens.
     func preparedMenu() -> NSMenu {
         refreshMenuDetail()
         prepareConditionalRows()
@@ -1289,6 +1331,10 @@ final class StatusItemController: NSObject, NSMenuDelegate, MenuBarBoundaryHost 
 
     @objc private func unsnoozeAll(_ sender: Any?) {
         onUnsnoozeAll?()
+    }
+
+    @objc private func restartService(_ sender: Any?) {
+        onRestartService?()
     }
 
     @objc private func performVerb(_ sender: NSMenuItem) {

@@ -137,9 +137,9 @@ struct ScreenBarAwakeMarkTests {
         let warm = try #require(ScreenBarEarMarks.awake(power: Self.lease("agents", suspended: "thermal")))
         #expect(warm.symbol == ScreenBarEarMarks.leaseSymbol)
         #expect(warm.tone == .attention)
-        #expect(warm.text == "Keep-awake paused — the Mac is too warm")
+        #expect(warm.text == "Keep-awake paused: the Mac is too warm")
         #expect(ScreenBarEarMarks.awake(power: Self.lease("agents", suspended: "battery"))?.text
-                == "Keep-awake paused — the battery is low")
+                == "Keep-awake paused: the battery is low")
     }
 
     @Test func theClosedLidHoldIsTheLaptopOnlyWhileTheLidIsShut() throws {
@@ -157,6 +157,9 @@ struct ScreenBarAwakeMarkTests {
         #expect(ScreenBarEarMarks.awake(power: armed) == nil)
         let unknown = CorePower(closedLid: CoreClosedLid(policy: "agents", holding: true))
         #expect(ScreenBarEarMarks.awake(power: unknown) == nil, "an unread lid is not a shut one")
+        // The moon means quiet and nothing else.
+        #expect(!ScreenBarEarMarks.lidSymbol.hasPrefix("moon"))
+        #expect(!ScreenBarEarMarks.leaseSymbol.hasPrefix("moon"))
     }
 
     @Test func aShortRunwayIsAnAmberMarkThatOutranksTheHold() throws {
@@ -166,7 +169,7 @@ struct ScreenBarAwakeMarkTests {
         let short = try #require(ScreenBarEarMarks.awake(power: power))
         #expect(short.symbol == ScreenBarEarMarks.runwaySymbol)
         #expect(short.tone == .attention)
-        #expect(short.text == "The battery won't outlast the agents — under half an hour left"
+        #expect(short.text == "The battery won't outlast the agents. Under half an hour left"
                 + " · Held awake until the agents finish", "the peek and VoiceOver hear both")
         // The words never count down: a minute later nothing repaints.
         power.battery?.runway?.minutesLeft = 21
@@ -179,7 +182,7 @@ struct ScreenBarAwakeMarkTests {
         let adapter = try #require(ScreenBarEarMarks.awake(power: plugged))
         #expect(adapter.symbol == ScreenBarEarMarks.adapterSymbol)
         #expect(adapter.tone == .attention)
-        #expect(adapter.text == "The charger can't keep up with the agents — a 96 W adapter keeps up")
+        #expect(adapter.text == "The charger can't keep up with the agents: a 96 W adapter keeps up")
 
         // A runway with room to spare is no mark; the hold's own stays.
         power.battery?.runway = CoreBatteryRunway(agents: 2, minutesLeft: 140, short: false, adapterShort: false)
@@ -237,5 +240,7 @@ struct ScreenBarAwakeMarkTests {
         var bare = meter
         bare.sensors = watched.sensors
         #expect(ScreenBarView.contentWidth(watched) == ScreenBarView.contentWidth(bare) + ScreenBarWingAccessory.width)
+        #expect(ScreenBarWingAccessory.width > ScreenBarWingAccessory.size,
+                "the cup's measured slice includes room around its glyph")
     }
 }

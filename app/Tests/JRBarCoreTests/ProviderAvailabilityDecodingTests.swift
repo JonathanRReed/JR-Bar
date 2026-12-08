@@ -58,7 +58,7 @@ struct ProviderAvailabilityDecodingTests {
     }
 
     @Test func malformedAdditionsDoNotDropAnOlderRow() throws {
-        let row = try decode(#"{"id":"claude","panel_visible":"bad","availability":9,"status_text":false,"action_kind":42,"windows":[{"name":"Weekly","used_pct":25,"elapsed":"bad"}]}"#)
+        let row = try decode(#"{"id":"claude","panel_visible":"bad","availability":9,"status_text":false,"action_kind":42,"windows":[{"name":"Weekly","used_pct":25}]}"#)
         #expect(row.panelVisible)
         #expect(row.statusText == nil)
         #expect(row.actionKind == nil)

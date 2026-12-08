@@ -15,6 +15,21 @@ import JRBarCore
 struct NotchAskFlowTests {
     private static let session = "claude:s1"
 
+    @Test("open refusals expire by manual time without racing the main queue")
+    func openRefusalExpiryUsesManualTime() {
+        let (toy, store, _) = makeToy()
+        defer { withExtendedLifetime(store) {} }
+        let timers = ManualTimers()
+        toy.cardModel.openNoteTimer = { delay, work in timers.arm(delay, work) }
+        toy.cardModel.noteOpenRefused("First refusal", session: Self.session)
+        timers.advance(by: 3)
+        toy.cardModel.noteOpenRefused("Second refusal", session: Self.session)
+        timers.advance(by: 1)
+        #expect(toy.cardModel.openRefusals[Self.session] == "Second refusal")
+        timers.advance(by: 3)
+        #expect(toy.cardModel.openRefusals[Self.session] == nil)
+    }
+
     /// What the staged daemon was asked: session, verdict, request pin.
     private final class Sent {
         var answers: [(String, AskVerdict, String?)] = []
@@ -148,7 +163,7 @@ struct NotchAskFlowTests {
         #expect(!desk.isPending(Self.session))
     }
 
-    @Test("the capsule answers the episode it shows, never the live ask that replaced it")
+    @Test("the capsule stops accepting answers as soon as its request is replaced")
     func pinOutlivesAReplacement() async throws {
         let (toy, store, core, _, sent) = makeToyWithDesk(state: liveState(request: "r1"))
         defer { withExtendedLifetime(store) {} }
@@ -157,8 +172,7 @@ struct NotchAskFlowTests {
         core.apply(.state(liveState(request: "r2")))
         #expect(toy.activeCapsule?.id == "a")
         await toy.answerCapsule(approve: false)?.value
-        #expect(sent.answers.first?.1 == .deny)
-        #expect(sent.answers.first?.2 == "r1", "the daemon refuses a stale pin rather than deny r2")
+        #expect(sent.answers.isEmpty)
     }
 
     @Test("a refused answer keeps the ask up and says why")
@@ -198,6 +212,15 @@ struct NotchAskFlowTests {
         await toy.answerCapsule(approve: true)?.value
         #expect(sent.answers.isEmpty, "the desk refuses what the buttons would not offer")
         #expect(toy.activeCapsule?.id == "a")
+    }
+
+    @Test("with no desk the capsule sends nothing")
+    func noDeskNoAnswer() {
+        let (toy, store, _) = makeToy(state: liveState())
+        defer { withExtendedLifetime(store) {} }
+        toy.cardModel.askDesk = { nil }
+        toy.offer(askNotice())
+        #expect(toy.answerCapsule(approve: true) == nil)
     }
 
     @Test("a tap on an ask opens its session and puts the capsule away")
@@ -303,6 +326,21 @@ struct NotchAskFlowTests {
         completion?.resume(returning: "Old refusal")
         await task.value
         #expect(toy.cardModel.openRefusals[Self.session] == nil)
+    }
+
+    @Test("a tap on news about a session opens it; news about nothing just goes")
+    func tapOnNews() async {
+        let (toy, store, _) = makeToy()
+        defer { withExtendedLifetime(store) {} }
+        var opened: [String] = []
+        toy.openSession = { opened.append($0); return nil }
+        var failed = news(.failed, id: "f")
+        failed.session = "codex:s9"
+        toy.offer(failed)
+        toy.islandTapped()
+        await toy.openInFlight?.value
+        #expect(opened == ["codex:s9"])
+        #expect(toy.activeCapsule == nil)
     }
 
     @Test("a band click grows the card over a latched ask; the fold brings the ask back")
@@ -465,5 +503,16 @@ struct NotchAskFlowTests {
         toy.openOldestAsk()
         await toy.openInFlight?.value
         #expect(opened == ["claude:old"])
+    }
+}
+
+extension NotchToy {
+    func answerCapsule(approve: Bool) -> Task<Void, Never>? {
+        performAskVerb(approve ? .approve : .deny)
+    }
+
+    func performAskVerb(_ verb: NotchAskVerbKey) -> Task<Void, Never>? {
+        guard let shown = activeCapsule else { return nil }
+        return performAskVerb(verb, for: shown, request: shown.ask?.request)
     }
 }

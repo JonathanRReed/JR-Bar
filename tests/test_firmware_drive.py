@@ -26,6 +26,8 @@ IMAGE = make_image("pro")
     ("name", "entries"),
     [
         ("LEDS.LED", 1),
+        ("INIT.LED", 1),
+        ("STATUS.TXT", 1),
         ("FIRMWARE.BIN", 1),
         ("keepalive", 2),  # nine characters: a long name
         ("setup.html", 2),  # a four-letter extension
@@ -39,6 +41,21 @@ IMAGE = make_image("pro")
 )
 def test_root_entries_per_name(name: str, entries: int) -> None:
     assert entries_for_name(name) == entries
+
+
+def test_the_hand_update_failure_is_reproduced(tmp_path: Path) -> None:
+    root = tmp_path / "SidePulse"
+    populate_pro_drive(root)
+    (root / "._INIT.LED").write_bytes(APPLEDOUBLE_MAGIC + bytes(4092))
+    ops = FakeFat(capacity_entries=16)
+    # label 1 + STATUS, INIT, LEDS 3 + keepalive 2 + .claude 2 + .fseventsd 2
+    # + three sidecars 6 = 16 of 16: not one entry left for FIRMWARE.BIN
+    assert ops.used_entries(root) == 16
+    with pytest.raises(OSError) as caught:
+        ops.write_file(root, "FIRMWARE.BIN", IMAGE, replace=False)
+    assert caught.value.errno == errno.ENOSPC
+    assert not (root / "FIRMWARE.BIN").exists()
+    assert ops.free_bytes(root) and ops.free_bytes(root) > len(IMAGE)  # the disk had room
 
 
 def test_removing_the_sidecars_lets_the_copy_through(tmp_path: Path) -> None:
@@ -78,6 +95,7 @@ def test_no_device_file_is_ever_removed(tmp_path: Path) -> None:
     [
         (b"", True),
         (APPLEDOUBLE_MAGIC + bytes(100), True),
+        (b" " * 600, True),
         (b"\x00" * 600, True),
         (b"\xff" * 600, True),
         (b"my notes about the update\n", False),
@@ -156,6 +174,47 @@ def test_an_existing_firmware_file_is_replaced_in_place(tmp_path: Path) -> None:
     assert ("sync", "PulseDot") in ops.log
 
 
+def test_preflight_counts_the_bytes_reclaimed_by_an_existing_image(tmp_path: Path) -> None:
+    root = tmp_path / "PulseDot"
+    root.mkdir()
+    original = b"small factory image"
+    path = root / "FIRMWARE.BIN"
+    path.write_bytes(original)
+    with pytest.raises(DriveError) as caught:
+        drive.prepare_drive(FakeFat(free_bytes=100), root, len(IMAGE))
+    assert caught.value.code == "no_space"
+    assert path.read_bytes() == original
+    assert drive.prepare_drive(FakeFat(free_bytes=len(IMAGE) - len(original)), root, len(IMAGE)).image_present
+
+
+@pytest.mark.parametrize("failure", [errno.ENOSPC, errno.EIO])
+def test_a_failed_replacement_removes_the_partial_image(tmp_path: Path, failure: int) -> None:
+    path = tmp_path / "FIRMWARE.BIN"
+    path.write_bytes(b"factory image")
+
+    class Interrupted(FakeFat):
+        def write_file(self, root, name, data, *, replace):
+            assert replace
+            (root / name).write_bytes(data[:100])
+            raise OSError(failure, "copy interrupted")
+
+    with pytest.raises(DriveError) as caught:
+        drive.copy_image(Interrupted(), tmp_path, IMAGE, replace=True)
+    assert not path.exists()
+    assert caught.value.outcome_unknown
+
+
+def test_sync_failure_preserves_the_full_image_and_reports_uncertainty(tmp_path: Path) -> None:
+    class SyncFailed(FakeFat):
+        def sync(self, root):
+            raise OSError(errno.EIO, "device disconnected")
+
+    with pytest.raises(DriveError) as caught:
+        drive.copy_image(SyncFailed(stamp_sidecars=False), tmp_path, IMAGE, replace=False)
+    assert (tmp_path / "FIRMWARE.BIN").read_bytes() == IMAGE
+    assert caught.value.outcome_unknown
+
+
 def test_a_copy_that_runs_out_of_entries_removes_what_it_started(tmp_path: Path) -> None:
     root = tmp_path / "SidePulse"
     populate_pro_drive(root)  # sidecars still there: the copy cannot fit
@@ -173,7 +232,7 @@ def test_a_copy_that_runs_out_of_entries_removes_what_it_started(tmp_path: Path)
     assert ops.used_entries(root) == 14  # nothing else changed
 
 
-def test_other_copy_errors_leave_the_device_on_its_old_firmware(tmp_path: Path) -> None:
+def test_other_copy_errors_report_an_unconfirmed_update(tmp_path: Path) -> None:
     root = tmp_path / "SidePulse"
     root.mkdir()
 
@@ -184,7 +243,8 @@ def test_other_copy_errors_leave_the_device_on_its_old_firmware(tmp_path: Path) 
     with pytest.raises(DriveError) as caught:
         drive.copy_image(Broken(), root, IMAGE, replace=False)
     assert caught.value.code == "copy_failed"
-    assert "old firmware" in caught.value.message
+    assert caught.value.outcome_unknown
+    assert "could not confirm" in caught.value.message
 
 
 def test_the_real_ops_stream_a_file_without_extended_attributes(tmp_path: Path) -> None:

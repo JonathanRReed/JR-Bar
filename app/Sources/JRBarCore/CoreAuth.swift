@@ -113,7 +113,7 @@ enum CoreSocketPeer {
         let size = Int32(MemoryLayout<proc_bsdinfo>.size)
         let read = proc_pidinfo(pid, PROC_PIDTBSDINFO, 0, &info, size)
         guard read == size else { return nil }
-        return Int32(info.pbi_ppid)
+        return Int32(processID: info.pbi_ppid)
     }
 
     /// Whether the peer is the daemon the app started, or a direct child of it.

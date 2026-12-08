@@ -152,8 +152,8 @@ public enum SystemToggle: String, CaseIterable, Codable, Sendable {
                     ? "Keep the Mac and its display awake — the screen will not lock while held."
                     : "Keep the Mac awake (the display may still sleep and lock)."
             }
-            if let awakeUntil, awakeUntil > now {
-                let minutes = Int((awakeUntil.timeIntervalSince(now) / 60).rounded(.up))
+            if let awakeUntil, awakeUntil > now,
+               let minutes = Int(clampingFinite: (awakeUntil.timeIntervalSince(now) / 60).rounded(.up)) {
                 return "Keeping the Mac awake for \(Self.minutesPhrase(minutes)) more — click to allow sleep."
             }
             return "Keeping the Mac awake — click to allow sleep."

@@ -187,7 +187,7 @@ def test_answer_target_refuses_unknown_fields():
         parse_answer_target({}, {"slot": 1, "decision": "approve", "transcript": "synthetic"})
 
 
-@pytest.mark.parametrize("preset", [True, 5])
+@pytest.mark.parametrize("preset", [[], {}, True, 5])
 def test_browser_snooze_refuses_non_string_preset(preset):
     key = WorkKey(SourceKey("codex", "hooks", "local:test", "live_agent_events"), WorkIdentifier("payload"))
     with pytest.raises(ValueError, match="invalid agent browser action payload"):

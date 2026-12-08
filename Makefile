@@ -1,4 +1,4 @@
-.PHONY: bootstrap fast fast-fix final-test format lint test test-full test-serial test-portable swift-test proofs-smoke package package-python clean-install install-pkg verify verify-portable release release-check clean
+.PHONY: bootstrap fast fast-fix final-test format lint test test-full test-serial test-portable swift-test swift-probe proofs-smoke package package-python clean-install install-pkg verify verify-portable release release-check clean
 
 # The packaged app: build/macos-pkg/app/JR-Bar.app plus dist/JR-Bar-<version>.pkg,
 # dist/JR-Bar-<version>.zip and, with the Sparkle key in the keychain,
@@ -54,10 +54,15 @@ swift-test:
 # directory, and pass --skip-build in SWIFT_PROOF_TEST_FLAGS after a build.
 SWIFT_PROOF_TEST_FLAGS ?=
 proofs-smoke:
-	@dir="$${JRBAR_RENDER_PROOF_DIR:-$$(mktemp -d "$${TMPDIR:-/tmp}/jrbar-proofs-smoke.XXXXXX")}"; \
+	@filter=$$("$(PYTHON)" scripts/swift_test_gates.py proof-filter) || exit $$?; \
+	dir="$${JRBAR_RENDER_PROOF_DIR:-$$(mktemp -d "$${TMPDIR:-/tmp}/jrbar-proofs-smoke.XXXXXX")}"; \
 	cd app && JRBAR_RENDER_PROOF=1 JRBAR_RENDER_PROOF_DIR="$$dir" swift test $(SWIFT_PROOF_TEST_FLAGS) --no-parallel \
-	  --filter 'RenderProof|NotchReleaseParityTests'; status=$$?; \
+	  --filter "$$filter"; status=$$?; \
 	if [ -z "$$JRBAR_RENDER_PROOF_DIR" ]; then rm -rf "$$dir"; fi; exit $$status
+
+# Run one opt-in benchmark or interactive probe, for example PROBE=reply-decode.
+swift-probe:
+	"$(PYTHON)" scripts/swift_test_gates.py probe "$(PROBE)"
 
 package:
 	./packaging/build_macos_pkg.sh

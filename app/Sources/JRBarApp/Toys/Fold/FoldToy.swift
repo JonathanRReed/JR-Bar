@@ -48,6 +48,7 @@ final class FoldToy: Toy {
             (FoldOverlayWindow.builtinDisplayID() != nil, FoldOverlayWindow.builtinIsMirrored())
         }
         var reduceMotion: @MainActor () -> Bool = { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
+        var displaysAreAsleep: @MainActor () -> Bool = DesktopPresence.displaysAreAsleep
         var initialSessionState: @MainActor () -> (locked: Bool, onConsole: Bool) = FoldSessionState.current
         var receivesSystemNotifications = true
         var hasCapturePermission: @MainActor () -> Bool = { FoldCapturePermission.granted }
@@ -246,6 +247,7 @@ final class FoldToy: Toy {
         self.sensor = sensor ?? LidAngleSensor()
         self.hotkeyCenter = hotkeyCenter
         self.store = store
+        screenAsleep = runtime.displaysAreAsleep()
         let session = runtime.initialSessionState()
         self.screenLocked = session.locked
         self.sessionInactive = !session.onConsole
@@ -260,6 +262,10 @@ final class FoldToy: Toy {
 
     private func installObservers() {
         guard runtime.receivesSystemNotifications, observers.isEmpty, distributedObservers.isEmpty else { return }
+        screenAsleep = runtime.displaysAreAsleep()
+        let session = runtime.initialSessionState()
+        screenLocked = session.locked
+        sessionInactive = !session.onConsole
         let workspace = NSWorkspace.shared.notificationCenter
         observers.append(workspace.addObserver(
             forName: NSWorkspace.screensDidSleepNotification, object: nil, queue: .main
@@ -884,18 +890,18 @@ final class FoldToy: Toy {
     }
 
     private static func milli(_ value: Double) -> Int {
-        value.isFinite ? Int((value * 1000).rounded()) : Int.max
+        Int(clampingFinite: (value * 1000).rounded()) ?? Int.max
     }
 
     private static func tenths(_ value: Double?) -> Int? {
-        value.flatMap { $0.isFinite ? Int(($0 * 10).rounded()) : nil }
+        value.flatMap { Int(clampingFinite: ($0 * 10).rounded()) }
     }
 
     /// The angles and the Duo's numbers, as the line prints them.
     private var diagAngles: FoldDiagAngles {
         let p = isDuo ? overlay?.renderer.params : nil
         return FoldDiagAngles(
-            raw: gateAngle.flatMap { $0.isFinite ? Int($0.rounded()) : nil },
+            raw: gateAngle.flatMap { Int(clampingFinite: $0.rounded()) },
             render: Self.tenths(renderAngle),
             duo: isDuo,
             reference: isDuo ? Self.tenths(duoReference) : nil,
@@ -1824,11 +1830,11 @@ final class FoldToy: Toy {
         guard settings.provider == .jrbar else { return "Handed off" }
         // The black hold rides out the closed-lid pause, so it speaks first.
         if blackout.active { return "Holding black across the close" }
-        if let reason = pauseReason { return "Paused — \(reason)" }
+        if let reason = pauseReason { return "Paused: \(reason)" }
         guard canFold else { return "Waiting for Screen Recording" }
         if rendererFailed { return "Renderer failed to start" }
-        if let lastError = capture?.lastError { return "Capture stopped — \(lastError)" }
-        if let captureFailure { return "Capture stopped — \(captureFailure)" }
+        if let lastError = capture?.lastError { return "Capture stopped: \(lastError)" }
+        if let captureFailure { return "Capture stopped: \(captureFailure)" }
         return FoldReadiness.detail(
             tilted: displayedDelta * 180 / .pi, movement: settings.anchor == .movement,
             activationAngle: settings.activationAngle, captureStarted: capture != nil,
@@ -2116,7 +2122,7 @@ private struct FoldControlsView: View {
             SettingLabel(title: "Starts folding at",
                 subtitle: startSubtitle),
             value: toy.bind(\.activationAngle), range: FoldSettings.activationAngleRange,
-            readout: "\(Int(toy.settings.activationAngle.rounded()))°"
+            readout: "\(Int(clampingFinite: toy.settings.activationAngle.rounded()) ?? 0)°"
         )
         .disabled(toy.settings.anchor == .movement)
     }
@@ -2129,7 +2135,7 @@ private struct FoldControlsView: View {
             value: toy.bind(\.dwellTimeout), range: FoldSettings.dwellTimeoutRange, step: 1,
             readout: toy.settings.dwellTimeout == 0
                 ? (toy.settings.anchor == .movement ? "Auto" : "Off")
-                : "\(Int(toy.settings.dwellTimeout)) s")
+                : "\(Int(clampingFinite: toy.settings.dwellTimeout) ?? 0) s")
 
         sliderRow(
             SettingLabel(title: "Jitter",
@@ -2307,8 +2313,8 @@ private struct FoldControlsView: View {
                 if toy.isOn {
                     FoldLiveAngle(toy: toy)
                     Text(toy.cardDetail.replacingOccurrences(of: " \u{2014} ", with: ". "))
+                        .foregroundStyle(JRBarTokens.Ink.secondary)
                         .jrbarType(.callout)
-                        .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                         .accessibilityLabel("Fold state: \(toy.cardDetail)")
                 }
@@ -2368,8 +2374,8 @@ private struct FoldControlsView: View {
     private func externalNote(installed: Bool, name: String, link: URL) -> some View {
         HStack(spacing: 8) {
             Text(installed ? "\(name) is installed" : "\(name) isn't installed")
+                .foregroundStyle(JRBarTokens.Ink.secondary)
                 .jrbarType(.callout)
-                .foregroundStyle(.secondary)
             if !installed {
                 Link("Get \(name)", destination: link)
                     .jrbarType(.callout)

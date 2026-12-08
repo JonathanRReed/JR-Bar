@@ -89,7 +89,7 @@ public enum AgentAlertRules {
         let (title, body): (String, String) = switch event.kind {
         case "completed": (FinishBanner.title(label: label, duration: event.duration),
                            FinishBanner.summary(event.summary) ?? event.detail
-                               ?? "\(name) is done — you asked to hear. Click to open the session.")
+                               ?? "\(name) is done. You asked to hear. Click to open the session.")
         case "failed": ("\(label) failed", event.detail ?? "\(name) stopped with an error. Click to open the session.")
         default: ("\(label) ended", event.detail ?? "\(name) went away without confirming it finished.")
         }

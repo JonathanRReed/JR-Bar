@@ -40,7 +40,8 @@ struct UsageTokenChart: View {
                         VStack(alignment: .leading, spacing: JRBarTokens.Space.xs) {
                             Label(kind, systemImage: hidden.contains(kind) ? "circle" : "circle.fill") // jrbar-token-exception: Chart kinds are Input, Output, Cache reads and Cost
                                 .font(JRBarTokens.TypeStyle.caption.font)
-                            Text(formatted(total)).font(JRBarTokens.TypeStyle.heading.font)
+                            Text(history.hasUnreadableRows ? "—" : formatted(total))
+                                .font(JRBarTokens.TypeStyle.heading.font)
                                 .monospacedDigit()
                         }.foregroundStyle(hidden.contains(kind) ? JRBarTokens.Ink.stale : color(kind))
                     }
@@ -128,7 +129,7 @@ struct UsageTokenChart: View {
     }
 
     private func formatted(_ value: Double) -> String {
-        metric == .tokens ? UsageFormat.tokens(Int(value)) : UsageFormat.cost(value, currency: history.pricing?.currency ?? "USD")
+        metric == .tokens ? UsageFormat.tokens(value) : UsageFormat.cost(value, currency: history.pricing?.currency ?? "USD")
     }
 
     static func staleDash(_ kind: String) -> [CGFloat] {
@@ -147,13 +148,15 @@ struct UsageChartAxis: Equatable {
     var ticks: [Double] { stride(from: 0, through: maximum, by: step).map { $0 } }
 
     init(maximum observed: Double, minimumStep: Double = 1) {
-        let safe = observed.isFinite ? max(minimumStep, observed) : minimumStep
-        let rough = safe / 4
+        let minimum = minimumStep.isFinite && minimumStep > 0 ? minimumStep : 1
+        let safe = observed.isFinite ? max(minimum, observed) : minimum
+        let rough = max(Double.leastNormalMagnitude, safe / 4)
         let magnitude = pow(10, floor(log10(rough)))
         let normalized = rough / magnitude
         let factor = normalized <= 1 ? 1.0 : normalized <= 2 ? 2 : normalized <= 5 ? 5 : 10
-        step = max(minimumStep, factor * magnitude)
-        maximum = ceil(safe / step) * step
+        step = max(minimum, factor * magnitude)
+        let rounded = ceil(safe / step) * step
+        maximum = rounded.isFinite ? rounded : safe
     }
 
     static func tooltipCenter(x: Double, width: Double, bounds: ClosedRange<Double>) -> Double {

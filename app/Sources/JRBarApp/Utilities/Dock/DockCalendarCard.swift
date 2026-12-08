@@ -36,10 +36,10 @@ struct DockCalendarCard: View {
         switch state {
         case .loading:
             if view == .month && isCalendarApp { monthGrid([]) }
-            else { Text("Loading events…").foregroundStyle(.secondary) }
+            else { Text("Loading events…").foregroundStyle(JRBarTokens.Ink.secondary) }
         case .noAccess:
             HStack(spacing: previewSize.spacing) {
-                Text("Calendar access is off").foregroundStyle(.secondary)
+                Text("Calendar access is off").foregroundStyle(JRBarTokens.Ink.secondary)
                 Spacer(minLength: 0)
                 Button("Allow Access") { actions.onCalendarAuth?() }
                     .buttonStyle(DockCapsuleButtonStyle(prominent: true))
@@ -70,7 +70,7 @@ struct DockCalendarCard: View {
                     .buttonStyle(DockCapsuleButtonStyle())
                     .help("Back to the month")
             }
-            if rows.isEmpty { Text("No events").foregroundStyle(.secondary) }
+            if rows.isEmpty { Text("No events").foregroundStyle(JRBarTokens.Ink.secondary) }
             else {
                 DockContentList(maximumHeight: previewSize.widgetContentHeight - 60) {
                     VStack(alignment: .leading, spacing: JRBarTokens.Space.xs) {
@@ -88,9 +88,9 @@ struct DockCalendarCard: View {
             if let event = Self.upcoming(events, now: now).first {
                 Text(event.title).jrbarType(.headline).lineLimit(3)
                 Text(Self.timeLine(event, now: now, calendar: calendar, locale: locale))
-                    .jrbarType(.caption).foregroundStyle(.secondary)
+                    .foregroundStyle(JRBarTokens.Ink.secondary).jrbarType(.caption)
             } else {
-                Text("No upcoming events").foregroundStyle(.secondary)
+                Text("No upcoming events").foregroundStyle(JRBarTokens.Ink.secondary)
             }
         }
     }
@@ -99,15 +99,15 @@ struct DockCalendarCard: View {
         let rows = Array(Self.upcoming(events, now: now).prefix(previewSize == .medium ? 3 : 6))
         return VStack(alignment: .leading, spacing: JRBarTokens.Space.xs) {
             if rows.isEmpty {
-                Text("No upcoming events").foregroundStyle(.secondary)
+                Text("No upcoming events").foregroundStyle(JRBarTokens.Ink.secondary)
             } else {
                 ForEach(Array(rows.enumerated()), id: \.offset) { index, event in
                     let today = Self.isToday(event, now: now, calendar: calendar)
                     let previousToday = index > 0 && Self.isToday(rows[index - 1], now: now, calendar: calendar)
                     if previewSize == .large && (index == 0 || today != previousToday) {
                         Text(today ? "Today" : "Upcoming")
+                            .foregroundStyle(JRBarTokens.Ink.secondary)
                             .jrbarType(.caption).fontWeight(.semibold)
-                            .foregroundStyle(.secondary)
                     }
                     eventRow(event)
                 }
@@ -135,7 +135,7 @@ struct DockCalendarCard: View {
             }
             HStack(spacing: 0) {
                 ForEach(0..<7, id: \.self) { index in
-                    Text(symbols[index]).foregroundStyle(.secondary)
+                    Text(symbols[index]).foregroundStyle(JRBarTokens.Ink.secondary)
                         .frame(maxWidth: .infinity)
                 }
             }
@@ -257,9 +257,9 @@ struct DockCalendarCard: View {
                         .fixedSize(horizontal: false, vertical: true)
                     Text(Self.timeLine(event, now: now, calendar: calendar, locale: locale))
                         .monospacedDigit()
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(JRBarTokens.Ink.secondary)
                     if previewSize == .large, let location = event.shortLocation {
-                        Text(location).foregroundStyle(.secondary).lineLimit(1)
+                        Text(location).foregroundStyle(JRBarTokens.Ink.secondary).lineLimit(1)
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)

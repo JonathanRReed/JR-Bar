@@ -78,6 +78,20 @@ struct ScreenBarRevealTests {
         #expect(bar.isLiveOnScreen && bar.contentOpacity == 1, "awake, with only unconfirmed old cover")
     }
 
+    @Test func switchingAwayParksUntilTheSessionReturns() {
+        let facts = WindowFacts()
+        let bar = facts.controller()
+        bar.show()
+        defer { bar.hide() }
+        #expect(bar.isLiveOnScreen)
+        bar.workspaceCenter.post(name: NSWorkspace.sessionDidResignActiveNotification, object: nil)
+        #expect(!bar.isLiveOnScreen && bar.contentOpacity == 0)
+        bar.workspaceCenter.post(name: NSWorkspace.screensDidWakeNotification, object: nil)
+        #expect(!bar.isLiveOnScreen)
+        bar.workspaceCenter.post(name: NSWorkspace.sessionDidBecomeActiveNotification, object: nil)
+        #expect(bar.isLiveOnScreen && bar.contentOpacity == 1)
+    }
+
     @Test func aRepeatedLightProgramStillChecksCovered() {
         let facts = WindowFacts()
         let bar = facts.controller()

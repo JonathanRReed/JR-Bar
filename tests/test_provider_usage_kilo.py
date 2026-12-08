@@ -66,7 +66,8 @@ def test_cli_auth_precedes_key_and_uses_fixed_host(tmp_path):
 
 
 @pytest.mark.parametrize("status,state", [(401, ProviderSourceState.NEEDS_SIGN_IN),
-    (429, ProviderSourceState.RATE_LIMITED), (500, ProviderSourceState.UNAVAILABLE)])
+    (403, ProviderSourceState.NEEDS_SIGN_IN), (429, ProviderSourceState.RATE_LIMITED),
+    (500, ProviderSourceState.UNAVAILABLE)])
 def test_failure_is_scoped_and_contains_no_credentials(tmp_path, status, state):
     def transport(*args, **kwargs):
         raise ProviderHttpError(status, "synthetic-secret")
@@ -149,6 +150,17 @@ def test_generic_pass_money_aliases(fields):
     assert result.account_plan == "Synthetic Pass"
 
 
+def test_credential_provenance_and_mutation(tmp_path):
+    store = Store()
+    preference = pref(options=(("organization_id", "first-org"),))
+    def transport(*args, **kwargs):
+        preference.options = (("organization_id", "second-org"),)
+        return batch()
+    result = collect_kilo(preference, observed_at=100, credentials=store, home=tmp_path, http_json=transport)
+    assert result.reason_code == "source_changed"
+    assert result.lanes == ()
+
+
 def test_provenance_changes_with_token_org_and_source(tmp_path):
     def collect(preference, store):
         return collect_kilo(preference, observed_at=100, credentials=store, home=tmp_path,
@@ -167,7 +179,7 @@ def test_provenance_changes_with_token_org_and_source(tmp_path):
     assert "synthetic-key" not in str(values)
 
 
-@pytest.mark.parametrize("value", [True, "unknown"])
+@pytest.mark.parametrize("value", [True, -1, "unknown", float("inf"), float("nan"), {}])
 def test_invalid_generic_alias_does_not_become_quota(value):
     payload = batch()
     payload[1]["result"]["data"]["json"] = {"pass": {"amountCents": value, "usedCents": 0}}

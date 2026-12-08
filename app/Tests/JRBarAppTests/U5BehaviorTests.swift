@@ -88,8 +88,35 @@ import Testing
         #expect(store.usageChoices.isEmpty)
     }
 
+    @Test func localHistoryFailuresStaySeparateFromQuota() {
+        var provider = CoreProviderUsage(id: "claude", windows: [CoreUsageWindow(name: "5h", usedPct: 42)])
+        for state in ["building", "stale", "failed", "disk_full", "damaged", "over_cap"] {
+            provider.tokenHistoryState = state
+            let presentation = UsageHistoryPresentation.state(provider: provider, history: nil, disabled: false,
+                loading: false, scanning: false, error: nil)
+            #expect(presentation != nil)
+            #expect(provider.windows.first?.usedPct == 42)
+        }
+        #expect(UsageHistoryPresentation.state(provider: provider, history: nil, disabled: true,
+            loading: false, scanning: false, error: nil)?.title == "Token history is off")
+    }
+
+    @Test func aProviderWithNoLocalHistorySaysSoInsteadOfShowingZeros() throws {
+        let provider = CoreProviderUsage(id: "cursor", windows: [])
+        let none = try JSONDecoder().decode(UsageHistory.self,
+            from: Data(#"{"provider":"cursor","range":"7d","history_source":"none","records":0}"#.utf8))
+        let noneState = UsageHistoryPresentation.state(provider: provider, history: none, disabled: false,
+            loading: false, scanning: false, error: nil)
+        #expect(noneState?.title == "No local history")
+        let local = try JSONDecoder().decode(UsageHistory.self,
+            from: Data(#"{"provider":"cursor","range":"7d","history_source":"local","records":0}"#.utf8))
+        let localState = UsageHistoryPresentation.state(provider: provider, history: local, disabled: false,
+            loading: false, scanning: false, error: nil)
+        #expect(localState?.title == "No token history yet")
+    }
+
     @Test func whatsNewWaitsForAsksAndListsThisRelease() {
-        #expect(WhatsNewCatalog.entries.map(\.id) == ["usage-honest", "ask-hold", "notch-marks-back", "provider-limits", "pq-peers"])
+        #expect(WhatsNewCatalog.entries.map(\.id) == ["quiet-asks", "complete-commands", "wide-menu-bars", "history-recovery", "stale-usage"])
         #expect(!WhatsNewGate.isRight(.init(coreLive: true, locked: false, fullScreenInFront: false, asksWaiting: true)))
     }
 }

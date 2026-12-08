@@ -7,7 +7,7 @@ state reduction.
 
 from __future__ import annotations
 
-import math
+import hashlib
 import re
 from dataclasses import dataclass, field
 from enum import Enum, IntEnum
@@ -17,6 +17,7 @@ from .capacity_types import (
     CapacityValidationError,
     QuotaLaneKey,
     SourceKey,
+    _is_finite_number,
 )
 from .claude_activity import ClaudeActivityUpdate
 from .provider_contracts import (
@@ -78,7 +79,7 @@ class ProviderFactValidationError(ValueError):
 
 
 def _is_finite_nonnegative_number(value: object) -> bool:
-    return type(value) in {int, float} and math.isfinite(value) and value >= 0.0
+    return _is_finite_number(value) and value >= 0.0
 
 
 def _validate_opaque_identifier(value: object) -> None:
@@ -377,6 +378,8 @@ class ProviderTerminalCause(str, Enum):
     NONE = "none"
     CODEX_USAGE_LIMIT = "codex_usage_limit"
     CLAUDE_RATE_LIMIT = "claude_rate_limit"
+    CAPACITY_LIMIT = "capacity_limit"
+    INTERRUPTED = "interrupted"
     # The app observed the agent's OS process disappear and ended the
     # session itself. Nobody confirmed a result; the row is "ended", not
     # "completed".
@@ -491,6 +494,7 @@ class ProviderWorkFact:
     # reducer closes the work's open asks on it (a refused tool call, or a
     # prompt answered in the terminal, reports nothing of its own).
     starts_turn: bool = False
+    cursor_worker: bool = False
     _terminal_provenance: object | None = field(default=None, compare=False, repr=False)
 
     @property
@@ -501,6 +505,8 @@ class ProviderWorkFact:
         if not (
             type(self.key) is WorkKey
             and type(self.starts_turn) is bool
+            and type(self.cursor_worker) is bool
+            and (not self.cursor_worker or self.key.source_key.provider_id == "cursor")
             and type(self.lifecycle) is WorkLifecycle
             and type(self.watermark) is ProviderWatermark
             and self.watermark.source_key == self.key.source_key
@@ -529,6 +535,44 @@ class ProviderWorkFact:
             and self.next_actor is NextActor.NONE
         ):
             raise ProviderFactValidationError("invalid terminal cause")
+        if self.terminal_cause is ProviderTerminalCause.CAPACITY_LIMIT and (
+            self.lifecycle is not WorkLifecycle.FAILED or self.next_actor is not NextActor.NONE
+        ):
+            raise ProviderFactValidationError("invalid terminal cause")
+
+
+@dataclass(frozen=True, slots=True)
+class PermissionTranscript:
+    session_id: str
+    tool_digest: str | None
+    path_digest: str | None
+    spooled: bool = False
+    prompts: tuple[str, ...] = ()
+
+    def __post_init__(self) -> None:
+        WorkIdentifier(self.session_id)
+        for value in (self.tool_digest, self.path_digest, *self.prompts):
+            if value is not None and (type(value) is not str or not re.fullmatch(r"[0-9a-f]{64}", value)):
+                raise ProviderFactValidationError("invalid permission transcript metadata")
+
+    @staticmethod
+    def digest(session: str, value: str) -> str:
+        return hashlib.sha256(f"{session}\0{value}".encode("utf-8", errors="surrogatepass")).hexdigest()
+
+    def payload(self) -> list[object]:
+        if self.prompts:
+            return [self.session_id, self.tool_digest, self.path_digest, self.spooled, list(self.prompts)]
+        return [self.session_id, self.tool_digest, self.path_digest, True] if self.spooled else [
+            self.session_id, self.tool_digest, self.path_digest,
+        ]
+
+    @classmethod
+    def from_payload(cls, value: object) -> PermissionTranscript:
+        if type(value) is list and len(value) == 5 and type(value[3]) is bool and type(value[4]) is list:
+            return cls(*value[:4], tuple(value[4]))
+        if type(value) is not list or not (len(value) == 3 or (len(value) == 4 and value[3] is True)):
+            raise ProviderFactValidationError("invalid permission transcript metadata")
+        return cls(*value)
 
 
 @dataclass(frozen=True, slots=True)
@@ -538,6 +582,8 @@ class ProviderRequestFact:
     request_kind: RequestKind
     next_actor: NextActor
     watermark: ProviderWatermark
+    _transcript_admission: ProviderWatermark | None = field(default=None, compare=False, repr=False)
+    permission_transcript: PermissionTranscript | None = None
 
     def __post_init__(self) -> None:
         if not (
@@ -547,8 +593,12 @@ class ProviderRequestFact:
             and type(self.next_actor) is NextActor
             and type(self.watermark) is ProviderWatermark
             and self.watermark.source_key == self.key.work_key.source_key
+            and (self.permission_transcript is None or type(self.permission_transcript) is PermissionTranscript)
         ):
             raise ProviderFactValidationError("invalid request fact")
+
+
+UNUSABLE_HOOK_DIAGNOSTICS: Final = frozenset({"missing_work_identity", "unknown_provider_event"})
 
 
 @dataclass(frozen=True, slots=True)
@@ -563,6 +613,21 @@ class ProviderFactBatch:
     request_facts: tuple[ProviderRequestFact, ...]
     diagnostics: tuple[ProviderFactDiagnostic, ...]
     claude_activity: tuple[WorkIdentifier, ClaudeActivityUpdate] | None = None
+
+    @property
+    def unusable_hook(self) -> bool:
+        """An unmapped event or missing session says nothing about other work."""
+        if (
+            self.source_key.adapter_id != "hooks"
+            or self.work_facts
+            or self.request_facts
+            or self.claude_activity is not None
+        ):
+            return False
+        ids = {diagnostic.identifier.value for diagnostic in self.diagnostics}
+        return bool(ids & UNUSABLE_HOOK_DIAGNOSTICS) and ids <= (
+            UNUSABLE_HOOK_DIAGNOSTICS | {"missing_request_identity"}
+        )
 
     def __post_init__(self) -> None:
         if self.claude_activity is not None:
@@ -665,7 +730,6 @@ class ProviderQuotaWindow:
     def __post_init__(self) -> None:
         used_percent_valid = self.used_percent is None or (
             type(self.used_percent) in {int, float}
-            and math.isfinite(self.used_percent)
             and 0.0 <= self.used_percent <= 100.0
         )
         window_valid = self.window_minutes is None or (

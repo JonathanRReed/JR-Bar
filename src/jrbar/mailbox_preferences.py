@@ -388,7 +388,7 @@ def _work_sections(
                 mailbox_order=mailbox_order,
             )
         )
-        projected.append(MailboxSection(section.kind, tuple(visible), section.overflow_count))
+        projected.append(replace(section, rows=tuple(visible)))
     return tuple(projected)
 
 
@@ -837,7 +837,7 @@ def _section_total(
     section = next((item for item in sections if item.kind == kind), None)
     if section is None:
         return 0
-    return len(section.rows) + section.overflow_count
+    return sum(not getattr(row, "quieted", False) for row in section.rows) + section.overflow_count - section.quieted_overflow_count
 
 
 def _row_epoch(row: MailboxRow) -> float:

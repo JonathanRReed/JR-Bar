@@ -454,6 +454,16 @@ def test_openai_admin_usage_uses_official_organization_endpoints__and_2_more() -
     assert "/v1/organization/usage/completions" in http.calls[0][1]
     assert "/v1/organization/costs" in http.calls[1][1]
 
+    # --- scenario: http_unauthorized_maps_to_sign_in_required
+    result = collect_devin(
+        preference("devin", options={"organization": "org_fixture"}),
+        observed_at=1000,
+        credentials=FixtureCredentials({("devin", "token"): "fixture-invalid"}),
+        http_json=FixtureHttp([ProviderHttpError(401, "unauthorized")]),
+    )
+    assert result.state.value == "needs_sign_in"
+    assert result.reason_code == "authentication_required"
+
     # --- scenario: devin_sends_the_org_header_the_endpoint_actually_requires
     """A valid session token alone returns 401. Confirmed live against a
     real account: the request only authenticates when it also carries
@@ -503,9 +513,39 @@ def test_devin_browser_setting_requires_an_explicit_import_before_collection__an
     assert result.state.value == "needs_consent"
     assert result.action_label == "Enable Devin browser access"
 
+    # --- scenario: devin_uses_only_the_explicitly_imported_stored_session
+    http = FixtureHttp([{"daily_percentage": 10}])
+    result = collect_devin(
+        preference(
+            "devin",
+            browser_sources=True,
+            options={"organization_id": "org-abc12345"},
+        ),
+        observed_at=1000,
+        credentials=FixtureCredentials({("devin", "token"): "auth1_exact_import"}),
+        http_json=http,
+    )
+    assert result.state.value == "ready"
+    assert http.calls[0][2]["Authorization"] == "Bearer auth1_exact_import"
+
 
 
 def test_devin_uses_a_manual_stored_token_when_browser_sources_are_enabled__and_2_more() -> None:
+    # --- scenario: devin_uses_a_manual_stored_token_when_browser_sources_are_enabled
+    http = FixtureHttp([{"daily_percentage": 10}])
+    result = collect_devin(
+        preference(
+            "devin",
+            browser_sources=True,
+            options={"organization_id": "org-abc12345"},
+        ),
+        observed_at=1000,
+        credentials=FixtureCredentials({("devin", "token"): "pasted-key"}),
+        http_json=http,
+    )
+    assert result.state.value == "ready"
+    assert http.calls[0][2]["Authorization"] == "Bearer pasted-key"
+
     # --- scenario: codex_reading_that_stopped_moving_is_reported_stale
     """Reported live as "why does it say 48 percent, it should be around
     96": the 48 was computed from a rollout written three days earlier.
@@ -527,7 +567,7 @@ def test_devin_uses_a_manual_stored_token_when_browser_sources_are_enabled__and_
         }
 
     result = collect_codex(
-        preference("codex"), home=Path("/tmp"), observed_at=now, local_scanner=scan
+        preference("codex"), home=Path("/tmp"), observed_at=now, local_scanner=scan, read_auth=False
     )
     assert result.state.value == "stale"
     assert result.reason_code == "local_reading_stale"
@@ -553,11 +593,11 @@ def test_devin_uses_a_manual_stored_token_when_browser_sources_are_enabled__and_
         }
 
     result = collect_codex(
-        preference("codex"), home=Path("/tmp"), observed_at=now, local_scanner=scan
+        preference("codex"), home=Path("/tmp"), observed_at=now, local_scanner=scan, read_auth=False
     )
     assert result.state.value == "ready"
     assert result.action_label is None
-    assert result.read_at is None
+    assert result.read_at == now - 60.0
 
     # --- scenario: a_codex_evidence_time_that_is_not_a_time_is_not_flagged
     from jrbar.provider_usage_codex_claude import collect_codex
@@ -573,7 +613,7 @@ def test_devin_uses_a_manual_stored_token_when_browser_sources_are_enabled__and_
         }
 
     result = collect_codex(
-        preference("codex"), home=Path("/tmp"), observed_at=now, local_scanner=scan
+        preference("codex"), home=Path("/tmp"), observed_at=now, local_scanner=scan, read_auth=False
     )
     assert result.state.value == "ready"
     assert result.read_at is None
@@ -646,17 +686,12 @@ _ANTIGRAVITY_STABLE_IDENTITY = (
 )
 
 
-def _duplicate_lane_payload() -> dict:
-    """Two Gemini groups that each carry a weekly bucket: the same lane id twice."""
-    bucket = {"bucketId": "weekly", "remaining": {"remainingFraction": 0.5}}
-    return {
-        "response": {
-            "groups": [
-                {"displayName": "Gemini Pro", "buckets": [dict(bucket)]},
-                {"displayName": "Gemini Flash", "buckets": [dict(bucket)]},
-            ]
-        }
-    }
+def _unreadable_payload() -> dict:
+    """A server that answered, with quota groups the parser cannot read.
+
+    (Two groups that clash on one lane id used to be the example; the parser
+    now keeps both as separate lanes, see test_usage_parser_resilience.)"""
+    return {"response": {"groups": "not a list of groups"}}
 
 
 def test_antigravity_without_a_running_server_invents_no_lane__and_1_more(tmp_path: Path) -> None:
@@ -747,7 +782,7 @@ def test_antigravity_answer_the_parser_rejects_is_an_error_not_a_fake_lane(
     tmp_path: Path,
 ) -> None:
     _write_gemini_home(tmp_path, steps=10)
-    for payload in (_duplicate_lane_payload(), {"unexpected": 1}):
+    for payload in (_unreadable_payload(), {"unexpected": 1}):
         http = FixtureHttp([payload])
         result = collect_antigravity(
             preference("antigravity", options={"endpoint": "http://127.0.0.1:54321"}),
@@ -780,7 +815,7 @@ def test_antigravity_odd_answer_outranks_a_sibling_port_http_error(tmp_path: Pat
 
     def http(method, url, **kwargs):
         if "59237" in url:
-            return _duplicate_lane_payload()
+            return _unreadable_payload()
         raise ProviderHttpError(400, "Bad Request")
 
     result = collect_antigravity(

@@ -7,6 +7,37 @@ import Testing
 @Suite("Setup persistence", .temporaryDirectory, .serialized)
 struct SetupPersistenceTests {
     @Test(arguments: [false, true])
+    func failedDefaultSaveKeepsSetupOpenAndAllowsRetry(openToys: Bool) throws {
+        let directory = TestTemporaryDirectory.currentURL
+        let url = SetupStateFile.defaultURL(environment: ["XDG_STATE_HOME": directory.path])
+        #expect(url == directory.appending(path: "jrbar/setup.json"))
+        let file = SetupStateFile(url: url)
+        try FileManager.default.createDirectory(at: file.url, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: file.url) }
+
+        let store = SetupStore(load: { file.load() }, persist: { try file.save($0) })
+        var finished = 0
+        var openedToys = 0
+        store.onFinished = { finished += 1 }
+        store.onOpenToys = { openedToys += 1 }
+        if openToys { store.finishToToys() } else { store.finish() }
+
+        #expect(!store.hasFinished)
+        #expect(!store.completedSteps.contains(.done))
+        #expect(finished == 0)
+        #expect(openedToys == 0)
+        #expect(file.load().finishedAt == nil)
+
+        try FileManager.default.removeItem(at: file.url)
+        if openToys { store.finishToToys() } else { store.finish() }
+        #expect(store.hasFinished)
+        #expect(store.completedSteps.contains(.done))
+        #expect(finished == 1)
+        #expect(openedToys == (openToys ? 1 : 0))
+        #expect(file.load().finishedAt != nil)
+    }
+
+    @Test(arguments: [false, true])
     func failedFinishRetainsDurableStateAndRunOutcomesUntilRetry(openToys: Bool) throws {
         let directory = TestTemporaryDirectory.currentURL.appending(path: UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }

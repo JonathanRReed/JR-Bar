@@ -342,6 +342,7 @@ final class DockEnhanceController {
     /// Displays asleep, locked, switched away: the tick stops until the
     /// matching wake (`DockTickPark`).
     @ObservationIgnored private(set) var presence = DockTickPark()
+    @ObservationIgnored var readPresence: () -> DesktopPresence = DesktopPresence.current
     @ObservationIgnored private var presenceObservers: [NSObjectProtocol] = []
     @ObservationIgnored private var lockObservers: [NSObjectProtocol] = []
     @ObservationIgnored private var panelWarmupTimer: Timer?
@@ -548,6 +549,11 @@ final class DockEnhanceController {
     func start() {
         guard !running else { return }
         running = true
+        watchPresence()
+        let initial = readPresence()
+        if initial.displaysAsleep { notePresence(.displaysSlept) }
+        if initial.locked { notePresence(.locked) }
+        if initial.sessionInactive { notePresence(.sessionLeft) }
         refreshPermissions(force: true)
         Self.log.notice("enhance start: accessibility \(self.accessibilityTrusted, privacy: .public), screen recording \(self.screenCaptureGranted, privacy: .public)")
         quickQuitMonitor = NSEvent.addGlobalMonitorForEvents(matching: .rightMouseDown) { [weak self] event in
@@ -557,7 +563,6 @@ final class DockEnhanceController {
             Task { @MainActor [weak self] in self?.quickQuit(at: point, force: force) }
         }
         installGestureMonitors()
-        watchPresence()
         armPointerWatch()
         schedulePanelWarmup(layoutOnly: panel != nil)
     }
@@ -607,6 +612,8 @@ final class DockEnhanceController {
             hoverRead.invalidate()
             lastQuickQuit = nil
             disarmPointerWatch()
+            panelWarmupTimer?.invalidate()
+            panelWarmupTimer = nil
             if tracker.shown != nil {
                 tracker.reset()
                 hidePreview()
@@ -616,6 +623,7 @@ final class DockEnhanceController {
             guard running else { return }
             Self.log.notice("preview tick resumed: \(String(describing: event), privacy: .public)")
             armPointerWatch()
+            if panel == nil { schedulePanelWarmup(layoutOnly: false) }
         case nil:
             break
         }
@@ -755,12 +763,13 @@ final class DockEnhanceController {
     /// Separate turns keep construction and first layout from forming one
     /// long synchronous operation. Nothing is shown or captured here.
     private func schedulePanelWarmup(layoutOnly: Bool) {
+        guard !presence.parked else { return }
         panelWarmupTimer?.invalidate()
         let timer = Timer(timeInterval: layoutOnly ? 0.1 : 1.0, repeats: false) { [weak self] _ in
             MainActor.assumeIsolated {
                 guard let self else { return }
                 self.panelWarmupTimer = nil
-                guard self.running, self.accessibilityTrusted else { return }
+                guard self.running, self.accessibilityTrusted, !self.presence.parked else { return }
                 let start = ProcessInfo.processInfo.systemUptime
                 if layoutOnly {
                     guard let panel = self.panel, !panel.isVisible else { return }
@@ -795,6 +804,7 @@ final class DockEnhanceController {
     /// them, else the poll. The first tick runs at the near cadence
     /// either way.
     private func armPointerWatch() {
+        guard running, !presence.parked else { return }
         offerPointerWatch()
         scheduleTick(after: Self.pollInterval)
     }
@@ -1737,6 +1747,7 @@ final class DockEnhanceController {
         }
         panel.actions.onDocumentDrop = { [weak self] url in self?.openDocumentInPreview(url) ?? false }
         panel.actions.onAnswered = { [weak self] in self?.reframe(onlyIfResized: true) }
+        panel.actions.onAskDetailChanged = { [weak self] in self?.reframe(onlyIfResized: true) }
         panel.actions.onMoveToDisplay = { [weak self] window, display in
             self?.move(window, toDisplay: display)
         }

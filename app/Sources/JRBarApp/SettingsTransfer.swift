@@ -30,7 +30,7 @@ struct SettingsBundle: Equatable, Sendable {
 
         var detail: String {
             switch self {
-            case .monitor: return "Every page's settings — lights, notifications, quiet, usage, remote."
+            case .monitor: return "Every page's settings. Lights, notifications, quiet, usage, remote."
             case .devices: return "Names, brightness and calibration per strip. A strip another Mac knew only matches here if it is the same hardware."
             case .utilities: return "The Menu Bar, Dock and Agent alerts setups, the menu bar's curated items included."
             case .toys: return "Fold, Aquarium, Notch Buddy, Confetti and the notch card."
@@ -188,13 +188,12 @@ struct SettingsBundle: Equatable, Sendable {
 
     /// The checklist row's count.
     func summary(of category: Category) -> String {
-        func count(_ n: Int, _ noun: String) -> String { "\(n) \(noun)\(n == 1 ? "" : "s")" }
         switch category {
-        case .monitor: return count(monitor.count, "setting")
-        case .devices: return count(devices?.arrayValue?.count ?? 0, "device")
-        case .utilities: return "\(utilities?.objectValue?.count ?? 0) sections"
-        case .toys: return "\(toys?.objectValue?.count ?? 0) sections"
-        case .preferences: return count(preferences.count, "preference")
+        case .monitor: return UsageFormat.count(monitor.count, "setting")
+        case .devices: return UsageFormat.count(devices?.arrayValue?.count ?? 0, "device")
+        case .utilities: return UsageFormat.count(utilities?.objectValue?.count ?? 0, "section")
+        case .toys: return UsageFormat.count(toys?.objectValue?.count ?? 0, "section")
+        case .preferences: return UsageFormat.count(preferences.count, "preference")
         }
     }
 

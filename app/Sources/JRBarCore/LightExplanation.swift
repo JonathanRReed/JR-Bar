@@ -174,7 +174,7 @@ public enum LightExplainer {
         case .sleepDim:
             return ("Dimmed", "Display asleep, keeping a faint glow", nil)
         case .idleDim:
-            let after = context.settings?.double("idle_dim_after_minutes").map { Int($0) } ?? 10
+            let after = context.settings?.double("idle_dim_after_minutes").flatMap { Int(clampingFinite: $0) } ?? 10
             let fraction = context.detail?.brightnessFactor ?? context.settings?.double("idle_dim_fraction") ?? 0.3
             return ("Dimmed", "Idle for \(UsageTime.duration(Double(after) * 60)), dimmed to \(percent(fraction))", nil)
         case .battery:
@@ -352,7 +352,9 @@ public enum LightExplainer {
             if let leds = surface.ledCount { parts.append("\(leds) LEDs") }
             if let motion = surface.motion, !motion.isEmpty { parts.append(motion) }
             if let colour = surface.staticFallback.flatMap(dominantColourName) { parts.append(colour) }
-            if let brightness = surface.brightness { parts.append("\(Int((brightness * 100).rounded()))% bright") }
+            if let brightness = surface.brightness, let value = Int(clampingFinite: (brightness * 100).rounded()) {
+                parts.append("\(value)% bright")
+            }
             if let anchor = surface.anchor, elapsed(seconds: context.now.timeIntervalSince1970 - anchor) != nil { parts.append("started \(UsageTime.ago(context.now.timeIntervalSince1970 - anchor))") }
             if parts.isEmpty { parts.append(surface.program.isEmpty ? "no program" : "\(surface.program.split(separator: "\n").count) lines") }
             result.append(.init(label: label, value: parts.joined(separator: " · ")))
@@ -386,11 +388,15 @@ public enum LightExplainer {
         }
         if let settings = context.settings {
             let global = settings.double("global_brightness_scale") ?? 1
-            result.append(.init(label: "Maximum brightness", value: "\(Int((global * 100).rounded()))%"))
+            if let value = Int(clampingFinite: (global * 100).rounded()) {
+                result.append(.init(label: "Maximum brightness", value: "\(value)%"))
+            }
             if settings.bool("idle_dim_enabled") == true {
-                let after = Int(settings.double("idle_dim_after_minutes") ?? 10)
-                let fraction = Int(((settings.double("idle_dim_fraction") ?? 0.3) * 100).rounded())
-                result.append(.init(label: "Idle dim", value: "to \(fraction)% after \(UsageTime.settingMinutes(Double(after)))"))
+                let after = settings.double("idle_dim_after_minutes") ?? 10
+                let fraction = (settings.double("idle_dim_fraction") ?? 0.3) * 100
+                if let whole = Int(clampingFinite: after), let percent = Int(clampingFinite: fraction.rounded()) {
+                    result.append(.init(label: "Idle dim", value: "to \(percent)% after \(UsageTime.settingMinutes(Double(whole)))"))
+                }
             } else {
                 result.append(.init(label: "Idle dim", value: "off"))
             }
@@ -525,7 +531,7 @@ extension LightExplainer.Context {
     /// not a silent gap the reason line can't name.
     var workingSessions: [CoreSession] {
         mains.filter { ($0.lifecycle ?? "active") == "active" && SessionActivity.reduce($0) == .working }
-            .sorted { ($0.since ?? 0) > ($1.since ?? 0) }
+            .sorted { TimestampOrder.newest($0.since, $1.since) }
     }
 
     /// The oldest open ask with its session (asks pinned in `state.asks`

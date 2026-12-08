@@ -6,7 +6,10 @@ from dataclasses import replace as dataclass_replace
 
 import pytest
 
-from jrbar.provider_feature_settings import ProviderCollectionFeature
+from jrbar.provider_feature_settings import (
+    ProviderCollectionFeature,
+    project_presentation_settings,
+)
 from jrbar.provider_reconnect import FailureGate
 from jrbar.provider_usage_platform import (
     ProviderSourceState,
@@ -14,6 +17,7 @@ from jrbar.provider_usage_platform import (
     UsageLane,
 )
 from jrbar.provider_usage_runtime import (
+    ProviderUsageApply,
     ProviderUsageService,
     ProviderUsageState,
     RefreshPublicationOutcome,
@@ -88,6 +92,81 @@ def snapshot(
     )
 
 
+def test_refresh_attaches_only_a_confirmed_provider_incident(tmp_path):
+    settings = default_provider_usage_settings()
+    lookups: list[tuple[str, float]] = []
+
+    def incident_lookup(provider_id: str, observed_at: float) -> str | None:
+        lookups.append((provider_id, observed_at))
+        return "OpenAI: Elevated API errors" if provider_id == "codex" else None
+
+    service = ProviderUsageService(
+        settings_loader=lambda: settings,
+        collectors={
+            "codex": lambda _pref, _home, observed, _credentials: snapshot(
+                "codex", observed=observed
+            )
+        },
+        credentials=object(),
+        home=tmp_path,
+        clock=lambda: 1000.0,
+        incident_lookup=incident_lookup,
+    )
+
+    result = service.refresh_now(providers=("codex",)).by_provider("codex")
+
+    assert result.incident == "OpenAI: Elevated API errors"
+    assert lookups == [("codex", 1000.0)]
+
+
+def test_default_incident_lookup_starts_nothing_and_asks_no_status_page(monkeypatch):
+    from jrbar.provider_usage_runtime import _default_incident_lookup
+
+    class Poller:
+        def start(self, **_kwargs):
+            raise AssertionError("the default lookup started a status feed")
+
+        def incident_for(self, *_args, **_kwargs):
+            raise AssertionError("the default lookup read a status feed")
+
+    monkeypatch.setattr(
+        "jrbar.status_feeds.shared_status_feed_poller", lambda: Poller()
+    )
+
+    assert _default_incident_lookup("codex", 1000.0) is None
+
+
+def test_status_feed_incident_lookup_starts_only_the_requested_provider(monkeypatch):
+    from types import SimpleNamespace
+
+    from jrbar.provider_usage_runtime import status_feed_incident_lookup
+
+    starts: list[tuple[str, ...]] = []
+
+    class Poller:
+        def start(self, *, provider_ids, enabled):
+            assert enabled() is True
+            starts.append(provider_ids)
+
+        def stop(self):
+            raise AssertionError("a lookup that is allowed stopped the feeds")
+
+        def incident_for(self, provider_id, *, now):
+            assert provider_id == "codex"
+            assert now == 1000.0
+            return None
+
+    monkeypatch.setattr(
+        "jrbar.status_feeds.shared_status_feed_poller", lambda: Poller()
+    )
+    lookup = status_feed_incident_lookup(
+        lambda: SimpleNamespace(provider_status_feeds_enabled=True)
+    )
+
+    assert lookup("codex", 1000.0) is None
+    assert starts == [("codex",)]
+
+
 def test_incident_lookup_is_deduplicated_across_provider_instances__and_2_more(tmp_path) -> None:
     # --- scenario: incident_lookup_is_deduplicated_across_provider_instances
     settings = default_provider_usage_settings()
@@ -137,6 +216,27 @@ def test_incident_lookup_is_deduplicated_across_provider_instances__and_2_more(t
     result = service.refresh_now(providers=("grok",), force=True)
 
     assert result.by_provider("grok").state is ProviderSourceState.DISABLED
+
+    # --- scenario: attempted_collector_failure_still_gets_incident_context
+    settings = default_provider_usage_settings()
+
+    def broken(*_args):
+        raise RuntimeError("usage endpoint failed")
+
+    service = ProviderUsageService(
+        settings_loader=lambda: settings,
+        collectors={"codex": broken},
+        credentials=object(),
+        home=tmp_path,
+        clock=lambda: 1000.0,
+        incident_lookup=lambda _provider, _observed: "OpenAI: API errors",
+    )
+
+    result = service.refresh_now(providers=("codex",), force=True)
+
+    assert result.by_provider("codex").state is ProviderSourceState.ERROR
+    assert result.by_provider("codex").incident == "OpenAI: API errors"
+
 
 
 def test_partial_refresh_preserves_untouched_provider_incident__and_2_more(tmp_path) -> None:
@@ -224,6 +324,33 @@ def test_partial_refresh_preserves_untouched_provider_incident__and_2_more(tmp_p
     assert current.by_provider("codex").incident == "OpenAI: current incident"
     assert service.snapshot().by_provider("codex").incident == "OpenAI: current incident"
     service.close()
+
+    # --- scenario: refresh_preserves_registry_order_and_disabled_state
+    settings = default_provider_usage_settings().with_enabled("grok", False)
+    collectors = {
+        preference.provider_id: (
+            lambda provider: lambda _pref, _home, observed, _credentials: snapshot(
+                provider, observed=observed
+            )
+        )(preference.provider_id)
+        for preference in settings.providers
+    }
+    service = ProviderUsageService(
+        settings_loader=lambda: settings,
+        collectors=collectors,
+        credentials=object(),
+        home=tmp_path,
+        clock=lambda: 1000,
+    )
+
+    state = service.refresh_now()
+
+    assert tuple(item.provider_id for item in state.snapshots) == tuple(
+        preference.provider_id for preference in settings.providers
+    )
+    assert state.by_provider("grok").state is ProviderSourceState.DISABLED
+    assert state.refreshing is False
+
 
 
 def test_disabled_provider_skips_collector_and_credential_filesystem_probe(
@@ -710,8 +837,46 @@ def test_refresh_now_replaces_async_work_and_delivers_its_pending_callback__and_
     assert callbacks == []
     assert service.snapshot().snapshots == initial.snapshots
 
+    # --- scenario: request_uses_the_service_clock_for_refresh_gating
+    settings = default_provider_usage_settings()
+    clock = {"now": 1000.0}
+    service = ProviderUsageService(
+        settings_loader=lambda: settings,
+        collectors={},
+        credentials=object(),
+        home=tmp_path,
+        clock=lambda: clock["now"],
+    )
+
+    service.refresh_now()
+    clock["now"] = 1001.0
+    result = service.request(
+        callback=lambda _state: None,
+        providers=("codex",),
+        force=False,
+    )
+
+    assert result.refreshing is False
+    assert service.snapshot().refreshing is False
+
+
 
 def test_service_exposes_the_exact_settings_snapshot_used_for_collection__and_2_more(tmp_path) -> None:
+    # --- scenario: service_exposes_the_exact_settings_snapshot_used_for_collection
+    settings = default_provider_usage_settings().with_enabled("grok", False)
+    service = ProviderUsageService(
+        settings_loader=lambda: settings,
+        collectors={},
+        credentials=object(),
+        home=tmp_path,
+        clock=lambda: 1000.0,
+    )
+
+    assert service.settings_snapshot() is None
+    service.refresh_now(force=True)
+
+    assert service.settings_snapshot() is settings
+
     # --- scenario: collectors_receive_only_the_typed_collection_projection
     settings = default_provider_usage_settings()
     observed_preferences = []
@@ -767,6 +932,55 @@ def test_service_exposes_the_exact_settings_snapshot_used_for_collection__and_2_
     assert state.by_instance("claude", "work").lanes[0].remaining_percent == 20
     with pytest.raises(ValueError, match="ambiguous"):
         state.by_provider("claude")
+
+
+
+def test_explicit_settings_update_outlives_an_older_worker_load(tmp_path):
+    initial = default_provider_usage_settings()
+    updated = initial.with_enabled("grok", False)
+    load_started = threading.Event()
+    release_load = threading.Event()
+
+    def load_settings():
+        load_started.set()
+        release_load.wait(2.0)
+        return initial
+
+    service = ProviderUsageService(
+        settings_loader=load_settings,
+        collectors={},
+        credentials=object(),
+        home=tmp_path,
+        clock=time.time,
+    )
+    callbacks = []
+    callbacks_ready = threading.Event()
+
+    def callback(state):
+        callbacks.append(state)
+        callbacks_ready.set()
+
+    service.request(callback=callback, force=True)
+    assert load_started.wait(1.0)
+
+    service.note_settings_updated(updated)
+    release_load.set()
+    assert callbacks_ready.wait(3.0)
+
+    assert callbacks
+    assert service.settings_snapshot() is updated
+    service.close()
+
+
+def test_provider_usage_apply_rejects_mixed_or_untyped_payloads():
+    state = ProviderUsageState((), None, None, False)
+    settings = project_presentation_settings(default_provider_usage_settings())
+
+    assert ProviderUsageApply(state, settings).state is state
+    with pytest.raises(ValueError, match="invalid provider usage state"):
+        ProviderUsageApply(object(), settings)
+    with pytest.raises(ValueError, match="invalid provider usage settings"):
+        ProviderUsageApply(state, object())
 
 
 def test_service_restores_and_persists_last_known_good__and_2_more(tmp_path) -> None:
@@ -1201,11 +1415,11 @@ def test_a_real_antigravity_reading_is_kept_and_marked_stale_when_the_app_closes
     service.close()
 
 
-def test_an_antigravity_sign_in_refusal_waits_for_a_forced_refresh(tmp_path) -> None:
+def test_an_antigravity_sign_in_refusal_retries_hourly_or_when_forced(tmp_path) -> None:
     """With no invented fallback lane to mask it, a server that answers
-    401/403 reaches the terminal gate. Antigravity has no credential file
-    the gate could watch, so only a forced refresh (or a relaunch) asks
-    again. This pins that sticky behaviour so changing it is deliberate."""
+    401/403 reaches the terminal gate. Its sign-in lives in the Antigravity
+    app, with no file to watch, so the gate asks again once an hour, never
+    sooner, and a forced refresh always asks. It used to wait for a relaunch."""
     settings = default_provider_usage_settings()
     calls: list[float] = []
     clock = {"now": 1000.0}
@@ -1227,13 +1441,16 @@ def test_an_antigravity_sign_in_refusal_waits_for_a_forced_refresh(tmp_path) -> 
 
     first = service.refresh_now(providers=("antigravity",))
     assert len(calls) == 1
-    clock["now"] = 5000.0
+    clock["now"] = 4000.0
     background = service.refresh_now(providers=("antigravity",))
-    assert len(calls) == 1, "a terminal refusal was re-collected in the background"
+    assert len(calls) == 1, "a terminal refusal was re-collected inside the hour"
     assert background.by_provider("antigravity") == first.by_provider("antigravity")
+    clock["now"] = 4600.0
+    service.refresh_now(providers=("antigravity",))
+    assert len(calls) == 2, "an hour later the refusal is asked once more"
 
     service.refresh_now(providers=("antigravity",), force=True)
-    assert len(calls) == 2, "a forced refresh must ask again"
+    assert len(calls) == 3, "a forced refresh must ask again"
     service.close()
 
 
@@ -1450,6 +1667,34 @@ def test_a_slow_provider_does_not_hold_back_a_quick_providers_reading(tmp_path) 
     assert receipts[-1].outcome is RefreshPublicationOutcome.ACCEPTED
     assert len(receipts) == 1
     service.close()
+
+
+def test_providers_are_asked_at_the_same_time(tmp_path) -> None:
+    # Two collectors that can only finish if both are running at once: run one
+    # after the other and the barrier breaks, and both come back as errors.
+    settings = default_provider_usage_settings()
+    meeting = threading.Barrier(2, timeout=30.0)
+
+    def meets(provider_id):
+        def collect(_pref, _home, observed, _credentials):
+            meeting.wait()
+            return snapshot(provider_id, observed=observed)
+
+        return collect
+
+    service = ProviderUsageService(
+        settings_loader=lambda: settings,
+        collectors={"codex": meets("codex"), "claude": meets("claude")},
+        credentials=object(),
+        home=tmp_path,
+        clock=lambda: 1000.0,
+        incident_lookup=lambda *_args: None,
+    )
+
+    state = service.refresh_now(providers=("codex", "claude"), force=True)
+
+    assert state.by_provider("codex").state is ProviderSourceState.READY
+    assert state.by_provider("claude").state is ProviderSourceState.READY
 
 
 def _round_job(slot: int, provider_id: str, instance: str = "default") -> _CollectJob:
@@ -1680,6 +1925,99 @@ def test_a_collector_that_raises_costs_only_its_own_provider(tmp_path) -> None:
     assert sorted(calls) == ["codex", "cursor"]
 
 
+def test_a_collector_past_its_deadline_is_a_transient_failure_for_that_provider_only(
+    tmp_path,
+) -> None:
+    # The only test here that waits on a real deadline (one second); the
+    # round's own deadline arithmetic is proved on a fake clock above.
+    settings = default_provider_usage_settings()
+    release_hung = threading.Event()
+    calls: list[str] = []
+
+    def hung(_pref, _home, observed, _credentials):
+        calls.append("codex")
+        assert release_hung.wait(30.0)
+        return snapshot("codex", remaining=1, observed=observed)
+
+    def fine(_pref, _home, observed, _credentials):
+        calls.append("claude")
+        return snapshot("claude", remaining=64, observed=observed)
+
+    previous_codex = snapshot("codex", remaining=55, observed=500)
+    service = ProviderUsageService(
+        settings_loader=lambda: settings,
+        collectors={"codex": hung, "claude": fine},
+        credentials=object(),
+        home=tmp_path,
+        clock=lambda: 1000.0,
+        state_loader=lambda: ProviderUsageState((previous_codex,), 900.0, 0.0, False),
+        incident_lookup=lambda *_args: None,
+        collector_deadline_seconds=1.0,
+        partial_publish_after_seconds=0.0,
+    )
+    published = _Published()
+    service.request(callback=published, providers=("codex", "claude"), force=True)
+    final = published.wait_for(lambda state: not state.refreshing)
+
+    assert _percent(final, "claude") == 64
+    assert final.by_provider("claude").state is ProviderSourceState.READY
+    codex = final.by_provider("codex")
+    assert codex.state is ProviderSourceState.STALE
+    assert codex.reason_code == "response_timed_out"
+    assert codex.action_label == "Retry"
+    assert codex.lanes[0].remaining_percent == 55
+    assert codex.effective_read_at == previous_codex.effective_read_at
+    assert tuple(item.provider_id for item in final.snapshots) == ("codex", "claude")
+
+    # It arms Codex's transient retry gate and nobody else's: the next
+    # unforced refresh skips Codex and asks Claude again.
+    calls.clear()
+    again = service.refresh_now(providers=("codex", "claude"))
+    assert calls == ["claude"]
+    assert again.by_provider("codex").lanes[0].remaining_percent == 55
+
+    # The overdue collector finally returns; its answer changes nothing.
+    release_hung.set()
+    assert service.snapshot().by_provider("codex").lanes[0].remaining_percent == 55
+    service.close()
+
+
+def test_a_scoped_refresh_asks_only_the_named_provider_and_keeps_the_rest(tmp_path) -> None:
+    settings = default_provider_usage_settings()
+    asked: list[str] = []
+
+    def collector(provider_id, remaining):
+        def collect(_pref, _home, observed, _credentials):
+            asked.append(provider_id)
+            return snapshot(provider_id, remaining=remaining, observed=observed)
+
+        return collect
+
+    clock = iter((1000.0, 1100.0))
+    service = ProviderUsageService(
+        settings_loader=lambda: settings,
+        collectors={
+            "codex": collector("codex", 10),
+            "claude": collector("claude", 20),
+            "cursor": collector("cursor", 30),
+        },
+        credentials=object(),
+        home=tmp_path,
+        clock=lambda: next(clock),
+        incident_lookup=lambda *_args: None,
+    )
+    service.refresh_now(providers=("codex", "claude", "cursor"), force=True)
+    asked.clear()
+
+    scoped = service.refresh_now(providers=("claude",), force=True)
+
+    assert asked == ["claude"]
+    assert tuple(item.provider_id for item in scoped.snapshots) == ("codex", "claude", "cursor")
+    assert scoped.by_provider("claude").observed_at == 1100.0
+    assert scoped.by_provider("codex").observed_at == 1000.0
+    assert scoped.by_provider("cursor").observed_at == 1000.0
+
+
 def test_a_scoped_request_publishes_the_named_provider_quickly_beside_the_rest(tmp_path) -> None:
     # The forced scoped path a "Fix sign-in" click uses: only Claude is asked,
     # the others keep what they showed, and the state still arrives once.
@@ -1872,6 +2210,29 @@ def test_a_round_that_is_abandoned_stops_waiting_and_drops_late_answers() -> Non
     assert collection.advance() == []
 
 
+def test_a_round_never_blocks_longer_than_its_poll() -> None:
+    import time
+
+    release = threading.Event()
+    collection = _CollectionRound(
+        [_round_job(0, "claude")],
+        run=lambda job: (release.wait(30.0), snapshot(job.provider_id))[1],
+        unanswered=lambda job, reason: snapshot(job.provider_id),
+        max_concurrent=1,
+        # The fake clock never moves, so the deadline is 45 s away: only the
+        # poll can bring advance() back.
+        deadline_seconds=45.0,
+        monotonic=lambda: 0.0,
+        poll_seconds=0.01,
+    )
+    started = time.monotonic()
+    try:
+        assert collection.advance() == []
+        assert time.monotonic() - started < 10.0
+    finally:
+        release.set()
+
+
 def test_a_provider_whose_collector_was_given_up_on_stays_busy_for_the_round() -> None:
     clock = {"now": 0.0}
     first, second = _round_job(0, "claude", "default"), _round_job(1, "claude", "work")
@@ -1912,6 +2273,16 @@ def test_a_provider_whose_collector_was_given_up_on_stays_busy_for_the_round() -
     assert ran == [0]
     assert collection.finished
     release.set()
+
+
+def test_the_default_deadline_covers_the_slowest_source_that_can_still_succeed() -> None:
+    # Gemini makes three requests in a row (token refresh, project lookup,
+    # quota), each allowed HTTP_TIMEOUT_SECONDS per socket operation. A
+    # shorter deadline would time it out on every slow-network refresh.
+    from jrbar import provider_usage_collectors
+    from jrbar.provider_usage_runtime import DEFAULT_COLLECTOR_DEADLINE_SECONDS
+
+    assert DEFAULT_COLLECTOR_DEADLINE_SECONDS > 3 * provider_usage_collectors.HTTP_TIMEOUT_SECONDS
 
 
 def test_claude_last_good_survives_a_collector_that_raised_or_timed_out(tmp_path) -> None:

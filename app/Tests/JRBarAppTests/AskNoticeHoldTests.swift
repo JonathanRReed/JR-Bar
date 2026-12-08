@@ -61,13 +61,15 @@ struct AskNoticeHoldTests {
                 if event.kind == "ask_opened" { delivery.toast = event.id }
                 return delivery
             }
+            core.handle(.connected)
             core.onEvent = { [weak coordinator] event in coordinator?.handle(event) }
         }
 
-        func state(_ request: String?, other: String? = nil) {
+        func state(_ request: String?, other: String? = nil, quieted: Bool = false) {
             var asks: [CoreAsk] = []
             if let request {
-                asks.append(CoreAsk(session: AskNoticeHoldTests.session, summary: "Synthetic ask", request: request))
+                asks.append(CoreAsk(session: AskNoticeHoldTests.session, summary: "Synthetic ask", request: request,
+                                    isQuieted: quieted))
             }
             if let other {
                 asks.append(CoreAsk(session: AskNoticeHoldTests.otherSession, summary: "Synthetic ask", request: other))
@@ -75,8 +77,8 @@ struct AskNoticeHoldTests {
             core.apply(.state(CoreState(asks: asks)))
         }
 
-        func open(_ request: String, session: String = AskNoticeHoldTests.session) {
-            core.apply(.event(CoreEvent(id: request, kind: "ask_opened", session: session,
+        func open(_ request: String, session: String = AskNoticeHoldTests.session, eventID: String? = nil) {
+            core.apply(.event(CoreEvent(id: eventID ?? request, kind: "ask_opened", session: session,
                                        sound: EventPolicy.askSound, detail: request, request: request)))
         }
 
@@ -95,6 +97,18 @@ struct AskNoticeHoldTests {
             #expect(toasts.isEmpty)
             #expect(toys.notch.activeCapsule == nil)
         }
+    }
+
+    @Test func malformedRosterCannotEscalateARetainedAsk() throws {
+        let fixture = Fixture()
+        fixture.state("old")
+        fixture.core.apply(try CoreCodec.decode(line: #"{"t":"state","v":1,"generation":2,"asks":false}"#))
+        fixture.open("new")
+        fixture.stage(3)
+        let deadline = try #require(fixture.deadlines.first)
+        deadline.fire()
+        fixture.expectQuiet()
+        #expect(fixture.pulses.isEmpty)
     }
 
     @Test func resolutionCancelsBeforeTheNextState() throws {
@@ -145,6 +159,44 @@ struct AskNoticeHoldTests {
         #expect(fixture.deliveries.isEmpty)
     }
 
+    @Test func quietingWithdrawsAndCancelsWithoutRemovingTheAsk() async throws {
+        let fixture = Fixture()
+        let withdrawn = TestEvents<String>()
+        fixture.coordinator.askWithdrawalSink = { withdrawn.send($0) }
+        fixture.state("r1")
+        fixture.open("r1")
+        let held = try #require(fixture.deadlines.first)
+        fixture.stage(3)
+        fixture.state("r1", quieted: true)
+        #expect(try await withdrawn.next() == "ask:\(Self.session)")
+        #expect(fixture.core.openAsks.first?.request == "r1")
+        #expect(fixture.core.openAsks.first?.isQuieted == true)
+        #expect(held.task.isCancelled)
+        held.fire()
+        fixture.expectQuiet()
+
+        fixture.state("r1")
+        fixture.open("r1", eventID: "reopened-r1")
+        var pending: DispatchWorkItem?
+        fixture.coordinator.sounds.scheduleBurst = { pending = $0 }
+        fixture.coordinator.deliveryRules = { delivery, _ in
+            var delivery = delivery
+            delivery.soundRepeats = 2
+            return delivery
+        }
+        let fresh = try #require(fixture.deadlines.last)
+        fresh.fire()
+        #expect(fixture.banners == ["r1"])
+        #expect(fixture.toys.notch.activeCapsule?.ask?.request == "r1")
+        #expect(await waitForObservedState { fixture.core.openAsks.first?.isQuieted == false })
+        fixture.coordinator.reconcileQuietedAsks()
+        fixture.state("r1", quieted: true)
+        #expect(try await withdrawn.next() == "ask:\(Self.session)")
+        try #require(pending).perform()
+        #expect(fixture.sounds == [EventPolicy.askSound])
+        #expect(fixture.toys.notch.activeCapsule == nil)
+    }
+
     @Test func deadlineRequiresTheSameRequestInState() throws {
         let fixture = Fixture()
         fixture.open("r1")
@@ -153,6 +205,16 @@ struct AskNoticeHoldTests {
         deadline.fire()
         fixture.expectQuiet()
         #expect(fixture.deliveries.isEmpty)
+    }
+
+    @Test func aStateThatHasNotCaughtUpStillGetsTheNotice() throws {
+        let fixture = Fixture()
+        fixture.open("r1")
+        let deadline = try #require(fixture.deadlines.first)
+        deadline.fire()
+        // Delivered; the banner keeps its own wait for the ask's verbs.
+        #expect(fixture.deliveries == ["r1"])
+        #expect(fixture.sounds == [EventPolicy.askSound])
     }
 
     @Test func aStateBuiltBeforeTheAskDoesNotSilenceIt() throws {

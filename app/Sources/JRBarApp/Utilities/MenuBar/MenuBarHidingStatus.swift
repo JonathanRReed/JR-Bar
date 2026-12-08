@@ -64,6 +64,7 @@ struct MenuBarHidingStatus: Equatable, Sendable {
         var rivals: [String] = []
         /// Items left of the icon right now, by position.
         var dividerHidden = 0
+        var positionHidingUnavailable = false
         var revealed = false
         var recovery: MenuBarWakeRecovery.Verdict = .idle
         var noRoom = false
@@ -101,6 +102,12 @@ struct MenuBarHidingStatus: Equatable, Sendable {
                 fix: i.externalProviderRunning ? nil : .openProvider,
                 fixTitle: i.externalProviderRunning ? nil : "Open \(name)",
                 offersShowEverything: false)
+        }
+        if i.positionHidingUnavailable, i.overlay != .showEverything {
+            return MenuBarHidingStatus(
+                tone: .warning, headline: "JR-Bar can't hide items on this menu bar right now",
+                detail: i.noRoomHelp ?? "JR-Bar left the items where macOS drew them.",
+                fix: nil, fixTitle: nil, offersShowEverything: false)
         }
         // A standing overlay explains everything else first.
         if let overlay = i.overlay {

@@ -1,4 +1,5 @@
 import AppKit
+import JRBarUI
 import Observation
 import QuartzCore
 import SwiftUI
@@ -165,7 +166,7 @@ struct FoldLiveAngle: View {
                 .font(toy.cardAngle == nil ? .system(size: 17, weight: .medium, design: .rounded)
                                            : .system(size: 26, weight: .semibold, design: .rounded))
                 .monospacedDigit()
-                .foregroundStyle(toy.cardAngle == nil ? .secondary : .primary)
+                .foregroundStyle(toy.cardAngle == nil ? JRBarTokens.Ink.secondary : .primary)
         } else {
             // The size follows only whether there is an angle, not the
             // number: the big face's line, or the note's.

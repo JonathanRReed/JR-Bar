@@ -16,7 +16,9 @@ public enum UsageSparkline {
         for day in history.days { byDay[day.date, default: 0] += Double(day.totalTokens) }
         let today = calendar.startOfDay(for: end)
         let formatter = DateFormatter()
-        formatter.calendar = calendar
+        // The daemon writes Gregorian keys whatever calendar the person
+        // reads in; a Buddhist or Japanese year would match none of them.
+        formatter.calendar = HistoryDayParse.wireCalendar(timeZone: calendar.timeZone)
         // The calendar's zone, not the process's: the daemon's dates are in
         // its own local calendar and a formatter left on the default zone
         // shifts every day by one on a machine that disagrees.

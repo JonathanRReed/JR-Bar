@@ -294,12 +294,22 @@ def test_epoch_determinism_record_only_ownership_vendor_context_and_incomplete_s
     runtime_sbom.validate_runtime_sbom(first, evidence=evidence)
 
 
-def test_tampered_output_is_rejected(tmp_path):
+@pytest.mark.parametrize("mutation", ["coverage", "dependency", "added", "removed", "scope"])
+def test_tampered_output_is_rejected(tmp_path, mutation):
     fixture = _fixture(tmp_path)
     evidence = fixture["evidence"]
     document = runtime_sbom.build_runtime_sbom(evidence=evidence, source_date_epoch=1_800_000_000)
     tampered = copy.deepcopy(document)
-    tampered["compositions"][0]["aggregate"] = "complete"
+    if mutation == "coverage":
+        tampered["compositions"][0]["aggregate"] = "complete"
+    elif mutation == "dependency":
+        tampered["dependencies"] = []
+    elif mutation == "added":
+        tampered["components"].append({"type": "library", "name": "Invented"})
+    elif mutation == "removed":
+        tampered["components"].pop()
+    else:
+        tampered["metadata"]["component"]["properties"][0]["value"] = "complete runtime"
     with pytest.raises(ValueError):
         runtime_sbom.validate_runtime_sbom(tampered, evidence=evidence)
 
@@ -322,10 +332,17 @@ def test_output_guard_rejects_existing_app_and_input_aliases_without_changes(tmp
         runtime_sbom._output_path(Path(fixture["source_manifest_path"]), evidence)
 
 
-def test_actual_app_changes_are_rejected(tmp_path):
+@pytest.mark.parametrize("mutation", ["bytes", "version", "build"])
+def test_actual_app_changes_are_rejected(tmp_path, mutation):
     fixture = _fixture(tmp_path)
     document = runtime_sbom.build_runtime_sbom(evidence=fixture["evidence"], source_date_epoch=0)
-    (fixture["app"] / "Contents/extra").write_bytes(b"different app")
+    if mutation == "bytes":
+        (fixture["app"] / "Contents/extra").write_bytes(b"different app")
+    else:
+        path = fixture["app"] / "Contents/Info.plist"
+        info = plistlib.loads(path.read_bytes())
+        info["CFBundleVersion" if mutation == "build" else "CFBundleShortVersionString"] = "9999"
+        path.write_bytes(plistlib.dumps(info))
     with pytest.raises(ValueError, match="candidate app tree differs"):
         _load(fixture)
     with pytest.raises(ValueError, match="candidate app tree differs"):

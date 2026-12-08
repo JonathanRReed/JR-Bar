@@ -281,6 +281,22 @@ struct NotchAskKeyboardTests {
         #expect(sent.answers.isEmpty)
     }
 
+    @Test("a keyboard nobody uses lets go by itself")
+    func idleReleases() {
+        let (toy, store, sent, timers) = makeToy(state: state())
+        defer { withExtendedLifetime(store) {} }
+        toy.offer(notice())
+        toy.engageAskKeyboard()
+        timers.advance(by: NotchToy.askKeyIdle - 1)
+        #expect(toy.askKeyboardEngaged)
+        toy.askKey(.tab)
+        timers.advance(by: NotchToy.askKeyIdle - 1)
+        #expect(toy.askKeyboardEngaged, "a key keeps it for another stretch")
+        timers.advance(by: 2)
+        #expect(!toy.askKeyboardEngaged)
+        #expect(sent.answers.isEmpty)
+    }
+
     @Test("a verb no longer on the face cannot be pressed from any door")
     func staleVerbRefused() {
         let (toy, store, sent, _) = makeToy(state: state())
@@ -299,9 +315,149 @@ struct NotchAskKeyboardTests {
         toy.offer(notice())
         let order = toy.askKeyVerbs(for: toy.activeCapsule!)
         #expect(order == [.deny, .choice("A"), .choice("B"), .open])
-        _ = toy.performAskVerb(.choice("B"))
-        // `pick` records the choice and sends it; give the desk its task.
-        for _ in 0..<50 where sent.answers.isEmpty { await Task.yield() }
+        await toy.performAskVerb(.choice("B"))?.value
         #expect(sent.answers.first?.0 == Self.session)
+        #expect(sent.answers.first?.1 == .choose(["Which?": .string("B")]))
+        #expect(sent.answers.first?.2 == "r1")
+    }
+
+    @Test(arguments: [false, true])
+    func clickedOptionChecksItsRequestWhenTheTaskRuns(replaced: Bool) async throws {
+        let choice = CoreAskChoice(question: "Which?", options: ["A", "B"])
+        var live = state(decision: CoreAskDecision(choices: [choice]))
+        let (toy, store, sent, _) = makeToy(state: live)
+        defer { withExtendedLifetime(store) {} }
+        toy.offer(notice())
+        let shown = try #require(toy.activeCapsule)
+        let ask = try #require(toy.liveAsk(for: shown))
+        let desk = try #require(toy.cardModel.askDesk())
+        let choices = NotchAskChoices(ask: ask, desk: desk, style: .island) {
+            toy.liveAskForAnswer(shown, request: ask.request).map(AskVerbs.chooses) == true
+        }
+
+        let answer = try #require(choices.pick("B", in: choice))
+        if replaced {
+            live.asks[0].request = "r2"
+            toy.core.apply(.state(live))
+        }
+        await answer.value
+        if replaced {
+            #expect(sent.answers.isEmpty)
+        } else {
+            #expect(sent.answers.first?.1 == .choose(["Which?": .string("B")]))
+            #expect(sent.answers.first?.2 == "r1")
+        }
+    }
+
+    @Test(arguments: [false, true])
+    func expandedCardChoiceChecksItsRequestWhenTheTaskRuns(replaced: Bool) async throws {
+        let choice = CoreAskChoice(question: "Which?", options: ["A", "B"])
+        var live = state(decision: CoreAskDecision(choices: [choice]))
+        let (toy, store, sent, _) = makeToy(state: live)
+        defer { withExtendedLifetime(store) {} }
+        let ask = try #require(live.asks.first)
+        let desk = try #require(toy.cardModel.askDesk())
+        let card = NotchCardView(model: toy.cardModel, style: .island, pinnedLayout: true)
+        let options = card.askChoices(for: ask, desk: desk, busy: false)
+
+        let answer = try #require(options.pick("B", in: choice))
+        if replaced {
+            live.asks[0].request = "r2"
+            toy.core.apply(.state(live))
+        }
+        await answer.value
+        if replaced {
+            #expect(sent.answers.isEmpty)
+        } else {
+            #expect(sent.answers.first?.1 == .choose(["Which?": .string("B")]))
+            #expect(sent.answers.first?.2 == "r1")
+        }
+    }
+
+    enum AnswerControl: CaseIterable {
+        case approve, deny, always, heldDeny, choice
+
+        var verb: NotchAskVerbKey {
+            switch self {
+            case .approve: .approve
+            case .deny, .heldDeny: .deny
+            case .always: .always
+            case .choice: .choice("B")
+            }
+        }
+
+        var decision: CoreAskDecision {
+            switch self {
+            case .heldDeny, .choice:
+                CoreAskDecision(choices: [CoreAskChoice(question: "Which?", options: ["A", "B"])])
+            default:
+                CoreAskDecision(always: true)
+            }
+        }
+    }
+
+    @Test(arguments: AnswerControl.allCases, [false, true])
+    func replacementRefusesTheOldControl(_ control: AnswerControl, keyboard: Bool) async throws {
+        let original = state(decision: control.decision)
+        let (toy, store, sent, _) = makeToy(state: original)
+        defer { withExtendedLifetime(store) {} }
+        toy.offer(notice())
+        let shown = try #require(toy.activeCapsule)
+        let order = toy.askKeyVerbs(for: shown)
+        let index = try #require(order.firstIndex(of: control.verb))
+        if keyboard {
+            try #require(toy.engageAskKeyboard())
+            for _ in 0...index { toy.askKey(.tab) }
+            try #require(toy.askFocus.focused == control.verb)
+        }
+
+        var replacement = original
+        replacement.asks[0].request = "r2"
+        toy.core.apply(.state(replacement))
+        try #require(toy.activeCapsule?.id == shown.id)
+        #expect(toy.askKeyVerbs(for: shown) == [.open])
+
+        let answer = keyboard ? toy.askKey(.activate)
+            : toy.performAskVerb(control.verb, for: shown, request: shown.ask?.request)
+        await answer?.value
+        if keyboard {
+            #expect(!toy.askKeyboardEngaged)
+            #expect(toy.askFocus.focused == nil)
+        }
+        #expect(sent.answers.isEmpty)
+
+        // A delayed action can also arrive after the new capsule is up.
+        var newFace = shown
+        newFace.id = "replacement"
+        newFace.ask = replacement.asks[0]
+        toy.activeCapsule = newFace
+        await toy.performAskVerb(control.verb, for: shown, request: shown.ask?.request)?.value
+        #expect(sent.answers.isEmpty)
+    }
+
+    @Test(arguments: [false, true])
+    func heldQuestionControlRefusesReplacement(send: Bool) async throws {
+        let choice = CoreAskChoice(question: "Which?", options: ["A", "B"], multi: true)
+        let original = state(decision: CoreAskDecision(choices: [choice]))
+        let (toy, store, sent, _) = makeToy(state: original)
+        defer { withExtendedLifetime(store) {} }
+        toy.offer(notice())
+        let shown = try #require(toy.activeCapsule)
+        let ask = try #require(toy.liveAsk(for: shown))
+        let desk = try #require(toy.cardModel.askDesk())
+        let choices = NotchAskChoices(ask: ask, desk: desk, style: .island) {
+            toy.liveAskForAnswer(shown, request: ask.request).map(AskVerbs.chooses) == true
+        }
+        if send { choices.pick("A", in: choice) }
+
+        var replacement = original
+        replacement.asks[0].request = "r2"
+        toy.core.apply(.state(replacement))
+        if send { await choices.send().value }
+        else { choices.pick("A", in: choice) }
+        #expect(sent.answers.isEmpty)
+        #expect(desk.picks(for: ask).isPicked("A", in: choice) == send)
+        toy.noteAskState()
+        #expect(!desk.picks(for: ask).isPicked("A", in: choice))
     }
 }

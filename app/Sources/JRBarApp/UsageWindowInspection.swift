@@ -64,7 +64,7 @@ struct UsageWindowInspection {
 
     var explanation: String {
         if !hasAmount { return "The provider reports this window without a quota percentage." }
-        if !isLive { return "Forecasts resume when the background service reconnects." }
+        if !isLive { return "Forecasts resume once the background service is running." }
         if readingNotice != nil { return "Forecasts resume with a fresh quota reading." }
         return displayForecast.headline(now: now)
     }
@@ -152,7 +152,7 @@ struct UsageWindowInspectionView: View {
             if let notice = inspection.readingNotice {
                 Label(notice, systemImage: "clock.badge.exclamationmark")
                     .font(JRBarTokens.TypeStyle.callout.font)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(JRBarTokens.Ink.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
             Text(inspection.amountText)
@@ -160,7 +160,7 @@ struct UsageWindowInspectionView: View {
                 .monospacedDigit()
             Text(inspection.resetText)
                 .font(JRBarTokens.TypeStyle.callout.font)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(JRBarTokens.Ink.secondary)
                 .monospacedDigit()
             Divider()
             if inspection.showsVerdict {
@@ -170,7 +170,7 @@ struct UsageWindowInspectionView: View {
                 .font(JRBarTokens.TypeStyle.callout.font)
                 .fixedSize(horizontal: false, vertical: true)
             if let evidence = inspection.forecastEvidence {
-                Text(evidence).font(JRBarTokens.TypeStyle.caption.font).foregroundStyle(.secondary)
+                Text(evidence).font(JRBarTokens.TypeStyle.caption.font).foregroundStyle(JRBarTokens.Ink.secondary)
             }
             VStack(alignment: .leading, spacing: JRBarTokens.Space.xs) {
                 Text(inspection.readingAge).accessibilityLabel(inspection.spokenReadingAge)
@@ -179,10 +179,10 @@ struct UsageWindowInspectionView: View {
                 }
             }
             .font(JRBarTokens.TypeStyle.caption.font)
-            .foregroundStyle(.secondary)
+            .foregroundStyle(JRBarTokens.Ink.secondary)
             .monospacedDigit()
             if let scope = inspection.scopeText {
-                Text(scope).font(JRBarTokens.TypeStyle.caption.font).foregroundStyle(.secondary)
+                Text(scope).font(JRBarTokens.TypeStyle.caption.font).foregroundStyle(JRBarTokens.Ink.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
         }

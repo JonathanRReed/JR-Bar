@@ -31,6 +31,14 @@ Sparkle key from `../packaging/`.
 | `scripts/run-dev.sh` | Starts the mock on its socket and `build/JR-Bar-dev.app` against it; never touches the installed app. `--stop` ends both by pid. |
 | `scripts/make-icon.swift` | Draws the app icon at every `.iconset` size (and the menu bar glyph for review); `build-app.sh` turns it into `AppIcon.icns`. |
 
+Text colour comes from `JRBarTokens.Ink` (`Sources/JRBarUI/DesignTokens.swift`;
+the values are in `InkContrast.swift`). `label`, `secondary` and `tertiary` are
+the three levels, `doneText`, `attentionText` and the other `…Text` tones are
+for status words, and `decorative` is for glyphs and separators only. Each
+follows Increase Contrast, and `InkContrastTests` holds them to WCAG on every
+plate. The bright `Ink.done`, `Ink.attention` and the rest stay for fills and
+dots. The notch keeps its own colours.
+
 ## Build, run, test
 
 Command Line Tools only (no Xcode, no `xcodebuild`):

@@ -47,7 +47,9 @@ def test_changing_the_account_does_not_borrow_the_previous_alert():
     old = snapshot(account="account-old", remaining=25)
     new = snapshot(account="account-new", remaining=10)
     old_key = pace_window_key(old, old.lanes[0])
-    alerts = critical_pace_transitions((old,), (new,), now=NOW, seen_keys=frozenset({old_key}))
+    assert critical_pace_transitions((old,), (new,), now=NOW, seen_keys=frozenset({old_key})) == ()
+    healthy_new = snapshot(account="account-new", remaining=55)
+    alerts = critical_pace_transitions((healthy_new,), (new,), now=NOW, seen_keys=frozenset({old_key}))
     assert len(alerts) == 1
     assert "account-new" not in alerts[0][0]
     assert "account-old" not in old_key
@@ -56,6 +58,11 @@ def test_changing_the_account_does_not_borrow_the_previous_alert():
     assert critical_pace_transitions(
         (new,), (unchanged,), now=NOW + 30, seen_keys=frozenset({alerts[0][0]}),
     ) == ()
+
+
+def test_unknown_default_identity_keeps_its_legacy_window_key():
+    item = snapshot()
+    assert pace_window_key(item, item.lanes[0]) == f"codex:five-hour:{int(RESET)}"
 
 
 def test_notification_and_event_refer_to_the_account_that_changed():

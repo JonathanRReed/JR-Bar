@@ -57,6 +57,13 @@ def test_an_expired_ask_is_written_to_history_and_remembered_as_the_macs_own_end
     assert controller.ask_dismissals_path.exists()
 
 
+def test_nothing_is_recorded_when_nothing_expired(cleared) -> None:  # noqa: F811
+    controller = cleared
+    controller._record_expired_asks(SimpleNamespace(expired_asks=()))
+    assert controller.activity_ledger.entries == ()
+    assert len(controller.ask_dismissals) == 0
+
+
 def test_an_expired_session_row_reads_ended_not_done(cleared, monkeypatch: pytest.MonkeyPatch) -> None:  # noqa: F811
     controller = cleared
     monkeypatch.setattr(process_registry, "load_record", lambda provider, session_id: None)
@@ -114,3 +121,41 @@ def test_a_stale_ask_earns_no_escalation_and_a_fresh_one_does(cleared) -> None: 
     controller.track_ask_blocked(_projection(_row(old, stale=True), _row(new, stale=False)))
     assert controller.ask_blocked_since is not None
     assert set(controller.ask_blocked_by_agent) == {"claude:session:new"}
+
+
+@pytest.mark.parametrize("resume", [None, "old_prompt", "UserPromptSubmit", "SessionStart"])
+def test_only_new_work_clears_a_sessions_expired_ask(cleared, tmp_path, monkeypatch, resume):  # noqa: F811
+    from jrbar.ask_dismissals import load_ask_dismissals
+    from tests.hook_sequence import HookSequence
+
+    controller = cleared
+    controller.ask_dismissals_path = tmp_path / "dismissed-asks.json"
+    run = HookSequence(tmp_path)
+    provider, session = "claude", "resumed"
+
+    def observe(name):
+        run.event(provider, name, session=session)
+        snapshot = run.monitor.snapshot()
+        controller.observe_operator_history_events(snapshot.operator_events, snapshot.operator_state)
+        return snapshot.statuses[0]
+
+    observe("PermissionRequest")
+    observe("SessionEnd")
+    expiry = run.wall + 10
+    controller.ask_dismissals.mark_expired(provider, session, at=expiry)
+    if resume == "old_prompt":
+        observe("UserPromptSubmit")
+    run.tick(20)
+    if resume in {"UserPromptSubmit", "SessionStart"}:
+        observe(resume)
+    status = observe("SessionEnd")
+    record = SimpleNamespace(pid=200, cwd=None, ended_at_epoch=run.wall, end_reason="hook")
+    monkeypatch.setattr(process_registry, "load_record", lambda *_: record)
+    monkeypatch.setattr(process_registry, "pid_exists", lambda _pid: False)
+    monkeypatch.setattr(controller, "_core_session_title", lambda *_: (None, None))
+    resumed = resume in {"UserPromptSubmit", "SessionStart"}
+    assert controller._core_extras_for(status).provider_ended is resumed
+    assert controller.ask_dismissals.was_expired(provider, session) is not resumed
+    if resumed:
+        assert controller.ask_dismissals_path.exists()
+        assert not load_ask_dismissals(controller.ask_dismissals_path).was_expired(provider, session)

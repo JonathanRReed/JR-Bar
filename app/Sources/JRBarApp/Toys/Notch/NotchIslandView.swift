@@ -577,6 +577,7 @@ struct NotchIslandView: View {
         let verbs = toy.askVerbs(for: notice)
         let session = notice.session ?? ""
         let live = toy.liveAsk(for: notice)
+        let request = live?.request
         let desk = toy.cardModel.askDesk()
         let pending = desk?.isPending(session) ?? false
         let deskNote = desk?.note(for: session)
@@ -637,39 +638,41 @@ struct NotchIslandView: View {
                         .help(line)
                 }
                 Spacer(minLength: 4)
-                if let live, desk != nil, !CoreSession.isRemoteID(session),
+                if let live, request?.isEmpty == false, desk != nil, !CoreSession.isRemoteID(session),
                    AskVerbs.chooses(live) || (local && AskVerbs.approves(live)) {
                     NotchHoldRing(ask: live, style: .island)
                 }
-                if let live, let desk, !CoreSession.isRemoteID(session), AskVerbs.chooses(live) {
+                if let live, request?.isEmpty == false, let desk, !CoreSession.isRemoteID(session), AskVerbs.chooses(live) {
                     // A held question: Deny declines it through its hook,
                     // and its options are the answer.
                     NotchVerbButton(title: "Deny", style: .island, busy: pending,
                                     focused: focus == .deny, hint: Self.askHint(.deny)) {
-                        toy.performAskVerb(.deny)
+                        toy.performAskVerb(.deny, for: notice, request: request)
                     }
-                    NotchAskChoices(ask: live, desk: desk, style: .island, busy: pending, focus: focus)
+                    NotchAskChoices(ask: live, desk: desk, style: .island, busy: pending, focus: focus) {
+                        toy.liveAskForAnswer(notice, request: request).map(AskVerbs.chooses) == true
+                    }
                 } else if local, let live, desk != nil, AskVerbs.approves(live) {
                     NotchVerbButton(title: "Deny", style: .island, busy: pending,
                                     focused: focus == .deny, hint: Self.askHint(.deny)) {
-                        toy.performAskVerb(.deny)
+                        toy.performAskVerb(.deny, for: notice, request: request)
                     }
                     if AskVerbs.alwaysAllows(live) {
                         NotchVerbButton(title: "Always", style: .island, busy: pending,
                                         focused: focus == .always, hint: Self.askHint(.always)) {
-                            toy.performAskVerb(.always)
+                            toy.performAskVerb(.always, for: notice, request: request)
                         }
                         .help("Approve, and let the agent remember the rule it offered")
                     }
                     NotchVerbButton(title: "Approve", style: .island, prominent: true, busy: pending,
                                     focused: focus == .approve, hint: Self.askHint(.approve)) {
-                        toy.performAskVerb(.approve)
+                        toy.performAskVerb(.approve, for: notice, request: request)
                     }
                 }
                 if verbs.opens {
                     NotchVerbButton(title: "Open", style: .island, systemImage: "arrow.up.forward",
                                     focused: focus == .open, hint: Self.askHint(.open)) {
-                        toy.performAskVerb(.open)
+                        toy.performAskVerb(.open, for: notice, request: request)
                     }
                 }
             }
@@ -686,16 +689,16 @@ struct NotchIslandView: View {
         .accessibilityElement(children: .contain)
         .accessibilityLabel("\(notice.title) needs you")
         .accessibilityValue(toy.askSummary(notice))
-        .accessibilityActions { askActions(plan) }
+        .accessibilityActions { askActions(plan, for: notice, request: request) }
     }
 
     /// VoiceOver's way to every verb the face draws: each one is an
     /// action a person chooses on purpose, through the same door as the
     /// button and the keyboard.
     @ViewBuilder
-    private func askActions(_ plan: [NotchAskVerbKey]) -> some View {
+    private func askActions(_ plan: [NotchAskVerbKey], for notice: AlcoveNotice, request: String?) -> some View {
         ForEach(plan, id: \.self) { verb in
-            Button(verb.title) { toy.performAskVerb(verb) }
+            Button(verb.title) { toy.performAskVerb(verb, for: notice, request: request) }
         }
     }
 

@@ -143,7 +143,7 @@ struct OutcomeWord: View {
     var body: some View {
         Text(failed ? "Failed" : "Done")
             .font(JRBarTokens.TypeStyle.caption.font)
-            .foregroundStyle(failed ? JRBarTokens.Ink.failure : JRBarTokens.Ink.done)
+            .foregroundStyle(failed ? JRBarTokens.Ink.failureText : JRBarTokens.Ink.doneText)
     }
 }
 
@@ -175,8 +175,8 @@ public struct AgentMemberRow: View {
             Text(name).lineLimit(1)
             if let role { Text(role).foregroundStyle(neutralInk.secondary).lineLimit(1).truncationMode(.tail) }
             Spacer(minLength: 0)
-            if state == .done { Text("Done").foregroundStyle(JRBarTokens.Ink.done) }
-            if state == .failed { Text("Failed").foregroundStyle(JRBarTokens.Ink.failure) }
+            if state == .done { Text("Done").foregroundStyle(JRBarTokens.Ink.doneText) }
+            if state == .failed { Text("Failed").foregroundStyle(JRBarTokens.Ink.failureText) }
             if let elapsed { Text(elapsed).foregroundStyle(neutralInk.secondary).monospacedDigit() }
             stateLabel.map { StateDot(state, label: $0) } ?? StateDot(state)
         }

@@ -51,10 +51,12 @@ from jrbar.provider_usage_consent import (
 )
 from jrbar.provider_usage_platform import (
     USAGE_OFF_REASON,
+    USAGE_OFF_WORDS,
     ProviderSourceState,
     ProviderUsageSnapshot,
     UsageLane,
     provider_descriptors,
+    provider_status_line,
 )
 from jrbar.provider_usage_runtime import ProviderUsageService, ProviderUsageState
 from jrbar.provider_usage_settings import (
@@ -201,6 +203,8 @@ def armed(monkeypatch: pytest.MonkeyPatch) -> Iterator[Tripwire]:
     monkeypatch.setattr(urllib.request, "urlopen", refusing_network("urlopen"))
     monkeypatch.setattr(urllib.request.OpenerDirector, "open", refusing_network("OpenerDirector.open"))
     monkeypatch.setattr("socket.create_connection", refusing_network("socket.create_connection"))
+    monkeypatch.setattr("socket.socket.connect", refusing_network("socket.connect"))
+    monkeypatch.setattr("socket.socket.connect_ex", refusing_network("socket.connect_ex"))
     monkeypatch.setattr(provider_usage_runtime, "credential_fingerprint", recording_fingerprint)
     yield wire
 
@@ -280,6 +284,15 @@ def _consented(settings, *provider_ids: str, source: str = "settings"):
     return settings
 
 
+def test_a_fresh_install_has_no_usage_consent_for_any_provider(tmp_path: Path) -> None:
+    fresh = default_provider_usage_settings()
+    assert [item.usage_consented for item in fresh.providers] == [False] * len(PROVIDERS)
+    assert {item.usage_consent_version for item in fresh.providers} == {0}
+
+    loaded = load_provider_usage_settings(tmp_path / "missing.json")
+    assert not any(item.usage_consented for item in loaded.settings.providers)
+
+
 def test_a_saved_document_from_before_consent_existed_loads_as_off(tmp_path: Path) -> None:
     path = tmp_path / "provider-usage.json"
     path.write_text(
@@ -300,7 +313,7 @@ def test_a_saved_document_from_before_consent_existed_loads_as_off(tmp_path: Pat
     assert not any(item.usage_consented for item in settings.providers)
 
 
-@pytest.mark.parametrize("bad", [True, -1, "1"])
+@pytest.mark.parametrize("bad", [True, -1, 1.5, "1", None, [1]])
 def test_a_malformed_consent_in_a_document_is_off(tmp_path: Path, bad: object) -> None:
     path = tmp_path / "provider-usage.json"
     path.write_text(
@@ -421,6 +434,28 @@ def test_each_consent_turns_on_exactly_its_own_provider(
     assert own.reason_code != USAGE_OFF_REASON
 
 
+def test_two_providers_on_ask_only_for_those_two(home: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    with armed(monkeypatch) as wire:
+        service = _service(home, wire, _consented(default_provider_usage_settings(), "grok", "cursor"))
+        service.refresh_now(force=True)
+        service.close()
+    allowed = {"grok", "cursor"}
+    assert wire.events
+    assert all(owners & allowed for owners, _kind, _detail in wire.events), wire.kinds()
+    assert wire.owners() >= allowed
+
+
+def test_the_credential_sources_of_a_provider_that_is_off_are_not_even_checked(
+    home: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    with armed(monkeypatch) as wire:
+        service = _service(home, wire, _consented(default_provider_usage_settings(), "codex"))
+        service.refresh_now(force=True)
+        service.close()
+    fingerprints = [detail for _o, kind, detail in wire.events if kind == "fingerprint"]
+    assert fingerprints == ["codex"], "only the provider that is on has its sign-in looked at"
+
+
 def test_the_default_collectors_are_all_behind_consent() -> None:
     collectors = provider_usage_runtime._default_collectors()
     assert set(collectors) == set(PROVIDERS)
@@ -534,6 +569,15 @@ def test_opencode_with_usage_off_counts_tokens_and_reads_no_key(
     assert [kind for kind in wire.kinds() if kind.startswith("file:")] == [], "auth.json was not read"
     assert snapshot.reason_code == USAGE_OFF_REASON
     assert (snapshot.input_tokens, snapshot.output_tokens) == (700, 300)
+
+
+def test_the_off_state_is_an_actionable_needs_consent_with_no_lane() -> None:
+    snapshot = usage_off_snapshot("claude", observed_at=NOW)
+    assert snapshot.state is ProviderSourceState.NEEDS_CONSENT
+    assert snapshot.lanes == ()
+    assert snapshot.action_label == "Turn on Claude usage"
+    assert provider_status_line(snapshot) == f"Claude · {USAGE_OFF_WORDS}"
+    assert USAGE_OFF_WORDS == "off (not turned on)"
 
 
 def test_a_provider_whose_usage_is_off_is_not_degraded_and_not_retried(
@@ -894,7 +938,7 @@ def test_a_sign_in_click_on_a_provider_that_is_off_is_refused_before_it_reads_an
         with pytest.raises(CommandError) as error:
             command(controller, args)
         assert error.value.code == "usage_off"
-        assert "Settings > Providers" in str(error.value)
+        assert "Settings > Agents" in str(error.value)
     assert controller.refresh == []
 
 
@@ -1011,6 +1055,17 @@ def test_the_cli_says_on_for_a_protected_switch_that_is_already_on(tmp_path: Pat
         before.usage_consent_source,
         before.usage_consented_at,
     )
+
+
+def test_running_the_cli_twice_still_says_a_held_switch_is_not_on(tmp_path: Path) -> None:
+    settings_path = tmp_path / "config" / "provider-usage.json"
+    _sealed_settings_beside(settings_path)
+    for _ in range(2):
+        output = io.StringIO()
+        code = provider_usage_cli.main(
+            ["usage", "codex", "on"], stdout=output, home=tmp_path, settings_path=settings_path, clock=lambda: NOW
+        )
+        assert code == 1 and "Codex usage is not on yet." in output.getvalue()
 
 
 def test_a_newer_sealed_record_the_settings_do_not_hold_is_not_on(tmp_path: Path) -> None:
@@ -1141,6 +1196,21 @@ def test_the_disclosed_hosts_are_the_hosts_the_collectors_use() -> None:
     declared = {host for item in usage_disclosures() for host in item.hosts}
     assert used <= declared, f"a host is asked that no disclosure names: {sorted(used - declared)}"
     assert usage_consent_row(default_provider_usage_settings().preference("cursor"))["hosts"] == ["cursor.com"]
+
+
+def test_factory_disclosure_distinguishes_explicit_key_check_from_ongoing_usage() -> None:
+    detail = usage_disclosure("factory").detail
+    assert "saved API key first" in detail
+    assert "your connected browser sign-in" in detail
+    assert "If you approve renewal in Connect Factory" in detail
+    assert "refresh token to api.workos.com" in detail
+    assert "saves rotated tokens only in Keychain" in detail
+    assert "Factory may ask you to sign in again in your browser" in detail
+    assert "Connecting does not turn on usage" in detail
+    assert "Save API key checks a key once" in detail
+    assert "this switch controls ongoing requests" in detail
+    assert usage_disclosure("factory").hosts == ("api.factory.ai", "api.workos.com")
+    assert "leaves token renewal to the browser" not in detail
 
 
 def test_usage_sync_between_macs_is_off_on_a_fresh_install(tmp_path: Path) -> None:

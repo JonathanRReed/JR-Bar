@@ -7,6 +7,11 @@ struct UsageHistoryDetails: View {
     let history: UsageHistory
     let showCost: Bool
 
+    private func cost(_ value: Double?, approximate: Bool) -> String {
+        guard let value = UsageNumber.nonnegative(value) else { return "—" }
+        return (approximate ? "≈ " : "") + UsageFormat.cost(value, currency: currency)
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: JRBarTokens.Space.md) {
             if !history.models.isEmpty {
@@ -22,7 +27,9 @@ struct UsageHistoryDetails: View {
                                 Text(model.displayName).gridColumnAlignment(.leading).help(model.model)
                                 Text(UsageFormat.tokens(model.tokens))
                                 if showCost {
-                                    Text(model.priced ? (model.estimated ? "≈ " : "") + UsageFormat.cost(model.costUsd, currency: currency) : "No price")
+                                    Text(model.priced
+                                         ? cost(model.costUsd, approximate: model.estimated)
+                                         : "No price")
                                 }
                             }
                         }
@@ -48,7 +55,7 @@ struct UsageHistoryDetails: View {
                                 Text(UsageFormat.tokens(day.cacheRead))
                                 Text(UsageFormat.tokens(day.totalTokens))
                                 if showCost {
-                                    Text((history.costsApproximate ? "≈ " : "") + UsageFormat.cost(day.costUsd, currency: currency))
+                                    Text(cost(day.costUsd, approximate: history.costsApproximate))
                                 }
                             }
                         }

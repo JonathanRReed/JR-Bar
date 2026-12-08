@@ -58,7 +58,7 @@ struct PermissionRequestTests {
         }
     }
 
-    @Test(arguments: [SetupPermission.calendar], statuses)
+    @Test(arguments: permissions, statuses)
     func actionMatrix(permission: SetupPermission, status: SetupPermissionStatus) async {
         var effects: [String] = []
         let pane = Self.settingsURL(for: permission)

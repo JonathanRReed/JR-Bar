@@ -82,7 +82,7 @@ struct EventPolicyTests {
     @Test("fully dark holds the banner as well as the sound")
     func dark() {
         // The daemon's Dark says banner_allowed false and audible_allowed
-        // false, and docs/archive/VISION.md has Fully Dark withhold every visual
+        // false, and the 0.8 vision (docs/archive/VISION.md at 6e84493d) has Fully Dark withhold every visual
         // interruption; it used to keep the banner.
         let axes = CoreFocus(mode: "dark", bannerAllowed: false, audibleAllowed: false)
         let withheld = EventPolicy.delivery(for: Self.completedEvent, state: Self.state(quiet: axes), settings: Self.bannersOn)
@@ -177,6 +177,10 @@ struct EventPolicyTests {
         let ladder = EventPolicy.delivery(for: Self.stage3Event, state: quiet, settings: chime)
         #expect(ladder.chime == .start)
         #expect(ladder.statusPulse == true)
+        // An answered ask still takes its banner back.
+        let resolved = EventPolicy.delivery(for: CoreEvent(id: "q9", kind: "ask_resolved", session: "codex:1"),
+                                            state: Self.state(quiet: axes), settings: Self.bannersOn)
+        #expect(resolved.withdrawNotification == "ask:codex:1")
     }
 
     @Test("pause keeps asks and failures, holds the courtesy kinds, and still holds every sound")
@@ -374,6 +378,17 @@ struct EventPolicyTests {
         #expect(another.chime == .unchanged)
     }
 
+    @Test func quietedAskStaysPresentWithoutTheWaitingBadgeOrAlerts() {
+        let state = CoreState(asks: [CoreAsk(session: "claude:1", request: "r1", isQuieted: true)])
+        let opened = CoreEvent(id: "open", kind: "ask_opened", session: "claude:1", request: "r1")
+        let stage = CoreEvent(id: "stage", kind: "escalation_stage", session: "claude:1", stage: 3)
+        #expect(state.asks.count == 1)
+        #expect(!state.hasAlertingAsks)
+        #expect(AgentAggregateState.from(state: state, now: 0) == .idle)
+        #expect(EventPolicy.delivery(for: opened, state: state, settings: nil).isSilent)
+        #expect(EventPolicy.delivery(for: stage, state: state, settings: nil).isSilent)
+    }
+
     @Test("failures, quota and devices")
     func rest() {
         let failed = EventPolicy.delivery(for: CoreEvent(id: "11", kind: "failed", session: "gemini:1", label: "docs-sweep", sound: "basso", notify: true, detail: "Exit 1"), state: Self.state(), settings: nil)
@@ -386,6 +401,7 @@ struct EventPolicyTests {
         #expect(quotaDefault == .nothing)
         let quotaOn = EventPolicy.delivery(for: CoreEvent(id: "12b", kind: "quota_crossed", label: "5h window at 90%", notify: true, provider: "claude", detail: "crossed 90%"), state: Self.state(), settings: Self.settings(["quota_alerts_enabled": .bool(true)]))
         #expect(quotaOn.notification?.title == "Claude usage: crossed 90%")
+        #expect(quotaOn.notification?.body == "The Usage Center shows when it resets.")
         #expect(quotaOn.sound == "Pop")
         let quotaOff = EventPolicy.delivery(for: CoreEvent(id: "13", kind: "quota_crossed", notify: true, provider: "claude"), state: Self.state(), settings: Self.settings(["quota_alerts_enabled": .bool(false)]))
         #expect(quotaOff == .nothing)
@@ -393,16 +409,19 @@ struct EventPolicyTests {
         #expect(resetDefault == .nothing)
         let reset = EventPolicy.delivery(for: CoreEvent(id: "14b", kind: "quota_reset", notify: true, provider: "codex"), state: Self.state(), settings: Self.settings(["quota_alerts_enabled": .bool(true)]))
         #expect(reset.sound == nil)
+        #expect(reset.notification?.title == "Codex quota reset")
         let paceEvent = CoreEvent(id: "14c", kind: "quota_pace", label: "5-hour", notify: true, provider: "codex",
                                   detail: "30% left · runs out around 3:40 PM · resets 5:30 PM")
         #expect(EventPolicy.delivery(for: paceEvent, state: Self.state(), settings: nil) == .nothing)
         let pace = EventPolicy.delivery(for: paceEvent, state: Self.state(), settings: Self.settings(["quota_alerts_enabled": .bool(true)]))
         #expect(pace.sound == "Pop")
+        #expect(pace.notification?.title == "Codex is running low")
         #expect(pace.notification?.body == "5-hour: 30% left · runs out around 3:40 PM · resets 5:30 PM")
         #expect(pace.notification?.identifier == "quota:codex")
         let quietPace = EventPolicy.delivery(for: paceEvent, state: Self.state(focus: "dim"), settings: Self.settings(["quota_alerts_enabled": .bool(true)]))
         #expect(quietPace.sound == nil && quietPace.notification != nil)
         let device = EventPolicy.delivery(for: CoreEvent(id: "15", kind: "device_disconnected", label: "SidePulse", notify: true), state: Self.state(), settings: nil)
+        #expect(device.toast == "SidePulse disconnected")
         #expect(device.notification == nil && device.sound == nil)
         let unknown = EventPolicy.delivery(for: CoreEvent(id: "16", kind: "something_new", notify: true), state: Self.state(), settings: nil)
         #expect(unknown == .nothing)

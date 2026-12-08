@@ -31,17 +31,61 @@ from .provider_reconnect import (
     note_failure,
     repair_grok_credential,
     should_collect,
+    watches_credentials,
 )
 from .provider_usage_platform import (
     USAGE_OFF_REASON,
     ProviderSourceState,
     ProviderUsageSnapshot,
+    may_carry_forward,
+    names_an_account,
     provider_descriptor,
     select_authoritative_snapshot,
 )
 from .provider_usage_settings import ProviderUsageSettings
 
 ProviderRefreshScope = str | tuple[str, str]
+
+
+def _claude_local_account(home: Path, _now: float) -> str | None:
+    from .claude_quota import account_facts_from_claude_config
+
+    _plan, account = account_facts_from_claude_config(home)
+    return account
+
+
+def _grok_local_account(home: Path, now: float) -> str | None:
+    from .provider_account_identity import grok_account_metadata
+    from .provider_usage_collectors import _read_grok_auth
+
+    auth = _read_grok_auth(home, now).credential
+    if auth is None:
+        return None
+    _email, account = grok_account_metadata(home, auth[1])
+    return account
+
+
+def _codex_local_account(home: Path, _now: float) -> str | None:
+    from .credentials import read_codex_tokens
+    from .provider_account_identity import codex_account_discriminator
+    from .provider_homes import primary_codex_home
+
+    tokens = read_codex_tokens(primary_codex_home(home=home) / "auth.json")
+    return codex_account_discriminator(home, getattr(tokens, "account_id", None))
+
+
+#: Where this Mac's own files say which account a provider's default
+#: instance is signed in to, read without asking anyone: the same file and
+#: the same private discriminator its collector uses. A provider without an
+#: entry cannot prove its account at launch, so a saved reading that names
+#: an account waits for its first live read (see
+#: ``_identity_checked_restored_state``). Read only for a provider whose
+#: usage is on.
+LOCAL_ACCOUNT_PROBES: dict[str, Callable[[Path, float], str | None]] = {
+    "claude": _claude_local_account,
+    "grok": _grok_local_account,
+    "codex": _codex_local_account,
+}
 
 #: States that arm a failure gate. NEEDS_SIGN_IN is terminal (only a
 #: fresh credential can fix it); the rest are transient and ride the
@@ -659,10 +703,10 @@ class ProviderUsageService:
         )
         if type(loaded_state) is not ProviderUsageState or loaded_state.refreshing:
             loaded_state = ProviderUsageState((), None, None, False)
-        loaded_state = self._identity_checked_restored_state(loaded_state)
+        loaded_state, withheld = self._identity_checked_restored_state(loaded_state)
         self._last_known_good: dict[tuple[str, str, str], ProviderUsageSnapshot] = {
             self._continuity_key(snapshot): snapshot
-            for snapshot in loaded_state.snapshots
+            for snapshot in (*loaded_state.snapshots, *withheld)
             if snapshot.state in {ProviderSourceState.READY, ProviderSourceState.STALE}
             and self._can_retain(snapshot)
         }
@@ -704,7 +748,17 @@ class ProviderUsageService:
 
     @staticmethod
     def _can_retain(snapshot: ProviderUsageSnapshot) -> bool:
-        return snapshot.provider_id not in {"claude", "grok", "factory"} or snapshot.account_discriminator is not None
+        """Whether a reading may stand as its account's last good reading.
+
+        A provider that always names its account (``names_account``) keeps
+        only a reading that does; any other reading is kept under whatever
+        account it names (``_continuity_key``), so it can only stand in for
+        that same account (``same_account``).
+        """
+        return (
+            not provider_descriptor(snapshot.provider_id).names_account
+            or snapshot.account_discriminator is not None
+        )
 
     @staticmethod
     def _is_invented_antigravity_reading(snapshot: ProviderUsageSnapshot) -> bool:
@@ -721,73 +775,91 @@ class ProviderUsageService:
     def _identity_checked_restored_state(
         self,
         state: ProviderUsageState,
-    ) -> ProviderUsageState:
-        """Withhold saved Claude and Grok quota until its account scope is proved.
+    ) -> tuple[ProviderUsageState, tuple[ProviderUsageSnapshot, ...]]:
+        """Show a saved reading again only for the account it was read for.
+
+        One rule for every provider (``same_account``). A saved reading that
+        names no account (usage off, disabled, a provider that never names
+        one) comes back as it was, except that a provider which always names
+        its account (``names_account``) proves nothing with an unnamed
+        reading. A saved reading that names an account comes back only when
+        this Mac's own files name the same account now
+        (``LOCAL_ACCOUNT_PROBES``, read only while the provider's usage is
+        on). One that cannot be proved that way is not shown, and is
+        returned second, to stand as that account's last good reading: if
+        the first live read is of the same account and fails, the card shows
+        it stale; if it is of another account, it is never used.
 
         Also drops a saved Antigravity reading no server ever measured, so
         it is not served back as a stale "last known good", and a saved
         reading whose provider's usage is off.
         """
-        snapshots = self._without_unconsented_readings(state.snapshots)
-        current_claude_account = None
-        # A Claude reading is kept only for the account it was read for, and
-        # only a reading that names one can be: the account file is read
-        # just then, never for a "usage off" state or an empty start.
-        if any(
-            snapshot.provider_id == "claude"
-            and snapshot.account_discriminator is not None
-            for snapshot in snapshots
-        ):
-            try:
-                from .claude_quota import account_facts_from_claude_config
-
-                _plan, current_claude_account = account_facts_from_claude_config(
-                    self._home
-                )
-            except Exception:
-                current_claude_account = None
-        current_grok_account = None
-        if any(
-            snapshot.provider_id == "grok"
-            and snapshot.source_instance_id == "default"
-            and snapshot.account_discriminator is not None
-            and snapshot.reason_code != USAGE_OFF_REASON
-            for snapshot in snapshots
-        ):
-            try:
-                from .provider_account_identity import grok_account_metadata
-                from .provider_usage_collectors import _read_grok_auth
-
-                auth = _read_grok_auth(self._home, float(self._clock())).credential
-                if auth is not None:
-                    _email, current_grok_account = grok_account_metadata(self._home, auth[1])
-            except Exception:
-                current_grok_account = None
-        kept = tuple(
+        snapshots = tuple(
             snapshot
-            for snapshot in snapshots
+            for snapshot in self._without_unconsented_readings(state.snapshots)
             if not self._is_invented_antigravity_reading(snapshot)
-            and (
-                snapshot.provider_id != "claude"
-                or (
-                    snapshot.source_instance_id == "default"
-                    and current_claude_account is not None
-                    and snapshot.account_discriminator == current_claude_account
-                )
-            )
-            and (
-                snapshot.provider_id != "grok"
-                or snapshot.reason_code == USAGE_OFF_REASON
-                or (
-                    snapshot.source_instance_id == "default"
-                    and current_grok_account is not None
-                    and snapshot.account_discriminator == current_grok_account
-                )
-            )
         )
-        if kept == tuple(state.snapshots):
-            return state
-        return replace(state, snapshots=kept, next_refresh_at=None)
+        probed = {
+            snapshot.provider_id
+            for snapshot in snapshots
+            if snapshot.account_discriminator is not None
+            and snapshot.source_instance_id == "default"
+            and snapshot.reason_code != USAGE_OFF_REASON
+            and snapshot.provider_id in LOCAL_ACCOUNT_PROBES
+            and self._usage_on(snapshot.identity)
+        }
+        current: dict[str, str | None] = {}
+        for provider_id in sorted(probed):
+            try:
+                current[provider_id] = LOCAL_ACCOUNT_PROBES[provider_id](
+                    self._home, float(self._clock())
+                )
+            except Exception:
+                current[provider_id] = None
+        kept: list[ProviderUsageSnapshot] = []
+        withheld: list[ProviderUsageSnapshot] = []
+        for snapshot in snapshots:
+            if snapshot.reason_code == USAGE_OFF_REASON:
+                kept.append(snapshot)
+                continue
+            if snapshot.account_discriminator is None:
+                # An unnamed reading of a provider that always names its
+                # account cannot be tied to the account signed in now.
+                if provider_descriptor(snapshot.provider_id).names_account and (snapshot.lanes or names_an_account(snapshot)):
+                    continue
+                kept.append(snapshot)
+                continue
+            if current.get(snapshot.provider_id) == snapshot.account_discriminator:
+                kept.append(snapshot)
+                continue
+            if snapshot.provider_id in LOCAL_ACCOUNT_PROBES and snapshot.provider_id != "codex":
+                continue
+            if snapshot.provider_id not in LOCAL_ACCOUNT_PROBES:
+                withheld.append(snapshot)
+            kept.append(_empty_snapshot(
+                snapshot.provider_id, observed_at=snapshot.observed_at,
+                state=ProviderSourceState.UNAVAILABLE, reason="waiting_for_first_reading",
+                action="Retry", source_instance_id=snapshot.source_instance_id,
+            ))
+        if tuple(kept) == tuple(state.snapshots):
+            return state, ()
+        return replace(state, snapshots=tuple(kept), next_refresh_at=None), tuple(withheld)
+
+    def _usage_on(self, identity: tuple[str, str]) -> bool:
+        """Whether this provider instance's usage read is on (so its sign-in
+        may be read), from the saved settings; False when they cannot be
+        read."""
+        collector = self._collectors.get(identity[0])
+        if not getattr(collector, "requires_usage_consent", False):
+            return True
+        try:
+            loaded = self._settings_loader()
+            settings = getattr(loaded, "settings", loaded)
+            preferences = {item.identity: item for item in settings.providers}
+        except Exception:
+            return False
+        preference = preferences.get(identity)
+        return bool(preference is not None and preference.usage_consented)
 
     def _without_unconsented_readings(
         self,
@@ -933,7 +1005,7 @@ class ProviderUsageService:
             return ()
         return tuple(
             preference.identity for preference in settings.providers
-            if preference.provider_id in {"claude", "grok"}
+            if watches_credentials(preference.provider_id)
             and preference.source_instance_id == "default"
             and preference.enabled and preference.usage_consented
             and preference.provider_id in self._collectors
@@ -1223,8 +1295,9 @@ class ProviderUsageService:
                 )
                 continue
             # CLI sign-in files belong to the default profile. Named
-            # profiles use stored credentials and retry on their own
-            # explicit reconnect, not another account's CLI rotation.
+            # profiles use stored credentials, so they have nothing to
+            # watch: a signed-out one retries on the slow hourly schedule
+            # (should_collect), never on another account's CLI rotation.
             fingerprint = (
                 credential_fingerprint(self._home, provider_id)
                 if not usage_off and preference.source_instance_id == "default"
@@ -1601,7 +1674,7 @@ class ProviderUsageService:
                 fingerprint=job.fingerprint,
             )
         elif (candidate.state in _TRANSIENT_FAILURE_STATES
-              and candidate.reason_code != "quota_service_not_running"):
+              and candidate.reason_code not in {"quota_service_not_running", "waiting_for_first_reading"}):
             books.failure_gates[identity] = note_failure(
                 job.gate,
                 now=observed_at,
@@ -1617,12 +1690,32 @@ class ProviderUsageService:
             if self._can_retain(candidate)
             else None
         )
-        if candidate.provider_id in {"claude", "grok", "factory"} and candidate.account_discriminator is not None:
+        if previous_good is not None and not may_carry_forward(previous_good, candidate):
+            # This read names another account: that account never shows the
+            # previous account's numbers, even marked stale.
+            previous_good = None
+        if candidate.account_discriminator is not None:
+            # This instance is now signed in to the account this reading
+            # names: another account's last good reading must not outlive
+            # the switch.
             books.last_known_good = {
                 key: value
                 for key, value in books.last_known_good.items()
                 if key[:2] != identity or key == continuity_key
             }
+        if (
+            candidate.provider_id == "codex"
+            and candidate.account_discriminator is not None
+            and candidate.lanes
+            and all(lane.source_id == "codex-rollouts" for lane in candidate.lanes)
+            and previous_good is not None
+            and previous_good.lanes
+            and candidate.effective_read_at < previous_good.effective_read_at
+        ):
+            return replace(
+                previous_good, observed_at=candidate.observed_at, read_at=previous_good.effective_read_at,
+                state=ProviderSourceState.STALE, reason_code="reading_evidence_missing", action_label="Retry",
+            )
         if (
             candidate.state is ProviderSourceState.READY
             and not candidate.lanes
@@ -1658,11 +1751,10 @@ class ProviderUsageService:
             }
             return candidate
         if candidate.state is ProviderSourceState.STALE and candidate.lanes:
-            # A stale-but-real reading is NEWER information than the
-            # last known good one, and it is the same numbers wearing
-            # an honest label. Substituting last_known_good here is
-            # what let a Codex quota frozen three days ago keep
-            # rendering as a live "ready" reading.
+            # The collector supplied measured lanes. Keep the verified
+            # Codex evidence available for later failed reads.
+            if candidate.provider_id == "codex" and candidate.account_discriminator is not None:
+                books.last_known_good[continuity_key] = candidate
             return candidate
         if previous_good is not None:
             return select_authoritative_snapshot(

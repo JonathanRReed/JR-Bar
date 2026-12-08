@@ -243,8 +243,8 @@ struct ScreenBarPeekView: View {
             if let awake = model.awake {
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
                     Image(systemName: awake.symbol)
-                        .jrbarType(.caption).fontWeight(.semibold)
                         .foregroundStyle(ScreenBarWingSlot(text: "", tone: awake.tone).textColor)
+                        .jrbarType(.caption).fontWeight(.semibold)
                         .accessibilityHidden(true)
                     Text(awake.text)
                         .font(.system(size: 11))
@@ -356,7 +356,7 @@ struct ScreenBarPeekTile: View {
         }
         .buttonStyle(.plain)
         .onHover { hovered = $0 }
-        .help(tile.name + " — click to open")
+        .help(tile.name + ": click to open")
         .accessibilityLabel(Self.spokenName(tile))
         .accessibilityHint("Opens its menu")
     }

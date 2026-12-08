@@ -11,7 +11,8 @@ extension AgentAggregateState {
 /// Reads `~/.local/state/jrbar/latest.json` — the flat state dir
 /// `CoreSocketPath.stateDirectory` resolves, the same place the daemon's
 /// `default_latest_state_path()` writes — and reduces it to one
-/// `AgentAggregateState`, re-reading only when the directory changes.
+/// `AgentAggregateState`. The directory watcher reloads the snapshot, and
+/// one wake marks it stale when its time runs out.
 /// The reduction itself is `AgentMonitorFeed.reduce` in JRBarCore, so the
 /// words and the precedence are unit-testable without AppKit.
 ///
@@ -33,6 +34,10 @@ final class AgentStateMonitor {
     typealias Watch = (@escaping @MainActor () -> Void) -> (@MainActor () -> Void)
     private let watch: Watch
     private let schedule: (DispatchWorkItem) -> Void
+    private let now: @MainActor () -> Date
+    private let scheduleExpiry: (TimeInterval, DispatchWorkItem) -> Void
+    private var expiryWork: DispatchWorkItem?
+    private var expiresAt: Date?
     private var cancelWatch: (@MainActor () -> Void)?
     private var watchGeneration = 0
     private var pending: DispatchWorkItem?
@@ -43,9 +48,15 @@ final class AgentStateMonitor {
          watch: Watch? = nil,
          schedule: @escaping (DispatchWorkItem) -> Void = {
              DispatchQueue.main.asyncAfter(deadline: .now() + 0.2, execute: $0)
+         },
+         now: @escaping @MainActor () -> Date = { Date() },
+         scheduleExpiry: @escaping (TimeInterval, DispatchWorkItem) -> Void = { delay, work in
+             DispatchQueue.main.asyncAfter(wallDeadline: .now() + delay, execute: work)
          }) {
         self.directory = directory
         self.schedule = schedule
+        self.now = now
+        self.scheduleExpiry = scheduleExpiry
         self.watch = watch ?? { changed in
             let watcher = FileWatcher(path: directory, mask: [.write, .link, .attrib, .delete, .rename, .revoke]) { _ in
                 changed()
@@ -81,6 +92,7 @@ final class AgentStateMonitor {
         pending = nil
         generation += 1
         readTask?.cancel()
+        armExpiry(nil)
     }
 
     private func scheduleRead() {
@@ -100,20 +112,55 @@ final class AgentStateMonitor {
         generation += 1
         let generation = generation
         let path = self.path
+        let readAt = now()
         readTask = Task.detached(priority: .utility) {
             let data = try? Data(contentsOf: URL(fileURLWithPath: path))
             // The doc's `last_clock` stamp is checked first; the mtime is
             // the fallback age for a document that carries no clock.
             let modified = (try? FileManager.default.attributesOfItem(atPath: path))?[.modificationDate] as? Date
-            let result = AgentMonitorFeed.reduce(data, fileModifiedAt: modified)
+            let result = AgentMonitorFeed.readSnapshot(data, now: readAt, fileModifiedAt: modified)
             await MainActor.run { [weak self] in
                 guard let self, self.generation == generation else { return }
-                if result.state != self.state || result.detail != self.detail {
-                    self.state = result.state
-                    self.detail = result.detail
-                    self.onChange?(result.state, result.detail)
+                let now = self.now()
+                if let expiresAt = result.expiresAt, now >= expiresAt {
+                    self.armExpiry(nil)
+                    self.publish(.idle, detail: AgentMonitorFeed.staleDetail(expiredAt: expiresAt, now: now))
+                } else {
+                    self.armExpiry(result.expiresAt)
+                    self.publish(result.state, detail: result.detail)
                 }
             }
         }
+    }
+
+    private func armExpiry(_ expiresAt: Date?) {
+        expiryWork?.cancel()
+        expiryWork = nil
+        self.expiresAt = expiresAt
+        guard let expiresAt else { return }
+        let watchGeneration = self.watchGeneration
+        let work = DispatchWorkItem { [weak self] in
+            MainActor.assumeIsolated {
+                guard let self, self.isWatching, self.watchGeneration == watchGeneration,
+                      self.expiresAt == expiresAt else { return }
+                let now = self.now()
+                if now < expiresAt {
+                    self.armExpiry(expiresAt)
+                    return
+                }
+                self.armExpiry(nil)
+                self.publish(.idle, detail: AgentMonitorFeed.staleDetail(expiredAt: expiresAt, now: now))
+            }
+        }
+        expiryWork = work
+        let delay = min(AgentMonitorFeed.staleAfter, max(0, expiresAt.timeIntervalSince(now())))
+        scheduleExpiry(delay, work)
+    }
+
+    private func publish(_ state: AgentAggregateState, detail: String) {
+        guard self.state != state || self.detail != detail else { return }
+        self.state = state
+        self.detail = detail
+        onChange?(state, detail)
     }
 }

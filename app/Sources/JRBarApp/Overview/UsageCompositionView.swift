@@ -32,6 +32,7 @@ struct UsageCompositionView: View {
     let comparison: UsageComparison
     let calendar: UsageChartCalendar
     var onSelectDay: (String) -> Void
+    @Environment(\.locale) private var locale
     @ViewState private var selectedDay: Int?
 
     private var day: UsageComparison.Day? {
@@ -40,7 +41,7 @@ struct UsageCompositionView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("Daily provider composition").font(.system(size: 11, weight: .medium)).foregroundStyle(.secondary)
+            Text("Daily provider composition").font(.system(size: 11, weight: .medium)).foregroundStyle(JRBarTokens.Ink.secondary)
             Chart {
                 ForEach(comparison.days) { day in
                     ForEach(day.portions) { portion in
@@ -52,7 +53,7 @@ struct UsageCompositionView: View {
                     }
                     if day.incomplete {
                         PointMark(x: .value("Day", day.id), y: .value("Known total", day.total))
-                            .symbol(.triangle).symbolSize(18).foregroundStyle(.secondary)
+                            .symbol(.triangle).symbolSize(18).foregroundStyle(JRBarTokens.Ink.secondary)
                             .accessibilityLabel("\(label(day.id)), incomplete coverage")
                     }
                 }
@@ -109,13 +110,13 @@ struct UsageCompositionView: View {
                     .font(.system(size: 11, weight: .medium)).monospacedDigit()
                 ForEach(day.portions) { portion in
                     Text("\(ProviderStyle.style(for: portion.provider).name): \(UsageGraphView.valueLabel(portion.value, metric: graph.metric))")
-                        .jrbarType(.caption).foregroundStyle(.secondary).monospacedDigit()
+                        .foregroundStyle(JRBarTokens.Ink.secondary).jrbarType(.caption).monospacedDigit()
                 }
                 if !day.missing.isEmpty { disclosure("Missing", providers: day.missing) }
                 if !day.unpriced.isEmpty { disclosure("Unpriced", providers: day.unpriced) }
                 if day.incomplete {
                     Text("Daily coverage incomplete. Missing and unpriced usage is excluded.")
-                        .jrbarType(.caption).foregroundStyle(.secondary)
+                        .foregroundStyle(JRBarTokens.Ink.secondary).jrbarType(.caption)
                 }
             }
         }
@@ -128,10 +129,12 @@ struct UsageCompositionView: View {
         onSelectDay(iso)
     }
 
-    private func label(_ index: Int) -> String { calendar.label(index) }
+    private func label(_ index: Int) -> String {
+        UsageGraphView.readoutLabel(calendar.label(index), locale: locale)
+    }
 
     private func disclosure(_ word: String, providers: [String]) -> some View {
         Text(word + ": " + providers.map { ProviderStyle.style(for: $0).name }.joined(separator: ", "))
-            .jrbarType(.caption).foregroundStyle(.secondary)
+            .foregroundStyle(JRBarTokens.Ink.secondary).jrbarType(.caption)
     }
 }

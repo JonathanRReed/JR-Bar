@@ -869,8 +869,8 @@ extension NotchIsland {
     /// pin), the session's embedded one otherwise — with `session`
     /// filled in, so the answer path always has an id to send.
     public static func liveAsk(for session: CoreSession, asks: [CoreAsk]) -> CoreAsk? {
-        if let pinned = asks.first(where: { $0.session == session.id }) { return pinned }
-        guard var ask = session.ask else { return nil }
+        if let pinned = asks.first(where: { $0.session == session.id }) { return pinned.isQuieted ? nil : pinned }
+        guard var ask = session.ask, !ask.isQuieted else { return nil }
         ask.session = session.id
         return ask
     }
@@ -879,7 +879,7 @@ extension NotchIsland {
     /// pinned ask whose row is gone still answers.
     public static func liveAsk(session id: String, state: CoreState?) -> CoreAsk? {
         guard let state else { return nil }
-        if let pinned = state.asks.first(where: { $0.session == id }) { return pinned }
+        if let pinned = state.asks.first(where: { $0.session == id }) { return pinned.isQuieted ? nil : pinned }
         guard let session = state.session(withID: id) else { return nil }
         return liveAsk(for: session, asks: [])
     }
@@ -891,7 +891,7 @@ extension NotchIsland {
     /// its disappearance is the resolution.
     public static func askStillOpen(_ notice: AlcoveNotice, live: CoreAsk?,
                                     seenLive: Bool, age: TimeInterval) -> Bool {
-        guard notice.kind == .ask else { return false }
+        guard notice.kind == .ask, live?.isQuieted != true else { return false }
         guard let live else { return !seenLive && age < askGrace }
         guard let pinned = notice.ask?.request, let current = live.request else { return true }
         return pinned == current

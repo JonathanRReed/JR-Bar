@@ -54,13 +54,22 @@ def test_the_zip_hash_is_checked_before_the_zip_is_opened(monkeypatch: pytest.Mo
     assert opened == []
 
 
+def test_a_package_that_differs_by_one_byte_is_refused() -> None:
+    release = _release()
+    data = bytearray(make_zip(release.package_name, make_image("pro")))
+    data[-30] ^= 0x01
+    with pytest.raises(PackageError) as caught:
+        package.verify_package(bytes(data), release)
+    assert caught.value.code == "bad_hash"
+
+
 def _pinned(data: bytes, image: bytes, model: str = "pro"):
     return make_release(model, image=image, package=data)
 
 
 @pytest.mark.parametrize(
     "member",
-    ["/etc/FIRMWARE.BIN", "../FIRMWARE.BIN", "C:\\FIRMWARE.BIN"],
+    ["/etc/FIRMWARE.BIN", "../FIRMWARE.BIN", "sidepulse-pro-1.1.0-ota/../FIRMWARE.BIN", "C:\\FIRMWARE.BIN"],
 )
 def test_traversal_and_absolute_member_names_are_refused(member: str) -> None:
     image = make_image("pro")
@@ -349,3 +358,10 @@ def test_a_tampered_cache_is_checked_again_and_dropped(tmp_path: Path) -> None:
     path.write_bytes(data[:100] + bytes([data[100] ^ 0xFF]) + data[101:])
     assert package.load_cached(tmp_path, release) is None
     assert not path.exists()
+
+
+def test_synthetic_package_bytes_do_not_depend_on_wall_clock(monkeypatch):
+    monkeypatch.setattr(zipfile.time, "localtime", lambda *_: (2026, 1, 1, 0, 0, 0, 3, 1, 0))
+    first = make_zip("synthetic.zip", make_image())
+    monkeypatch.setattr(zipfile.time, "localtime", lambda *_: (2026, 1, 2, 0, 0, 0, 4, 2, 0))
+    assert make_zip("synthetic.zip", make_image()) == first

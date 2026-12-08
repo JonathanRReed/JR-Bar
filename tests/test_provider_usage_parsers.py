@@ -17,6 +17,42 @@ from jrbar.provider_usage_platform import ProviderSourceState
 
 
 def test_codex_preserves_spark_weekly_as_a_dynamic_lane__and_2_more() -> None:
+    # --- scenario: codex_preserves_spark_weekly_as_a_dynamic_lane
+    snapshot = parse_codex_usage(
+        windows=[
+            {
+                "label": "primary",
+                "used_percent": 30,
+                "window_minutes": 300,
+                "resets_at": 2000,
+            },
+            {
+                "label": "secondary",
+                "used_percent": 40,
+                "window_minutes": 10080,
+                "resets_at": 3000,
+            },
+            {
+                "label": "Spark Weekly",
+                "used_percent": 75,
+                "window_minutes": 10080,
+                "resets_at": 3000,
+            },
+        ],
+        observed_at=1000,
+        input_tokens=100,
+        cached_input_tokens=25,
+        output_tokens=50,
+        model_count=2,
+        estimated_cost_usd=1.5,
+    )
+    by_label = {lane.label: lane for lane in snapshot.lanes}
+    assert by_label["5-hour"].remaining_percent == 70
+    assert by_label["Weekly"].remaining_percent == 60
+    assert by_label["Spark Weekly"].remaining_percent == 25
+    assert by_label["Spark Weekly"].bindable is False
+    assert snapshot.model_count == 2
+
     # --- scenario: claude_preserves_fable_and_model_scoped_windows
     snapshot = parse_claude_usage(
         windows=[
@@ -235,6 +271,12 @@ def test_devin_reads_the_flat_shape_the_endpoint_actually_returns__and_2_more() 
     # --- scenario: devin_reads_a_fraction_as_a_share_not_a_percent
     snapshot = parse_devin_usage({"daily_percentage": 0.8}, observed_at=1000)
     assert abs(snapshot.lanes[0].remaining_percent - 20.0) < 1e-9
+
+    # --- scenario: devin_still_reads_the_nested_shape
+    snapshot = parse_devin_usage(
+        {"daily": {"used_percent": 10, "resets_at": 2000}}, observed_at=1000
+    )
+    assert snapshot.lanes[0].remaining_percent == 90.0
 
 
 
@@ -477,13 +519,19 @@ def test_argon_bucket_identity_can_report_a_separate_pool(group, bucket_id, buck
     ]
 
 
-def test_unknown_quota_names_do_not_create_argon_and_duplicate_pools_fail_closed():
+def test_unknown_quota_names_do_not_create_argon_and_repeated_pools_keep_the_card():
     bucket = {"bucketId": "weekly", "window": "weekly", "remainingFraction": 0.4}
     unknown = {"displayName": "Argonaut models", "buckets": [bucket]}
-    assert parse_antigravity_usage({"groups": [unknown]}, observed_at=1000).lanes == ()
+    # An unknown group is shown under its own name, never as Argon and never
+    # driving the lights; it is no longer dropped without a word.
+    lanes = parse_antigravity_usage({"groups": [unknown]}, observed_at=1000).lanes
+    assert [(lane.lane_id, lane.bindable, lane.model) for lane in lanes] == [
+        ("other-argonaut-models-weekly", False, None)
+    ]
+    # The same pool named twice is one reading, not an error card.
     argon = {"displayName": "Argon", "buckets": [bucket]}
-    with pytest.raises(ValueError, match="duplicate usage lane"):
-        parse_antigravity_usage({"groups": [argon, argon]}, observed_at=1000)
+    reading = parse_antigravity_usage({"groups": [argon, argon]}, observed_at=1000)
+    assert [lane.lane_id for lane in reading.lanes] == ["gemini-argon-weekly"]
 
 
 @pytest.mark.parametrize("bucket", [
@@ -506,3 +554,13 @@ def test_argon_five_hour_name_can_state_its_cadence(label):
         {"bucketId": "argon-allowance", "displayName": label, "remainingFraction": 0.3},
     ]}]}, observed_at=1000)
     assert [lane.lane_id for lane in reading.lanes] == ["gemini-argon-five-hour"]
+
+
+def test_antigravity_does_not_guess_a_window_for_an_unknown_pool():
+    image = {"displayName": "Image models", "buckets": [
+        {"displayName": "Limit Remaining", "remainingFraction": 0.7}]}
+    reading = parse_antigravity_usage({"response": {"groups": [image]}}, observed_at=1000)
+    lane, = reading.lanes
+    assert lane.label == "Image models"
+    assert lane.remaining_percent == 70
+    assert lane.window_minutes is None

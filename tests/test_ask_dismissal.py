@@ -31,7 +31,7 @@ from jrbar.capacity_types import SourceKey
 from jrbar.core_server import CommandError
 from jrbar.mailbox import project_canonical_mailbox
 from jrbar.models import AgentMode, AgentStatus
-from jrbar.operator_state import RequestPhase
+from jrbar.operator_state import RequestPhase, apply_ask_dismissals
 from jrbar.provider_facts import WorkIdentifier, WorkKey
 from tests.test_ask_stays_visible import HOUR, SESSION, _asking_session
 from tests.test_core_runtime import _visibility_snapshot, cleared, headless  # noqa: F401
@@ -161,6 +161,14 @@ def test_the_monitor_holds_a_dismissed_ask_and_leaves_the_others(tmp_path: Path)
     assert len(session.asks()) == 1
 
 
+def test_dismissing_is_pure_a_state_without_the_ask_is_untouched() -> None:
+    from jrbar.operator_state import empty_operator_state
+
+    empty = empty_operator_state()
+    assert apply_ask_dismissals(empty, frozenset({("claude:session:a", 1)})) is empty
+    assert apply_ask_dismissals(empty, frozenset()) is empty
+
+
 def test_an_ask_that_names_no_request_is_dismissed_by_its_session_and_time() -> None:
     from jrbar.collector import _status_without_dismissed_ask
 
@@ -249,6 +257,20 @@ def test_dismiss_ask_records_it_and_answers_nothing(asking, tmp_path: Path) -> N
     assert asking.answer_handler_registry.mock_calls == []
     # And it survives a restart.
     assert load_ask_dismissals(asking.ask_dismissals_path).keys() == asking.ask_dismissals.keys()
+
+
+def test_a_quieted_fresh_ask_can_be_dismissed_without_answering(asking) -> None:
+    from dataclasses import replace
+
+    original = asking._core_ask_statuses()
+    quieted = replace(original[1], ask_quieted=True)
+    asking.last_snapshot.statuses = tuple(quieted if row.agent_id == quieted.agent_id else row
+                                          for row in asking.last_snapshot.statuses)
+    asking._core_ask_statuses = lambda: [original[0], quieted, original[2]]
+    reply = asking._core_dispatch("dismiss_ask", {"session": quieted.agent_id})
+    assert reply["dismissed"]
+    assert ask_dismissal_key(quieted.agent_id, reply["opened_at"]) in asking.ask_dismissals.keys()
+    assert asking.local_answer_surface.mock_calls == []
 
 
 def test_dismiss_ask_refuses_a_fresh_ask_a_remote_ask_and_a_stranger(asking) -> None:

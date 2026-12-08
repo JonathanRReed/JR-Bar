@@ -92,6 +92,10 @@ def test_stop_cancelled_is_registered_without_a_matcher__and_2_more(tmp_path: Pa
     assert detected.hooks_enabled
     assert "StopCancelled" in detected.hook_events
 
+    # --- scenario: StopCancelled sits with the other turn ends, before SessionEnd
+    assert GROK_EVENTS.index("StopFailure") < GROK_EVENTS.index("StopCancelled")
+    assert GROK_EVENTS.index("StopCancelled") < GROK_EVENTS.index("SessionEnd")
+
 
 def test_stop_cancelled_parses_in_both_payload_spellings() -> None:
     # --- scenario: the snake_case hook name and the camelCase key both resolve
@@ -108,7 +112,7 @@ def test_stop_cancelled_parses_in_both_payload_spellings() -> None:
 
 @pytest.mark.parametrize(
     "reason",
-    ["user_interrupt", "unknown"],
+    ["user_interrupt", "permission_rejected", "permission_cancelled", "max_turns", "no_progress", "unknown"],
 )
 def test_every_stop_cancelled_reason_ends_the_work_without_a_failure(reason: str) -> None:
     # --- scenario: the reason is a vendor detail, so every reason ends the turn
@@ -249,7 +253,9 @@ def test_a_cancel_wins_a_same_stamp_tie_with_stop_but_not_with_session_end(tmp_p
             _line("SessionEnd", stamp),
         ],
     )
-    assert _mode(monitor) is AgentMode.COMPLETED
+    (row,) = monitor.snapshot().statuses
+    assert row.mode is AgentMode.ENDED_UNCONFIRMED
+    assert row.session_ended
 
 
 def test_the_next_prompt_after_a_cancel_works_again(tmp_path: Path) -> None:

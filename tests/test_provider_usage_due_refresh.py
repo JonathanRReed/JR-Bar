@@ -92,7 +92,8 @@ def test_reset_does_not_bypass_terminal_gate(tmp_path, monkeypatch):
     service, clock, _timers, calls, _settings = service_fixture(tmp_path)
     service.refresh_now(providers=("codex",))
     monkeypatch.setattr("jrbar.provider_usage_runtime.credential_fingerprint", lambda *_args: None)
-    service._failure_gates[("codex", "default")] = FailureGate(terminal=True)
+    # A sign-in failure with nothing to watch waits an hour (note_failure).
+    service._failure_gates[("codex", "default")] = FailureGate(retry_at=4600.0, terminal=True)
     clock[0] = 1050.0
     service.refresh_now(providers=("codex",))
     assert calls == [1000.0]
@@ -218,6 +219,7 @@ def test_old_window_recovery_cancels_when_boundary_changes(tmp_path, reset_at):
 @pytest.mark.parametrize(("reason", "state"), [
     ("rate_limited", ProviderSourceState.RATE_LIMITED),
     ("usage_permission_missing", ProviderSourceState.ERROR),
+    ("policy_denied", ProviderSourceState.ERROR),
     ("needs_sign_in", ProviderSourceState.NEEDS_SIGN_IN),
 ])
 def test_failed_reset_read_does_not_shorten_provider_rest(tmp_path, reason, state):
@@ -362,7 +364,8 @@ def test_reading_the_quota_scope_can_advance_confirmation_schedule(tmp_path, sco
 
 
 @pytest.mark.parametrize("reason,terminal", [
-    ("rate_limited", False), ("network_unavailable", True),
+    ("rate_limited", False), ("usage_permission_missing", False),
+    ("policy_denied", False), ("network_unavailable", True),
 ])
 def test_crossed_reset_does_not_create_a_zero_delay_rest_loop(tmp_path, reason, terminal):
     service, clock, timers, _calls, _settings = service_fixture(tmp_path)

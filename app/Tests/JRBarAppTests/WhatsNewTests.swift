@@ -24,6 +24,9 @@ import Testing
         #expect(entries.count <= WhatsNewCatalog.maximumRows)
         #expect(Set(entries.map(\.id)).count == entries.count, "ids are stable keys and must not repeat")
         for entry in entries {
+            #expect(entry.title.split(separator: " ").count <= 5, "\(entry.id): a title is five words at most")
+            #expect(entry.detail.hasSuffix("."), "\(entry.id): the detail is a sentence")
+            #expect(!entry.detail.dropLast().contains(". "), "\(entry.id): one sentence, not two")
             #expect(NSImage(systemSymbolName: entry.symbol, accessibilityDescription: nil) != nil,
                     "\(entry.id): \(entry.symbol) is an SF Symbol")
             #expect((entry.tryIt == nil) == (entry.opens == nil),
@@ -58,6 +61,10 @@ import Testing
             guard case .settings(let page)? = entry.tryIt else { continue }
             #expect(page.map { SettingsPageName.known.contains($0) } ?? true, "\(entry.id): \(page ?? "nil")")
         }
+    }
+
+    @Test func releaseNotesMatchTheDisplayedRelease() {
+        #expect(WhatsNewView.releaseNotesURL.lastPathComponent == "v" + WhatsNewCatalog.releaseID)
     }
 
     // MARK: The gate
@@ -132,10 +139,10 @@ import Testing
         #expect(size.width == WhatsNewView.width)
         #expect(size.height > 300, "the header, release rows and Done fit: \(size.height)")
         #expect(size.height < 760, "the card fits a laptop screen: \(size.height)")
+        #expect(WhatsNewView.versionLine(bundle: Bundle(for: WhatsNewWindowController.self)).isEmpty == false)
     }
 
-    @Test func releaseCardRenderProofs() throws {
-        guard ProcessInfo.processInfo.environment["JRBAR_RENDER_PROOF"] == "1" else { return }
+    @Test(.enabled(if: ProcessInfo.processInfo.environment["JRBAR_RENDER_PROOF"] == "1")) func releaseCardRenderProofs() throws {
         let card = WhatsNewView(entries: WhatsNewCatalog.entries, tryIt: { _ in nil }, onDone: {})
         let hosting = NSHostingController(rootView: card)
         let size = WhatsNewWindowController.contentSize(of: hosting)

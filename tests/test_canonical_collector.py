@@ -609,7 +609,7 @@ def test_offline_collector_uses_canonical_reduction_not_legacy_status_map__and_1
 
 
 
-def test_unknown_live_event_degrades_existing_source_without_changing_truth() -> None:
+def test_unknown_live_event_leaves_existing_source_and_work_unchanged() -> None:
     monitor = LiveAgentMonitor(
         clock_sampler=lambda: _clock(
             wall=NOW.timestamp() + 2.0,
@@ -620,7 +620,7 @@ def test_unknown_live_event_degrades_existing_source_without_changing_truth() ->
         _batch(WorkLifecycle.ACTIVE, 1),
         clock=_clock(monotonic=101.0),
     )
-    monitor.snapshot()
+    before = monitor.snapshot()
 
     monitor.ingest_record(
         HookEvent(
@@ -638,7 +638,6 @@ def test_unknown_live_event_degrades_existing_source_without_changing_truth() ->
 
     assert snapshot.operator_state is not None
     assert snapshot.operator_state.works[0].lifecycle is WorkLifecycle.ACTIVE
-    assert snapshot.operator_state.works[0].source_health is SourceHealth.PARTIAL
-    assert tuple(event.kind for event in snapshot.operator_events) == (
-        TransitionKind.SOURCE_DEGRADED,
-    )
+    assert snapshot.operator_state.works[0].source_health is SourceHealth.HEALTHY
+    assert snapshot.operator_state.source_watermarks == before.operator_state.source_watermarks
+    assert snapshot.operator_events == ()

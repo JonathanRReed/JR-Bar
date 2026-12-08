@@ -119,7 +119,7 @@ def test_grok_install_deletes_a_pre_rename_file_that_held_only_our_hooks__and_2_
     )
 
     assert not legacy.exists()
-    assert list(hooks_dir.glob("sidepulse.json.bak*"))
+    assert list(hooks_dir.glob("sidepulse.json.bak*")) == []
 
     # --- scenario: kiro_install_removes_the_managed_pre_rename_agent_file_only
     agents = tmp_path / ".kiro" / "agents"
@@ -244,6 +244,23 @@ def test_openclaw_install_replaces_the_pre_rename_entry_and_handler_dir__and_2_m
     )
     data = json.loads(config.read_text())
     assert set(data) == {"jrbar-status", "sidepulse-status"}
+
+
+
+def test_openclaw_detection_sees_a_pre_rename_install(tmp_path: Path) -> None:
+    root = tmp_path / ".openclaw"
+    legacy_dir = root / "hooks" / "sidepulse-status"
+    legacy_dir.mkdir(parents=True)
+    (root / "openclaw.json").write_text(
+        json.dumps({"hooks": {"internal": {"enabled": True, "entries": {"sidepulse-status": {"enabled": True}}}}})
+    )
+    (legacy_dir / "handler.ts").write_text("// Managed by SidePulse -- sidepulse-openclaw-handler-v2\n")
+
+    detected = providers.detect_openclaw_config(tmp_path)
+
+    # The entry is found under the old name; the handler is read from the
+    # old directory (its body is judged by the managed-source check).
+    assert detected.exists
 
 
 def test_a_pre_rename_opencode_plugin_is_recognised_and_replaced(tmp_path: Path) -> None:

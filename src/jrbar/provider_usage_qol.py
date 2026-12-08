@@ -7,7 +7,15 @@ import math
 from dataclasses import dataclass
 
 from .duration_words import duration
-from .provider_usage_platform import ProviderSourceState, ProviderUsageSnapshot, UsageLane
+from .provider_usage_platform import (
+    ProviderSourceState,
+    ProviderUsageSnapshot,
+    UsageLane,
+    accounts_match,
+    is_weekly_window,
+    names_an_account,
+    same_account,
+)
 
 #: A TIMING reset: the old window's boundary passed between two reads and
 #: remaining rose. The clock proves it, so it is announced at once.
@@ -196,8 +204,45 @@ def _lane_map(snapshot: ProviderUsageSnapshot) -> dict[str, UsageLane]:
     return {lane.lane_id: lane for lane in snapshot.lanes}
 
 
-def _is_weekly_reset_lane(lane_id: str) -> bool:
-    return lane_id == "weekly" or lane_id.endswith("-weekly")
+_COMPARABLE_STATES = {ProviderSourceState.READY, ProviderSourceState.STALE}
+_USAGE_OFF_STATES = {ProviderSourceState.DISABLED, ProviderSourceState.NEEDS_CONSENT}
+
+
+def _quota_account_scope(snapshot: ProviderUsageSnapshot) -> tuple:
+    return snapshot.identity, snapshot.account_discriminator, snapshot.account_label
+
+
+def _quota_account_readings(snapshots) -> dict[tuple, ProviderUsageSnapshot]:
+    return {
+        _quota_account_scope(snapshot): snapshot
+        for snapshot in snapshots
+        if snapshot.state in _COMPARABLE_STATES and snapshot.lanes
+    }
+
+
+def quota_alert_baselines(previous, current) -> dict[tuple[str, str], ProviderUsageSnapshot]:
+    """Find each current reading's latest comparable reading of the same account."""
+    before = _quota_account_readings(previous)
+    matched = {}
+    for snapshot in current:
+        held = before.get(_quota_account_scope(snapshot))
+        if held is not None and same_account(held, snapshot) and held.effective_read_at <= snapshot.effective_read_at:
+            matched[snapshot.identity] = held
+    return matched
+
+
+def quota_alert_window_matches(snapshot: ProviderUsageSnapshot, before: UsageLane, after: UsageLane) -> bool:
+    """A Codex comparison must refer to the same active window."""
+    return snapshot.provider_id != "codex" or (
+        snapshot.state is ProviderSourceState.READY
+        and before.reset_at == after.reset_at
+        and (after.reset_at is None or after.reset_at > snapshot.observed_at)
+    )
+
+
+def _is_weekly_reset_lane(lane: UsageLane) -> bool:
+    """A lane whose own window is a week long (``is_weekly_window``)."""
+    return is_weekly_window(lane)
 
 
 def _event_id(
@@ -221,8 +266,7 @@ def _event_id(
 
 
 def merged_edge_baseline(previous, current):
-    """The next edge comparison's BEFORE: last COMPARABLE reading per
-    provider.
+    """Keep the last comparable reading and hold active Codex windows across switches.
 
     Edge detectors skip a before-snapshot that is not READY/STALE -- so
     a vendor incident's degraded snapshot, published between two good
@@ -233,20 +277,28 @@ def merged_edge_baseline(previous, current):
     """
     from dataclasses import replace as dataclass_replace
 
-    comparable = {ProviderSourceState.READY, ProviderSourceState.STALE}
     before = _snapshot_map(previous.snapshots)
+    account_readings = _quota_account_readings(previous.snapshots)
     kept = []
     for snapshot in current.snapshots:
         held = before.get(snapshot.identity)
+        account_reading = account_readings.get(_quota_account_scope(snapshot))
+        if (
+            snapshot.provider_id == "codex"
+            and snapshot.lanes
+            and account_reading is not None
+            and snapshot.effective_read_at < account_reading.effective_read_at
+        ):
+            kept.append(account_reading)
+            continue
+        # A degraded reading for another account replaces the active
+        # row. A degraded reading with no account leaves that row alone.
         account_changed = (
-            snapshot.provider_id in {"claude", "grok"}
-            and (
-                snapshot.account_discriminator is None
-                or held is None
-                or held.account_discriminator != snapshot.account_discriminator
-            )
+            held is not None
+            and names_an_account(snapshot)
+            and not same_account(held, snapshot)
         )
-        if snapshot.state in comparable or held is None or account_changed:
+        if snapshot.state in _COMPARABLE_STATES | _USAGE_OFF_STATES or held is None or account_changed:
             kept.append(snapshot)
         else:
             kept.append(held)
@@ -256,7 +308,26 @@ def merged_edge_baseline(previous, current):
         for identity, snapshot in before.items()
         if identity not in current_ids
     )
-    return dataclass_replace(current, snapshots=tuple(kept))
+    current_by_id = _snapshot_map(current.snapshots)
+    active_scopes = {_quota_account_scope(snapshot) for snapshot in kept if snapshot.lanes}
+    archived = {}
+    for snapshot in previous.snapshots:
+        scope = _quota_account_scope(snapshot)
+        active = current_by_id.get(snapshot.identity)
+        if (
+            snapshot.provider_id != "codex"
+            or snapshot.account_discriminator is None
+            or snapshot.state not in _COMPARABLE_STATES
+            or scope in active_scopes
+            or active is None
+            or active.state in _USAGE_OFF_STATES
+        ):
+            continue
+        lanes = tuple(lane for lane in snapshot.lanes if lane.reset_at is not None and lane.reset_at > active.observed_at)
+        if lanes:
+            archived[scope] = dataclass_replace(snapshot, lanes=lanes)
+    # The latest instance reading stays last for reset and availability comparisons.
+    return dataclass_replace(current, snapshots=(*archived.values(), *kept))
 
 
 def detect_reset_events(
@@ -274,11 +345,7 @@ def detect_reset_events(
         if before is None or before.state not in {
             ProviderSourceState.READY,
             ProviderSourceState.STALE,
-        } or before.account_label != after.account_label:
-            continue
-        if before.account_discriminator != after.account_discriminator:
-            continue
-        if after.provider_id in {"claude", "grok"} and after.account_discriminator is None:
+        } or not same_account(before, after):
             continue
         before_lanes = _lane_map(before)
         for lane_after in after.lanes:
@@ -310,7 +377,7 @@ def detect_reset_events(
             jumped = gain >= RESET_JUMP_POINTS
             early_weekly = (
                 before.state is ProviderSourceState.READY
-                and _is_weekly_reset_lane(lane_after.lane_id)
+                and _is_weekly_reset_lane(lane_after)
                 and after.observed_at < lane_before.reset_at
                 and (gain >= RESET_TIMING_POINTS or full_refill)
             )
@@ -412,14 +479,16 @@ def _judge_candidate(
     """``keep``, ``confirm`` or ``discard`` for one waiting jump."""
     if snapshot is None:
         return "keep"
-    if snapshot.account_discriminator != candidate.account_discriminator:
-        return "discard"
-    if snapshot.account_label != candidate.account_label:
+    if not accounts_match(
+        snapshot.provider_id,
+        candidate.account_discriminator,
+        candidate.account_label,
+        snapshot.account_discriminator,
+        snapshot.account_label,
+    ):
         return "discard"
     if snapshot.state is not ProviderSourceState.READY:
         return "keep"
-    if snapshot.provider_id in {"claude", "grok"} and snapshot.account_discriminator is None:
-        return "discard"
     lane = _lane_map(snapshot).get(candidate.lane_id)
     if (lane is None or lane.source_id != candidate.source_id
             or lane.remaining_percent is None or lane.reset_at is None):
@@ -538,7 +607,7 @@ def threshold_crossings(
     current: tuple[ProviderUsageSnapshot, ...],
     thresholds: dict[object, float],
 ) -> tuple[ThresholdCrossing, ...]:
-    before_by_provider = _snapshot_map(previous)
+    before_by_provider = quota_alert_baselines(previous, current)
     crossings: list[ThresholdCrossing] = []
     for after in current:
         if after.state is not ProviderSourceState.READY:
@@ -564,6 +633,7 @@ def threshold_crossings(
                 lane_before is None
                 or lane_before.remaining_percent is None
                 or lane_after.remaining_percent is None
+                or not quota_alert_window_matches(after, lane_before, lane_after)
                 or not (
                     lane_before.remaining_percent > float(threshold)
                     >= lane_after.remaining_percent

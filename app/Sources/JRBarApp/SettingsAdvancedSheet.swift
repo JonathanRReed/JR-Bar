@@ -41,12 +41,12 @@ struct RemotePage: View {
             if store.values.bool("remote_peers.enabled") ?? false, let peers = store.peers {
                 SettingsRow("Fleet") {
                     if peers.isEmpty {
-                        Text("No peers found").foregroundStyle(.secondary)
+                        Text("No peers found").foregroundStyle(JRBarTokens.Ink.secondary)
                     } else {
                         Text(peers.map { peer in
                             peer.reachable ? peer.machine : "\(peer.machine) · \(peer.failureMessage ?? "Unreachable")"
                         }.joined(separator: "\n"))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(JRBarTokens.Ink.secondary)
                     }
                 }
             }
@@ -72,8 +72,8 @@ struct RemotePage: View {
                 SettingRow(SettingsFormRows.accessKeyFile.title) {
                     HStack(spacing: 8) {
                         Text(store.values.string("cloud_ingest_token_path") ?? "")
+                            .foregroundStyle(JRBarTokens.Ink.secondary)
                             .jrbarType(.callout).fontDesign(.monospaced)
-                            .foregroundStyle(.secondary)
                             .lineLimit(1)
                             .truncationMode(.middle)
                             .frame(maxWidth: 300, alignment: .trailing)
@@ -145,16 +145,16 @@ struct MachineList: View {
                 VStack(alignment: .leading, spacing: 6) {
                     let machines = store.values.strings(SettingsPath(path)) ?? []
                     if machines.isEmpty {
-                        Text("None").foregroundStyle(.tertiary)
+                        Text("None").foregroundStyle(JRBarTokens.Ink.tertiary)
                     }
                     ForEach(machines, id: \.self) { machine in
                         HStack(spacing: 6) {
-                            Image(systemName: "desktopcomputer").foregroundStyle(.secondary)
+                            Image(systemName: "desktopcomputer").foregroundStyle(JRBarTokens.Ink.secondary)
                             Text(machine)
                             Button {
                                 store.stringList(path).wrappedValue.removeAll { $0 == machine }
                             } label: {
-                                Image(systemName: "minus.circle.fill").foregroundStyle(.secondary)
+                                Image(systemName: "minus.circle.fill").foregroundStyle(JRBarTokens.Ink.secondary)
                             }
                             .buttonStyle(.plain)
                             .accessibilityLabel("Remove \(machine)")
@@ -236,8 +236,8 @@ struct StreamDeckCard: View {
                     HStack(spacing: 8) {
                         Text("http://127.0.0.1:8737/status.json")
                             .fixedSize()
+                            .foregroundStyle(JRBarTokens.Ink.secondary)
                             .jrbarType(.callout).fontDesign(.monospaced)
-                            .foregroundStyle(.secondary)
                             .textSelection(.enabled)
                         ActionButton("Copy key") { store.copyServeToken() }
                             .disabled(!enabled || !store.isLive)
@@ -277,13 +277,13 @@ struct AdvancedPage: View {
     var body: some View {
         SettingGroup("Diagnostics") {
             ConnectionWordRow(store: store)
-            SettingsRow("Background service version") { Text(store.core.hello?.coreVersion ?? "—").foregroundStyle(.secondary) }
+            SettingsRow("Background service version") { Text(store.core.hello?.coreVersion ?? "—").foregroundStyle(JRBarTokens.Ink.secondary) }
             SettingsRow("Connection") {
-                Text(store.core.socketPath).jrbarType(.callout).fontDesign(.monospaced).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
+                Text(store.core.socketPath).foregroundStyle(JRBarTokens.Ink.secondary).jrbarType(.callout).fontDesign(.monospaced).lineLimit(1).truncationMode(.middle)
             }
             SettingsRow("Capabilities") {
                 Text(store.core.hello?.capabilities.joined(separator: ", ") ?? "—")
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(JRBarTokens.Ink.secondary)
                     .multilineTextAlignment(.trailing)
                     .frame(maxWidth: 380, alignment: .trailing)
             }
@@ -307,7 +307,7 @@ struct AdvancedPage: View {
             HStack {
                 Text("Background service log")
                 Spacer()
-                Text("\(store.core.logTail.count) lines").jrbarType(.callout).foregroundStyle(.tertiary)
+                Text("\(store.core.logTail.count) lines").foregroundStyle(JRBarTokens.Ink.tertiary).jrbarType(.callout)
             }
         }
 
@@ -336,16 +336,10 @@ struct ConnectionWordRow: View {
     @Bindable var store: SettingsStore
 
     var body: some View {
-        SettingsRow("Connection") { Text(connectionWord).foregroundStyle(.secondary) }
+        SettingsRow("Connection") { Text(connectionWord).foregroundStyle(JRBarTokens.Ink.secondary) }
     }
 
-    /// The shared monitor words; a dropped connection adds its plain reason.
-    /// The raw reason stays in the log and Copy diagnostics.
-    private var connectionWord: String {
-        let status = MonitorWords.connection(store.core.connection, hasState: store.isLive)
-        guard case .disconnected(let reason) = store.core.connection else { return status }
-        return status + ". " + MonitorWords.reason(reason)
-    }
+    private var connectionWord: String { SettingsConnectionWords.line(store.core) }
 }
 
 /// Advanced › Generations: the `state` count moves with every push, so
@@ -354,35 +348,38 @@ struct GenerationsRow: View {
     @Bindable var store: SettingsStore
 
     var body: some View {
-        SettingsRow("Generations") { Text("state \(store.core.state?.generation ?? 0) · settings \(store.generation)").foregroundStyle(.secondary) }
+        SettingsRow("Generations") { Text("state \(store.core.state?.generation ?? 0) · settings \(store.generation)").foregroundStyle(JRBarTokens.Ink.secondary) }
     }
 }
 
 struct LogTail: View {
     let entries: [CoreLog]
+    @Environment(\.locale) private var locale
+    @Environment(\.timeZone) private var timeZone
 
-    private static let clock: DateFormatter = {
-        let formatter = DateFormatter()
-        formatter.dateFormat = "HH:mm:ss"
-        return formatter
-    }()
+    static func timeLabel(_ date: Date, locale: Locale, timeZone: TimeZone) -> String {
+        date.formatted(Date.FormatStyle(date: .omitted, time: .standard, locale: locale, timeZone: timeZone))
+    }
 
     var body: some View {
         ScrollViewReader { proxy in
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 2) {
                     if entries.isEmpty {
-                        Text("No log lines yet.").foregroundStyle(.tertiary).padding(6)
+                        Text("No log lines yet.").foregroundStyle(JRBarTokens.Ink.tertiary).padding(6)
                     }
                     ForEach(Array(entries.enumerated()), id: \.offset) { index, entry in
+                        let clock = entry.at.map {
+                            Self.timeLabel(Date(timeIntervalSince1970: $0), locale: locale, timeZone: timeZone)
+                        }
                         HStack(alignment: .firstTextBaseline, spacing: 8) {
-                            Text(entry.at.map { Self.clock.string(from: Date(timeIntervalSince1970: $0)) } ?? "--:--:--")
-                                .foregroundStyle(.tertiary)
+                            Text(clock ?? "--:--:--")
+                                .foregroundStyle(JRBarTokens.Ink.tertiary)
                             // The daemon's level words run to "UPDATER";
                             // a fixed column that wraps broke it across two
                             // lines as "UPDATE / R".
                             Text((entry.level ?? "info").uppercased())
-                                .foregroundStyle(entry.level == "error" ? Tone.failure.color : (entry.level == "warn" || entry.level == "warning" ? Tone.neutral.color : .secondary))
+                                .foregroundStyle(entry.level == "error" ? Tone.failure.textColor : (entry.level == "warn" || entry.level == "warning" ? Tone.neutral.textColor : JRBarTokens.Ink.secondary))
                                 .lineLimit(1)
                                 .fixedSize()
                                 .frame(minWidth: 44, alignment: .leading)
@@ -420,8 +417,8 @@ struct DoctorSheet: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Doctor").jrbarType(.title3).fontWeight(.semibold)
                     Text("What the background service checked just now.")
+                        .foregroundStyle(JRBarTokens.Ink.secondary)
                         .jrbarType(.callout)
-                        .foregroundStyle(.secondary)
                 }
                 Spacer()
                 if report["ok"]?.boolValue == true {
@@ -436,12 +433,12 @@ struct DoctorSheet: View {
                         if index > 0 { Divider() }
                         HStack(alignment: .firstTextBaseline, spacing: SettingsMetrics.s) {
                             Image(systemName: check["ok"]?.boolValue == true ? "checkmark.circle.fill" : "xmark.octagon.fill")
-                                .foregroundStyle(check["ok"]?.boolValue == true ? Tone.done.color : Tone.failure.color)
+                                .foregroundStyle(check["ok"]?.boolValue == true ? Tone.done.textColor : Tone.failure.textColor)
                                 .frame(width: 16)
                             Text(check["name"]?.stringValue ?? "check")
                             Spacer()
                             Text(check["detail"]?.stringValue ?? "")
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(JRBarTokens.Ink.secondary)
                                 .lineLimit(1)
                                 .truncationMode(.middle)
                         }
@@ -453,8 +450,8 @@ struct DoctorSheet: View {
                 .background(InsetPanel())
             }
             Text("Report")
+                .foregroundStyle(JRBarTokens.Ink.secondary)
                 .jrbarType(.callout).fontWeight(.semibold)
-                .foregroundStyle(.secondary)
             ScrollView {
                 Text(Self.render(report))
                     .jrbarType(.caption).fontDesign(.monospaced)
@@ -564,7 +561,7 @@ struct SettingsImportSheet: View {
                                  tint: SettingsStore.Chapter.advanced.tint, size: 40)
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Import settings").jrbarType(.title3).fontWeight(.semibold)
-                    Text(origin).jrbarType(.callout).foregroundStyle(.secondary)
+                    Text(origin).foregroundStyle(JRBarTokens.Ink.secondary).jrbarType(.callout)
                 }
             }
             if let schema = bundle.schema, schema > knownSchema {
@@ -576,7 +573,7 @@ struct SettingsImportSheet: View {
                          symbol: "hand.raised.fill", tint: .secondary)
             }
             if bundle.categories.isEmpty {
-                Text("The file holds nothing to import.").foregroundStyle(.secondary)
+                Text("The file holds nothing to import.").foregroundStyle(JRBarTokens.Ink.secondary)
             } else {
                 VStack(alignment: .leading, spacing: 0) {
                     ForEach(Array(bundle.categories.enumerated()), id: \.element) { index, category in
@@ -586,11 +583,11 @@ struct SettingsImportSheet: View {
                             VStack(alignment: .leading, spacing: 2) {
                                 HStack(spacing: 6) {
                                     Text(category.title)
-                                    Text(bundle.summary(of: category)).foregroundStyle(.tertiary)
+                                    Text(bundle.summary(of: category)).foregroundStyle(JRBarTokens.Ink.tertiary)
                                 }
                                 Text(needsMonitor(category) ? "Needs the background service running." : category.detail)
+                                    .foregroundStyle(JRBarTokens.Ink.secondary)
                                     .jrbarType(.callout)
-                                    .foregroundStyle(.secondary)
                                     .fixedSize(horizontal: false, vertical: true)
                             }
                         }
@@ -629,7 +626,7 @@ struct ShortcutsPage: View {
     var center: HotkeyCenter = .shared
 
     var body: some View {
-        SettingGroup("JR-Bar", note: "These work in every app. Click a shortcut, then press the new keys — Esc cancels, Delete clears it.") {
+        SettingGroup("JR-Bar", note: "These work in every app. Click a shortcut, then press the new keys. Esc cancels, Delete clears it.") {
             SummonShortcutRow(store: store, target: .studio, center: center)
         }
 
@@ -651,7 +648,7 @@ struct ShortcutsPage: View {
         if let menuBar = store.utilities?.menuBar {
             SettingGroup("Menu bar", note: menuBar.isOn
                          ? "Held while the Menu Bar utility runs."
-                         : "The Menu Bar utility is off, so these keys are not held. Turn it on in Utilities.") {
+                         : "The Menu Bar utility is off, so these keys are not held. Turn it on in \(SettingsPageNames.path(SettingsPageNames.notchAndTools)).") {
                 ForEach(menuBar.resolvedHotkeyBindings().filter { $0.action != .commandBar }, id: \.action) { binding in
                     ShortcutRow(title: MenuBarHotkeys.title(for: binding.action),
                                 id: MenuBarHotkeys.registryID(for: binding.action),
@@ -700,7 +697,7 @@ private struct CommandLineGroup: View {
         switch state {
         case .unavailable: return "This build carries no bundled jrbar; a source checkout's own venv has one."
         case .notInstalled: return "Links ~/.local/bin/jrbar to this app's jrbar. ~/.local/bin must be on your PATH."
-        case .installed: return "~/.local/bin/jrbar runs this app's jrbar — try jrbar status."
+        case .installed: return "~/.local/bin/jrbar runs this app's jrbar. Try jrbar status."
         case .stale: return "~/.local/bin/jrbar points at an older JR-Bar; Install moves it to this one."
         case .occupied: return "~/.local/bin/jrbar is another program, so JR-Bar leaves it alone."
         }
@@ -809,7 +806,7 @@ private struct QuickTogglesGroup: View {
                 HStack(spacing: SettingsMetrics.s) {
                     Image(systemName: toggle.symbol)
                         .symbolRenderingMode(.hierarchical)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(JRBarTokens.Ink.secondary)
                         .frame(width: 20)
                     SettingLabel(title: toggle.longTitle, subtitle: chipDescription(toggle))
                 }
@@ -855,7 +852,7 @@ private struct LinksGroup: View {
     @ViewState private var forgotten = 0
 
     var body: some View {
-        SettingGroup("Links", note: "Links never answer an ask — Approve and Deny stay where the ask is on screen. A link from outside that ejects disks, sleeps or locks the Mac, restarts the Finder or Dock, unmutes the microphone, holds the Mac awake with no end or ends your quiet asks first.") {
+        SettingGroup("Links", note: "Links never answer an ask. Approve and Deny stay where the ask is on screen. A link from outside that ejects disks, sleeps or locks the Mac, restarts the Finder or Dock, unmutes the microphone, holds the Mac awake with no end or ends your quiet asks first.") {
             if forgotten >= 0, AppCommandRouter.shared.hasTrustedLinks {
                 SettingRow("Links you stopped asking about",
                            subtitle: "You chose \"Don't ask again\" for some links. Ask again makes them check with you every time.") {
@@ -882,8 +879,8 @@ private struct LinksGroup: View {
                             .jrbarType(.callout).fontDesign(.monospaced)
                             .textSelection(.enabled)
                         Text(example.what)
+                            .foregroundStyle(JRBarTokens.Ink.secondary)
                             .jrbarType(.callout)
-                            .foregroundStyle(.secondary)
                     }
                 }
                 .settingRowStyle()
@@ -991,5 +988,16 @@ struct SettingsAdvancedGroups: View {
         case .diagnostics:
             GeneralAdvanced(store: store)
         }
+    }
+}
+
+/// Advanced's Connection row: the shared monitor words, and for an outage the
+/// plain reason after them. The raw reason stays in the log and diagnostics.
+enum SettingsConnectionWords {
+    @MainActor
+    static func line(_ core: CoreModel) -> String {
+        let connection = core.connection
+        guard core.serviceIsOffline else { return core.serviceHeadline }
+        return core.serviceHeadline + ". " + MonitorWords.offlineCause(connection, supervisor: core.supervisorState)
     }
 }

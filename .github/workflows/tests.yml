@@ -34,6 +34,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          # The commit-subject step reads the commits this run adds, so it
+          # needs their history and origin/main, not one shallow commit.
+          fetch-depth: 0
       - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
         with:
           python-version: "3.12"
@@ -47,6 +50,16 @@ jobs:
           PYTHON: ${{ env.pythonLocation }}/bin/python
         run: ./scripts/bootstrap-dev.sh
       - name: make fast
+        env:
+          # A pull request's own commits, or a push's new ones; empty for a
+          # new branch or a manual run, which then compare with origin/main.
+          JRBAR_COMMIT_RANGE: >-
+            ${{ github.event_name == 'pull_request'
+            && format('{0}..{1}', github.event.pull_request.base.sha, github.event.pull_request.head.sha)
+            || (github.event_name == 'push'
+            && github.event.before != '0000000000000000000000000000000000000000'
+            && format('{0}..{1}', github.event.before, github.sha))
+            || '' }}
         run: make fast
 
   macos:
@@ -122,7 +135,7 @@ jobs:
         run: |
           swift test --filter 'ScreenBarPlanQueueTests|ScreenBarAsynchronousPlanningTests'
           swift test --no-parallel --skip 'ScreenBarPlanQueueTests|ScreenBarAsynchronousPlanningTests'
-      - name: Release card render proof
+      - name: Release card and compact-wing render proofs
         working-directory: app
         env:
           JRBAR_RENDER_PROOF: "1"

@@ -306,6 +306,17 @@ def test_no_credential_watch_without_consent_or_during_429_backoff(tmp_path, mon
         service.close()
 
 
+def test_a_named_profile_does_not_arm_default_cli_watch(tmp_path):
+    service, _clock, timers = service_fixture(tmp_path)
+    service._failure_gates[("grok", "second")] = service._failure_gates.pop(("grok", "default"))
+    service._state = replace(service._state, snapshots=(replace(service._state.snapshots[0], source_instance_id="second"),))
+    try:
+        service._schedule_due_locked()
+        assert timers[-1].interval == 1800
+    finally:
+        service.close()
+
+
 def test_new_cli_signin_produces_fresh_usage_without_disturbing_another_429(tmp_path, monkeypatch):
     write_auth(tmp_path, expiry=900)
     service, clock, timers = service_fixture(tmp_path)
@@ -345,7 +356,7 @@ def test_new_cli_signin_produces_fresh_usage_without_disturbing_another_429(tmp_
         service.close()
 
 
-@pytest.mark.parametrize("provider", ["grok"])
+@pytest.mark.parametrize("provider", ["grok", "claude", "codex", "gemini"])
 def test_default_cli_rotation_does_not_lift_named_profile_auth_gate(tmp_path, monkeypatch, provider):
     settings = default_provider_usage_settings()
     settings = settings.with_instance(replace(settings.preference(provider), source_instance_id="second"))

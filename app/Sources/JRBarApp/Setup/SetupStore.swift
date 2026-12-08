@@ -22,7 +22,7 @@ final class SetupStore {
 
         var title: String {
             switch self {
-            case .agents: return "Providers"
+            case .agents: return SettingsPageNames.agents
             case .permissions: return "Permissions"
             case .done: return "You're set"
             }
@@ -38,7 +38,7 @@ final class SetupStore {
 
         var navigationTitle: String {
             switch self {
-            case .agents: "Providers"
+            case .agents: SettingsPageNames.agents
             case .permissions: "Permissions"
             case .done: "Ready"
             }
@@ -315,6 +315,27 @@ final class SetupStore {
     // MARK: Agents step
 
     var monitorLive: Bool { model.monitorLive() }
+
+    /// Pressing "Restart background service": the delegate's restart.
+    @ObservationIgnored var onRestartService: (@MainActor () -> Void)?
+
+    /// Where the background service is, for what the Agents step may say.
+    var servicePhase: MonitorWords.Phase {
+        monitorLive ? .live : MonitorWords.phase(model.connection(), hasState: false, supervisor: model.supervisor(), startup: model.startup())
+    }
+
+    /// The shared headline for a service that is not live.
+    var serviceHeadline: String {
+        MonitorWords.headline(model.connection(), supervisor: model.supervisor(), startup: model.startup())
+    }
+
+    /// The one offline notice, when the service is stopped. Nothing the step
+    /// would say about what it found is true until the service answers.
+    var offlineNotice: MonitorWords.OfflineNotice? {
+        servicePhase == .offline
+            ? MonitorWords.offlineNotice(model.connection(), supervisor: model.supervisor(), startup: model.startup()) : nil
+    }
+
     var agentRows: [SetupAgent] { model.agents() }
     var installedAgentRows: [SetupAgent] { agentRows.filter { $0.detected == true && $0.id != "t3code" } }
 
@@ -559,7 +580,7 @@ final class SetupStore {
         let hooked = agents.filter { $0.hookStatus == "ok" }
         if !monitorLive {
             rows.append(SummaryRow(symbol: "person.2.fill", text: SurfaceWords.agents,
-                                   detail: "\(MonitorWords.sentence) Reconnect to check the installed hooks.", ok: false))
+                                   detail: MonitorWords.waitingFor("Installed hooks"), ok: false))
         } else if !hooked.isEmpty {
             rows.append(SummaryRow(symbol: "person.2.fill", text: SurfaceWords.agents,
                                    detail: "\(hooked.count) provider\(hooked.count == 1 ? "" : "s") reporting.", ok: true))

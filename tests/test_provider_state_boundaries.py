@@ -4,7 +4,11 @@ import ast
 import json
 from pathlib import Path
 
-from jrbar.provider_usage_runtime import ProviderUsageState
+from jrbar.provider_usage_runtime import (
+    ProviderUsageState,
+    RefreshPublicationOutcome,
+    RefreshPublicationReceipt,
+)
 from jrbar.provider_usage_settings import (
     default_provider_usage_settings,
     save_provider_usage_settings,
@@ -115,3 +119,19 @@ def test_provider_state_modules_keep_direct_ownership_boundaries__and_1_more() -
     assert not consent.intersection(
         {"provider_usage_runtime", "provider_usage_settings", "provider_usage_store"}
     )
+
+    # --- scenario: refresh_receipt_is_revision_bound_and_content_free
+    receipt = RefreshPublicationReceipt(
+        sequence=1,
+        settings_revision=7,
+        outcome=RefreshPublicationOutcome.SUPERSEDED,
+    )
+
+    assert receipt.settings_revision == 7
+    assert set(receipt.__slots__) == {
+        "sequence",
+        "settings_revision",
+        "outcome",
+        "error_code",
+    }
+

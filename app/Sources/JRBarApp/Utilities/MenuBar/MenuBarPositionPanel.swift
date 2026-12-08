@@ -71,13 +71,13 @@ struct MenuBarPositionDiagram: View {
                 .strokeBorder(Color.primary.opacity(0.08), lineWidth: 1))
             if !content.always.isEmpty {
                 HStack(spacing: 6) {
-                    Image(systemName: "lock").font(.system(size: 10, weight: .semibold))
+                    Image(systemName: "lock").font(.system(size: JRBarTokens.TypeStyle.caption.size, weight: .semibold))
                     Text("Always hidden")
                         .font(.system(size: 11.5, weight: .medium))
                     ForEach(content.always) { entry in tile(entry, dimmed: true) }
                     Spacer(minLength: 0)
                 }
-                .foregroundStyle(.secondary)
+                .foregroundStyle(JRBarTokens.Ink.secondary)
             }
         }
         .accessibilityElement(children: .contain)
@@ -97,8 +97,8 @@ struct MenuBarPositionDiagram: View {
             }
             .frame(width: 34, height: 34)
             Text("JR-Bar")
-                .font(.system(size: 9, weight: .medium))
-                .foregroundStyle(.secondary)
+                .font(.system(size: JRBarTokens.TypeStyle.caption.size, weight: .medium))
+                .foregroundStyle(JRBarTokens.Ink.secondary)
         }
         .padding(.horizontal, 8)
         .accessibilityElement(children: .ignore)
@@ -109,17 +109,17 @@ struct MenuBarPositionDiagram: View {
                       symbol: String, leading: Bool) -> some View {
         VStack(alignment: leading ? .trailing : .leading, spacing: 4) {
             HStack(spacing: 4) {
-                Image(systemName: symbol).font(.system(size: 9.5, weight: .semibold))
+                Image(systemName: symbol).font(.system(size: JRBarTokens.TypeStyle.caption.size, weight: .semibold))
                 Text(caption).font(.system(size: 11, weight: .semibold))
                 Text("\(entries.count)")
-                    .font(.system(size: 10, weight: .semibold).monospacedDigit())
-                    .foregroundStyle(.tertiary)
+                    .font(.system(size: JRBarTokens.TypeStyle.caption.size, weight: .semibold).monospacedDigit())
+                    .foregroundStyle(JRBarTokens.Ink.tertiary)
             }
-            .foregroundStyle(.secondary)
+            .foregroundStyle(JRBarTokens.Ink.secondary)
             if entries.isEmpty {
                 Text(hint)
                     .font(.system(size: 11))
-                    .foregroundStyle(.tertiary)
+                    .foregroundStyle(JRBarTokens.Ink.tertiary)
                     .multilineTextAlignment(leading ? .trailing : .leading)
             } else {
                 let columns = [GridItem(.adaptive(minimum: 26, maximum: 30), spacing: 3)]
@@ -223,12 +223,12 @@ struct MenuBarSuggestionsPanel: View {
         VStack(alignment: .leading, spacing: 6) {
             Text(content.lead)
                 .font(.callout)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(JRBarTokens.Ink.secondary)
                 .fixedSize(horizontal: false, vertical: true)
             ForEach(content.rows.prefix(Self.visibleRows)) { row in
                 HStack(spacing: 6) {
                     Image(systemName: row.state == .shown ? "arrow.left.circle" : "questionmark.circle")
-                        .foregroundStyle(row.state == .shown ? Color.orange : Color.secondary)
+                        .foregroundStyle(row.state == .shown ? Tone.ask.textColor : JRBarTokens.Ink.secondary)
                         .frame(width: 14)
                     Text(MenuBarPositionCopy.suggestionLine(name: row.name, state: row.state))
                         .font(.system(size: 12))
@@ -245,8 +245,8 @@ struct MenuBarSuggestionsPanel: View {
             }
             if content.rows.count > Self.visibleRows {
                 Text("and \(content.rows.count - Self.visibleRows) more")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .font(JRBarTokens.TypeStyle.caption.font)
+                    .foregroundStyle(JRBarTokens.Ink.secondary)
             }
         }
         .padding(10)
@@ -266,7 +266,7 @@ struct MenuBarDividerReadoutView: View {
             ForEach(Array(readout.lines.enumerated()), id: \.offset) { _, line in
                 Text(line)
                     .font(.system(size: 11.5).monospacedDigit())
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(JRBarTokens.Ink.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
         }

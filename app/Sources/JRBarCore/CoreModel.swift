@@ -95,11 +95,21 @@ public final class CoreModel {
     /// Called with every `settings` frame, after the model has taken it.
     @ObservationIgnored public var onSettingsFrame: (@MainActor (CoreSettings) -> Void)?
     public private(set) var connection: Connection = .idle
+    /// What the app's supervisor says about the daemon process, so every
+    /// surface tells the same cause when the service is stopped.
+    public var supervisorState: CoreSupervisor.State?
+    public enum SupervisedStartup: Equatable, Sendable {
+        case waiting, waitingLonger, receivedState
+    }
+    public private(set) var supervisedStartup: SupervisedStartup?
+    @ObservationIgnored private var supervisedChildPID: Int32?
+    @ObservationIgnored private var supervisedChildGeneration: UInt64 = 0
     public private(set) var hello: CoreHello?
     // Keep the stored name used by the app's unobserved snapshot reader.
     @ObservationIgnored private var _state: CoreState?
     @ObservationIgnored private var stateAccumulator = CoreStateAccumulator()
-    private var stateRevision: UInt64 = 0
+    /// Changes to the applied state, including frames without a daemon generation.
+    public private(set) var stateRevision: UInt64 = 0
     /// Compatibility snapshot for readers that need several domains. New
     /// readers observe the individual slices below.
     public var state: CoreState? {
@@ -214,6 +224,9 @@ public final class CoreModel {
     /// only a change so its readers are not woken for nothing.
     private func refreshLive() {
         let live = connection.isConnected && hasStateForConnection && state != nil && stateRejected == nil
+        if live, supervisedStartup != .receivedState, let supervisedChildPID, stateIsFromChild(supervisedChildPID) {
+            supervisedStartup = .receivedState
+        }
         if isLive != live {
             isLive = live
             for changed in Array(livenessObservers.values) { changed(live) }
@@ -250,7 +263,8 @@ public final class CoreModel {
         clientGeneration &+= 1
         let generation = clientGeneration
         let readerState = CoreReaderState()
-        let client = CoreClient(socketPath: socketPath, replyClock: replyClock, auth: authSecret) { [weak self] event, frame in
+        let client = CoreClient(socketPath: socketPath, replyClock: replyClock, auth: authSecret,
+                                waitForReadableSnapshot: stateRejected != nil) { [weak self] event, frame in
             readerState.state.withLock { reader in
                 switch event {
                 case .message(.stateDelta(let delta)):
@@ -307,6 +321,38 @@ public final class CoreModel {
 
     public func retryNow() { client?.retryNow() }
 
+    public func setSupervisedChild(_ pid: Int32?) {
+        guard pid != supervisedChildPID else { return }
+        supervisedChildPID = pid
+        supervisedChildGeneration &+= 1
+        guard let pid else {
+            supervisedStartup = nil
+            return
+        }
+        if isLive, stateIsFromChild(pid) {
+            supervisedStartup = .receivedState
+        } else {
+            supervisedStartup = .waiting
+            armFirstStateDeadline()
+        }
+    }
+
+    private func stateIsFromChild(_ pid: Int32) -> Bool {
+        let peer = hello?.pid.flatMap { Int32(exactly: $0) }
+        return CoreSocketPeer.isSupervised(peer: peer, supervised: pid)
+    }
+
+    private func armFirstStateDeadline() {
+        let generation = supervisedChildGeneration
+        replyClock.schedule(CoreClient.defaultReplyTimeout) { [weak self] in
+            DispatchQueue.main.async { [weak self] in
+                guard let self, self.supervisedChildGeneration == generation,
+                      self.supervisedStartup != .receivedState else { return }
+                self.supervisedStartup = .waitingLonger
+            }
+        }
+    }
+
     func handle(_ event: CoreClient.Event, generation: UInt64) {
         guard clientGeneration == generation else { return }
         handle(event)
@@ -316,6 +362,10 @@ public final class CoreModel {
 
     @discardableResult
     public func send(_ name: String, args: [String: JSONValue] = [:], timeout: TimeInterval? = nil) async throws -> CoreReply {
+        if (name == "answer_ask" || name == "dismiss_ask"), stateRejected != nil || state?.rosterIsStale == true {
+            return CoreReply(id: "", ok: false,
+                             error: CoreReplyError(code: "stale_request", message: "The current ask could not be verified."))
+        }
         guard let client else { throw CoreClientError.notConnected }
         inFlightCommands += 1
         defer { inFlightCommands -= 1 }
@@ -486,9 +536,9 @@ public final class CoreModel {
     @concurrent
     nonisolated private static func decodeHistoryRows(_ rows: [JSONValue]) async throws -> [CoreHistoryRow] {
         try Task.checkCancellation()
-        let decoded = try ReplyDecoding.decode([CoreHistoryRow].self, from: .array(rows))
+        let decoded = try ReplyDecoding.decode(LenientRows<CoreHistoryRow>.self, from: .array(rows)).values
         try Task.checkCancellation()
-        return decoded.sorted { $0.at > $1.at }
+        return decoded.firstRows(by: \.id).sorted { TimestampOrder.newest($0.at, $1.at) }
     }
     /// `list_roster`: the daemon's whole retained session set — the rows
     /// `state.sessions` filters plus everything panel aging would hide —
@@ -810,7 +860,9 @@ public final class CoreModel {
         guard reply.ok else {
             throw reply.error ?? CoreReplyError(code: "error", message: "list_providers failed")
         }
-        return try ReplyDecoding.decode([ProviderRow].self, from: reply.result?["providers"])
+        return try await ReplyDecoding.decodeOffMain(
+            LenientRows<ProviderRow>.self, from: reply.result?["providers"]
+        ).values.firstRows(by: \.identity)
     }
 
     /// Store a key without changing consent or requesting usage.
@@ -1354,16 +1406,18 @@ public final class CoreModel {
         case .hello(let hello):
             settingsConnectionRevision &+= 1
             self.hello = hello
-        case .state(let state):
+        case .state(let incoming):
             stateRejected = nil
+            let state = stateAccumulator.replace(incoming, preserving: _state)
             _state = state
-            stateAccumulator.replace(state)
             stateRevision &+= 1
             applySlices(state)
             hasStateForConnection = connection.isConnected
             refreshLive()
             lastStateAt = Date()
-            usageSamples.record(state.usage, now: state.now ?? Date().timeIntervalSince1970)
+            if !state.malformedSlices.contains(.usage) {
+                usageSamples.record(state.usage, now: state.now ?? Date().timeIntervalSince1970)
+            }
         case .stateDelta(let delta):
             applyDelta(delta)
         case .lights(let lights):
@@ -1416,16 +1470,28 @@ public final class CoreModel {
     }
 
     func publish(_ update: CoreStateAccumulator.Update) {
-        _state = update.state
-        applySlices(update.state, changed: update.changed)
+        var state = update.state
+        if update.changed.contains(.usage) {
+            state.keepLastGoodProviders(from: _state?.usage)
+        } else {
+            state.usage = _state?.usage
+        }
+        _state = state
+        applySlices(state, changed: update.changed)
         stateRevision &+= 1
         lastStateAt = Date()
         if update.changed.contains(.usage) {
-            usageSamples.record(update.state.usage, now: update.state.now ?? Date().timeIntervalSince1970)
+            usageSamples.record(state.usage, now: state.now ?? Date().timeIntervalSince1970)
         }
     }
 
     private func rejectDelta(_ error: any Error) {
+        if var retained = _state, retained.usage != nil {
+            retained.markUsageStale()
+            _state = retained
+            applySlices(retained, changed: [.usage])
+            stateRevision &+= 1
+        }
         stateRejected = "invalid state delta: \(error)"
         refreshLive()
         if client != nil {
@@ -1449,7 +1515,15 @@ public final class CoreModel {
     public private(set) var allSessions: [CoreSession] = []
     public private(set) var agentGroups: [CoreAgentGroup] = []
     public private(set) var asks: [CoreAsk] = []
+    /// Kept for stale panel rows while the roster is unreadable.
+    public private(set) var staleAsks: [CoreAsk] = []
     public private(set) var devices: [CoreDevice] = []
+    private var deviceInventoryPending = false
+    public var devicesChecking: Bool { isLive && deviceInventoryPending }
+    private var deviceInventorySlow = false
+    public var devicesStillChecking: Bool { devicesChecking && deviceInventorySlow }
+    private var inventoryError: String?
+    public var deviceInventoryError: String? { isLive ? inventoryError : nil }
     /// `state.usage.providers`.
     public private(set) var usage: [CoreProviderUsage] = []
     public private(set) var escalation: CoreEscalation?
@@ -1458,6 +1532,7 @@ public final class CoreModel {
     public private(set) var aggregate: CoreAggregate?
     public private(set) var power: CorePower?
     public private(set) var focus: CoreFocus?
+    public private(set) var focusIsStale = false
     public private(set) var presence: CorePresence?
     public private(set) var deck: DeckState?
     public private(set) var health: JSONValue?
@@ -1486,16 +1561,27 @@ public final class CoreModel {
                 assign(\.sessions, state?.mainSessions ?? [])
             }
         }
-        if includes(.asks) { assign(\.asks, state?.asks ?? []) }
+        if includes(.asks) {
+            assign(\.asks, state?.asks ?? [])
+            assign(\.staleAsks, state?.staleAsks ?? [])
+        }
         if includes(.agentGroups) { assign(\.agentGroups, state?.agentGroups ?? []) }
         if includes(.devices) { assign(\.devices, state?.devices ?? []) }
+        if includes(.deviceInventoryPending) {
+            assign(\.deviceInventoryPending, state?.deviceInventoryPending == true)
+        }
+        if includes(.deviceInventorySlow) { assign(\.deviceInventorySlow, state?.deviceInventorySlow == true) }
+        if includes(.deviceInventoryError) { assign(\.inventoryError, state?.deviceInventoryError) }
         if includes(.usage) { assign(\.usage, state?.usage?.providers ?? []) }
         if includes(.escalation) { assign(\.escalation, state?.escalation) }
         if includes(.unseenCompletions) { assign(\.unseenCompletions, state?.unseenCompletions ?? []) }
         if includes(.hiddenCount) { assign(\.hiddenCount, state?.hiddenCount) }
-        if includes(.aggregate) { assign(\.aggregate, state?.aggregate) }
+        if includes(.aggregate) { assign(\.aggregate, state?.rosterIsStale == true ? nil : state?.aggregate) }
         if includes(.power) { assign(\.power, state?.power) }
-        if includes(.focus) { assign(\.focus, state?.focus) }
+        if includes(.focus) {
+            assign(\.focus, state?.focus)
+            assign(\.focusIsStale, state?.malformedSlices.contains(.focus) == true)
+        }
         if includes(.presence) { assign(\.presence, state?.presence) }
         if includes(.deck) { assign(\.deck, state?.deck) }
         if includes(.health) { assign(\.health, state?.health) }
@@ -1513,6 +1599,7 @@ public final class CoreModel {
 
     /// Open asks, with the session's own record where the pinned list lacks one.
     public var openAsks: [CoreAsk] {
+        guard stateRejected == nil else { return [] }
         var result = asks
         let pinned = Set(result.compactMap(\.session))
         for session in sessions where !pinned.contains(session.id) {

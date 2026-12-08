@@ -17,8 +17,8 @@ struct OverviewInspectorSection<Trailing: View, Content: View>: View {
         VStack(alignment: .leading, spacing: 7) {
             HStack(spacing: 6) {
                 Text(title)
+                    .foregroundStyle(JRBarTokens.Ink.secondary)
                     .jrbarType(.caption).fontWeight(.semibold)
-                    .foregroundStyle(.secondary)
                     .accessibilityAddTraits(.isHeader)
                 Spacer(minLength: 4)
                 trailing()
@@ -48,6 +48,14 @@ enum OverviewEvidence: String {
         case .unavailable: return JRBarUI.Tone.neutral.color
         }
     }
+
+    /// The word on its capsule: the accent and the greys as ink that reads.
+    var textTint: Color {
+        switch self {
+        case .reported: return .accentColor
+        case .derived, .unavailable: return JRBarTokens.Ink.secondary
+        }
+    }
 }
 
 /// One labelled fact in an inspector grid: the name, the value, and the
@@ -60,7 +68,7 @@ struct OverviewFactRow: View {
     var body: some View {
         GridRow(alignment: .firstTextBaseline) {
             Text(name)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(JRBarTokens.Ink.secondary)
                 .gridColumnAlignment(.leading)
             HStack(alignment: .firstTextBaseline, spacing: 6) {
                 Text(value)
@@ -70,10 +78,10 @@ struct OverviewFactRow: View {
                 Spacer(minLength: 0)
                 if let evidence {
                     Text(evidence.rawValue) // jrbar-token-exception: OverviewEvidence raw values are display titles
+                        .foregroundStyle(evidence.textTint)
                         .jrbarType(.caption).fontWeight(.semibold)
                         .padding(.horizontal, 5).padding(.vertical, 1.5)
                         .background(evidence.tint.opacity(0.14), in: .capsule)
-                        .foregroundStyle(evidence.tint)
                 }
             }
         }
@@ -114,7 +122,7 @@ struct OverviewLinkGlyph: View {
         } else {
             Image(systemName: link.symbol)
                 .resizable().scaledToFit().frame(width: size * 0.62, height: size * 0.62)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(JRBarTokens.Ink.secondary)
                 .frame(width: size, height: size)
         }
     }
@@ -130,7 +138,7 @@ struct OverviewWaitingText: View {
 
     var body: some View {
         if let waiting = OverviewStore.waitingText(entry, now: store.readoutClock.now) {
-            Text(waiting).jrbarType(.caption).monospacedDigit().foregroundStyle(.secondary)
+            Text(waiting).foregroundStyle(JRBarTokens.Ink.secondary).jrbarType(.caption).monospacedDigit()
         }
     }
 }
@@ -182,7 +190,7 @@ struct OverviewSessionInspector: View {
                     }
                 }
                 if let coverage = store.coverageNote, entry.visibility == "hidden" {
-                    Text(coverage).jrbarType(.caption).foregroundStyle(.tertiary)
+                    Text(coverage).foregroundStyle(JRBarTokens.Ink.tertiary).jrbarType(.caption)
                 }
                 timelineSection
                 observedToolsSection
@@ -218,8 +226,8 @@ struct OverviewSessionInspector: View {
                 HStack(spacing: 6) {
                     OverviewStatePill(activity: activity, answered: answered)
                     Text(subtitle)
+                        .foregroundStyle(JRBarTokens.Ink.secondary)
                         .jrbarType(.caption)
-                        .foregroundStyle(.secondary)
                         .lineLimit(1)
                         .truncationMode(.middle)
                 }
@@ -304,7 +312,7 @@ struct OverviewSessionInspector: View {
     static func tokensFact(_ usage: SessionUsage) -> String {
         var text = "\(UsageFormat.tokens(usage.tokens.total)) in \(usage.turns) turn\(usage.turns == 1 ? "" : "s")"
         if let share = usage.tokens.cacheShare, share >= 0.01 {
-            text += " · \(Int((share * 100).rounded()))% cached"
+            text += " · \(UsageNumber.roundedPercent(share * 100)) cached"
         }
         return text
     }
@@ -329,15 +337,15 @@ struct OverviewSessionInspector: View {
     @ViewBuilder
     private func waitingSection(ask: CoreAsk) -> some View {
         let answered = ask.isDecided
-        let tint = answered ? Color.secondary : SessionActivity.waiting.tint
+        let tint = answered ? JRBarTokens.Ink.secondary : SessionActivity.waiting.textTint
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 6) {
                 Image(systemName: answered ? "checkmark.circle" : "hand.raised.fill")
-                    .jrbarType(.caption).fontWeight(.semibold)
                     .foregroundStyle(tint)
+                    .jrbarType(.caption).fontWeight(.semibold)
                 Text(Self.askHeading(ask))
-                    .jrbarType(.caption).fontWeight(.semibold)
                     .foregroundStyle(tint)
+                    .jrbarType(.caption).fontWeight(.semibold)
                 Spacer(minLength: 4)
                 OverviewWaitingText(entry: entry, store: store)
             }
@@ -347,10 +355,10 @@ struct OverviewSessionInspector: View {
                 .fixedSize(horizontal: false, vertical: true)
             if let preview = ask.previewLine {
                 HStack(alignment: .firstTextBaseline, spacing: 5) {
-                    if ask.isDestructive { AskRiskMark(size: 10) }
+                    if ask.isDestructive { AskRiskMark(size: 11) }
                     Text(preview)
+                        .foregroundStyle(ask.isDestructive ? AnyShapeStyle(JRBarUI.Tone.failure.textColor) : AnyShapeStyle(.primary.opacity(0.8)))
                         .jrbarType(.caption).fontDesign(.monospaced)
-                        .foregroundStyle(ask.isDestructive ? AnyShapeStyle(JRBarUI.Tone.failure.color) : AnyShapeStyle(.primary.opacity(0.8)))
                         .textSelection(.enabled)
                         .lineLimit(3)
                 }
@@ -359,8 +367,8 @@ struct OverviewSessionInspector: View {
                 .padding(.vertical, 5)
                 .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(Color.primary.opacity(0.06)))
             } else if ask.isDestructive {
-                Label("Destructive — it can lose work if it runs by mistake", systemImage: "exclamationmark.triangle.fill")
-                    .jrbarType(.caption).foregroundStyle(JRBarUI.Tone.failure.color)
+                Label("Destructive: it can lose work if it runs by mistake", systemImage: "exclamationmark.triangle.fill")
+                    .foregroundStyle(JRBarUI.Tone.failure.textColor).jrbarType(.caption)
             }
             if ask.hasDetail {
                 // Opened only by the person; reading it answers nothing.
@@ -424,11 +432,11 @@ struct OverviewSessionInspector: View {
             }
             .disabled(reason != nil || store.askDesk.isPending(entry.id))
             .help(reason ?? (ask.isHeldForDecision // jrbar-token-exception: askDisabledReason returns a sentence
-                ? "Answered through the agent's own permission hook — the background service's verdict is shown on the status line"
-                : "Send the answer to the session's terminal — the background service's verdict is shown on the status line"))
+                ? "Answered through the agent's own permission hook. The background service's verdict is shown on the status line"
+                : "Send the answer to the session's terminal. The background service's verdict is shown on the status line"))
             if let reason {
                 Label(reason, systemImage: "info.circle") // jrbar-token-exception: askDisabledReason returns a sentence
-                    .jrbarType(.caption).foregroundStyle(.secondary)
+                    .foregroundStyle(JRBarTokens.Ink.secondary).jrbarType(.caption)
             }
         }
     }
@@ -445,9 +453,9 @@ struct OverviewSessionInspector: View {
         VStack(alignment: .leading, spacing: 8) {
             ForEach(choices, id: \.question) { choice in
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(choice.header.map { "\($0) — \(choice.question)" } ?? choice.question)
+                    Text(choice.header.map { "\($0): \(choice.question)" } ?? choice.question)
+                        .foregroundStyle(JRBarTokens.Ink.secondary)
                         .jrbarType(.caption).fontWeight(.medium)
-                        .foregroundStyle(.secondary)
                     WrapRow {
                         ForEach(choice.options, id: \.self) { label in
                             if picks.isPicked(label, in: choice) {
@@ -493,8 +501,8 @@ struct OverviewSessionInspector: View {
             // The transcript lives on the peer Mac — a local fetch can only
             // answer "not found", which reads as broken.
             OverviewInspectorSection("Timeline") {
-                Text("The transcript is on \(entry.session.origin?.label ?? "the remote Mac") — open the session there to read it.")
-                    .jrbarType(.caption).foregroundStyle(.secondary)
+                Text("The transcript is on \(entry.session.origin?.label ?? "the remote Mac"): open the session there to read it.")
+                    .foregroundStyle(JRBarTokens.Ink.secondary).jrbarType(.caption)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .windowWell(padding: 10)
             }
@@ -515,7 +523,7 @@ struct OverviewSessionInspector: View {
             } label: {
                 Image(systemName: "arrow.clockwise").jrbarType(.caption).fontWeight(.medium)
             }
-            .buttonStyle(.plain).foregroundStyle(.secondary)
+            .buttonStyle(.plain).foregroundStyle(JRBarTokens.Ink.secondary)
             .disabled(store.timelineLoading || store.timelinePage == nil)
             .help("Reload the newest page")
             .accessibilityLabel("Refresh timeline")
@@ -524,7 +532,7 @@ struct OverviewSessionInspector: View {
             } label: {
                 Image(systemName: "square.and.arrow.up").jrbarType(.caption).fontWeight(.medium)
             }
-            .buttonStyle(.plain).foregroundStyle(.secondary)
+            .buttonStyle(.plain).foregroundStyle(JRBarTokens.Ink.secondary)
             .disabled(store.timelinePage == nil || store.timelineSessionID != entry.id)
             .help("Export this run as Markdown: its facts, what happened and the timeline")
             .accessibilityLabel("Export this run as Markdown")
@@ -546,13 +554,13 @@ struct OverviewSessionInspector: View {
                                           liveTail: OverviewStore.liveTail(for: entry))
                 if let file = page.file {
                     Text("Source: \(file) · \(page.total) items")
-                        .jrbarType(.caption).foregroundStyle(.tertiary)
+                        .foregroundStyle(JRBarTokens.Ink.tertiary).jrbarType(.caption)
                         .textSelection(.enabled)
                 }
             } else if store.timelineLoading {
                 HStack(spacing: 6) {
                     DelayedWait(size: 12)
-                    Text("Reading transcript…").jrbarType(.caption).foregroundStyle(.tertiary)
+                    Text("Reading transcript…").foregroundStyle(JRBarTokens.Ink.tertiary).jrbarType(.caption)
                 }
             }
         }
@@ -571,28 +579,28 @@ struct OverviewSessionInspector: View {
             OverviewInspectorSection(title: "Tools used") {
                 HStack(spacing: 6) {
                     Text("observed")
+                        .foregroundStyle(Color.accentColor)
                         .jrbarType(.caption).fontWeight(.semibold)
                         .padding(.horizontal, 5).padding(.vertical, 1.5)
                         .background(Color.accentColor.opacity(0.14), in: .capsule)
-                        .foregroundStyle(Color.accentColor)
                     Text("\(map.totalCalls) calls in the loaded transcript")
-                        .jrbarType(.caption).foregroundStyle(.tertiary)
+                        .foregroundStyle(JRBarTokens.Ink.tertiary).jrbarType(.caption)
                 }
             } content: {
                 VStack(alignment: .leading, spacing: 6) {
                     if !map.tools.isEmpty {
                         Text(map.tools.prefix(10).map(Self.toolText).joined(separator: " · "))
-                            .jrbarType(.caption).foregroundStyle(.secondary)
+                            .foregroundStyle(JRBarTokens.Ink.secondary).jrbarType(.caption)
                             .fixedSize(horizontal: false, vertical: true)
                             .textSelection(.enabled)
                     }
                     ForEach(map.servers) { server in
                         HStack(alignment: .firstTextBaseline, spacing: 5) {
                             Image(systemName: "server.rack")
-                                .jrbarType(.caption).foregroundStyle(.tertiary)
-                            Text(server.name).jrbarType(.caption).fontWeight(.medium).foregroundStyle(.secondary)
+                                .foregroundStyle(JRBarTokens.Ink.decorative).jrbarType(.caption)
+                            Text(server.name).foregroundStyle(JRBarTokens.Ink.secondary).jrbarType(.caption).fontWeight(.medium)
                             Text(server.tools.prefix(6).map(Self.toolText).joined(separator: " · "))
-                                .jrbarType(.caption).foregroundStyle(.tertiary)
+                                .foregroundStyle(JRBarTokens.Ink.tertiary).jrbarType(.caption)
                                 .lineLimit(2)
                         }
                         .help("MCP server \(server.name): \(server.calls) calls")
@@ -616,8 +624,8 @@ struct OverviewSessionInspector: View {
     @ViewBuilder
     private var actions: some View {
         if entry.session.remote {
-            Label("Remote row — open it on \(entry.session.origin?.label ?? "that Mac").", systemImage: "network")
-                .jrbarType(.caption).foregroundStyle(.secondary)
+            Label("Remote row: open it on \(entry.session.origin?.label ?? "that Mac").", systemImage: "network")
+                .foregroundStyle(JRBarTokens.Ink.secondary).jrbarType(.caption)
         } else {
             let app = entry.session.terminal?.app
             HStack(spacing: 8) {
@@ -676,8 +684,8 @@ struct OverviewConnectionInspector: View {
                         HStack(spacing: 5) {
                             Circle().fill(link.color).frame(width: 6, height: 6)
                             Text(link.subtitle ?? link.group.title)
+                                .foregroundStyle(JRBarTokens.Ink.secondary)
                                 .jrbarType(.caption)
-                                .foregroundStyle(.secondary)
                         }
                     }
                 }
@@ -712,8 +720,8 @@ struct OverviewConnectionsBrowser: View {
                     Text("Connections")
                         .jrbarType(.title3).fontWeight(.semibold)
                     Text("Select a session row for its inspector.")
+                        .foregroundStyle(JRBarTokens.Ink.secondary)
                         .jrbarType(.caption)
-                        .foregroundStyle(.secondary)
                 }
                 ForEach(OverviewLink.Group.allCases, id: \.self) { group in
                     let links = store.links.filter { $0.group == group }
@@ -755,8 +763,8 @@ struct OverviewConnectionRow: View {
                 Spacer(minLength: 6)
                 if let subtitle = link.subtitle {
                     Text(subtitle)
+                        .foregroundStyle(JRBarTokens.Ink.secondary)
                         .jrbarType(.caption)
-                        .foregroundStyle(.secondary)
                         .lineLimit(1)
                 }
                 Circle().fill(link.color).frame(width: 6, height: 6)
@@ -804,7 +812,7 @@ enum OverviewWindowShare {
             return nil
         }
         let percent = fraction * 100
-        let value = percent > 0 && percent < 1 ? "≈ <1%" : "≈ \(Int(percent.rounded()))%"
+        let value = percent > 0 && percent < 1 ? "≈ <1%" : "≈ \(UsageNumber.roundedPercent(percent))"
         // Claude's and Codex's primary windows are five hours; the rest
         // are named only as the window. Short enough for the facts'
         // name column, with the "5 h" kept on one line.

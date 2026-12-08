@@ -163,7 +163,153 @@ struct MenuBarSpacerTests {
             fitEdge: fitEdge) == MenuBarControlFrames.glyphLength)
     }
 
+    @Test("a control off the row reports no length — nothing to write until it is back")
+    func offRowControl() {
+        let parked = MenuBarControlFrames(hidden: CGRect(x: 7, y: 970, width: 24, height: 24))
+        let plan = MenuBarItemHider.plan(items: [item("A", x: 960)], sections: [:], row: row,
+                                         controls: parked, fitEdge: fitEdge)
+        #expect(plan.hiddenControlLength == nil)
+        #expect(plan.shown.map(\.id) == ["A"], "no boundary on the row hides nothing")
+    }
+
     // MARK: The hider drives the controls
+
+    @MainActor
+    @Test("Hiding removes the left run without shifting icons on either row",
+          arguments: [1280, 1440, 1920, 3440, 5120, 7680], [false, true])
+    func hideAcrossDisplayWidths(width: Int, notched: Bool) throws {
+        for secondary in [false, true] {
+            let row = CGRect(x: secondary ? -8000 : 0, y: secondary ? 480 : 0,
+                             width: width, height: 24)
+            for exceeds in (notched ? [false] : [false, true]) {
+                try checkWidth(row: row, notched: notched, exceeds: exceeds)
+            }
+        }
+    }
+
+    @MainActor
+    private func checkWidth(row: CGRect, notched: Bool, exceeds: Bool) throws {
+        let ceiling = row.width / 2 - 24
+        let notchRight = notched ? row.midX + 80 : nil
+        let menuRight = row.minX + 320
+        var edge = MenuBarItemHider.baseFitEdge(screen: row, notchRight: notchRight, menuRight: menuRight)
+        let right = (notched || exceeds) ? row.maxX - 96 : edge + ceiling
+        let glyph: CGFloat = 24
+        let hiddenX = right - 56
+        let shownX = right + 8
+        var length = glyph
+        var writes: [CGFloat] = []
+        let hider = MenuBarItemHider()
+        hider.shuttersSuppressed = true
+        hider.now = Self.fastClock()
+        hider.rowRect = { row }
+        hider.allowsPositionCovers = { !notched }
+        hider.guessedFitEdge = { edge }
+        hider.edgeKey = { "\(row)" }
+        hider.spacerCeiling = { MenuBarItemHider.spacerCeiling(screenWidth: row.width) }
+        hider.barIsVisible = { true }
+        hider.barShowing = { true }
+        hider.listingIsScanned = { false }
+        hider.recordingIndicatorShown = { false }
+        hider.controlFrames = {
+            .init(hidden: CGRect(x: right - length, y: row.minY, width: length, height: row.height))
+        }
+        hider.setControlLength = { _, written in
+            length = written
+            writes.append(written)
+        }
+        hider.listItems = {
+            let shiftedX = hiddenX - (length - glyph)
+            let hiddenY = shiftedX < edge ? row.maxY + 1000 : row.minY
+            return [item("Left", x: shiftedX, y: hiddenY), item("Right", x: shownX, y: row.minY)]
+        }
+        hider.prepareBoundary()
+        hider.reveal([.hidden])
+        hider.hide()
+        settle(hider)
+
+        let context = "\(row), notched \(notched), exceeds \(exceeds)"
+        let shown = try #require(hider.lastPlan.shown.first { $0.id == "Right" })
+        let hidden = try #require(hider.lastPlan.hidden.first { $0.id == "Left" })
+        #expect(shown.bounds.minX == shownX, Comment(rawValue: context))
+        if exceeds {
+            #expect(hidden.bounds.minX == hiddenX, Comment(rawValue: context))
+            #expect(hider.lastPlan.hiddenCovers == [hiddenX...(hiddenX + glyph)], Comment(rawValue: context))
+            #expect(writes == [glyph], Comment(rawValue: context))
+        } else {
+            #expect(!hidden.bounds.intersects(row), Comment(rawValue: context))
+            #expect(hider.lastPlan.hiddenCovers.isEmpty, Comment(rawValue: context))
+            #expect(writes == [glyph, right - edge], Comment(rawValue: context))
+        }
+        hider.reveal([.hidden])
+        #expect(length == glyph, Comment(rawValue: context))
+        if exceeds {
+            edge = right - ceiling
+            hider.hide()
+            settle(hider)
+            #expect(writes == [glyph, ceiling], Comment(rawValue: context))
+            #expect(hider.lastPlan.hiddenCovers.isEmpty, Comment(rawValue: context))
+        }
+    }
+
+    @MainActor
+    @Test("The native multi-display spacer uses the global app menu edge", arguments: [false, true])
+    func nativeMultiDisplayFit(notched: Bool) {
+        let row = CGRect(x: 0, y: 0, width: 1728, height: 24)
+        let foreignMenu = CGRect(x: 900, y: 480, width: 100, height: 24)
+        let frame = CGRect(x: 1376, y: 0, width: 24, height: 24)
+        let (hider, writes) = makeHider(controls: { .init(hidden: frame) })
+        hider.rowRect = { row }
+        hider.spacerCeiling = { 840 }
+        hider.barShowing = { true }
+        hider.barIsVisible = { true }
+        hider.listingIsScanned = { false }
+        hider.allowsPositionCovers = { !notched }
+        hider.readMenuRight = { selectedRow in
+            if let selectedRow, !selectedRow.intersects(foreignMenu) { return nil }
+            return foreignMenu.maxX
+        }
+        hider.guessedFitEdge = { [unowned hider] in
+            hider.baseFitEdge(on: row, notchRight: notched ? 800 : nil)
+        }
+        settle(hider)
+        #expect(writes().map(\.1) == [346])
+        #expect(!hider.usesPositionCovers)
+    }
+
+    @MainActor
+    @Test("In-place hiding leaves items showing when the divider or cover cannot fit",
+          arguments: [0, 16, 24])
+    func inPlaceHidingUnavailable(actualWidth: Int) {
+        let left = item("Left", x: 960)
+        let right = item("Right", x: 1030)
+        var observedWidth: CGFloat = 24
+        let (hider, writes) = makeHider(controls: {
+            let frame = self.controls.hidden.map {
+                CGRect(x: $0.maxX - observedWidth, y: $0.minY, width: observedWidth, height: $0.height)
+            }
+            return .init(hidden: observedWidth == 0 ? nil : frame, hasHost: true)
+        }, items: [left, right])
+        hider.allowsPositionCovers = { true }
+        hider.spacerCeiling = { 100 }
+        hider.barShowing = { true }
+        hider.barIsVisible = { true }
+        hider.listingIsScanned = { false }
+        // The full width draws, but the cover would overlap a protected frame.
+        hider.protectedFrames = { actualWidth == 24 ? [left.bounds.insetBy(dx: 6, dy: 0)] : [] }
+        settle(hider)
+        observedWidth = CGFloat(actualWidth)
+        settle(hider)
+
+        let plan = hider.lastPlan
+        #expect(plan.shown == [left, right])
+        #expect(plan.hidden.isEmpty)
+        #expect(plan.hiddenCovers.isEmpty)
+        #expect(plan.positionHidingUnavailable)
+        #expect(writes().map(\.1) == [24])
+        let status = MenuBarHidingStatus.assess(.init(positionHidingUnavailable: plan.positionHidingUnavailable))
+        #expect(status.tone == .warning)
+    }
 
     @MainActor
     private func makeHider(controls: @escaping @MainActor () -> MenuBarControlFrames,
@@ -733,6 +879,17 @@ struct MenuBarSpacerTests {
         }
     }
 
+    @Test("native spacer clicks stop at the icon")
+    func nativeSpacerClickExcludesIcon() {
+        let bounds = NSRect(x: 0, y: 0, width: 174, height: 24)
+        let blank = StatusItemController.boundaryRevealBounds(bounds, spacer: 150)
+        #expect(blank.contains(NSPoint(x: 149, y: 12)))
+        for x in [CGFloat(150), CGFloat(162)] {
+            #expect(!blank.contains(NSPoint(x: x, y: 12)))
+        }
+        #expect(!blank.contains(NSPoint(x: -1, y: 12)))
+    }
+
     @Test("hoverable blank space ends before the icon across native reflow widths")
     func blankHoverBoundsExcludeIconDuringReflow() {
         let settled = NSRect(x: 0, y: 0, width: 174, height: 24)
@@ -920,6 +1077,27 @@ struct MenuBarSpacerTests {
             glyphWidth: 24, trailingWidth: 100)
         #expect(titleBlank.width == 69)
         #expect(!titleBlank.contains(NSPoint(x: 140, y: 12)))
+    }
+
+    @Test("a spacer awaiting native reflow leaves the measured icon seat unhoverable")
+    func hoverBoundsProtectMeasuredIconDuringReflow() {
+        let collapsed = NSRect(x: 0, y: 0, width: 24, height: 24)
+        let partial = NSRect(x: 0, y: 0, width: 100, height: 24)
+        let settled = NSRect(x: 0, y: 0, width: 174, height: 24)
+        let collapsedBlank = StatusItemController.boundaryRevealBounds(collapsed, spacer: 150)
+        let partialBlank = StatusItemController.boundaryRevealBounds(partial, spacer: 150)
+        let settledBlank = StatusItemController.boundaryRevealBounds(settled, spacer: 150)
+        #expect(collapsedBlank.isEmpty)
+        #expect(!collapsedBlank.contains(NSPoint(x: 12, y: 12)))
+        #expect(partialBlank.maxX <= 76)
+        #expect(!partialBlank.contains(NSPoint(x: 88, y: 12)))
+        #expect(settledBlank.width == 150)
+        #expect(!settledBlank.contains(NSPoint(x: 162, y: 12)))
+        let wideIconBlank = StatusItemController.boundaryRevealBounds(partial, spacer: 150, glyphWidth: 39)
+        #expect(wideIconBlank.maxX == 61)
+        let normalWideIcon = NSRect(x: 0, y: 0, width: 189, height: 24)
+        #expect(StatusItemController.boundaryRevealBounds(normalWideIcon, spacer: 150,
+                                                         glyphWidth: 39).width == 150)
     }
 
     @MainActor

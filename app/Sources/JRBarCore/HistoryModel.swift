@@ -81,14 +81,14 @@ public struct CoreHistoryRow: Codable, Hashable, Sendable, Identifiable {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         at = try c.decodeIfPresent(Double.self, forKey: .at) ?? 0
         kind = try c.decodeIfPresent(String.self, forKey: .kind) ?? "event"
-        provider = try c.decodeIfPresent(String.self, forKey: .provider)
-        instance = try? c.decodeIfPresent(String.self, forKey: .instance)
-        instanceLabel = try? c.decodeIfPresent(String.self, forKey: .instanceLabel)
-        session = try c.decodeIfPresent(String.self, forKey: .session)
-        label = try c.decodeIfPresent(String.self, forKey: .label)
-        detail = try c.decodeIfPresent(String.self, forKey: .detail)
-        duration = try c.decodeIfPresent(Double.self, forKey: .duration)
-        unseen = try c.decodeIfPresent(Bool.self, forKey: .unseen) ?? false
+        provider = c.optional(String.self, forKey: .provider)
+        instance = c.optional(String.self, forKey: .instance)
+        instanceLabel = c.optional(String.self, forKey: .instanceLabel)
+        session = c.optional(String.self, forKey: .session)
+        label = c.optional(String.self, forKey: .label)
+        detail = c.optional(String.self, forKey: .detail)
+        duration = c.optional(Double.self, forKey: .duration)
+        unseen = c.optional(Bool.self, forKey: .unseen) ?? false
     }
 
     public func displayTitle(privacyMode: Bool?) -> String {
@@ -234,7 +234,7 @@ public enum HistoryGrouping {
     /// date. `now` and `calendar` are injectable for tests.
     public static func days(_ rows: [CoreHistoryRow], now: Date = Date(), calendar: Calendar = .current) -> [HistoryDay] {
         var buckets: [Date: [CoreHistoryRow]] = [:]
-        for row in rows {
+        for row in rows.firstRows(by: \.id) where row.at.isFinite {
             buckets[calendar.startOfDay(for: row.date), default: []].append(row)
         }
         let today = calendar.startOfDay(for: now)
@@ -246,7 +246,7 @@ public enum HistoryGrouping {
             if day == today { title = "Today" }
             else if let yesterday = calendar.date(byAdding: .day, value: -1, to: today), day == yesterday { title = "Yesterday" }
             else { title = formatter.string(from: day) }
-            let run = fold(buckets[day]!.sorted { $0.at > $1.at })
+            let run = fold(buckets[day]!.sorted { TimestampOrder.newest($0.at, $1.at) })
             return HistoryDay(date: day, title: title, rows: run.rows, folded: run.folded)
         }
     }
@@ -287,7 +287,7 @@ public struct AwaySummary: Equatable, Sendable {
     /// Only a run of unseen rows at the newest end counts as "away"; older
     /// unseen rows have been scrolled past already.
     public static func make(from rows: [CoreHistoryRow]) -> AwaySummary? {
-        let newestFirst = rows.sorted { $0.at > $1.at }
+        let newestFirst = rows.firstRows(by: \.id).filter { $0.at.isFinite }.sorted { TimestampOrder.newest($0.at, $1.at) }
         var run: [CoreHistoryRow] = []
         for row in newestFirst {
             guard row.unseen else { break }

@@ -48,12 +48,51 @@ def write_claude_account(home: Path, email: str) -> None:
     )
 
 
+def test_codex_combines_local_quota_tokens_models_and_cost(tmp_path: Path):
+    result = collect_codex(
+        preference("codex"),
+        home=tmp_path,
+        observed_at=1000,
+        read_auth=False,
+        local_scanner=lambda _home, _observed: {
+            "windows": [
+                {
+                    "label": "primary",
+                    "used_percent": 40,
+                    "window_minutes": 300,
+                    "resets_at": 2000,
+                },
+                {
+                    "label": "Spark Weekly",
+                    "used_percent": 75,
+                    "window_minutes": 10080,
+                    "resets_at": 3000,
+                },
+            ],
+            "input_tokens": 100,
+            "cached_input_tokens": 25,
+            "output_tokens": 50,
+            "model_count": 2,
+            "estimated_cost_usd": 1.5,
+            "cache_savings_usd": 0.2,
+            "account_label": "account-fixture",
+        },
+    )
+    assert result.state.value == "ready"
+    assert result.lanes[0].remaining_percent == 60
+    assert result.lanes[1].label == "Spark Weekly"
+    assert result.input_tokens == 100
+    assert result.model_count == 2
+    assert result.estimated_cost_usd == 1.5
+
+
 def test_codex_live_rate_limit_replaces_a_newer_but_stale_local_percentage__and_1_more(tmp_path: Path,) -> None:
     # --- scenario: codex_live_rate_limit_replaces_a_newer_but_stale_local_percentage
     result = collect_codex(
         preference("codex"),
         home=tmp_path,
         observed_at=1000,
+        read_auth=False,
         live_probe=lambda: {
             "used_percent": 95.0,
             "resets_at": 3000.0,
@@ -98,6 +137,7 @@ def test_codex_live_rate_limit_replaces_a_newer_but_stale_local_percentage__and_
             preference("codex"),
             home=tmp_path,
             observed_at=1000,
+            read_auth=False,
             live_probe=lambda: {
                 "used_percent": 95.0,
                 "resets_at": 3000.0,
@@ -358,6 +398,16 @@ def test_claude_server_errors_stay_transient_and_a_401_stays_a_sign_in(tmp_path:
     assert limited.state.value == "rate_limited"
 
 
+def test_a_claude_403_with_a_web_page_body_is_a_transient_failure(tmp_path: Path) -> None:
+    # Not the API speaking: a proxy or CDN page must not park Claude on a
+    # sign-in state that only a changed credential lifts.
+    result = _claude_failing_with(tmp_path, 403, b"<html><body>Access denied</body></html>")
+
+    assert result.state.value == "unavailable"
+    assert result.reason_code == "network_unavailable"
+    assert result.action_label == "Retry"
+
+
 def test_a_usage_permission_refusal_uses_transient_backoff(tmp_path: Path, monkeypatch) -> None:
     from jrbar import provider_reconnect
     from jrbar.claude_quota import fetch_windows
@@ -406,23 +456,30 @@ def test_a_usage_permission_refusal_uses_transient_backoff(tmp_path: Path, monke
     assert len(asked) == 2
 
 
-def test_codex_keeps_the_account_id_separate_from_its_human_label(tmp_path):
+def test_codex_projects_a_safe_account_label_and_plan(tmp_path):
+    import base64
     from types import SimpleNamespace
 
     from jrbar.core_projection import usage_document
     from jrbar.provider_usage_store import _snapshot, _snapshot_document
 
-    snapshot = collect_codex(preference('codex'), home=tmp_path, observed_at=100, read_auth=False,
-                             local_scanner=lambda *_: {
-                                 'windows': [{'used_percent': 42, 'window_minutes': 10080, 'resets_at': 200}],
-                                 'account_label': 'sample@example.test', 'account_id': 'synthetic-account-id',
-                                 'plan_type': 'pro',
-                             })
-    restored = _snapshot(_snapshot_document(snapshot))
-    assert restored.account_label == 'sample@example.test'
-    assert restored.account_id == 'synthetic-account-id'
+    account_id = "synthetic-account-id"
+    claims = base64.urlsafe_b64encode(json.dumps({"email": "sample@example.test"}).encode()).decode()
+    auth = tmp_path / ".codex"
+    auth.mkdir()
+    (auth / "auth.json").write_text(json.dumps({"tokens": {
+        "access_token": "synthetic-access",
+        "id_token": f"header.{claims}.signature",
+        "account_id": account_id,
+    }}))
+    snapshot = collect_codex(
+        preference("codex"), home=tmp_path, observed_at=100, local_scanner=lambda *_: {},
+        live_probe=lambda: {"account_id": account_id, "plan": "pro", "used_percent": 42},
+    )
+    saved = _snapshot_document(snapshot)
+    assert "account_id" not in saved and snapshot.account_discriminator
+    restored = _snapshot(saved)
     document = usage_document(SimpleNamespace(snapshots=(restored,), refreshed_at=100))
-    account = document['providers'][0]['account']
-    assert account['label'] == 'sample@example.test'
-    assert account['id'] == 'synthetic-account-id'
-    assert account['plan'] == 'pro'
+    assert document["providers"][0]["account"] == {
+        "label": "sample@example.test", "plan": "pro", "fidelity": "official",
+    }

@@ -90,6 +90,8 @@ def test_a_daemon_with_no_secret_offers_no_challenge_and_accepts_no_proof() -> N
     assert authority.new_challenge() is None
     assert authority.check_proof("a" * 32, auth_proof(SECRET, "a" * 32)) is False
     assert "JRBAR_DEV_ALLOW_UNAUTH" in authority.refusal_message()
+    assert "JR-Bar" in CoreAuthority(SECRET).refusal_message()
+    assert "Settings" in CoreAuthority(SECRET).refusal_message()
 
 
 def test_bad_proofs_wait_longer_each_time_and_the_wait_is_capped() -> None:
@@ -139,7 +141,7 @@ def test_no_announcement_means_no_secret_and_stdin_is_left_alone() -> None:
         os.close(descriptor)
 
 
-@pytest.mark.parametrize("payload", [b"", SECRET[:31]])
+@pytest.mark.parametrize("payload", [b"", b"too short", SECRET[:31]])
 def test_a_short_or_missing_secret_is_no_secret(payload: bytes) -> None:
     lines: list[str] = []
     descriptor = _pipe_with(payload)
@@ -195,6 +197,12 @@ def test_the_development_bypass_is_ignored_by_the_frozen_release_and_by_a_held_s
     finally:
         os.close(read_end)
     assert with_secret.has_secret and with_secret.dev_allow_unauth is False
+
+
+def test_the_bypass_variable_is_read_once_and_removed_from_the_environment() -> None:
+    env = {"JRBAR_DEV_ALLOW_UNAUTH": "1"}
+    authority_from_process(env, frozen=False, fd=-1)
+    assert "JRBAR_DEV_ALLOW_UNAUTH" not in env
 
 
 _CHILD_PROBE = r"""
@@ -272,6 +280,13 @@ def test_everything_that_answers_or_grants_is_privileged() -> None:
         assert requires_app(name, {}) is True, name
 
 
+def test_status_reads_and_the_low_risk_verbs_are_open() -> None:
+    for name in ("ping", "list_history", "list_roster", "doctor", "replay_events", "quiet",
+                 "snooze", "confetti", "hold_awake", "release_awake", "refresh_usage",
+                 "set_brightness", "usage_graph", "hooks_doctor"):
+        assert requires_app(name, {}) is False, name
+
+
 @pytest.mark.parametrize(
     "path",
     [
@@ -294,7 +309,8 @@ def test_consent_egress_program_and_path_settings_are_privileged(path: str) -> N
 
 @pytest.mark.parametrize(
     "path",
-    ["global_brightness_scale", "colors.mode_colors.idle", "devices.12.blend_mode"],
+    ["global_brightness_scale", "active_scene", "colors.mode_colors.idle", "led_display",
+     "idle_dim_fraction", "screen_bar_min_glow", "devices.0.brightness", "devices.12.blend_mode"],
 )
 def test_display_preferences_stay_open_to_the_terminal(path: str) -> None:
     assert setting_path_is_open(path) is True
@@ -688,6 +704,17 @@ def test_a_missing_or_malformed_proof_fails_the_same_way(daemon: _Daemon) -> Non
             peer.close()
 
 
+def test_a_second_auth_on_an_authenticated_connection_is_a_no_op(daemon: _Daemon) -> None:
+    app = daemon.peer()
+    try:
+        assert app.authenticate(SECRET)["ok"] is True
+        again = app.call("auth", {"proof": "garbage"})
+        assert again["ok"] is True and again["result"] == {"authenticated": True}
+        assert app.call("answer_ask", {"session": "claude:synthetic"})["ok"] is True
+    finally:
+        app.close()
+
+
 def test_a_spent_nonce_is_replayed_not_accepted(daemon: _Daemon) -> None:
     from jrbar.core_server import _Client
 
@@ -724,10 +751,31 @@ def test_a_daemon_with_no_secret_refuses_privileged_commands_and_says_how_to_dev
     assert daemon.calls == [("ping", {})]
 
 
+def test_the_development_bypass_lets_a_source_daemon_take_privileged_commands(sock_dir: Path) -> None:
+    daemon = _Daemon(sock_dir, CoreAuthority(None, dev_allow_unauth=True))
+    peer = daemon.peer()
+    try:
+        peer.until("hello")
+        assert peer.call("answer_ask", {"session": "claude:synthetic"})["ok"] is True
+    finally:
+        peer.close()
+        daemon.server.stop()
+
+
 def test_the_socket_is_owner_only(daemon: _Daemon) -> None:
     path = daemon.server.socket_path
     assert path.stat().st_mode & 0o777 == 0o600
     assert path.parent.stat().st_mode & 0o777 == 0o700
+
+
+def test_the_peer_pid_is_recorded_for_log_lines(daemon: _Daemon) -> None:
+    peer = daemon.peer()
+    try:
+        peer.until("hello")
+        peer.call("answer_ask", {})
+    finally:
+        peer.close()
+    assert any(f"pid {os.getpid()}" in line for line in daemon.logs if "refused privileged" in line)
 
 
 def test_slow_lane_commands_obey_the_same_gate(sock_dir: Path) -> None:
@@ -821,3 +869,56 @@ def test_the_cli_prints_a_plain_sentence_when_the_app_has_to_make_the_change(
     # A display preference from the same terminal is still taken.
     assert cli_control.main(["set", "global_brightness_scale", "0.5"], socket_path=daemon.server.socket_path) == 0
     assert [name for name, _ in daemon.calls] == ["set_setting"]
+
+
+def test_status_pollers_do_not_change_app_presence(daemon: _Daemon) -> None:
+    from queue import Queue
+
+    changes = Queue()
+    daemon.server._on_client_change = changes.put
+    poller, app = daemon.peer(), daemon.peer()
+    try:
+        assert poller.call("ping")["ok"]
+        assert app.authenticate(SECRET)["ok"]
+        assert changes.get(timeout=2) == 1
+        another_poller = daemon.peer()
+        try:
+            assert another_poller.call("ping")["ok"]
+        finally:
+            another_poller.close()
+        assert changes.empty()
+    finally:
+        app.close()
+        poller.close()
+    assert changes.get(timeout=2) == 0
+    assert changes.empty()
+
+
+def test_supervised_serve_token_is_read_from_the_pipe_only():
+    import os
+
+    from jrbar.core_auth import authority_from_process
+
+    secret = b"S" * 32
+    seal = b"K" * 32
+    token = "fixture-" + "t" * 32
+    env = {
+        "JRBAR_AUTH_STDIN": "2",
+        "JRBAR_SERVE_TOKEN_BYTES": str(len(token)),
+        "JRBAR_SERVE_ACCESS_TOKEN": "fixture-old-environment",
+    }
+    logs = []
+    read, write = os.pipe()
+    try:
+        os.write(write, secret + seal + token.encode())
+    finally:
+        os.close(write)
+    try:
+        authority = authority_from_process(env, fd=read, log=logs.append)
+        assert authority.seal_key == seal
+        assert authority.serve_access_token == token
+        assert os.read(read, 1) == b""
+    finally:
+        os.close(read)
+    assert not env
+    assert token not in repr(authority) + repr(logs)

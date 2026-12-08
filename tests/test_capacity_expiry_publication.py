@@ -9,7 +9,7 @@ from types import SimpleNamespace
 
 from jrbar import scene_leases
 from jrbar.capacity_limit_feedback import update_capacity_limit_alert
-from jrbar.core_runtime import device_transitions
+from jrbar.core_runtime import _diff_ask_episodes, device_transitions
 from jrbar.core_state import CoreDomain, CoreStateStore
 from jrbar.dot_role import DotBeaconFacts, beacon_program
 from jrbar.models import AgentMode, AgentStatus
@@ -104,6 +104,9 @@ def test_four_second_expiry_admits_unchanged_state_and_publishes_normal_lighting
         def _core_note_device_inventory(self, *_args):
             pass
 
+        def _core_devices_loading(self):
+            return False
+
         def _core_reconcile_liveness_deadline(self):
             pass
 
@@ -136,7 +139,7 @@ def test_four_second_expiry_admits_unchanged_state_and_publishes_normal_lighting
         "JRCoreHeadlessController": Controller,
         "legacy": SimpleNamespace(VIRTUAL_DEVICE_ID="virtual", log_status_bar=lambda *_args: None),
         "_provider_updates_of": lambda *_args: SimpleNamespace(tick=lambda: None),
-        "_diff_ask_episodes": lambda *_args: (), "device_transitions": device_transitions,
+        "_diff_ask_episodes": _diff_ask_episodes, "device_transitions": device_transitions,
     }
     Controller.refresh_ = lambda instance, sender: production_refresh(instance, sender)
     core_scope["Controller"] = Controller

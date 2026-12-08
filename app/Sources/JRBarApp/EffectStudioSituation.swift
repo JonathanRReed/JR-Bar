@@ -143,7 +143,7 @@ struct EffectSituationPanel: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: JRBarTokens.Space.sm) {
-            Text("Try a situation").foregroundStyle(.secondary).jrbarType(.caption).fontWeight(.semibold)
+            Text("Try a situation").foregroundStyle(JRBarTokens.Ink.secondary).jrbarType(.caption).fontWeight(.semibold)
             Grid(alignment: .leading, horizontalSpacing: JRBarTokens.Space.sm, verticalSpacing: JRBarTokens.Space.xs) {
                 GridRow {
                     picker("Event", selection: $situation.semantic) {
@@ -176,7 +176,7 @@ struct EffectSituationPanel: View {
                 }
             }
             Text("Device, project, provider account, provider, scene, event, then Everywhere. The first matching assignment wins. Asks and failures keep their reserved alerts.")
-                .foregroundStyle(.secondary).jrbarType(.caption)
+                .foregroundStyle(JRBarTokens.Ink.secondary).jrbarType(.caption)
             outcome
         }
         .padding(JRBarTokens.Space.md)
@@ -233,8 +233,8 @@ struct EffectSituationPanel: View {
             ?? EffectSituationResolver.resolve(resolved, in: store.assignments)
         VStack(alignment: .leading, spacing: JRBarTokens.Space.xs) {
             if outcome.reserved {
-                Text("\(situation.semantic == .asking ? "An ask" : "A failure") plays its reserved alert in every scene — no assignment can replace it.")
-                    .foregroundStyle(.secondary).jrbarType(.caption)
+                Text("\(situation.semantic == .asking ? "An ask" : "A failure") plays its reserved alert in every scene. No assignment can replace it.")
+                    .foregroundStyle(JRBarTokens.Ink.secondary).jrbarType(.caption)
             } else if let winner = outcome.winner {
                 let effect = store.catalog?.effect(winner.effectID)
                 HStack(spacing: JRBarTokens.Space.sm) {
@@ -254,15 +254,15 @@ struct EffectSituationPanel: View {
                 }
                 ForEach(outcome.shadowed) { row in
                     Text("Shadows \(row.scope.label) · \(store.targetTitle(for: row)) (\(store.catalog?.effect(row.effectID)?.label ?? row.effectID))")
-                        .foregroundStyle(.tertiary).jrbarType(.caption)
+                        .foregroundStyle(JRBarTokens.Ink.tertiary).jrbarType(.caption)
                 }
             } else {
                 Text("No assignment names this; the background service's own \(situation.semantic.label.lowercased()) light plays.")
-                    .foregroundStyle(.secondary).jrbarType(.caption)
+                    .foregroundStyle(JRBarTokens.Ink.secondary).jrbarType(.caption)
             }
             if resolved.device != nil, resolved.device != surface {
                 Text("The Dot follows the strip while linked, so it plays what the strip plays.")
-                    .foregroundStyle(.tertiary).jrbarType(.caption)
+                    .foregroundStyle(JRBarTokens.Ink.tertiary).jrbarType(.caption)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -273,9 +273,9 @@ struct EffectSituationPanel: View {
     /// "Plays Aurora — Provider · Codex decides."
     static func sentence(winner: EffectAssignment, effect: EffectDefinition?, where title: String) -> String {
         let decider = winner.scope == .global ? "the Everywhere row decides" : "\(winner.scope.label) · \(title) decides"
-        if winner.effectID == "none" { return "Nothing plays — \(decider)." }
+        if winner.effectID == "none" { return "Nothing plays: \(decider)." }
         guard let effect else { return "\(decider.prefix(1).uppercased() + decider.dropFirst()), but its effect is not installed, so the background service's default plays." }
-        return "Plays \(effect.label) — \(decider)."
+        return "Plays \(effect.label): \(decider)."
     }
 
     private func picker<Selection: Hashable, Content: View>(_ title: String, selection: Binding<Selection>,

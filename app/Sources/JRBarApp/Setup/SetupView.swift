@@ -18,7 +18,7 @@ struct SetupView: View {
                             Circle().fill(step == store.step ? JRBarTokens.Ink.accent : JRBarTokens.Ink.fill)
                                 .frame(width: 24, height: 24)
                             if store.completedSteps.contains(step) {
-                                Image(systemName: "checkmark").foregroundStyle(JRBarTokens.Ink.done)
+                                Image(systemName: "checkmark").foregroundStyle(JRBarTokens.Ink.doneText)
                             } else {
                                 Text("\(step.index + 1)").foregroundStyle(step == store.step ? Color.white : JRBarTokens.Ink.secondary)
                             }
@@ -44,7 +44,7 @@ struct SetupView: View {
                 if !store.step.subtitle.isEmpty {
                     Text(store.step.subtitle)
                         .font(JRBarTokens.TypeStyle.body.font)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(JRBarTokens.Ink.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
@@ -70,10 +70,10 @@ struct SetupView: View {
                     Text(failure)
                 } icon: {
                     Image(systemName: "exclamationmark.triangle")
-                        .foregroundStyle(Tone.failure.color)
+                        .foregroundStyle(Tone.failure.textColor)
                 }
-                    .jrbarType(.caption)
                     .foregroundStyle(.primary)
+                    .jrbarType(.caption)
                     .fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.horizontal, 24)
@@ -119,23 +119,29 @@ struct SetupAgentsStep: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            if !store.monitorLive {
-                Label("Waiting for the background service. Once it connects, you can install hooks and choose which providers show usage.",
+            if let notice = store.offlineNotice {
+                // Nothing about what was found is true while the service is
+                // stopped, so the step says that and offers the way back.
+                ServiceStoppedBanner(notice: notice.adding("Hooks and usage choices wait for it."),
+                                     restart: store.onRestartService)
+                    .padding(.bottom, 10)
+            } else if !store.monitorLive {
+                Label("\(MonitorWords.starting) Hooks and usage choices wait for it.",
                       systemImage: "bolt.horizontal.circle")
+                    .foregroundStyle(JRBarTokens.Ink.secondary)
                     .jrbarType(.callout)
-                    .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
                     .padding(.bottom, 10)
             }
             if store.monitorLive, store.loadingUsageOffers {
                 Text("Reading usage choices…")
-                    .jrbarType(.callout).foregroundStyle(.secondary)
+                    .foregroundStyle(JRBarTokens.Ink.secondary).jrbarType(.callout)
                     .padding(.bottom, 10)
             }
             if store.monitorLive, let failure = store.usageOffersFailure {
                 HStack(alignment: .top, spacing: 10) {
                     Label(failure, systemImage: "exclamationmark.triangle")
-                        .jrbarType(.callout).foregroundStyle(.secondary)
+                        .foregroundStyle(JRBarTokens.Ink.secondary).jrbarType(.callout)
                         .fixedSize(horizontal: false, vertical: true)
                     Spacer()
                     Button("Retry") { _ = Task { await store.refreshUsageOffers() } }
@@ -144,12 +150,17 @@ struct SetupAgentsStep: View {
                 }
                 .padding(.bottom, 10)
             }
-            Text("Other providers are available in Settings › Providers.")
-                .font(JRBarTokens.TypeStyle.caption.font).foregroundStyle(JRBarTokens.Ink.secondary)
-            if store.installedAgentRows.isEmpty {
-                Text("No providers found on this Mac.")
+            if store.monitorLive {
+                Text("Other agents are available in \(SettingsPageNames.path(SettingsPageNames.agents)).")
+                    .font(JRBarTokens.TypeStyle.caption.font).foregroundStyle(JRBarTokens.Ink.secondary)
+            }
+            if !store.monitorLive {
+                // The banner above says why the list is not here.
+                EmptyView()
+            } else if store.installedAgentRows.isEmpty {
+                Text("No agents found on this Mac.")
+                    .foregroundStyle(JRBarTokens.Ink.tertiary)
                     .jrbarType(.callout)
-                    .foregroundStyle(.tertiary)
             } else {
                 SnapshotScrollView {
                     VStack(spacing: 0) {
@@ -195,15 +206,15 @@ struct SetupAgentRow: View {
                 Text(agent.name)
                 HStack(spacing: 5) {
                     Circle().fill(statusColor).frame(width: 6, height: 6)
-                    Text(agent.statusWord(monitorLive: store.monitorLive))
+                    Text(agent.statusWord(monitorLive: store.monitorLive, service: store.serviceHeadline))
+                        .foregroundStyle(JRBarTokens.Ink.secondary)
                         .jrbarType(.callout)
-                        .foregroundStyle(.secondary)
                         .lineLimit(1)
                         .fixedSize(horizontal: true, vertical: false)
                     if agent.detected == false {
                         Text("· CLI not found")
+                            .foregroundStyle(JRBarTokens.Ink.tertiary)
                             .jrbarType(.caption)
-                            .foregroundStyle(.tertiary)
                             .lineLimit(1)
                             .fixedSize(horizontal: true, vertical: false)
                     }
@@ -211,8 +222,8 @@ struct SetupAgentRow: View {
                 // The reply's own words, where the click happened.
                 if let note = store.hookNotes[agent.id] {
                     Text(note.text)
+                        .foregroundStyle(note.isError ? Tone.failure.textColor : JRBarTokens.Ink.secondary)
                         .jrbarType(.caption)
-                        .foregroundStyle(note.isError ? Tone.failure.color : Color.secondary)
                         .lineLimit(1)
                         .transition(.opacity)
                 }
@@ -249,14 +260,14 @@ struct SetupUsageOfferView: View {
             Text(offer.question)
                 .jrbarType(.callout).fontWeight(.medium)
             Text(offer.summary)
+                .foregroundStyle(JRBarTokens.Ink.secondary)
                 .jrbarType(.caption)
-                .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
             HStack(spacing: 8) {
                 if offer.isOn {
                     Label("On", systemImage: "checkmark.circle.fill")
+                        .foregroundStyle(Tone.done.textColor)
                         .jrbarType(.caption).fontWeight(.semibold)
-                        .foregroundStyle(Tone.done.color)
                     Button("Turn off") { store.turnOffUsage(for: offer.id) }
                         .buttonStyle(.link)
                         .jrbarType(.caption)
@@ -272,17 +283,17 @@ struct SetupUsageOfferView: View {
                         .controlSize(.small)
                         .disabled(busy)
                     if declined {
-                        Text("Off. Settings › Providers turns it on any time.")
+                        Text("Off. \(SettingsPageNames.path(SettingsPageNames.agents)) turns it on any time.")
+                            .foregroundStyle(JRBarTokens.Ink.tertiary)
                             .jrbarType(.caption)
-                            .foregroundStyle(.tertiary)
                     }
                 }
                 if busy { DelayedWait(size: 12) }
             }
             if let note = store.usageNotes[offer.id] {
                 Text(note.text)
+                    .foregroundStyle(note.isError ? Tone.failure.textColor : JRBarTokens.Ink.secondary)
                     .jrbarType(.caption)
-                    .foregroundStyle(note.isError ? Tone.failure.color : Color.secondary)
                     .lineLimit(2)
             }
         }
@@ -324,19 +335,19 @@ struct SetupPermissionRow: View {
         HStack(alignment: .center, spacing: 12) {
             Image(systemName: permission.symbol)
                 .font(JRBarTokens.TypeStyle.title3.font)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(JRBarTokens.Ink.secondary)
                 .frame(width: 24, alignment: .center)
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 6) {
                     Text(permission.title)
                     Circle().fill(dotColor).frame(width: 6, height: 6)
                     Text(status.word)
+                        .foregroundStyle(JRBarTokens.Ink.secondary)
                         .jrbarType(.caption)
-                        .foregroundStyle(.secondary)
                 }
                 Text(permission.enables)
+                    .foregroundStyle(JRBarTokens.Ink.secondary)
                     .jrbarType(.callout)
-                    .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
             Spacer(minLength: 8)
@@ -370,21 +381,21 @@ struct SetupDoneStep: View {
                     HStack(alignment: .center, spacing: 12) {
                         Image(systemName: row.symbol)
                             .font(.system(size: JRBarTokens.TypeStyle.body.size, weight: .medium))
-                            .foregroundStyle(row.ok ? Tone.done.color : Tone.neutral.color)
+                            .foregroundStyle(row.ok ? Tone.done.textColor : Tone.neutral.textColor)
                             .frame(width: 30, height: 30)
                             .background(RoundedRectangle(cornerRadius: 8, style: .continuous)
                                 .fill((row.ok ? Tone.done.color : Tone.neutral.color).opacity(0.14)))
                         VStack(alignment: .leading, spacing: 2) {
                             Text(row.text).font(.system(size: JRBarTokens.TypeStyle.body.size, weight: .medium))
                             Text(row.detail)
+                                .foregroundStyle(JRBarTokens.Ink.secondary)
                                 .jrbarType(.callout)
-                                .foregroundStyle(.secondary)
                                 .fixedSize(horizontal: false, vertical: true)
                         }
                         Spacer(minLength: 8)
                         Image(systemName: row.ok ? "checkmark.circle.fill" : "circle.dashed")
                             .font(JRBarTokens.TypeStyle.title3.font)
-                            .foregroundStyle(row.ok ? Tone.done.color : Color.secondary)
+                            .foregroundStyle(row.ok ? Tone.done.textColor : JRBarTokens.Ink.secondary)
                             .accessibilityLabel(row.ok ? "Done" : "Still to do")
                     }
                     .padding(.horizontal, 12)
@@ -396,8 +407,8 @@ struct SetupDoneStep: View {
             Spacer(minLength: 0)
             Label("The menu-bar icon opens the panel; asks land there with Approve and Deny.",
                   systemImage: "menubar.arrow.up.rectangle")
+                .foregroundStyle(JRBarTokens.Ink.secondary)
                 .jrbarType(.callout)
-                .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
         }
         .frame(maxWidth: .infinity, alignment: .leading)

@@ -85,19 +85,19 @@ struct ControlCenterView: View {
         VStack(spacing: 4) {
             HStack(spacing: 6) {
                 Image(systemName: store.inputCheck ? "hand.raised.fill" : "hand.tap")
-                    .foregroundStyle(store.inputCheck ? Tone.neutral.color : Color.secondary)
+                    .foregroundStyle(store.inputCheck ? Tone.neutral.textColor : JRBarTokens.Ink.secondary)
                 Text(store.observedInputText)
                     .contentTransition(.numericText())
                 if store.inputCheck {
-                    Text("·").foregroundStyle(.tertiary)
-                    Text("Input check: device actions are paused").foregroundStyle(Tone.neutral.color)
+                    Text("·").foregroundStyle(JRBarTokens.Ink.decorative)
+                    Text("Input check: device actions are paused").foregroundStyle(Tone.neutral.textColor)
                 }
             }
+            .foregroundStyle(JRBarTokens.Ink.secondary)
             .jrbarType(.callout)
-            .foregroundStyle(.secondary)
             Text("Keys keep their assignments. Explicit mappings override session navigation. No approval or interrupt is emulated.")
+                .foregroundStyle(JRBarTokens.Ink.tertiary)
                 .jrbarType(.caption)
-                .foregroundStyle(.tertiary)
                 .multilineTextAlignment(.center)
         }
     }
@@ -163,7 +163,7 @@ struct DeckAbsentPad: View {
             DeckNotice(symbol: "power",
                        title: "Turn on your \(SurfaceWords.creatorMicro) 2 or plug it in",
                        text: "It connects over USB or Bluetooth (USB wins when both are up). The first pad seen with a stable serial is offered for approval here. The slots work without it.",
-                       footnote: "JR-Bar's hardware pad is the Creator Micro 2. For Stream Deck, see Settings > Devices.")
+                       footnote: "JR-Bar's hardware pad is the Creator Micro 2. For Stream Deck, see \(SettingsPageNames.path(SettingsPageNames.lights)).")
             PadIllustration(store: store)
                 .opacity(0.72)
         }
@@ -179,8 +179,8 @@ struct DeckOfflinePad: View {
     var body: some View {
         VStack(spacing: 22) {
             DeckNotice(symbol: "bolt.horizontal.circle",
-                       title: "Waiting for the background service",
-                       text: "The Creator Micro 2 is driven by JR-Bar's background service. Its keys light up here again as soon as the background service is back.",
+                       title: "The keys are not live",
+                       text: MonitorWords.waitingFor("The Creator Micro 2's keys"),
                        tint: Tone.neutral.color)
             PadIllustration(store: store)
                 .opacity(0.45)
@@ -238,7 +238,7 @@ struct DeckDeviceChip: View {
             HStack(spacing: 12) {
                 Image(systemName: "rectangle.grid.3x2.fill")
                     .font(.system(size: 18, weight: .medium))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(JRBarTokens.Ink.secondary)
                     .frame(width: 30, height: 30)
                     .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
                 VStack(alignment: .leading, spacing: 2) {
@@ -246,8 +246,8 @@ struct DeckDeviceChip: View {
                         Text(device?.displayName ?? "\(SurfaceWords.creatorMicro) 2").jrbarType(.headline)
                         if let transport = device?.transport {
                             Label(transport.label, systemImage: transport == .usb ? "cable.connector" : "wave.3.right")
+                                .foregroundStyle(JRBarTokens.Ink.secondary)
                                 .jrbarType(.caption).fontWeight(.medium)
-                                .foregroundStyle(.secondary)
                                 .labelStyle(.titleAndIcon)
                                 .help("Connected over \(transport.label)")
                         }
@@ -256,21 +256,21 @@ struct DeckDeviceChip: View {
                         Circle().fill(statusColor).frame(width: 7, height: 7)
                         Text(statusWord)
                         if let serial = device?.serial {
-                            Text("·").foregroundStyle(.tertiary)
+                            Text("·").foregroundStyle(JRBarTokens.Ink.decorative)
                             Text(serial).jrbarType(.caption).fontDesign(.monospaced)
                         }
                         if let firmware = device?.firmware {
-                            Text("·").foregroundStyle(.tertiary)
+                            Text("·").foregroundStyle(JRBarTokens.Ink.decorative)
                             Text(firmware)
                         }
                         if let profile = device?.profile, let layer = device?.layer {
-                            Text("·").foregroundStyle(.tertiary)
+                            Text("·").foregroundStyle(JRBarTokens.Ink.decorative)
                             Text("Layer \(layer + 1) · \(store.scopeName(store.settings.scope(forLayer: layer)))")
                                 .help("The hardware layer the pad reports, and the board scope it selects (profile \(profile + 1))")
                         }
                     }
+                    .foregroundStyle(JRBarTokens.Ink.secondary)
                     .jrbarType(.caption)
-                    .foregroundStyle(.secondary)
                 }
                 Spacer()
                 if store.needsApproval {
@@ -287,14 +287,14 @@ struct DeckDeviceChip: View {
             if let receipt = store.receipt {
                 HStack(spacing: 6) {
                     Image(systemName: receipt.isProblem ? "exclamationmark.circle.fill" : "checkmark.circle.fill")
-                        .foregroundStyle(receipt.isProblem ? Tone.failure.color : Tone.done.color)
+                        .foregroundStyle(receipt.isProblem ? Tone.failure.textColor : Tone.done.textColor)
                     Text(receipt.text)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(JRBarTokens.Ink.secondary)
                         .lineLimit(2)
                     Spacer()
                     if let at = receipt.at {
                         Text(Date(timeIntervalSince1970: at), style: .time)
-                            .foregroundStyle(.tertiary)
+                            .foregroundStyle(JRBarTokens.Ink.tertiary)
                             .monospacedDigit()
                     }
                 }
@@ -530,8 +530,8 @@ struct KeyCap: View {
                     store.togglePin(index: slot.index)
                 } label: {
                     Image(systemName: slot.pinned ? "pin.fill" : "pin")
-                        .jrbarType(.caption).fontWeight(.semibold)
                         .foregroundStyle(slot.pinned ? Color.white : Color.white.opacity(0.7))
+                        .jrbarType(.caption).fontWeight(.semibold)
                         .frame(width: 18, height: 18)
                         .background(Color.white.opacity(slot.pinned ? 0.18 : 0.1), in: Circle())
                 }
@@ -623,7 +623,7 @@ struct DialControl: View {
 
     private func inputInk(_ input: DeckAuxControl) -> Color {
         if store.isLit(input.index) { return Color.white }
-        let resting: Double = input.mapping == nil ? 0.35 : 0.65
+        let resting: Double = input.mapping == nil ? 0.55 : 0.65
         return Color.white.opacity(resting)
     }
 
@@ -644,7 +644,7 @@ struct DialControl: View {
                 ForEach(inputs) { input in
                     HStack(spacing: 4) {
                         Image(systemName: dialSymbol(input))
-                            .jrbarType(.caption).fontWeight(.bold)
+                            .font(JRBarTokens.TypeStyle.caption.font.weight(.bold))
                             .frame(width: 10)
                         Text(input.mappingLabel ?? "Not configured")
                             .lineLimit(1)
@@ -691,8 +691,8 @@ struct JoystickControl: View {
                 let control = sector(n)
                 let on = control.map { store.isLit($0.index) } ?? false
                 Image(systemName: ["chevron.up", "chevron.right", "chevron.down", "chevron.left"][n])
-                    .jrbarType(.caption).fontWeight(.bold)
                     .foregroundStyle(on ? Color.white : Color.white.opacity(control?.mapping == nil ? 0.2 : 0.5))
+                    .jrbarType(.caption).fontWeight(.bold)
                     .offset(x: [0, 30, 0, -30][n], y: [-28, 0, 28, 0][n])
                     .help(control.map { "\($0.label): \($0.mappingLabel ?? "Choose its action in the pickers below the pad.")" } ?? "")
             }
@@ -702,8 +702,8 @@ struct JoystickControl: View {
                 .frame(width: 34, height: 34)
                 .shadow(color: lit ? .white.opacity(0.5) : .black.opacity(0.4), radius: lit ? 8 : 3, y: 2)
             Text("Joystick")
+                .foregroundStyle(Color.white.opacity(0.6))
                 .jrbarType(.caption).fontWeight(.semibold)
-                .foregroundStyle(Color.white.opacity(0.4))
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
                 .padding(8)
         }
@@ -725,13 +725,13 @@ struct BankPager: View {
                 Image(systemName: "chevron.left").font(JRBarTokens.TypeStyle.caption.font.weight(.semibold))
             }
             .buttonStyle(.plain)
-            .foregroundStyle(banks.hasMultiple ? Color.secondary : Color.secondary.opacity(0.3))
+            .foregroundStyle(banks.hasMultiple ? JRBarTokens.Ink.secondary : Color.secondary.opacity(0.3))
             .disabled(!banks.hasMultiple)
             .keyboardShortcut(.leftArrow, modifiers: [])
             .help("Previous bank (wraps)")
             .accessibilityLabel("Previous bank")
             HStack(spacing: 7) {
-                ForEach(0..<banks.count, id: \.self) { index in
+                ForEach(0..<min(DeckBanks.maximumCount, max(0, banks.count)), id: \.self) { index in
                     Circle()
                         .fill(index == banks.index ? Color.primary.opacity(0.8) : Color.primary.opacity(0.2))
                         .frame(width: index == banks.index ? 7 : 6, height: index == banks.index ? 7 : 6)
@@ -742,27 +742,27 @@ struct BankPager: View {
                 Image(systemName: "chevron.right").font(JRBarTokens.TypeStyle.caption.font.weight(.semibold))
             }
             .buttonStyle(.plain)
-            .foregroundStyle(banks.hasMultiple ? Color.secondary : Color.secondary.opacity(0.3))
+            .foregroundStyle(banks.hasMultiple ? JRBarTokens.Ink.secondary : Color.secondary.opacity(0.3))
             .disabled(!banks.hasMultiple)
             .keyboardShortcut(.rightArrow, modifiers: [])
             .help("Next bank (wraps)")
             .accessibilityLabel("Next bank")
             Text(banks.title)
+                .foregroundStyle(JRBarTokens.Ink.secondary)
                 .jrbarType(.caption)
-                .foregroundStyle(.secondary)
                 .contentTransition(.numericText())
             if !store.scopes.isEmpty {
                 Button { store.cycleScope(delta: -1) } label: {
                     Image(systemName: "chevron.left").font(JRBarTokens.TypeStyle.caption.font.weight(.semibold))
                 }
                 .buttonStyle(.plain)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(JRBarTokens.Ink.secondary)
                 .help("Previous board scope (wraps)")
                 .accessibilityLabel("Previous board scope")
             }
             Text("Board: \(store.scopeName(store.scope))")
+                .foregroundStyle(JRBarTokens.Ink.secondary)
                 .jrbarType(.caption).fontWeight(.medium)
-                .foregroundStyle(.secondary)
                 .padding(.horizontal, 8)
                 .padding(.vertical, 3)
                 .background(Color.primary.opacity(0.06), in: Capsule())
@@ -772,7 +772,7 @@ struct BankPager: View {
                     Image(systemName: "chevron.right").font(JRBarTokens.TypeStyle.caption.font.weight(.semibold))
                 }
                 .buttonStyle(.plain)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(JRBarTokens.Ink.secondary)
                 .help("Next board scope (wraps)")
                 .accessibilityLabel("Next board scope")
             }
@@ -830,8 +830,8 @@ struct AuxBindingsEditor: View {
                 .accessibilityLabel(label ?? control.label)
                 .fixedSize()
             }
+            .foregroundStyle(JRBarTokens.Ink.secondary)
             .jrbarType(.caption)
-            .foregroundStyle(.secondary)
         } else {
             Color.clear.gridCellUnsizedAxes([.horizontal, .vertical])
         }
@@ -867,8 +867,8 @@ struct SessionSidebar: View {
             }
             Divider()
             Label("Drag a session onto its key to pin it there. Pins follow the session, not the key.", systemImage: "hand.draw")
+                .foregroundStyle(JRBarTokens.Ink.secondary)
                 .jrbarType(.caption)
-                .foregroundStyle(.secondary)
                 .padding(.horizontal, 16)
                 .padding(.vertical, 10)
         }
@@ -895,30 +895,30 @@ struct SessionDragRow: View {
                     .lineLimit(1)
                     .truncationMode(.tail)
                 Text(activity.word)
-                    .jrbarType(.caption)
                     // Not .secondary: a broken session read exactly like an
                     // idle one here, and a waiting one like both.
-                    .foregroundStyle(activity.wordColor)
+                    .foregroundStyle(activity.wordTextColor)
+                    .jrbarType(.caption)
             }
             Spacer()
             if pinned {
-                Image(systemName: "pin.fill").jrbarType(.caption).foregroundStyle(.secondary)
+                Image(systemName: "pin.fill").foregroundStyle(JRBarTokens.Ink.secondary).jrbarType(.caption)
             }
             if let key = boundKey {
                 Text("\(key + 1)")
                     .font(JRBarTokens.TypeStyle.caption.font.weight(.semibold))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(JRBarTokens.Ink.secondary)
                     .frame(width: 18, height: 18)
                     .background(Color.primary.opacity(0.08), in: RoundedRectangle(cornerRadius: 5, style: .continuous))
                     .help("On key \(key + 1) of this bank")
             } else {
                 Text("other bank")
+                    .foregroundStyle(JRBarTokens.Ink.tertiary)
                     .jrbarType(.caption)
-                    .foregroundStyle(.tertiary)
             }
             Image(systemName: "line.3.horizontal")
                 .font(JRBarTokens.TypeStyle.caption.font.weight(.semibold))
-                .foregroundStyle(.tertiary)
+                .foregroundStyle(JRBarTokens.Ink.decorative)
                 .opacity(hovered ? 1 : 0.35)
         }
         .padding(.horizontal, 8)
@@ -972,8 +972,8 @@ struct ApplyKeymapSheet: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Choose the JR-Bar device layers").jrbarType(.title3).fontWeight(.semibold)
                     Text("Close Input and other device controllers before continuing. Every layer below is claimed and named for the scope it selects; macro definitions and other profiles are preserved. Review the exact changes below.")
+                        .foregroundStyle(JRBarTokens.Ink.secondary)
                         .jrbarType(.callout)
-                        .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
@@ -982,7 +982,7 @@ struct ApplyKeymapSheet: View {
                     Picker("", selection: Binding(
                         get: { store.applyScope(for: row) },
                         set: { store.setApplyScope($0, for: row) })) {
-                        Text("Automatic — all sessions").tag("automatic")
+                        Text("Automatic: all sessions").tag("automatic")
                         ForEach(store.providerScopes, id: \.self) { scope in
                             Text(store.scopeName(scope)).tag(scope)
                         }
@@ -1029,7 +1029,7 @@ struct ApplyKeymapSheet: View {
                 } else if let error = store.planError {
                     HStack(spacing: 10) {
                         Label(error, systemImage: "exclamationmark.triangle.fill")
-                            .foregroundStyle(Tone.neutral.color)
+                            .foregroundStyle(Tone.neutral.textColor)
                         Button("Retry") { store.loadPlan() }
                             .controlSize(.small)
                     }
@@ -1038,7 +1038,7 @@ struct ApplyKeymapSheet: View {
                 } else {
                     HStack(spacing: 8) {
                         DelayedWait()
-                        Text("Reading the pad's keymap…").foregroundStyle(.secondary)
+                        Text("Reading the pad's keymap…").foregroundStyle(JRBarTokens.Ink.secondary)
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(10)
@@ -1048,8 +1048,8 @@ struct ApplyKeymapSheet: View {
             HStack {
                 if let plan = store.plan {
                     Text(plan.isNoop ? "Nothing to write." : (plan.changes.count == 1 ? "1 change" : "\(plan.changes.count) changes"))
+                        .foregroundStyle(JRBarTokens.Ink.secondary)
                         .jrbarType(.caption)
-                        .foregroundStyle(.secondary)
                 }
                 Spacer()
                 Button("Cancel") { store.closeSheet() }
@@ -1084,24 +1084,24 @@ struct RestoreKeymapSheet: View {
             HStack(spacing: 12) {
                 Image(systemName: "arrow.uturn.backward.circle.fill")
                     .font(.system(size: 30))
-                    .foregroundStyle(store.keymap.needsRecovery ? Tone.failure.color : Color.secondary)
+                    .foregroundStyle(store.keymap.needsRecovery ? Tone.failure.textColor : JRBarTokens.Ink.secondary)
                 VStack(alignment: .leading, spacing: 4) {
                     Text("Restore the \(SurfaceWords.creatorMicro) 2 keymap?").jrbarType(.title3).fontWeight(.semibold)
                     Text("Close Input and other device controllers first. JR-Bar restores the first private backup only from a recognized applied keymap or a verifiable interrupted JR-Bar transfer. Later unrelated edits are not overwritten.")
+                        .foregroundStyle(JRBarTokens.Ink.secondary)
                         .jrbarType(.callout)
-                        .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
             if store.keymap.needsRecovery {
                 Label(DeckReceiptMessages.message(for: "recovery_required"), systemImage: "exclamationmark.triangle.fill")
+                    .foregroundStyle(Tone.neutral.textColor)
                     .jrbarType(.callout)
-                    .foregroundStyle(Tone.neutral.color)
             }
             if store.keymap.generation != nil {
-                Text("The pad reconnected since this transfer — start over; nothing resumes on its own.")
+                Text("The pad reconnected since this transfer. Start over; nothing resumes on its own.")
+                    .foregroundStyle(JRBarTokens.Ink.tertiary)
                     .jrbarType(.caption)
-                    .foregroundStyle(.tertiary)
             }
             HStack {
                 Spacer()
@@ -1139,19 +1139,19 @@ struct ClearAbsentSheet: View {
             HStack(spacing: 12) {
                 Image(systemName: "rectangle.grid.3x2.fill")
                     .font(.system(size: 30))
-                    .foregroundStyle(Color.secondary)
+                    .foregroundStyle(JRBarTokens.Ink.secondary)
                 VStack(alignment: .leading, spacing: 4) {
                     Text("Reassign absent session slots?").jrbarType(.title3).fontWeight(.semibold)
                     Text("Unpinned sessions no longer observed will be removed. Later keys may move. Pending session-key actions will be refused.")
+                        .foregroundStyle(JRBarTokens.Ink.secondary)
                         .jrbarType(.callout)
-                        .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
             if !absent.isEmpty {
                 Text(absent.map { "\($0.index + 1) \($0.title)" }.joined(separator: " · "))
+                    .foregroundStyle(JRBarTokens.Ink.tertiary)
                     .jrbarType(.caption)
-                    .foregroundStyle(.tertiary)
                     .lineLimit(3)
             }
             HStack {

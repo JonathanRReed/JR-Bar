@@ -15,7 +15,7 @@
  * can block an agent: everything after the payload is read is bounded by
  * HARD_BUDGET_MS -- by DECIDE_WAIT_MS for the verdict wait of --decide,
  * below -- timed on a monotonic clock, and every failure path exits 0.
- * A payload past MAX_PAYLOAD is not forwarded whole: for Claude and Codex a
+ * A payload past MAX_PAYLOAD is not forwarded whole: a
  * small "payload_truncated" record stands in for it (see build_metadata).
  *
  *   jrbar-hook --provider <id> [--log <path>] [--decide]
@@ -76,6 +76,7 @@
 #define MAX_SPOOL_BYTES (16 * 1024 * 1024)
 #define HARD_BUDGET_MS 250
 #define REPLY_TIMEOUT_MS 200
+#define DECIDE_ADMISSION_MS 1500
 /* Kept back from delivery for the spool's lock, so a frame the budget cut
  * short can still wait out another shim's append or rotation. */
 #define SPOOL_RESERVE_MS 10
@@ -115,6 +116,18 @@ static uint64_t wall_ms(void) {
     return (uint64_t)ts.tv_sec * 1000u + (uint64_t)ts.tv_nsec / 1000000u;
 }
 
+static size_t utf8_sequence(const unsigned char *s, size_t size) {
+    unsigned char lead = s[0];
+    size_t width = lead < 0xc2 ? 0 : lead < 0xe0 ? 2 : lead < 0xf0 ? 3 : lead < 0xf5 ? 4 : 0;
+    if (!width || width > size) return 0;
+    for (size_t i = 1; i < width; i++) {
+        if ((s[i] & 0xc0) != 0x80) return 0;
+    }
+    if ((lead == 0xe0 && s[1] < 0xa0) || (lead == 0xed && s[1] >= 0xa0)
+        || (lead == 0xf0 && s[1] < 0x90) || (lead == 0xf4 && s[1] >= 0x90)) return 0;
+    return width;
+}
+
 /* JSON-escape src into dst (which must hold 6*len+1 bytes). */
 static size_t json_escape(char *dst, const char *src, size_t len) {
     static const char hex[] = "0123456789abcdef";
@@ -128,6 +141,16 @@ static size_t json_escape(char *dst, const char *src, size_t len) {
         else if (c < 0x20) {
             dst[o++] = '\\'; dst[o++] = 'u'; dst[o++] = '0'; dst[o++] = '0';
             dst[o++] = hex[c >> 4]; dst[o++] = hex[c & 15];
+        } else if (c >= 0x80) {
+            size_t width = utf8_sequence((const unsigned char *)src + i, len - i);
+            if (width) {
+                memcpy(dst + o, src + i, width);
+                o += width;
+                i += width - 1;
+            } else {
+                memcpy(dst + o, "\\ufffd", 6);
+                o += 6;
+            }
         } else dst[o++] = (char)c;
     }
     dst[o] = 0;
@@ -140,7 +163,21 @@ static void state_dir(char *out, size_t cap) {
     const char *home = getenv("HOME");
     if (explicit && *explicit) snprintf(out, cap, "%s", explicit);
     else if (xdg && *xdg) snprintf(out, cap, "%s/jrbar", xdg);
-    else snprintf(out, cap, "%s/.local/state/jrbar", home ? home : "");
+    else if (home && *home) snprintf(out, cap, "%s/.local/state/jrbar", home);
+    else out[0] = '\0';
+    size_t length = strlen(out);
+    while (length > 1 && out[length - 1] == '/') out[--length] = '\0';
+}
+
+static int private_state_directory(const struct stat *info) {
+    return S_ISDIR(info->st_mode) && info->st_uid == geteuid() && !(info->st_mode & 0077);
+}
+
+static int checked_state_dir(const char *dir) {
+    struct stat info;
+    if (!*dir) return 0;
+    if (lstat(dir, &info) < 0) return errno == ENOENT;
+    return private_state_directory(&info);
 }
 
 static double parent_start_time(pid_t ppid) {
@@ -154,13 +191,9 @@ static double parent_start_time(pid_t ppid) {
  * It is never forwarded or spooled whole. Dropping it silently left the
  * daemon blind to the event: a PostToolUse carrying base64 screenshots was a
  * tool that never seemed to finish, a PermissionRequest for a very large Write
- * was an ask nobody saw. For Claude Code and Codex the shim builds a small
- * record instead -- the event, the session, the tool and
- * "payload_truncated":true -- from one pass over the head it already holds
- * (the first MAX_PAYLOAD bytes; nothing more is buffered). The scan walks the
- * top-level object only: it steps over every value it does not want by
- * tracking strings and nesting, so a key spelled inside a tool's output or
- * inside a string is never mistaken for a top-level one.
+ * was an ask nobody saw. The shim keeps the event, session and tool metadata
+ * in a record marked "payload_truncated":true. A single pass tracks strings
+ * and nesting so a key inside a tool's output cannot name the event.
  *
  * What is kept: plain printable-ASCII strings (a session id, a tool name) of
  * bounded length, copied verbatim, so the record is valid JSON and valid UTF-8
@@ -173,8 +206,8 @@ static double parent_start_time(pid_t ppid) {
  * the first META_INPUT_BYTES of its text, in 16 hex digits: two different
  * huge calls in one session then differ, and a call's ask and its
  * PostToolUse, both cut down, agree. Everything else, the content included,
- * is left behind. When the head does not name both the event and the session
- * the payload is dropped, as before: the daemon could not place it. */
+ * is left behind. Past the scan limit, or without an event and session,
+ * the shim sends a content-free record for Hooks Doctor to count. */
 #define META_VALUE_BYTES 256
 #define META_PATH_BYTES 1024
 #define META_INPUT_BYTES (64 * 1024)
@@ -188,7 +221,15 @@ static const struct meta_key META_KEYS[] = {
     { "hook_event_name", META_VALUE_BYTES },
     { "session_id", META_VALUE_BYTES },
     { "tool_name", META_VALUE_BYTES },
+    { "tool_use_id", META_VALUE_BYTES },
+    { "toolUseId", META_VALUE_BYTES },
     { "turn_id", META_VALUE_BYTES },
+    { "work_id", META_VALUE_BYTES },
+    { "request_id", META_VALUE_BYTES },
+    { "requestId", META_VALUE_BYTES },
+    { "permission_request_id", META_VALUE_BYTES },
+    { "permissionRequestId", META_VALUE_BYTES },
+    { "elicitation_id", META_VALUE_BYTES },
     { "agent_id", META_VALUE_BYTES },
     { "parent_agent_id", META_VALUE_BYTES },
     { "parentAgentId", META_VALUE_BYTES },
@@ -218,44 +259,145 @@ static uint64_t fnv1a64(const char *p, size_t n) {
     return hash;
 }
 
-static int metadata_provider(const char *provider) {
-    return !strcmp(provider, "claude") || !strcmp(provider, "codex") || !strcmp(provider, "cursor")
-        || !strcmp(provider, "hermes") || !strcmp(provider, "grok");
-}
+/* Room for large tool responses, with a fixed ceiling on bytes scanned. */
+#ifndef META_SCAN_BYTES
+#define META_SCAN_BYTES (256 * 1024 * 1024)
+#endif
 
-static size_t json_skip_ws(const char *b, size_t i, size_t n) {
-    while (i < n && (b[i] == ' ' || b[i] == '\t' || b[i] == '\n' || b[i] == '\r')) i++;
-    return i;
-}
+enum metadata_result { META_UNREADABLE, META_WHOLE, META_LIMIT, META_TIMEOUT };
 
-/* `i` is at an opening quote. The index after the closing one, or 0 when the
- * buffer ends first. */
-static size_t json_skip_string(const char *b, size_t i, size_t n) {
-    for (i++; i < n; i++) {
-        if (b[i] == '\\') { if (++i >= n) return 0; continue; }
-        if (b[i] == '"') return i + 1;
-    }
-    return 0;
-}
+struct json_input {
+    const char *bytes;
+    size_t pos, len, remaining;
+    uint64_t deadline;
+    enum metadata_result result;
+    int ended;
+    char chunk[65536];
+};
 
-/* The index after the value at `i`, or 0 when the buffer ends inside it. */
-static size_t json_skip_value(const char *b, size_t i, size_t n) {
-    if (i >= n) return 0;
-    if (b[i] == '"') return json_skip_string(b, i, n);
-    if (b[i] == '{' || b[i] == '[') {
-        size_t depth = 0;
-        while (i < n) {
-            char c = b[i];
-            if (c == '"') { i = json_skip_string(b, i, n); if (!i) return 0; continue; }
-            i++;
-            if (c == '{' || c == '[') depth++;
-            else if ((c == '}' || c == ']') && --depth == 0) return i;
+static ssize_t metadata_read(struct json_input *in, size_t bytes) {
+    for (;;) {
+        if (in->deadline) {
+            int64_t left = (int64_t)in->deadline - (int64_t)now_ms();
+            struct pollfd fd = { STDIN_FILENO, POLLIN, 0 };
+            int ready = left > 0 ? poll(&fd, 1, (int)left) : 0;
+            if (ready == 0) in->result = META_TIMEOUT;
+            if (ready < 0 && errno == EINTR) continue;
+            if (ready <= 0) return -1;
         }
-        return 0;
+        ssize_t n = read(STDIN_FILENO, in->chunk, bytes);
+        if (n >= 0 || errno != EINTR) return n;
     }
-    while (i < n && b[i] != ',' && b[i] != '}' && b[i] != ']'
-           && b[i] != ' ' && b[i] != '\t' && b[i] != '\n' && b[i] != '\r') i++;
-    return i < n ? i : 0;
+}
+
+static int json_peek(struct json_input *in) {
+    if (in->pos == in->len) {
+        if (in->ended) return EOF;
+        size_t bytes = in->remaining < sizeof in->chunk ? in->remaining : sizeof in->chunk;
+        ssize_t n = metadata_read(in, bytes ? bytes : 1);
+        if (n <= 0 || !bytes) {
+            in->ended = 1;
+            if (n > 0) in->result = META_LIMIT;
+            return EOF;
+        }
+        in->remaining -= (size_t)n;
+        in->bytes = in->chunk;
+        in->pos = 0;
+        in->len = (size_t)n;
+    }
+    return (unsigned char)in->bytes[in->pos];
+}
+
+static int json_space(int c) { return c == ' ' || c == '\t' || c == '\r' || c == '\n'; }
+
+static int json_nonspace(struct json_input *in) {
+    int c;
+    while (json_space(c = json_peek(in))) in->pos++;
+    return c;
+}
+
+/* Consume a complete value without retaining a large string or nested object.
+ * The caller gets up to cap bytes and can tell whether the value fit. */
+static size_t json_capture(struct json_input *in, char *out, size_t cap, int *complete) {
+    int first = json_peek(in);
+    int compound = first == '{' || first == '[';
+    int string = first == '"';
+    int quoted = 0, escaped = 0;
+    size_t length = 0, depth = 0;
+    *complete = 0;
+    for (int c; (c = json_peek(in)) != EOF;) {
+        if (!compound && !string && (c == ',' || c == '}' || c == ']' || json_space(c))) {
+            *complete = length != 0;
+            break;
+        }
+        if (length < cap) out[length] = (char)c;
+        if (length <= cap) length++;
+        in->pos++;
+        if (quoted) {
+            if (escaped) escaped = 0;
+            else if (c == '\\') escaped = 1;
+            else if (c == '"') {
+                quoted = 0;
+                if (string) { *complete = 1; break; }
+            }
+        } else if (c == '"') {
+            quoted = 1;
+        } else if (compound) {
+            if (c == '{' || c == '[') depth++;
+            else if ((c == '}' || c == ']') && --depth == 0) { *complete = 1; break; }
+        }
+    }
+    return length;
+}
+
+static int hex_quad(const char *value, size_t length) {
+    int code = 0;
+    if (length < 4) return -1;
+    for (size_t i = 0; i < 4; i++) {
+        int c = value[i];
+        if (c >= '0' && c <= '9') code = 16 * code + c - '0';
+        else if (c >= 'a' && c <= 'f') code = 16 * code + c - 'a' + 10;
+        else if (c >= 'A' && c <= 'F') code = 16 * code + c - 'A' + 10;
+        else return -1;
+    }
+    return code;
+}
+
+static int plain_metadata(const char *value, size_t length, int path) {
+    for (size_t i = 0; i < length; i++) {
+        unsigned char c = (unsigned char)value[i];
+        if (c < 0x20 || c == 0x7f) return 0;
+        if (c == '\\') {
+            if (!path || ++i >= length) return 0;
+            if (value[i] == '\\' || value[i] == '"' || value[i] == '/') continue;
+            if (value[i] != 'u') return 0;
+            int code = hex_quad(value + i + 1, length - i - 1);
+            if (code < 0x20 || code == 0x7f || (code >= 0xdc00 && code <= 0xdfff)) return 0;
+            i += 4;
+            if (code >= 0xd800 && code <= 0xdbff) {
+                if (length - i < 7 || value[i + 1] != '\\' || value[i + 2] != 'u') return 0;
+                int low = hex_quad(value + i + 3, length - i - 3);
+                if (low < 0xdc00 || low > 0xdfff) return 0;
+                i += 6;
+            }
+            continue;
+        }
+        if (c <= 0x7e) continue;
+        if (!path) return 0;
+        size_t continuation;
+        if (c >= 0xc2 && c <= 0xdf) continuation = 1;
+        else if (c >= 0xe0 && c <= 0xef) continuation = 2;
+        else if (c >= 0xf0 && c <= 0xf4) continuation = 3;
+        else return 0;
+        if (length - i <= continuation) return 0;
+        unsigned char next = (unsigned char)value[i + 1];
+        if ((c == 0xe0 && next < 0xa0) || (c == 0xed && next >= 0xa0)
+            || (c == 0xf0 && next < 0x90) || (c == 0xf4 && next >= 0x90)) return 0;
+        while (continuation--) {
+            if (((unsigned char)value[++i] & 0xc0) != 0x80) return 0;
+        }
+    }
+    return 1;
 }
 
 static int meta_put(char *out, size_t cap, size_t *o, const char *s, size_t n) {
@@ -265,72 +407,97 @@ static int meta_put(char *out, size_t cap, size_t *o, const char *s, size_t n) {
     return 1;
 }
 
-/* The metadata record for `b[0..n)` in `out`: its length, or 0 when the head
- * does not name an event and a session. */
-static size_t build_metadata(const char *b, size_t n, char *out, size_t cap, const char *provider) {
-    struct { size_t at, len; int seen; } found[META_KEY_COUNT];
-    memset(found, 0, sizeof found);
-    size_t input_at = 0, input_len = 0;
-    int input_seen = 0, has_fingerprint = 0;
-    uint64_t fingerprint = 0;
-    size_t i = json_skip_ws(b, 0, n);
-    if (i >= n || b[i] != '{') return 0;
-    i++;
+struct metadata_value { char value[META_PATH_BYTES]; size_t len; int seen; };
+struct metadata {
+    struct metadata_value found[META_KEY_COUNT];
+    char input[META_INPUT_BYTES];
+    size_t input_len;
+    uint64_t fingerprint;
+    int input_seen, has_fingerprint;
+};
+
+static int collect_metadata(struct metadata *meta, struct json_input *in, const char *provider, int antigravity) {
+    if (json_nonspace(in) != '{') return 0;
+    in->pos++;
     for (;;) {
-        i = json_skip_ws(b, i, n);
-        if (i >= n || b[i] == '}') break;
-        if (b[i] == ',') { i++; continue; }
-        if (b[i] != '"') break;
-        size_t key_at = i + 1;
-        size_t after_key = json_skip_string(b, i, n);
-        if (!after_key) break;
-        size_t key_len = after_key - 1 - key_at;
-        i = json_skip_ws(b, after_key, n);
-        if (i >= n || b[i] != ':') break;
-        i = json_skip_ws(b, i + 1, n);
-        if (i >= n) break;
-        size_t end = json_skip_value(b, i, n);
-        int is_input = key_len == strlen("tool_input") && !memcmp(b + key_at, "tool_input", key_len);
-        if (is_input && !input_seen) {
-            input_seen = 1;
-            if (b[i] == '{') {
-                /* A value the head ends inside runs to the end of the head. */
-                size_t span = end ? end - i : n - i;
-                if (end && span <= META_INPUT_BYTES) { input_at = i; input_len = span; }
-                else {
-                    fingerprint = fnv1a64(b + i, span < META_INPUT_BYTES ? span : META_INPUT_BYTES);
-                    has_fingerprint = 1;
-                }
+        int c = json_nonspace(in);
+        if (c == '}') { in->pos++; return 1; }
+        if (c != '"') return 0;
+        int complete;
+        char key[64];
+        size_t key_size = json_capture(in, key, sizeof key - 1, &complete);
+        if (!complete || json_nonspace(in) != ':') return 0;
+        in->pos++;
+        c = json_nonspace(in);
+        if (key_size > sizeof key - 1 || memchr(key, '\0', key_size)) key[1] = '\0';
+        else key[key_size - 1] = '\0';
+        const char *name = key + 1;
+        if (!antigravity && !strcmp(name, "antigravity") && !strcmp(provider, "antigravity") && c == '{') {
+            if (!collect_metadata(meta, in, provider, 1)) return 0;
+        } else if (!antigravity && !strcmp(name, "tool_input") && !meta->input_seen && c == '{') {
+            meta->input_seen = 1;
+            size_t bytes = json_capture(in, meta->input, sizeof meta->input, &complete);
+            if (complete && bytes <= sizeof meta->input) meta->input_len = bytes;
+            else {
+                meta->fingerprint = fnv1a64(meta->input, bytes < sizeof meta->input ? bytes : sizeof meta->input);
+                meta->has_fingerprint = 1;
             }
-        }
-        if (!end) break;
-        if (!is_input) {
+        } else {
+            if (!antigravity && !strcmp(name, "tool_input")) meta->input_seen = 1;
+            char value[META_PATH_BYTES + 2];
+            size_t bytes = json_capture(in, value, sizeof value, &complete);
+            if (!complete) return 0;
             for (size_t k = 0; k < META_KEY_COUNT; k++) {
-                int matches = key_len == strlen(META_KEYS[k].name) && !memcmp(b + key_at, META_KEYS[k].name, key_len);
-                if (k == 0 && key_len == strlen("hookEventName") && !memcmp(b + key_at, "hookEventName", key_len)) matches = 1;
-                if (k == 1 && key_len == strlen("sessionId") && !memcmp(b + key_at, "sessionId", key_len)) matches = 1;
-                if (k == 1 && key_len == strlen("conversation_id") && !memcmp(b + key_at, "conversation_id", key_len)) matches = 1;
+                int matches = !antigravity && !strcmp(name, META_KEYS[k].name);
+                if (k == 0 && !antigravity && (!strcmp(name, "hookEventName")
+                    || !strcmp(name, "event_name") || !strcmp(name, "eventName"))) matches = 1;
+                if (k == 1) {
+                    if (antigravity) matches = !strcmp(name, "conversationId");
+                    else if (!strcmp(provider, "antigravity")) matches = 0;
+                    else if (!strcmp(name, "sessionId") || !strcmp(name, "conversation_id")) matches = 1;
+                }
                 if (!matches) continue;
-                if (k == 1 && !strcmp(provider, "cursor") && found[k].seen) {
-                    size_t length = b[i] == '"' ? end - i - 2 : 0;
-                    if (!found[k].len || length != found[k].len || memcmp(b + found[k].at, b + i + 1, length)) return 0;
+                size_t length = c == '"' ? bytes - 2 : 0;
+                struct metadata_value *field = &meta->found[k];
+                if (k == 1 && !strcmp(provider, "cursor") && field->seen) {
+                    if (!field->len || length != field->len || memcmp(field->value, value + 1, length)) return 0;
                 }
-                if (found[k].seen) break;
-                found[k].seen = 1;
-                if (b[i] != '"') break;
-                size_t value_len = end - i - 2;
-                if (value_len == 0 || value_len > META_KEYS[k].cap) break;
-                int plain = 1;
-                for (size_t v = i + 1; v < end - 1; v++) {
-                    unsigned char c = (unsigned char)b[v];
-                    if (c < 0x20 || c > 0x7e || c == '\\') { plain = 0; break; }
+                int path = !strcmp(name, "transcript_path");
+                if (!field->seen && length && length <= META_KEYS[k].cap
+                    && plain_metadata(value + 1, length, path)) {
+                    memcpy(field->value, value + 1, length);
+                    field->len = length;
                 }
-                if (plain) { found[k].at = i + 1; found[k].len = value_len; }
+                field->seen = 1;
                 break;
             }
         }
-        i = end;
+        c = json_nonspace(in);
+        if (c == ',') in->pos++;
+        else if (c != '}') return 0;
     }
+}
+
+/* Keep these scratch buffers off the ordinary hook's stack. */
+static __attribute__((noinline)) size_t build_metadata(
+    const char *b, size_t n, char *out, size_t cap, const char *provider, enum metadata_result *result
+) {
+    struct metadata meta = {0};
+    struct json_input in = { .bytes = b, .len = n, .remaining = META_SCAN_BYTES - n };
+    struct stat st;
+    if (fstat(STDIN_FILENO, &st) == 0 && (S_ISFIFO(st.st_mode) || S_ISSOCK(st.st_mode))) {
+        /* Give the input the same wait as a decision acknowledgement. */
+        in.deadline = now_ms() + DECIDE_ADMISSION_MS;
+    }
+    if (!collect_metadata(&meta, &in, provider, 0)) {
+        *result = in.result;
+        return 0;
+    }
+    if (in.bytes == b) {
+        *result = META_WHOLE;
+        return 0;
+    }
+    struct metadata_value *found = meta.found;
     if (!found[1].len) {
         for (size_t k = 2; k < META_KEY_COUNT; k++) {
             if (!strcmp(META_KEYS[k].name, "child_session_id") && found[k].len) {
@@ -342,26 +509,34 @@ static size_t build_metadata(const char *b, size_t n, char *out, size_t cap, con
     if (!found[0].len || !found[1].len) return 0;
     size_t o = 0;
     if (!meta_put(out, cap, &o, "{", 1)) return 0;
-    int first = 1;
     for (size_t k = 0; k < META_KEY_COUNT; k++) {
         if (!found[k].len) continue;
-        if (!first && !meta_put(out, cap, &o, ",", 1)) return 0;
-        first = 0;
+        if (o > 1 && !meta_put(out, cap, &o, ",", 1)) return 0;
+        if (k == 1 && !strcmp(provider, "antigravity")) {
+            const char *key = "\"antigravity\":{\"conversationId\":\"";
+            if (!meta_put(out, cap, &o, key, strlen(key))
+                || !meta_put(out, cap, &o, found[k].value, found[k].len)
+                || !meta_put(out, cap, &o, "\"}", 2)) return 0;
+            continue;
+        }
         const char *name = k == 1 && !strcmp(provider, "cursor") ? "conversation_id" : META_KEYS[k].name;
         if (!meta_put(out, cap, &o, "\"", 1) || !meta_put(out, cap, &o, name, strlen(name))
-            || !meta_put(out, cap, &o, "\":\"", 3) || !meta_put(out, cap, &o, b + found[k].at, found[k].len)
+            || !meta_put(out, cap, &o, "\":\"", 3) || !meta_put(out, cap, &o, found[k].value, found[k].len)
             || !meta_put(out, cap, &o, "\"", 1)) return 0;
     }
-    if (input_len) {
-        if (!meta_put(out, cap, &o, ",\"tool_input\":", strlen(",\"tool_input\":"))
-            || !meta_put(out, cap, &o, b + input_at, input_len)) return 0;
+    if (meta.input_len) {
+        const char *key = o > 1 ? ",\"tool_input\":" : "\"tool_input\":";
+        if (!meta_put(out, cap, &o, key, strlen(key))
+            || !meta_put(out, cap, &o, meta.input, meta.input_len)) return 0;
     }
-    if (has_fingerprint) {
+    if (meta.has_fingerprint) {
         char text[48];
-        int written = snprintf(text, sizeof text, ",\"payload_fingerprint\":\"%016llx\"", (unsigned long long)fingerprint);
+        int written = snprintf(text, sizeof text, "%s\"payload_fingerprint\":\"%016llx\"",
+                               o > 1 ? "," : "", (unsigned long long)meta.fingerprint);
         if (written <= 0 || (size_t)written >= sizeof text || !meta_put(out, cap, &o, text, (size_t)written)) return 0;
     }
-    if (!meta_put(out, cap, &o, ",\"payload_truncated\":true}", strlen(",\"payload_truncated\":true}"))) return 0;
+    const char *marker = o > 1 ? ",\"payload_truncated\":true}" : "\"payload_truncated\":true}";
+    if (!meta_put(out, cap, &o, marker, strlen(marker))) return 0;
     return o;
 }
 
@@ -404,14 +579,14 @@ static int refused_for_later(const char *reply, size_t len) {
  * refused it as full or closed; -1 when the socket was unavailable; -2
  * when the budget or an error cut the send short. A truncated frame never
  * decodes (the daemon records refused_invalid), so all three are spooled.
+ * On -2, the caller closes partial_fd after it has published the spool.
  *
- * With `reply` (--decide) the read runs until the daemon closes the
- * connection, the buffer is full or `decide_deadline` passes, and the bytes
- * read land in `reply`/`*reply_len`. Only the send is held to `deadline`:
- * the frame reaches the daemon inside the hook budget either way, and the
- * wait after it is the decide lane's own bound. */
+ * With `reply` (--decide), wait for admission within the short reply
+ * budget. Only an accepted frame can wait until `decide_deadline` for
+ * a human verdict. */
 static int deliver(const char *dir, const char *frame, size_t frame_len, uint64_t deadline,
-                   char *reply, size_t reply_cap, size_t *reply_len, uint64_t decide_deadline) {
+                   char *reply, size_t reply_cap, size_t *reply_len, uint64_t decide_deadline,
+                   int *partial_fd) {
     struct sockaddr_un addr;
     memset(&addr, 0, sizeof addr);
     addr.sun_family = AF_UNIX;
@@ -421,34 +596,54 @@ static int deliver(const char *dir, const char *frame, size_t frame_len, uint64_
     fcntl(fd, F_SETFL, fcntl(fd, F_GETFL, 0) | O_NONBLOCK);
     int one = 1;
     setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &one, sizeof one);
-    if (connect(fd, (struct sockaddr *)&addr, sizeof addr) < 0 && errno != EINPROGRESS) { close(fd); return -1; }
+    int connecting = connect(fd, (struct sockaddr *)&addr, sizeof addr);
+    if (connecting < 0 && errno != EINPROGRESS) { close(fd); return -1; }
     struct pollfd pfd = { fd, POLLOUT, 0 };
     int64_t left = (int64_t)deadline - (int64_t)now_ms();
-    if (left <= 0 || poll(&pfd, 1, (int)left) <= 0) { close(fd); return -1; }
-    int err = 0; socklen_t errlen = sizeof err;
-    if (getsockopt(fd, SOL_SOCKET, SO_ERROR, &err, &errlen) < 0 || err) { close(fd); return -1; }
+    if (left <= 0) { close(fd); return -1; }
+    if (connecting < 0) {
+        if (poll(&pfd, 1, (int)left) <= 0) { close(fd); return -1; }
+        int err = 0; socklen_t errlen = sizeof err;
+        if (getsockopt(fd, SOL_SOCKET, SO_ERROR, &err, &errlen) < 0 || err) { close(fd); return -1; }
+    }
     size_t sent = 0;
     while (sent < frame_len) {
         ssize_t n = send(fd, frame + sent, frame_len - sent, 0);
         if (n > 0) { sent += (size_t)n; continue; }
         if (n < 0 && (errno == EAGAIN || errno == EWOULDBLOCK)) {
             left = (int64_t)deadline - (int64_t)now_ms();
-            if (left <= 0 || poll(&pfd, 1, (int)left) <= 0) { close(fd); return sent ? -2 : -1; }
+            if (left <= 0 || poll(&pfd, 1, (int)left) <= 0) break;
             continue;
         }
+        break;
+    }
+    if (sent < frame_len) {
+        if (sent) {
+            *partial_fd = fd;
+            return -2;
+        }
         close(fd);
-        return sent ? -2 : -1;
+        return -1;
     }
     shutdown(fd, SHUT_WR);
     pfd.events = POLLIN;
     if (reply) {
         size_t got = 0;
+        uint64_t read_deadline = now_ms() + DECIDE_ADMISSION_MS;
+        if (read_deadline > decide_deadline) read_deadline = decide_deadline;
+        int accepted = 0;
         while (got < reply_cap) {
-            left = (int64_t)decide_deadline - (int64_t)now_ms();
+            left = (int64_t)read_deadline - (int64_t)now_ms();
             if (left <= 0 || poll(&pfd, 1, (int)left) <= 0) break;
             ssize_t n = read(fd, reply + got, reply_cap - got);
             if (n <= 0) break;
             got += (size_t)n;
+            if (!accepted && memchr(reply, '\n', got)) {
+                static const char ack[] = "accepted\n";
+                if (got < sizeof ack - 1 || memcmp(reply, ack, sizeof ack - 1) != 0) break;
+                accepted = 1;
+                read_deadline = decide_deadline;
+            }
         }
         *reply_len = got;
         close(fd);
@@ -618,12 +813,34 @@ static void write_private_pending(const char *dir, const char *provider,
     if (identified && spool_still_at(staging, &st)) (void)unlink(staging);
 }
 
+static int ensure_spool_directory(char *path) {
+    if (mkdir(path, 0700) == 0 || errno == EEXIST) return 1;
+    if (errno != ENOENT) return 0;
+    char *slash = strrchr(path, '/');
+    if (!slash || slash == path) return 0;
+    *slash = '\0';
+    int parent_ready = ensure_spool_directory(path);
+    *slash = '/';
+    if (!parent_ready) return 0;
+    return mkdir(path, 0700) == 0 || errno == EEXIST;
+}
+
 static void queue_pending(const char *dir, const char *provider, pid_t ppid, double ppid_start,
                           uint64_t queued_at_ms, const char *payload, size_t payload_len, uint64_t deadline) {
-    char path[4096], overflow[4096];
+    char path[4096], overflow[4096], directory[2048];
+    if (!*dir || (size_t)snprintf(directory, sizeof directory, "%s", dir) >= sizeof directory
+        || !ensure_spool_directory(directory)) return;
+    // Pin the directory while publishing the spool. This is the last file
+    // operation in the hook process, so no working directory needs restoring.
+    int parent = open(directory, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
+    if (parent < 0) return;
+    struct stat info;
+    int valid = fstat(parent, &info) == 0 && private_state_directory(&info) && fchdir(parent) == 0;
+    close(parent);
+    if (!valid) return;
+    dir = ".";
     if ((size_t)snprintf(path, sizeof path, "%s/%s.pending.jsonl", dir, provider) >= sizeof path) return;
     if ((size_t)snprintf(overflow, sizeof overflow, "%s/%s.overflow.jsonl", dir, provider) >= sizeof overflow) return;
-    mkdir(dir, 0700);
     char *escaped = malloc(payload_len * 6 + 1);
     if (!escaped) return;
     json_escape(escaped, payload, payload_len);
@@ -680,13 +897,14 @@ static void kill_and_reap(pid_t pid) {
 /* Run the wrapped statusLine command with the payload on its stdin and
  * copy what it prints, within THEN_BUDGET_MS; a command still running at
  * the deadline is killed with its process group. */
-static void run_then(const char *command, const char *payload, size_t len) {
+static void run_then(const char *command, const char *payload, size_t len, int stream_stdin) {
     int in[2], out[2];
     if (pipe(in) != 0) return;
     if (pipe(out) != 0) { close(in[0]); close(in[1]); return; }
     pid_t pid = fork();
     if (pid < 0) { close(in[0]); close(in[1]); close(out[0]); close(out[1]); return; }
     if (pid == 0) {
+        signal(SIGPIPE, SIG_DFL);
         setpgid(0, 0);
         dup2(in[0], STDIN_FILENO);
         dup2(out[1], STDOUT_FILENO);
@@ -697,7 +915,6 @@ static void run_then(const char *command, const char *payload, size_t len) {
     close(in[0]);
     close(out[1]);
     (void)setpgid(pid, pid);
-    signal(SIGPIPE, SIG_IGN);
     int in_flags = fcntl(in[1], F_GETFL, 0);
     int out_flags = fcntl(out[0], F_GETFL, 0);
     if (in_flags < 0 || out_flags < 0
@@ -710,26 +927,33 @@ static void run_then(const char *command, const char *payload, size_t len) {
     }
     uint64_t deadline = now_ms() + THEN_BUDGET_MS;
     size_t sent = 0;
+    char upstream[8192];
+    const char *source = payload;
     char buffer[THEN_OUTPUT_BYTES];
     size_t got = 0;
     int input = in[1];
     int output = out[0];
     while (input >= 0 || output >= 0) {
-        if (input >= 0 && sent == len) { close(input); input = -1; }
+        if (input >= 0 && sent == len && !stream_stdin) { close(input); input = -1; }
         if (output >= 0 && got == sizeof buffer) { close(output); output = -1; }
         if (input < 0 && output < 0) break;
         int64_t left = (int64_t)deadline - (int64_t)now_ms();
         if (left <= 0) break;
         struct pollfd ready[2];
         nfds_t count = 0;
-        int input_index = -1, output_index = -1;
+        int input_index = -1, upstream_index = -1, output_index = -1;
         if (output >= 0) {
             output_index = (int)count;
             ready[count++] = (struct pollfd){ output, POLLIN | POLLHUP, 0 };
         }
         if (input >= 0) {
-            input_index = (int)count;
-            ready[count++] = (struct pollfd){ input, POLLOUT | POLLHUP, 0 };
+            if (sent < len) {
+                input_index = (int)count;
+                ready[count++] = (struct pollfd){ input, POLLOUT | POLLHUP, 0 };
+            } else {
+                upstream_index = (int)count;
+                ready[count++] = (struct pollfd){ STDIN_FILENO, POLLIN | POLLHUP, 0 };
+            }
         }
         int polled = poll(ready, count, (int)left);
         if (polled < 0 && errno == EINTR) continue;
@@ -747,9 +971,14 @@ static void run_then(const char *command, const char *payload, size_t len) {
                 close(output); output = -1; break;
             }
         }
+        if (upstream_index >= 0 && ready[upstream_index].revents) {
+            ssize_t n = read(STDIN_FILENO, upstream, sizeof upstream);
+            if (n > 0) { source = upstream; len = (size_t)n; sent = 0; }
+            else if (n == 0 || (errno != EINTR && errno != EAGAIN)) stream_stdin = 0;
+        }
         if (input_index >= 0 && ready[input_index].revents) {
             for (;;) {
-                ssize_t n = write(input, payload + sent, len - sent);
+                ssize_t n = write(input, source + sent, len - sent);
                 if (n > 0) { sent += (size_t)n; if (sent == len) break; continue; }
                 if (n < 0 && errno == EINTR) {
                     if (now_ms() >= deadline) break;
@@ -785,39 +1014,49 @@ int main(int argc, char **argv) {
     if (!provider || !*provider || strlen(provider) > 32) return 0;
     for (const char *c = provider; *c; c++) if (!((*c >= 'a' && *c <= 'z') || *c == '_')) return 0;
     int cursor = emit_empty || !strcmp(provider, "cursor") || !strcmp(provider, "gemini");
+    if (cursor || statusline || decide) signal(SIGPIPE, SIG_IGN);
 
-    char *payload = malloc(MAX_PAYLOAD + 1);
+    size_t input_limit = MAX_PAYLOAD + (size_t)statusline;
+    char *payload = malloc(input_limit);
     size_t len = 0;
     if (payload) {
-        while (len <= MAX_PAYLOAD) {
-            ssize_t n = read(STDIN_FILENO, payload + len, MAX_PAYLOAD + 1 - len);
+        while (len < input_limit) {
+            ssize_t n = read(STDIN_FILENO, payload + len, input_limit - len);
             if (n <= 0) break;
             len += (size_t)n;
         }
     }
-    if (payload && len > MAX_PAYLOAD && !statusline && metadata_provider(provider)) {
-        /* The record replaces the payload for everything below: it is
-         * delivered or spooled like any other. It is never --decide: an ask
-         * whose input cannot be shown is not held for a verdict, so the shim
-         * prints nothing and the agent's own prompt carries on. */
+    if (payload && len == MAX_PAYLOAD && !statusline) {
+        /* A complete object in the first MiB still goes through whole.
+         * Otherwise deliver or spool the record without holding a verdict. */
         char *meta = malloc(META_RECORD_BYTES);
-        size_t meta_len = meta ? build_metadata(payload, len, meta, META_RECORD_BYTES, provider) : 0;
+        enum metadata_result result = META_UNREADABLE;
+        size_t meta_len = meta ? build_metadata(payload, len, meta, META_RECORD_BYTES, provider, &result) : 0;
         if (meta_len) {
             free(payload);
             payload = meta;
             len = meta_len;
-            decide = 0;
         } else {
             free(meta);
+            if (result != META_WHOLE) {
+                const char *unreadable = "{\"payload_unreadable\":\"oversize_identity_unreadable\"}";
+                if (result == META_LIMIT) unreadable = "{\"payload_unreadable\":\"oversize_scan_limit\"}";
+                if (result == META_TIMEOUT) unreadable = "{\"payload_unreadable\":\"oversize_scan_timeout\"}";
+                len = strlen(unreadable);
+                memcpy(payload, unreadable, len);
+            }
         }
+        if (result != META_WHOLE) decide = 0;
     }
     if (!payload || len > MAX_PAYLOAD) {
         if (statusline) {
             char quick[2048];
             state_dir(quick, sizeof quick);
-            print_statusline_text(quick);
+            if (checked_state_dir(quick)) print_statusline_text(quick);
+            if (payload && then && *then) run_then(then, payload, len, 1);
         }
         if (cursor) puts("{}");
+        free(payload);
         return 0;
     }
     /* The budget starts once the payload is in hand. The time an agent
@@ -830,14 +1069,23 @@ int main(int argc, char **argv) {
 
     char dir[2048];
     state_dir(dir, sizeof dir);
+    if (!checked_state_dir(dir)) {
+        if (statusline && then && *then) run_then(then, payload, len, 0);
+        if (cursor) puts("{}");
+        free(payload);
+        return 0;
+    }
     char logbuf[4096];
     if (!log || *log != '/') { snprintf(logbuf, sizeof logbuf, "%s/%s.jsonl", dir, provider); log = logbuf; }
 
     pid_t ppid = getppid();
     double ppid_start = parent_start_time(ppid);
 
-    char escaped_log[4096 * 6 + 1];
-    json_escape(escaped_log, log, strlen(log) > 4096 ? 4096 : strlen(log));
+    size_t log_len = strnlen(log, 4096);
+    char local_log[1024];
+    char *escaped_log = log_len * 6 + 1 <= sizeof local_log ? local_log : malloc(log_len * 6 + 1);
+    if (!escaped_log) { if (cursor) puts("{}"); free(payload); return 0; }
+    json_escape(escaped_log, log, log_len);
     char header[8192];
     char decide_field[32] = "";
     if (decide) snprintf(decide_field, sizeof decide_field, ",\"decide_ms\":%d", DECIDE_WAIT_MS);
@@ -847,6 +1095,7 @@ int main(int argc, char **argv) {
                    provider, escaped_log, (int)ppid, ppid_start, decide_field)
         : snprintf(header, sizeof header, "{\"version\":1,\"provider\":\"%s\",\"log_path\":\"%s\",\"ppid\":%d%s}",
                    provider, escaped_log, (int)ppid, decide_field);
+    if (escaped_log != local_log) free(escaped_log);
     if (header_len <= 0 || (size_t)header_len >= sizeof header) { if (cursor) puts("{}"); return 0; }
 
     size_t prefix = sizeof(MAGIC) - 1 + 8;
@@ -862,20 +1111,24 @@ int main(int argc, char **argv) {
 
     char *reply = decide ? malloc(MAX_REPLY_BYTES) : NULL;
     size_t reply_len = 0;
-    int result = deliver(dir, frame, prefix + (size_t)header_len + len, deadline - SPOOL_RESERVE_MS,
-                         reply, reply ? MAX_REPLY_BYTES : 0, &reply_len, received + DECIDE_WAIT_MS);
+    int partial_fd = -1;
+    int result = *dir ? deliver(dir, frame, prefix + (size_t)header_len + len, deadline - SPOOL_RESERVE_MS,
+                               reply, reply ? MAX_REPLY_BYTES : 0, &reply_len, received + DECIDE_WAIT_MS,
+                               &partial_fd) : -1;
     if (statusline) {
         /* Never spooled: a status line replayed later would be stale, and
          * it is not a hook event. */
+        if (partial_fd >= 0) close(partial_fd);
         free(frame);
-        print_statusline_text(dir);
-        if (then && *then) run_then(then, payload, len);
+        if (*dir) print_statusline_text(dir);
+        if (then && *then) run_then(then, payload, len, 0);
         free(payload);
         return 0;
     }
     /* OpenCode's bridge retries refusals with an identifiers-only event. */
     int transient = decide && !strcmp(provider, "opencode");
     if (result != 0 && !transient) queue_pending(dir, provider, ppid, ppid_start, queued_at, payload, len, deadline);
+    if (partial_fd >= 0) close(partial_fd);
     if (reply) {
         const char *verdict = NULL;
         size_t verdict_len = decide_verdict(reply, reply_len, &verdict);

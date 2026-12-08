@@ -1,6 +1,6 @@
 from dataclasses import dataclass
 
-from jrbar.core_state import CoreDomain, CoreStateStore
+from jrbar.core_state import CoreDomain, CoreStateStore, stable_digest
 
 
 @dataclass(frozen=True)
@@ -10,6 +10,9 @@ class Fact:
 
 
 def test_stable_digest_is_order_independent_for_mappings__and_2_more() -> None:
+    # --- scenario: stable_digest_is_order_independent_for_mappings
+    assert stable_digest({"b": 2, "a": 1}) == stable_digest({"a": 1, "b": 2})
+
     # --- scenario: store_reports_only_changed_domains_and_keeps_generation_on_noop
     store = CoreStateStore()
     first = store.observe(
@@ -58,14 +61,35 @@ def test_stable_digest_is_order_independent_for_mappings__and_2_more() -> None:
     assert delta.urgent is True
 
 
-def test_unchanged_input_revisions_skip_hashing_without_changing_admission():
+
+def test_long_private_text_is_hashed_not_retained() -> None:
+    private = "PRIVATE-SENTINEL-" * 1000
+    digest = stable_digest({"message": private})
+
+    assert len(digest) == 64
+    assert "PRIVATE" not in digest
+
+
+def test_unchanged_input_revisions_skip_hashing_without_changing_admission(monkeypatch):
+    from jrbar import core_state
+
+    counted = []
+    digest = core_state.stable_digest
+
+    def count(value):
+        counted.append(value)
+        return digest(value)
+
+    monkeypatch.setattr(core_state, "stable_digest", count)
     stamped, reference = CoreStateStore(), CoreStateStore()
     revisions = {CoreDomain.AGENTS: 1, CoreDomain.SETTINGS: 1}
     facts = {CoreDomain.AGENTS: ("active",), CoreDomain.SETTINGS: ("quiet",), CoreDomain.BATTERY: (80,)}
     assert stamped.observe(facts, revisions=revisions) == reference.observe(facts)
 
     facts[CoreDomain.BATTERY] = (40,)
+    counted.clear()
     actual = stamped.observe(facts, revisions=revisions)
+    assert counted == [(40,)]
     assert actual == reference.observe(facts)
 
     facts[CoreDomain.AGENTS] = ("complete",)

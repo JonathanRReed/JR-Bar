@@ -369,8 +369,7 @@ def select_unseen_completions(
     collected_at: datetime,
     within_seconds: float,
     acknowledged_keys: Collection[CompletionPresentationKey],
-    attended_prompt_monotonic: Mapping[str, float],
-    now_monotonic: float,
+    attended_prompt_epoch: Mapping[str, float],
     attended_quiet_seconds: float,
 ) -> tuple[AgentStatus, ...]:
     """Select main-session completions not acknowledged by any surface."""
@@ -399,10 +398,10 @@ def select_unseen_completions(
         key = completion_presentation_key(status)
         if key is not None and key in acknowledged_keys:
             continue
-        prompted_at = attended_prompt_monotonic.get(status.agent_id)
+        prompted_at = attended_prompt_epoch.get(status.agent_id)
         if (
             prompted_at is not None
-            and float(now_monotonic) - float(prompted_at)
+            and collected_at.timestamp() - prompted_at
             <= float(attended_quiet_seconds)
         ):
             continue

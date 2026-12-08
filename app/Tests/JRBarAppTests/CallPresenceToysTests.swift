@@ -30,6 +30,20 @@ struct CallPresenceToysTests {
         return (reporter, store, bursts, { daemon.presence = $0; reporter.coreChanged() })
     }
 
+    @Test("a live camera holds the burst; the call's end plays it smaller")
+    func cameraHolds() {
+        let (reporter, store, bursts, _) = makeRoom()
+        reporter.noteSensors(NotchSensorState(cameraInUse: true))
+        #expect(store.onCall)
+        #expect(store.hushReason() == .call)
+        #expect(store.confetti.fire(reason: .trigger, provider: "claude", at: Date()))
+        #expect(bursts.fired.isEmpty, "held while on a call")
+        #expect(store.confetti.status == .paused("Holding a burst: on a call"))
+        reporter.noteSensors(NotchSensorState())
+        #expect(!store.onCall)
+        #expect(bursts.fired == [ConfettiRoom.replayDensity])
+    }
+
     @Test("the daemon's call fact hushes the toys on its own")
     func daemonFact() throws {
         let (reporter, store, _, setPresence) = makeRoom()

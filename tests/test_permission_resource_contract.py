@@ -52,6 +52,10 @@ def test_both_builders_preserve_the_source_privacy_strings(tmp_path, builder):
     descriptions = plistlib.loads((ROOT / "packaging/privacy_usage.plist").read_bytes())
     assert {key: built[key] for key in descriptions} == descriptions
     assert built["CFBundleName"] == "Synthetic app"
+    assert "app's" in built["NSAudioCaptureUsageDescription"]
+    assert "notch's" in built["NSAudioCaptureUsageDescription"]
+    assert "JR-Bar's" in built["NSLocationUsageDescription"]
+    assert '"AirPods connected"' in built["NSBluetoothAlwaysUsageDescription"]
     # The exact words are pinned above against privacy_usage.plist; here the
     # sentence must name every app JR-Bar automates.
     automation = built["NSAppleEventsUsageDescription"]
@@ -67,3 +71,19 @@ def test_helper_receives_only_its_automation_description(tmp_path):
          "--key", "NSAppleEventsUsageDescription"], check=True, timeout=15,
     )
     assert set(plistlib.loads(target.read_bytes())) == {"NSAppleEventsUsageDescription"}
+
+
+def test_standalone_permission_requests_stay_in_the_shared_adapters():
+    owners = {
+        "AVCaptureDevice.requestAccess": "Setup/SetupModel.swift",
+        "INFocusStatusCenter.default.requestAuthorization": "Setup/SetupModel.swift",
+        "store.requestFullAccessToEvents": "ShelfEventStore.swift",
+        "store.requestFullAccessToReminders": "ShelfEventStore.swift",
+        "manager.requestWhenInUseAuthorization": "Setup/NativePermissionRequests.swift",
+        "CBCentralManager(delegate:": "Setup/NativePermissionRequests.swift",
+    }
+    sources = ROOT / "app/Sources/JRBarApp"
+    for native_call, owner in owners.items():
+        callers = [str(path.relative_to(sources)) for path in sources.rglob("*.swift")
+                   if native_call in path.read_text()]
+        assert callers == [owner], f"route {native_call} through the shared permission helper"

@@ -20,6 +20,14 @@ struct SessionActivityTests {
         #expect(SessionActivity.reduce(Self.session(lifecycle: "stale", mode: "idle_ready")) == .idle)
     }
 
+    @Test("ended is its own word, distinct from done, and neither is a failure")
+    func endedIsNotDone() {
+        #expect(SessionActivity.ended.word == "Ended")
+        #expect(SessionActivity.done.word == "Done")
+        #expect(SessionActivity.ended != SessionActivity.done)
+        #expect(SessionActivity.failed.word == "Failed")
+    }
+
     @Test("Clear done acknowledges finished and ended rows, nothing that is still live")
     func clearable() {
         #expect(SessionActivity.done.isClearable)
@@ -141,6 +149,11 @@ struct SessionActivityTests {
         let asked = CoreSession(id: "s-1", provider: "claude", mode: "waiting_for_input", lifecycle: "active",
                                 nextActor: "user", ask: Self.question)
         #expect(SessionActivity.reduce(asked) == .waiting)
+        var running = asked
+        running.mode = "working"
+        running.nextActor = "provider"
+        running.ask?.isQuieted = true
+        #expect(SessionActivity.reduce(running) == .working)
     }
 
     @Test("the quiet rule only turns waiting into working: every other word a worker has is untouched")
@@ -188,6 +201,9 @@ struct AgentAggregateStateTests {
     @Test("failed is a true red, never the ask's orange-red")
     func failedTintIsDistinct() {
         #expect(AgentAggregateState.failed.tintHex != AgentAggregateState.needsInput.tintHex)
+        #expect(AgentAggregateState.failed.tintHex == "#FF3B30")
+        #expect(AgentAggregateState.needsInput.tintHex == "#FF3A00")
+        #expect(AgentAggregateState.idle.tintHex == nil)
     }
 
     @Test("the count line runs in the daemon's precedence order")
@@ -324,6 +340,12 @@ struct OrphanAskTests {
         return state
     }
 
+    @Test("an ask whose session is still listed is not an orphan")
+    func matched() {
+        let live = state(sessions: ["claude:session:a"], asks: ["claude:session:a"])
+        #expect(live.orphanAsks.isEmpty)
+    }
+
     @Test("an ask the daemon kept after clearing its session still needs a row")
     func orphaned() {
         // The shape the real daemon served on 2026-09-10: aggregate
@@ -331,5 +353,16 @@ struct OrphanAskTests {
         let cleared = state(sessions: ["devin:session:b"], asks: ["claude:session:5facd783-99c0-4263-80ec-c33f31712bd2"])
         #expect(cleared.orphanAsks.count == 1)
         #expect(cleared.orphanAsks.first?.session == "claude:session:5facd783-99c0-4263-80ec-c33f31712bd2")
+    }
+
+    @Test("an ask with no session at all is still an ask")
+    func sessionless() {
+        #expect(state(sessions: ["claude:session:a"], asks: [nil]).orphanAsks.count == 1)
+        #expect(state(sessions: ["claude:session:a"], asks: [""]).orphanAsks.count == 1)
+    }
+
+    @Test("no asks, no work")
+    func none() {
+        #expect(state(sessions: ["claude:session:a"], asks: []).orphanAsks.isEmpty)
     }
 }

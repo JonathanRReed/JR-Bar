@@ -85,6 +85,12 @@ def home(tmp_path: Path) -> Path:
     return tmp_path
 
 
+def test_the_current_template_carries_the_v3_marker() -> None:
+    assert OPENCODE_PLUGIN_MARKER == "jrbar-opencode-plugin-v4"
+    source = opencode_plugin_source_for_arguments(_arguments(Path("/synthetic/opencode.jsonl")))
+    assert source.startswith(f"// {OPENCODE_PLUGIN_MARKER}\nconst JRBAR_HOOK_ARGS = Object.freeze(")
+
+
 def test_the_frozen_v1_generator_equals_the_checked_in_copy() -> None:
     """A later template edit cannot silently redefine what v1 means."""
     arguments = _arguments(Path("/synthetic/state/opencode.jsonl"))
@@ -236,6 +242,15 @@ def test_a_marker_never_vouches_for_another_generations_body(home: Path) -> None
     assert managed_opencode_plugin_log_path(v2.replace(OPENCODE_PLUGIN_MARKER, _V1_MARKER, 1)) is None
 
 
+def test_a_pre_rename_stub_still_reads_as_not_installed(home: Path) -> None:
+    default_opencode_plugin_path(home).write_text(
+        "// sidepulse-opencode-plugin-v1\nconst SIDEPULSE_HOOK_ARGS = Object.freeze([]);\n"
+    )
+
+    assert not detect_opencode_plugin(home).exists
+
+
+
 # --- what the bridge tells the daemon ----------------------------------------
 #
 # Real OpenCode event shapes, with synthetic ids. An ask carries its request id
@@ -328,7 +343,19 @@ _BRIDGE_CASES = (
         {"hook_event_name": "PostToolUse", "session_id": _SESSION, "request_id": _QUESTION},
     ),
     (_SESSION_IDLE, {"hook_event_name": "Stop", "session_id": _SESSION}),
-    (_SESSION_ERROR, {"hook_event_name": "StopFailure", "session_id": _SESSION}),
+    (_SESSION_ERROR, {"hook_event_name": "StopFailure", "session_id": _SESSION, "error": "UnknownError"}),
+    (
+        {"type": "session.error", "properties": {"sessionID": _SESSION, "error": "Connection reset by peer"}},
+        {"hook_event_name": "StopFailure", "session_id": _SESSION, "error": "UnclassifiedError"},
+    ),
+    (
+        {"type": "session.error", "properties": {"sessionID": _SESSION, "error": {"name": "MessageAbortedError"}}},
+        {"hook_event_name": "Interrupt", "session_id": _SESSION},
+    ),
+    (
+        {"type": "session.error", "properties": {"sessionID": _SESSION, "error": {"name": "APIError", "data": {"statusCode": 429}}}},
+        {"hook_event_name": "StopFailure", "session_id": _SESSION, "error": "rate_limit"},
+    ),
 )
 
 _EPOCH = 1_800_000_000.0
@@ -517,6 +544,14 @@ def test_the_template_only_sends_notification_and_request_names_the_adapter_read
     assert {name for name in assigned if "notification" in name} <= set(_NOTIFICATION_KIND_FIELDS)
     assert {name for name in assigned if "request" in name} <= set(_REQUEST_ID_FIELDS)
     assert "notification_type" in assigned and "request_id" in assigned
+
+
+def test_the_template_keys_an_ask_on_properties_id() -> None:
+    source = _template()
+
+    assert '"permission.asked"' in source and '"question.asked"' in source
+    assert "properties.id" in source
+    assert "properties.requestID" in source
 
 
 _RUNNER = """

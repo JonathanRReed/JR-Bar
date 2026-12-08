@@ -50,7 +50,7 @@ SRC = Path(__file__).resolve().parents[1] / "src" / "jrbar"
 KNOWN_UNWIRED: dict[str, str] = {
     "claude_cli_usage": (
         "Reserved for a later release; 0.10.0 must not call it. "
-        "See docs/archive/2026-10-25-claude-cli-usage-pty.md."
+        "See docs/archive/2026-10-25-claude-cli-usage-pty.md at 6e84493d."
     ),
 }
 
@@ -135,6 +135,22 @@ def test_no_new_module_becomes_unreachable__and_2_more(module_importers) -> None
     )
     assert not missing, f"KNOWN_UNWIRED names modules that are gone: {missing}"
 
+
+
+def test_announcer_stack_modules_are_wired_to_production_owners__and_1_more(module_importers) -> None:
+    # --- scenario: announcer_stack_modules_are_wired_to_production_owners
+    assert "daemon_controller" in module_importers["announcer_stack"]
+
+    # --- scenario: answer_in_place_runtime_is_wired_to_the_controller
+    assert "daemon_controller" in module_importers["answer_runtime"]
+    assert "daemon_controller" in module_importers["answer_controller"]
+    assert "answer_controller" in module_importers["answer_runtime"]
+    assert "answer_controller" in module_importers["answer_in_place"]
+
+
+
+def test_the_headless_screen_bar_is_the_one_surface_the_controller_builds(module_importers) -> None:
+    assert "daemon_controller" in module_importers["headless_screen_bar"]
 
 
 def test_cmd_effects_dispatches_through_the_runtime_owner__and_2_more(monkeypatch) -> None:

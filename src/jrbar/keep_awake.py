@@ -1404,14 +1404,15 @@ def keepalive_file_for_target(target: Path) -> Path:
 
 
 def touch_keepalive_file(path: Path) -> None:
-    firmware_hold.require_not_held(path)
-    subprocess.run(
-        ["/usr/bin/touch", str(path)],
-        stdout=subprocess.DEVNULL,
-        stderr=subprocess.DEVNULL,
-        timeout=2,
-        check=True,
-    )
+    with firmware_hold.device_write():
+        firmware_hold.require_not_held(path)
+        subprocess.run(
+            ["/usr/bin/touch", str(path)],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            timeout=2,
+            check=True,
+        )
 
 
 def format_duration(seconds: int) -> str:

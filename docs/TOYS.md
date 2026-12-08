@@ -1542,7 +1542,9 @@ copy (a few older card strings still carry them), no marketing words. Examples:
 - `ToysState` decode/encode round trip and tolerant decode
   (`JRBarCoreTests/ToysStateTests.swift`). `BuddyCharacter` raw values
   decode and stay stable, unknown names resolve to Dot
-  (`JRBarCoreTests/BuddyCharacterTests.swift`). The roaming half is
+  (`JRBarCoreTests/BuddyCharacterTests.swift`); the roster's pose render
+  proof writes PNGs to `/tmp/buddy-proof`
+  (`JRBarAppTests/BuddyRenderProofTests.swift`). The roaming half is
   pure and pinned too: `BuddyFocus` picks the watched session and
   `BuddyPlacement` owns the drag threshold, dangle tilt, screen clamp
   and dock-snap (`JRBarCoreTests/BuddyPresenceTests.swift`); the free

@@ -64,7 +64,8 @@ public struct SyncedLyrics: Equatable, Sendable {
               let minutes = Double(parts[0]),
               let seconds = Double(parts[1]),
               minutes >= 0, seconds >= 0, seconds < 60 else { return nil }
-        return minutes * 60 + seconds
+        let total = minutes * 60 + seconds
+        return total.isFinite ? total : nil
     }
 
     /// The lyric at `seconds`: the last line stamped at or before it.
@@ -114,7 +115,7 @@ public struct LyricsQuery: Hashable, Sendable {
                   // non-finite or absurd duration means "don't ask",
                   // not a trap in the query key.
                   duration: media.duration.flatMap {
-                      $0.isFinite ? Int(min(max($0.rounded(), 0), 86_400)) : nil
+                      Int(clampingFinite: $0.rounded(), to: 0...86_400)
                   })
     }
 

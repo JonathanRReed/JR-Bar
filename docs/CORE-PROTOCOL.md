@@ -59,9 +59,12 @@ A saved Factory API key takes priority over its browser session.
   instead; only a reply with nothing writable in it is dropped.
 - Clients: up to 4 at once; the fifth is refused. A connection is `unauthenticated` until it proves it is the JR-Bar app (see "Who may send what"); the peer's pid is recorded in the daemon's log lines about it.
 - Lifecycle: the app launches the daemon as a child when `JRBAR_CORE_EXEC`
-  is set (`CoreSupervisor`), otherwise it connects to whatever listens.
-  The daemon refuses to start (exit 2) while another JR-Bar, the old
-  Python status bar included, owns the hook event socket. A supervised
+  is set or the app bundles a core executable. In other builds the app
+  connects to the configured socket. A verified listener on the core socket
+  makes a second daemon exit 75. The app retries in ten seconds.
+  The bundled core writes `jrbar core: socket ready` once it is listening.
+  The app starts its connection then. A probe failure has its own error
+  and leaves the path in place. A supervised
   daemon (`JRBAR_SUPERVISED=1`) exits on its own when its parent is gone, and
   is handed a new app secret on its stdin at every start (see "Who may send
   what"). When the app finds that the daemon on the socket will not take its
@@ -80,6 +83,8 @@ A saved Factory API key takes priority over its browser session.
   backoff (0.5 s, 1 s, 2 s, 4 s, cap 5 s); on the same event `stream`
   the client replays the missed journal suffix (`replay_events`) so a
   drop costs no events the journal still retains.
+- The command-line client gives connection, greeting, command send and reply
+  one shared monotonic deadline. Sending partial lines does not renew it.
 - Every message has `"t"` (type) and `"v": 1`.
 - Coalescing: `state` at most 20/s, `lights` 30/s, `settings` 10/s, latest
   wins. `event`, `reply` and `log` are never coalesced; the bounded
@@ -162,6 +167,19 @@ They reconcile hook worker IDs with the session database after restart.
 An unresolved subagent alias cannot override a database session parent.
 Local lineage evidence augments observed sessions and creates no activity rows.
 
+When a permission hook names the tool call, JR-Bar keys the ask to that call.
+An exact result for that call can close the ask and publishes `ask_resolved`.
+For an unkeyed Claude or Codex ask, earlier matching calls that have all
+settled can only quiet it. The daemon sends `quieted: true` on the existing
+ask, both in `asks` and on its session. An absent field means false. A
+quieted ask keeps its request ID and stays in Needs You with Dismiss. The app
+cancels pending banners and tones and withdraws delivered banners. The ask
+earns no alert, escalation or waiting count, and newer activity drives its
+session's mode. A quieted ask offers answers only while JR-Bar holds its
+permission hook. Terminal answers to a quieted ask return `stale_ask`.
+A fresh prompt for that request clears `quieted` and can emit `ask_opened`
+again. Replayed prompts leave it quiet.
+
 ## Provider identities
 
 Provider IDs use the explicit alias table in `src/jrbar/provider_ids.py`.
@@ -190,6 +208,10 @@ five seconds. Asks still take priority. Replayed expired failures stay quiet.
 T3 uses the failed run's own timestamp. Thread edits, settlement and held
 follow-ups cannot renew its signal. Cancellation, interruption and a delegated task stopped by capacity or
 transport errors read as `ended`, without a failure signal.
+Hook cancellations, rate limits, spending caps and overloads read as `ended`.
+Other hook failures read as `failed`, including failures with no error detail.
+The old OpenCode bridge used the same empty failure event for cancellation
+and errors, so that event reads as `ended` without a failure signal.
 
 T3 children without a native provider binding keep a stable T3-qualified
 identity and their explicit parent link. An absent binding is not an
@@ -222,6 +244,10 @@ user; it trusts the app.
   read from the Keychain item the app created for it and is never written
   anywhere else, so it is not in an argument, an environment variable or a
   file, and unlike the secret it is the same at every start.
+- When the app supplies a bearer token for the local status server, its UTF-8
+  bytes follow the secret and any seal key on the same pipe.
+  `JRBAR_SERVE_TOKEN_BYTES` gives the byte count, up to 4,096.
+  The child's environment and arguments carry no token.
 - A daemon started any other way (`python -m jrbar core` by hand, a test, a
   LaunchAgent) has no secret. It still serves every unprivileged command
   below; it refuses every privileged one. The one exception is development:
@@ -304,6 +330,7 @@ approves, denies or types into an agent (`answer_ask`, `deck_answer`,
 `deck_press`, `open_session`, `new_session`, `resume_session`,
 `session_in_front`), `serve_token`, `install_hooks`, `uninstall_hooks`,
 `refresh_hooks`, `claude_statusline_install`, `claude_statusline_uninstall`,
+`prepare_package_upgrade`,
 `usage_hooks_test`, the provider and consent commands (`set_provider_enabled`,
 `provider_consent`, `provider_add_instance`, `provider_action`,
 `provider_sign_in`, `provider_update`, `provider_update_check`),
@@ -312,6 +339,11 @@ approves, denies or types into an agent (`answer_ask`, `deck_answer`,
 `t3code_integration`, `adopt_seal`, `keep_protected_change`, `quit`, the LED,
 calibration, effect, scene-pack and cue writers, the SidePulse protection
 commands and every `deck_*` command.
+
+`prepare_package_upgrade` takes no arguments and returns `{ready: bool}`.
+While a device write or firmware update is active it returns false. A true
+reply closes admission for further writes in this daemon. The app then
+quits so Installer can replace the bundle.
 
 ### What stays outside the socket
 
@@ -485,9 +517,42 @@ there is no state heartbeat. A client that connects is handed the last
 frame that was sent. `now` is the stamp of that last broadcast, not the
 current time, and `generation` counts builds, not frames, so gaps in it are
 normal. A client that wants the age of what it holds stamps its own arrival
-time, as the app's `CoreModel.lastStateAt` does. The app replaces its model
-wholesale; there is no partial state message in protocol 1. Timestamps are
-Unix epoch seconds.
+time, as the app's `CoreModel.lastStateAt` does. Timestamps are Unix epoch
+seconds.
+
+**Malformed state and history**
+
+- A full state can keep the last good value of an unreadable slice while
+  accepting the other slices. If sessions, asks or aggregate are unreadable,
+  the panel marks the roster stale and withholds answers, alerts and live
+  counts. Kept usage is stale and account labels are hidden while privacy
+  is unknown.
+- A delta with an unreadable slice leaves the last accepted generation in
+  place. The app reconnects and waits for a readable full snapshot before
+  requesting deltas again.
+- A frame that is not a JSON object, or whose `generation` is not a
+  number, is rejected whole.
+- Within a list whose rows can stand on their own, the app skips
+  unreadable rows. A row still needs its required fields, such as a
+  peer's `machine`. A malformed optional field normally reads as absent.
+- Malformed quota fields keep the affected provider's last reading as stale
+  and add no forecast sample. A valid reading restores freshness.
+- An unreadable usage history list fails the refresh. Rows with unreadable
+  counters are skipped. The app shows the last usable history as stale when
+  it has one. Otherwise it shows surviving rows with the totals withheld.
+- A `stale` flag that is not true or false skips the session row or fails
+  the usage history reply. An unreadable usage graph value is a gap
+  (`-1`), so the other days keep their positions.
+- Two rows with one id (`sessions` by `id`, `usage.providers` by
+  provider and instance) keep the first.
+- Numbers outside what the app can show (larger than a whole number can
+  hold, `nan`, `inf`) are clamped or read as not known, never a crash.
+- An omitted or null `peers` means remote peers are off or the daemon
+  predates that field. An empty `peers` array means remote peers are on
+  and the daemon discovered none.
+
+Each skipped value is logged under the `data-decoding` category, with
+its type and path.
 
 The app checks an otherwise idle connection with the open `ping` command
 every 30 seconds after hello and authentication have settled. It skips
@@ -498,6 +563,21 @@ A silent probe times out under the client's reply deadline and reconnects,
 unless a newer request is now pending. These checks establish transport
 availability, not a new state reading; a quiet responsive daemon retains
 its deduplicated state.
+
+When `devices_loading` is true, the daemon is checking for physical
+devices. The Screen Bar can already appear in `devices`. The daemon
+continues to publish agents, asks and usage. After eight seconds,
+`devices_loading_slow` tells the app the check is still running.
+A scan can finish after this deadline. Success clears both flags.
+A read failure clears the flags and sets `devices_error` to the reason.
+The daemon retries and clears the error on success. These fields are
+optional. A full state without a field or a delta with a null slice
+clears it. Commands that depend on the physical inventory return
+`checking_devices` while the check runs and `devices_unavailable` while
+the error is present. `what_plays` can return the mix catalog throughout.
+Mounts already present when the first scan starts stay quiet unless they
+unmount during the scan. Devices that arrive after the scan starts can
+produce a `device_connected` event.
 
 ```json
 {"t":"state","v":1,"generation":4812,"now":1788982892.4,
@@ -547,6 +627,16 @@ its deduplicated state.
 
 Vocabulary:
 
+- Each session's `since` and `updated_at` are the Unix time of its newest
+  event; they are equal, and `updated_at` is the name new readers use.
+- `event` and `tool` are the newest hook event's name and tool, and
+  `message` its message, each null when the source sent none.
+  `failure_signal_until` is when a failed row's five-second signal ends,
+  or null ([Failure signals](#failure-signals)). Two keys appear only when
+  they hold: `quota_working` is `false` on a root whose working state only
+  summarises its workers ([Agent groups](#agent-groups)), and
+  `source_integration` is `t3code` when the session's validated work
+  identity names that adapter.
 - Additive, 2026-12-03. Each session has `started_at` (number or null),
   `last_activity_at` (number or null), `phase` (`thinking`, `tool`,
   `waiting`, `idle`, or `unknown`), and `ask_kind` (`permission`,
@@ -621,12 +711,18 @@ Vocabulary:
     stays `active` with `mode: long_task_progress` and `event: "Stop"`, the
     app captions it "background job running", and it completes on the next
     `Stop` with nothing in flight. Only the count of in-flight tasks is
-    read, never a description or a command. Claude's compaction events
-    (`PreCompact`, `PostCompact`, and the `SessionStart` whose source is
-    `compact`) change no lifecycle either: a row in the middle of a turn
-    carries `event: "PreCompact"` or `"PostCompact"` and stays `active`, and
-    a finished, idle or asking row is left exactly as it was. This is the green
-    check, so it is only ever a report, never a guess. **A real terminal
+    read. Compaction hooks preserve the current lifecycle across providers,
+    including Claude's `SessionStart` with source `compact`. Closing a
+    session cannot announce a new Done. A Stop followed by teardown still
+    announces once. Teardown preserves a failure or cancellation already
+    reported for the turn. Each completed turn queues its own report, so
+    several turns between two refreshes keep their order and timing. A
+    finished turn waits for its workers to finish or go
+    silent for five minutes. The daemon saves the original Stop and retains
+    its time in History. The two-minute alert window begins when the turn
+    finishes, including any time spent waiting for its workers. The daemon
+    writes History, then consumes the receipt, then delivers the alert.
+    **A real terminal
     event wins over a dead process**: `codex exec`, `claude -p` and `pi -p`
     each send a real `Stop` and `SessionEnd` and then exit, and that is the
     normal, expected life of a one-shot run -- it reads `completed`, not
@@ -647,7 +743,7 @@ Vocabulary:
 
   A typed usage-limit terminal retains `lifecycle: "failed"` in retained
   roster and history records, with optional `terminal_cause` set to
-  `claude_rate_limit` or `codex_usage_limit`. The raw error text is not
+  `claude_rate_limit`, `codex_usage_limit` or `capacity_limit`. The raw error text is not
   carried. These rows do not claim persistent failure attention and are
   absent from `state.sessions` unless a genuine open ask pins the row.
   A fresh limit episode may give one four-second capacity notice, then
@@ -730,9 +826,10 @@ Vocabulary:
   `Notification` types `elicitation_dialog`, `elicitation_url_dialog` and
   `agent_needs_input` (a background agent or teammate blocked on the owner,
   a computer-use action to allow) put the session in `waiting` with
-  `next_actor: "user"` whatever their words -- they name no request, so
-  they carry no card of their own -- and never count as the source going
-  quiet.
+  `next_actor: "user"` whatever their words. Typed hook notifications that
+  mark a session waiting for its owner appear in `asks` and count as
+  `needs_you`. When the notification has no request identity, the ask opens
+  the session and has `request: null`, `answerable: false` and `replyable: false`.
   `answerable` means the `answer_ask` chain can actually deliver a decision
   to this session -- the provider's negotiated contract declares the
   `answering` capability, the invocation binds the reviewed local surface,
@@ -751,6 +848,13 @@ Vocabulary:
   daemon refuses `stale_request` when the live request has moved on;
   `asks` itself is ordered by `opened_at` so a provider re-emitting a
   pending prompt never shuffles a card out from under the pointer.
+- A daemon restart on the same boot restores the open asks it saved while
+  the source clock was trustworthy. The opening time and request identity
+  stay the same. Saved asks use the "may be stale" presentation. Answer an
+  unconfirmed ask in its agent session. Newer work clears the saved ask, and
+  confirmation of the same ask does not restart escalation. Unconfirmed asks
+  age out after seven days. A reboot or a clock discontinuity holds saved asks
+  until the source confirms them.
 - **An unanswered ask stays on every surface until it is settled.** It does
   not expire into idle at an hour (it used to read `Ask` at 59 minutes and
   idle at 61), and no age alone hides it. It leaves `asks` only when:
@@ -778,8 +882,7 @@ Vocabulary:
   row, the Screen Bar's tooltip, the notch card. The strip keeps the Ask colour
   and shape but pulses about two and a half times more slowly, and only when
   every light that is doing anything is a stale ask. `ask.dismissible` is true
-  for a stale ask on a local session; it is the only ask a surface offers
-  **Dismiss** for. `dismiss_ask` takes that one ask off the Mac's surfaces. It
+  for a local ask that is stale or quieted. Both offer **Dismiss**. `dismiss_ask` takes that one ask off the Mac's surfaces. It
   sends nothing to the agent -- it approves, denies and replies to nothing --
   and the agent's own prompt is untouched. A later ask on the same session is a
   different ask and is not covered. A session with no process behind it is
@@ -1027,7 +1130,7 @@ Vocabulary:
   `list_providers.options` omits it, and the collector never calls the CLI
   probe. The production probe refuses with
   `claude_cli_command_transport_unverified`. The
-  [PTY design note](archive/2026-10-25-claude-cli-usage-pty.md) records the
+  [PTY design note](https://github.com/JonathanRReed/JR-Bar/blob/6e84493dd3b7fd2b08e37b217393413a5b27b86b/docs/archive/2026-10-25-claude-cli-usage-pty.md) records the
   requirements for a later release. Its synthetic tests do not establish
   installed-CLI compatibility.
   `panel_hidden: "true" or "false"` is accepted for any provider to hide or
@@ -1095,6 +1198,9 @@ Vocabulary:
   it never heard one: the moment itself, so a client computes the age on
   its own clock instead of reading `heard_age_seconds`, which ticks in
   every frame. `heard_age_seconds` stays, with the same meaning, for now.
+- `health.sources.<provider>.unusable_hook_records` counts hook records this
+  daemon could not map or assign to a session. It is present after the first
+  such record. It does not change source health or hide another session’s ask.
 - `focus` is the quiet state in the words a client reads: `mode` is the
   active quiet mode (`mute`, `dim`, `pause`, `asks_only`, `dark`) or the
   literal `off` -- never null -- while nothing quiet is in effect.
@@ -2270,8 +2376,8 @@ profile's session and other accounts. Forget does not delete browser data.
 | `session_usage` | ids[] (roster ids, up to 64), since? (epoch) | Per-session model, tokens, cost and context for the panel's rows, the Overview's Model/Cost columns and Compare runs. Each id resolves its status's provider/`session_id`/cwd like `session_timeline`, and the session's own transcript is read incrementally (only bytes appended since the last request; a shrunk or replaced file is re-read). `{schema, sessions{id: {provider, model, models{model: tokens}, tokens{input, cached_input, cache_creation, output}, turns, estimated_cost_usd, cost_estimated, unpriced_models[], context_tokens, context_window, context_window_source, first_at, last_at, partial, window_tokens, tokens_since?}}, gaps{id: reason}, since, pricing{as_of, table_version, semantics:"api_equivalent_estimate"}}`. Every id lands in exactly one of `sessions` or `gaps` (`remote`, `not_found`, `unsupported_provider`, `transcript_not_found`, `transcript_unreadable`, `reading`) — never a zero. A request reads for at most 1.5 s (checked between lines and between files, a line at a time); an id whose transcript it did not finish, or did not reach, answers `reading` rather than a partial total, and the next request carries on from the saved offset. A lookup that finds no transcript is trusted for 60 s. Counting follows `usage_stats` (Claude: first sighting of a message id; Codex: `last_token_usage` deltas or cumulative differences, cache reads/writes split out of input). `estimated_cost_usd` is the Usage Center's list-price estimate (`cost_estimated` when a stand-in rate priced any model, null when no model had a price). `context_tokens` is the newest main-chain turn's prompt; `context_window` is Codex's `model_context_window` (`reported`) or, for Claude, 200k/1M `inferred` from the largest prompt seen. `partial` when a transcript past 64 MB was read from its tail. `since` adds `tokens_since` (turns at or after it). `window_tokens` is the session's tokens since its provider's primary usage window opened (`resets_at` minus the window's length, on the window the Usage Center's card leads with, this Mac's own account), for the Agent Overview's derived "≈ N %" window share; null when the provider reports no window, the session has no token timeline, or a tail read starts inside the window. `invalid_value` for an empty `ids`. |
 | `mark_history_seen` | | The user just looked at History: advances the ledger's `last_seen` to when the command arrived (it waits on the slow lane, so not when it ran), so `unseen` rows and the "while you were away" banner measure from the last look, not from an app restart. `{last_seen}`. |
 | `audit_export` | scope (roster scopes), provider?, parent?, since?, ids?, view?, format (`json`/`markdown`), path? | The redacted audit bundle over the SAME `list_roster`/`list_history` projections the surfaces show: `{format, document{t:"audit_export", schema, core_version, generated_at, scope, counts, coverage, gaps[], sessions[], activity[], pricing?, redaction, audit_only}}` — sessions/activity rows are the projected fields only (no raw provider payloads), with the home prefix collapsed to `~` and secret-shaped runs (≥24 unseparated chars) replaced by `[redacted]`. `gaps[]` names what is missing: no collector snapshot, ledger rows past the `since` cut, a usage scan still pending. `pricing` is the cached per-provider usage coverage (`records`, `estimated_records`, `unpriced_records`, `unpriced_models`, `pending`/`stale` flags over the 30d range) — the export never blocks on a cold scan. `format: "markdown"` adds `text` (the rendered report). `path` writes the bundle through `write_private_export` to a user-picked destination (`written{path, bytes}` in the reply); without it the document returns for preview. `ids` (a list of roster ids) narrows sessions and activity to the rows a surface is showing — the Overview's preset, project, search and selection are app-side cuts no roster scope expresses — and `view` names that cut; the bundle's `gaps` then say "Exported the N sessions in <view>; the roster retains M." An application audit, not a compliance record. `invalid_value` for an unknown scope. |
-| `replay_events` | after?, limit? (default 500, capped at the journal size) | The event stream's resumable suffix. `after` is a `cursor` from an `event` frame or `hello`; omitting it replays the whole retained journal. Replies `{t:"events", stream, retained, dropped, events[], cursor, has_more, resync_required}` — `events` are the exact journaled frames in order, `cursor` is the last one returned, `has_more` means the page cut before the tail (call again with that `cursor`). A cursor from another stream incarnation answers `resync_required: true, reason: "foreign_stream"`; one the bounded journal already evicted answers `reason: "cursor_expired"` — never a fabricated empty catch-up. `retained`/`dropped` are the journal's coverage/gap counters. `unsupported` when the core cannot replay. |
-| `dismiss_ask` | session, request? | Takes one ask that **may be stale** (`ask.dismissible`) off the Mac's surfaces: the strip, the Screen Bar, the panel, the deck and History's open asks stop showing it. Sends nothing to the agent -- it is never an answer. The dismissal is remembered across a restart (`dismissed-asks.json`, 0600, content-free: a session id and the millisecond the ask opened) and covers only that ask. `request` pins the ask the card shows; a replaced one refuses `stale_request`. `{session, dismissed, opened_at}`. `not_found` for a session with no open ask, `refused` for a `remote:` row or an ask that is not stale ("only an ask that may be stale can be dismissed"). |
+| `replay_events` | after?, limit? (default 500, capped at the journal size) | The event stream's resumable suffix. `after` is a `cursor` from an `event` frame or `hello`. Omitting it replays the whole retained journal. Replies `{t:"events", stream, retained, dropped, events[], cursor, has_more, resync_required}`. The reply carries the journaled frames in order and the cursor of the last frame returned. If `has_more` is true, call again with that cursor. The most recently evicted cursor can resume at the first retained event. Older evicted cursors return `resync_required: true, reason: "cursor_expired"`. A cursor from another stream returns `resync_required: true, reason: "foreign_stream"`. `retained` and `dropped` are the journal's coverage and gap counters. `unsupported` when the core cannot replay. |
+| `dismiss_ask` | session, request? | Takes one stale or quieted ask (`ask.dismissible`) off the Mac's surfaces: the strip, the Screen Bar, the panel, the deck and History's open asks stop showing it. Sends nothing to the agent -- it is never an answer. The dismissal is remembered across a restart (`dismissed-asks.json`, 0600, content-free: a session id and the millisecond the ask opened) and covers only that ask. `request` pins the ask the card shows; a replaced one refuses `stale_request`. `{session, dismissed, opened_at}`. `not_found` for a session with no open ask, `refused` for a `remote:` row or an ask that is neither stale nor quieted. |
 | `dismiss_session` | session | Acknowledges one live or stuck row until it next speaks — the same receipt `clear_completed` writes, aimed at a single session the batch clear would never touch; the row leaves `sessions` now and returns the moment a newer event lands. `not_found` for an unknown session, `refused` for a `remote:` row (the peer's to manage) or a session with an open ask (the ask is the point; a stale one is dismissed with `dismiss_ask`). |
 | `new_session` | provider, cwd, terminal? | Starts that agent's CLI (`claude`, `codex`, `devin`, `grok`, `cursor-agent`, `hermes`) in `cwd`, in the owner's own terminal: `terminal` (`com.mitchellh.ghostty`, `com.apple.Terminal`, `com.googlecode.iterm2`) when named, else the terminal the most recent recorded session ran in, else Ghostty when installed, else Terminal.app. Ghostty gets a new tab in its front window at `cwd` with the command typed into the owner's shell (a new window through the reviewed launch plan when it refuses the Apple event); Terminal.app and iTerm2 a new window. `{provider, cwd, raised: "new_tab"\|"new_window", app, bundle_id}`. `invalid_args` for an unknown agent, a relative path or an unreviewed terminal; `not_found` for a directory that does not exist; `unsupported` when the terminal could not be opened. Explicit only -- the Overview's "New session here"; the agent's first prompt is still the owner's to type. |
 | `resume_session` | session, terminal? | A retained T3 binding follows the same T3 Open rule. History's Resume, by agent id (`list_history` rows carry it). A session `sessions` still lists opens exactly as `open_session` would. One it no longer lists is found in the process registry, which knows its directory: ended, it resumes in the terminal named by `terminal` (`com.mitchellh.ghostty`, `com.apple.Terminal` or `com.googlecode.iterm2`), else **in the terminal it ran in** (recorded at its SessionStart), else the terminal of the owner's most recent session, else Ghostty when installed -- as a new Ghostty tab at the session's directory with the resume typed into the owner's own shell, or a new Terminal.app / iTerm2 window: `{session, provider, cwd, raised: "new_tab"\|"new_window", app, bundle_id, detail: "resumed"}`. Still running (cleared from the list, not ended), its own tab, pane or Ghostty terminal is raised instead -- `raised: "pane"\|"tab"\|"terminal"\|"app"` -- and one JR-Bar cannot find refuses `not_found` ("…nothing new was started."): a second process on a live session is never started. `not_found` also for no registry record or a directory that is gone; `unsupported` for a remote row, a worker, or an agent JR-Bar cannot resume (Claude, Codex, Devin, Grok, Cursor, Hermes CLIs only); `invalid_args` for another `terminal`. Explicit only. |
@@ -2279,7 +2385,7 @@ profile's session and other accounts. Forget does not delete browser data.
 | `t3code_integration` | enabled? (bool, legacy) | T3 Code's automatic local integration status: `{present, installed, running, database, enabled, activity_statistics, read_only, observation}`. `present` says whether the selected database exists; `installed` includes a database, a running host, or a T3 app bundle in `/Applications` or `~/Applications`. The app hides the row when `installed` is false; `running` says whether a desktop or CLI host uses it. Detection is always on. `enabled` remains readable and writable for older clients but does not stop detection. Custom paths and statistics consent still apply. `read_only` describes the settings file. `observation` reports `{available, threads, active, needs_user, reason, in_flight}` regardless of the legacy key. Reads stay local and read-only. `t3_snapshot_truncated` marks a partial projection; retained statuses are bounded to 1,024, with asks and active rows first. A non-bool `enabled` is `invalid_args`; an unsafe settings write is `refused`. |
 | `session_in_front` | session | Whether the owner is looking at that session's own tab, pane or Ghostty terminal right now, for "Quiet while you watch" (every Ghostty window is one process, so the app alone cannot tell a background tab from the one in front): `{session, in_front, evidence, app}`. `in_front` is `true` only on proof -- `focused_tab_tty` (Terminal.app / iTerm2 named the focused tab and it is the session's), or `recorded_surface` (Ghostty's focused terminal is the one recorded at the session's SessionStart, still in the session's directory -- the process's, or the one it started in; being the only terminal in that directory is never enough); `false` for `other_app`, `other_tab` or `other_surface` (the focused Ghostty terminal is in another directory, or the recorded one is open and something else is focused); `null` when it cannot be told -- `tmux_unproven` (the terminal around a tmux pane is not the session's ancestor), `tab_unproven` (kitty, WezTerm, an IDE: the app is in front, the tab unknown), `automation_not_granted` (macOS has not yet allowed JR-Bar's Apple events to that terminal; this command never asks), `focused_tab_unproven`, `focused_surface_unproven`, `ownership_unproven`, `not_running`, `remote`. Nothing is raised, typed or prompted. A surface reads `null` as "keep its own rule". |
 | `doctor` | | `{ok, core_version, commit, python, pid, socket, uptime_seconds, clients, hooks, devices, settings_generation, state_generation, commands, checks[{name, ok, detail}], memory, performance, appkit_loaded}` from `doctor.py` plus the hook shim and pending-file checks. The watchdog counts long individual serial callbacks. Earlier builds measured queue delay. `appkit_loaded` is a read-only dyld check in the daemon process, `true` when AppKit is loaded, `false` when absent, or `null` when the inventory is unavailable. It never loads AppKit or reports image paths. `commit` is `JRBAR_COMMIT` from an installed deployment (`scripts/install-agents.sh`), else the checkout's HEAD; `performance` is `{metrics{name: {count, p50_ms, p95_ms, max_ms, outcomes}}}` (the `PerformanceRegistry` timings the legacy Why panel renders), `cpu{user_s, system_s, percent_since_last}` (rusage deltas between doctor calls; `percent_since_last` is `null` on the first), and `frames{state_generation, lights_generation, state_per_minute, lights_per_minute}` (documents actually broadcast, counted over a rolling 60 s window). `jrbar doctor` appends these as a `performance:` section when a daemon answers (its `--socket` selects another daemon); `--json` carries it under `daemon.performance`. |
-| `usage_history` | provider, range (`7d`, `30d`, `90d`, `365d`), observe? (bool, default false) | Daily and hourly token/cost rows for one provider from the local transcript scan (`usage_stats.scan_usage`, the same one the Python Usage window ran): `{provider, range, days[{date, tokens_in, tokens_out, cache_read, cost_usd}], hours[{hour, at, …}] (last 7×24), pricing{input_per_mtok, output_per_mtok, cache_read_per_mtok, as_of, approximate, currency, model, source, estimated} or null, account, state, records, estimated, estimated_records, unpriced_records, unpriced_models[], models[{model, tokens, cost_usd, records, priced, estimated}], reading_files, partial}`. `partial` is true while the rows are a first answer (`pending`) or `reading_files` is above 0, which is when the app keeps its "still reading transcripts" note and asks again; it is false for a finished scan, including a `stale` one that is only being refreshed. Clients retain `stale` separately from scan progress and label completed cached rows as the previous reading while refreshing. A stale empty reading does not confirm that no local records exist. Older replies without `stale` default to false; a nonboolean value is malformed. `reading_files` is how many transcripts the scan has not finished reading (0 once every transcript in the window is read to its last complete line). A transcript of any size is streamed, never skipped: the scan reads in bounded passes of about 2 s, each stopping at a clean line boundary and saving where it stopped, so a cold start over many gigabytes shows what has been read so far (`stale: true`, `reading_files > 0`) and a `usage_history_ready` event follows each pass until `reading_files` is 0. A line over 16 MiB (`usage_stats.USAGE_RECORD_MAX_BYTES`) is skipped as one unparseable record; a transcript over 8 GiB (`USAGE_FILE_SANITY_BYTES`) is skipped whole. Both are counted in the scan's coverage, which is why the Usage Center says partial only while reading or after such a skip. `tokens_in` counts input plus cache writes. `models` splits the range's tokens and dollars by the model each record ran on, most tokens first (Claude records carry the pricing key, `opus-4-5`; Codex records the turn's model) — it sums to the `days` rows it was cut from. `pricing` is the dominant model's quote from the Python price tables (`usage_stats.MODEL_PRICING`, `GPT_MODEL_PRICING`, `GEMINI_MODEL_PRICING`; cache reads 0.1× input, Anthropic cache writes 1.25×, OpenAI cache writes 1×): `source` is `table` (the model's own row), `codex_default` (a Codex record that names no model, the literal `codex` from rollouts without a `turn_context` row, is priced at the `model` in `~/.codex/config.toml`; records after a `turn_context` carry that turn's model, `gpt-5.6-sol`, `gpt-6-astra`, and are priced as it) or `reference` (a model the table does not know, priced at the provider's mid-range reference model, `sonnet` / `gpt-5.6` / `gemini-3-flash`, with `estimated: true` rather than $0). The document's `estimated` says whether any counted record was priced that way. `unpriced_records`/`unpriced_models` are the other failure: counted records whose model has no quote at all (a provider with no price table and no reference rate) — their tokens are in the rows, the $0 they contribute is a real absence rather than a price, and they are never blended into `estimated`. Supported providers scan their configured local history. A provider without a local-history adapter answers empty rows, with a reference quote when available. Every dollar figure is approximate. The scan runs on its own thread. A normal request starts or joins it and immediately returns what memory holds: `pending: true` with empty rows when there is nothing yet, or the last document with `stale: true`. The socket scan lane never waits for that background scan. Claude and Codex use the shared `token-history.sqlite3` index described below. Only changed transcripts are parsed; range opens read stored buckets. A `usage_history_ready` event follows when an owed scan lands. With `observe: true`, the request reports current memory without starting or retrying work. A running scan returns its pending or stale reading and owes a completion event; a completed failure returns `unavailable`; an unrequested range returns `unavailable` with no invented scan. Observation can be repeated by multiple clients without consuming the outcome. A nonboolean `observe` is `invalid_args`. `scanned_at` is the epoch of the scan behind the rows (null while pending). A completed failed scan returns `unavailable` with "Local history could not be refreshed. Try again." and emits `usage_history_failed` when it owed a completion, instead of `usage_history_ready`. The client retains its prior rows. An active retry can return the previous reading with `stale: true`, or `pending: true` when no reading exists. A document younger than 60 s answers as is only when no scan failure is recorded. When token history is enabled, the daemon warms local history providers 8 s after it is ready. Every 60 s it revisits providers with changed inputs or a new local hour. It reconciles the selected providers every 15 minutes to recover missed file events. When file watching is unavailable, it scans on the 60 s interval. Turning token history off cancels that maintenance. The daemon uses a short-lived local usage index worker for transcript maintenance and graph projection. Set `JRBAR_USAGE_INDEX_IN_PROCESS=1` in the daemon environment to use the earlier in-process path. |
+| `usage_history` | provider, range (`7d`, `30d`, `90d`, `365d`), observe? (bool, default false) | Daily and hourly token/cost rows for one provider from the local transcript scan (`usage_stats.scan_usage`, the same one the Python Usage window ran): `{provider, range, days[{date, tokens_in, tokens_out, cache_read, cost_usd}], hours[{hour, at, …}] (last 7×24), pricing{input_per_mtok, output_per_mtok, cache_read_per_mtok, as_of, approximate, currency, model, source, estimated} or null, account, state, history_source, records, estimated, estimated_records, unpriced_records, unpriced_models[], models[{model, tokens, cost_usd, records, priced, estimated}], reading_files, partial}`. `partial` is true while the rows are a first answer (`pending`) or `reading_files` is above 0, which is when the app keeps its "still reading transcripts" note and asks again; it is false for a finished scan, including a `stale` one that is only being refreshed. Clients retain `stale` separately from scan progress and label completed cached rows as the previous reading while refreshing. A stale empty reading does not confirm that no local records exist. Older replies without `stale` default to false; a nonboolean value is malformed. `reading_files` is how many transcripts the scan has not finished reading (0 once every transcript in the window is read to its last complete line). A transcript of any size is streamed, never skipped: the scan reads in bounded passes of about 2 s, each stopping at a clean line boundary and saving where it stopped, so a cold start over many gigabytes shows what has been read so far (`stale: true`, `reading_files > 0`) and a `usage_history_ready` event follows each pass until `reading_files` is 0. A line over 16 MiB (`usage_stats.USAGE_RECORD_MAX_BYTES`) is skipped as one unparseable record; a transcript over 8 GiB (`USAGE_FILE_SANITY_BYTES`) is skipped whole. Both are counted in the scan's coverage, which is why the Usage Center says partial only while reading or after such a skip. `tokens_in` counts input plus cache writes. `models` splits the range's tokens and dollars by the model each record ran on, most tokens first (Claude records carry the pricing key, `opus-4-5`; Codex records the turn's model) — it sums to the `days` rows it was cut from. `pricing` is the dominant model's quote from the Python price tables (`usage_stats.MODEL_PRICING`, `GPT_MODEL_PRICING`, `GEMINI_MODEL_PRICING`; cache reads 0.1× input, Anthropic cache writes 1.25×, OpenAI and Google cache writes 1×, by the model's maker whichever agent ran it): `source` is `table` (the model's own row), `codex_default` (a Codex record that names no model, the literal `codex` from rollouts without a `turn_context` row, is priced at the `model` in `~/.codex/config.toml`; records after a `turn_context` carry that turn's model, `gpt-5.6-sol`, `gpt-6-astra`, and are priced as it) or `reference` (a model the table does not know, priced at the provider's mid-range reference model, `sonnet` / `gpt-5.6` / `gemini-3-flash`, with `estimated: true` rather than $0). The document's `estimated` says whether any counted record was priced that way. `unpriced_records`/`unpriced_models` are the other failure: counted records whose model has no quote at all (a provider with no price table and no reference rate) — their tokens are in the rows, the $0 they contribute is a real absence rather than a price, and they are never blended into `estimated`. Supported providers scan their configured local history: Claude and Codex transcripts, the Pi, Grok, Gemini CLI and OpenClaw session files, and OpenCode's `opencode.db`. `history_source` (additive, 2026-12-06) is `local` for those and `none` for a provider that keeps no token history on this Mac (Cursor, Devin, Antigravity, Factory, the OpenAI API, Kimi, Kilo, Kiro, Hermes). A `none` document still answers empty rows, with a reference quote when available, and the client says there is no local history rather than showing a quiet week. An older reply without the field is read as `local`. The history does not depend on a provider's usage switch: it reads only files on this Mac and sends nothing, so local totals stay when usage is off. Every dollar figure is approximate. The scan runs on its own thread. A normal request starts or joins it and immediately returns what memory holds: `pending: true` with empty rows when there is nothing yet, or the last document with `stale: true`. The socket scan lane never waits for that background scan. Claude and Codex use the shared `token-history.sqlite3` index described below. Only changed transcripts are parsed; range opens read stored buckets. A `usage_history_ready` event follows when an owed scan lands. With `observe: true`, the request reports current memory without starting or retrying work. A running scan returns its pending or stale reading and owes a completion event; a completed failure returns `unavailable`; an unrequested range returns `unavailable` with no invented scan. Observation can be repeated by multiple clients without consuming the outcome. A nonboolean `observe` is `invalid_args`. `scanned_at` is the epoch of the scan behind the rows (null while pending). A completed failed scan returns `unavailable` with "Local history could not be refreshed. Try again." and emits `usage_history_failed` when it owed a completion, instead of `usage_history_ready`. The client retains its prior rows. An active retry can return the previous reading with `stale: true`, or `pending: true` when no reading exists. A document younger than 60 s answers as is only when no scan failure is recorded. When token history is enabled, the daemon warms local history providers 8 s after it is ready. Every 60 s it revisits providers with changed inputs or a new local hour. It reconciles the selected providers every 15 minutes to recover missed file events. When file watching is unavailable, it scans on the 60 s interval. Turning token history off cancels that maintenance. The daemon uses a short-lived local usage index worker for transcript maintenance and graph projection. Set `JRBAR_USAGE_INDEX_IN_PROCESS=1` in the daemon environment to use the earlier in-process path. |
 | `usage_graph` | days? (`7`/`30`/`90`/`365`), metric? (`tokens`/`cost`/`sessions`/`percent`), providers? (nonempty list of registry ids) | The shared-axis multi-provider usage chart — the same local-transcript scan `usage_history` runs, assembled by `usage_graph_worker.usage_graph_document` into `{graph, summary}`. `graph` is `{days, period_label, metric, labels[] (strided "MM/DD", empty slots draw no tick), series[{provider_id, values[], source_instance_id?, identity?, label?, has_priced_usage?}], scale_max, heatmap, providers[], partial_provider_ids[], cost_semantics?, cost_coverage?}` — `values` and `labels` are index-aligned one slot per calendar day, and a series value `< 0` is a gap day (before the provider had samples): the client must break the line there, not bridge it. In `sessions` mode a provider whose sessions are counted only from its hook log (it has no transcript reader) gets gap days for every day before the first event that log still retains, because the log is compacted to its newest events: those days are unknown, not zero. Percent mode emits one series per (provider, source instance): two rows can share `provider_id`, so chart identity must carry `source_instance_id` (`label` is the daemon's display name, `provider · instance` for a non-default instance) — keying on `provider_id` alone merges them into a fabricated single line. `providers` echoes the resolved request so a picker can tell unchecked from checked-but-empty. `reading_files` (graph, additive) counts transcripts the bounded scan pass did not finish; while it is above 0 the sums are what was read so far, the summary says `Still reading N files`, and the reply is not remembered, so the next ask continues from the saved offsets. A visible Usage pane continues positive `reading_files` replies at a paced interval, with one request at a time. Until it reaches zero, the client labels totals as read so far and does not stamp the document as a completed refresh. Hidden or closed panes do not continue; failures retain the document and require retry. Stable partial source coverage with zero `reading_files` does not trigger this continuation. `heatmap` is the JSON-projected day grid `{days[] (ISO), providers{id: {provider_id, cells[{day, tokens, sessions, intensity 0–4, color, accessibility_label}], totals{tokens, sessions}, data_status}}, aggregate, timezone}` — the same GitHub-style calendar the old Settings window drew. Percent history keeps remaining percentages on the wire. The app displays their complement as quota used and leaves negative values as gaps. It relabels the percent summary as quota used. `summary` is otherwise the scan's own sentence ("Last 30 days: Claude 12.3M · 45 sessions") including its `Partial local history:`, `Still reading N files` and `API-equivalent estimate` disclosures — the client shows it verbatim rather than recomputing. In cost mode, optional `cost_coverage` contains nonnegative `observed_records`, `priced_records`, `unpriced_records`, `unpriced_sessions` and unpriced `token_categories` (`input`, `cached_input`, `cache_creation`, `output`). Counts cover deduplicated positive-token records in the selected range and providers; priced plus unpriced equals observed. A mixed-model session counts once among sessions with unpriced usage. This is price coverage, separate from incomplete source history. Cost series optionally include `has_priced_usage`: false means positive-token usage has no price estimate, so the client labels the subtotal `Unpriced`. True includes known zero-cost usage. Negative cost values mark days with unpriced usage and no known subtotal; empty days remain zero. All three args are per-request overrides: absent means the stored `usage_graph_*` settings, and nothing the pane picks is written back. Invalid overrides return `invalid_args`. If the local graph could not be read, the reply is `unavailable`. Keep the previous graph if one exists and show that the person can retry. Cold transcript scans can be slow. The command uses the daemon's serial scan lane, separate from short reads and person-triggered actions. Clients use a longer request timeout and show scanning progress. |
 | `list_effects` | | `{effects[], packs[], cadences[], generation}`: every effect in the runtime registry (builtins, the provider animations and installed packs) with typed `parameters[]`, a `preview {program, led_count}` rendered at the defaults, the blink `cadence` when one applies; `packs[]` is `{id, name, version, effects[ids], license?, path?}` from the pack store; `cadences[]` the three safe blink cadences. `generation` is derived from the catalog's own content -- every effect id and version, every installed pack's id, version and effect list, plus the assignment cache's save counter -- so it changes when the registry, the installed packs or the assignments change, and does not otherwise (`core_effects.catalog_generation`). It is stable across daemon restarts and never 0. |
 | `render_effect` | effect_id, parameters, led_count, color? | `{effect_id, program, led_count, parameters, cadence}`: the LEDS program the daemon would play for those parameters (unknown parameters dropped, bounds enforced), through the presentation safety compiler. Builtins use their registered shapes, provider animations the live solo renderer (`duration_seconds` sets the cycle), pack effects their `motion`/`color`/`cadence` data or a primitive for their meaning. |
@@ -2671,11 +2777,18 @@ PyObjC. The socket command and its ownership rules are unchanged.
 
 ## Hook shim
 
+Hook install publishes its change to the provider's config atomically. JR-Bar records the
+installed file's hash and the byte edits it can undo without saving the
+person's settings. Uninstall can restore the exact bytes when that receipt
+still matches. If the person has edited the file, uninstall looks for
+JR-Bar's registered entries. It reports a config it cannot edit safely
+while continuing with the other providers.
+
 `jrbar-hook` (`hook/jrbar-hook.c`, built by `hook/build.sh` into
 `hook/build/jrbar-hook`) is the compiled hook command. Provider configs
 invoke it as `jrbar-hook --provider codex --log <path>` (`--log` is kept
-for compatibility; the daemon decides where records go). It reads stdin
-(max 1 MiB), connects to `$XDG_STATE_HOME/jrbar/hook-ingress.sock`
+for compatibility; the daemon decides where records go). It forwards up to
+1 MiB of content to `$XDG_STATE_HOME/jrbar/hook-ingress.sock`
 (`JRBAR_STATE_DIR` overrides the directory) and sends one frame in the
 existing ingress wire format:
 
@@ -2685,26 +2798,21 @@ JRBARHOOK\x01 + be32(header length) + be32(payload length)
   + <stdin bytes>
 ```
 
-It waits up to 200 ms for the disposition and exits 0; everything after it
-has read stdin is capped at 250 ms. Every such budget, the spool lock wait
-and the 50 s decide wait are timed on a clock that only moves forward
-(`CLOCK_UPTIME_RAW`, the one `poll(2)` and the daemon's own hold use), never
-the wall clock, so a clock correction cannot stretch a wait and a wake from
-sleep cannot make it look spent; the only wall-clock read is the
-`queued_at_ms` stamped on a spooled record. Measured on this Mac (2026-09-09, 100 invocations from a
-shell loop): 6.2 ms wall per invocation of which 3.3 ms is the bare
-fork/exec (`/usr/bin/true` in the same loop), so the shim's own work is
-about 3 ms; from Python's `subprocess.run` the median is 5.7 ms; the
-Python hook client took 88 ms. If the socket is absent, the budget cut
+An ordinary event waits up to 200 ms for its disposition within the
+250 ms delivery and spool budget. The shim's deadlines use
+`CLOCK_UPTIME_RAW`. Its only wall-clock read supplies `queued_at_ms` for a
+spooled record. If the socket is absent, the budget cut
 the frame short, or the daemon answered `refused_full` or `refused_closed`
 (its queue holds 128 hooks and 16 MiB of payload; a connection that finds
 all eight connection slots busy is answered `refused_full` unread), the shim appends
 `{"provider","ppid","ppid_start","queued_at_ms","payload"}` as one JSON
 line to `$XDG_STATE_HOME/jrbar/<provider>.pending.jsonl` (mode 0600) and
 exits 0; at 16 MiB the file rotates to `<provider>.overflow.jsonl` (one
-generation) and a fresh one starts. A record ends at a newline and nowhere
-else: U+2028, U+2029 and U+0085 inside a payload are data (the shim copies
-every byte at or above 0x80 verbatim), so the drain, `hooks_doctor`'s
+generation) and a fresh one starts. The shim makes a missing state directory
+with mode 0700. It steps aside if that directory is a link, belongs to
+someone else, or grants other users access. A spool line ends at ASCII LF.
+Unicode line separators are data, and invalid UTF-8 bytes in a spooled
+payload become the replacement character. The drain, `hooks_doctor`'s
 `pending_lines` and `doctor`'s "pending hook lines" check split the file on
 `\n` only. Every append and rotation holds an
 `flock` on the file its path still names, and the daemon takes that lock on
@@ -2732,19 +2840,20 @@ For Cursor and Gemini CLI the shim prints `{}` on stdout as those hook
 contracts require (`--emit-empty-json` forces it for any provider);
 otherwise it prints nothing.
 
-A payload past 1 MiB (a PostToolUse carrying screenshots, a PermissionRequest
-for a very large Write) is never forwarded or spooled whole. For `--provider
-claude` and `codex` the shim reads the top-level keys of the first MiB it
-already holds, buffering nothing more, and sends or spools a small record in
-its place: `hook_event_name`, `session_id`, `tool_name`, `turn_id`,
-`agent_id` and `transcript_path` when each is plain printable ASCII (at most
-256 bytes, 1 KiB for the path), the call's own `tool_input` when it is a
-whole object of at most 64 KiB, otherwise `payload_fingerprint` (the 64-bit
-FNV-1a of the first 64 KiB of that input's text, 16 lowercase hex digits),
-and `"payload_truncated":true`. The content is never copied. A head that does not name both the event and the session,
-and every other provider, is dropped as before. The daemon reads the record
-as the event it names: a PostToolUse resolves its request, a PermissionRequest
-opens an ask, and neither is ever parked for a verdict. The request id is
+At 1 MiB, both clients scan for the closing brace of the top-level object.
+An object that fits within that first MiB goes through whole. For larger
+objects, both clients scan in fixed-size chunks and stop at the closing
+brace. If the object is still open at 256 MiB, they read one more byte to
+detect input past the limit. A pipe scan has a 1.5-second monotonic read
+deadline from the first MiB, the same budget the decide lane uses to wait
+for admission.
+The record carries the event, session, tool, lineage, and transcript path
+that the scan found. It preserves Cursor's `conversation_id` and
+Antigravity's `antigravity.conversationId`. Nested keys or quoted text in a
+tool result cannot identify the event. The record keeps a whole
+`tool_input` of up to 64 KiB or the 64-bit FNV-1a fingerprint of its first
+64 KiB. The shim marks the record `"payload_truncated": true`.
+The daemon reads these records as observations and offers no verdict. The request id is
 the turn, the tool and the input (`provider_adapters`), so a record that
 kept its input names the same request as the whole payload would have, and
 one whose input was too large to keep names its call by the fingerprint, which
@@ -2755,10 +2864,10 @@ whole does not resolve it; the ask clears when the turn ends. The shim
 sends no `decide_ms` for such a record and prints nothing, so the agent's own
 prompt appears at once; `permission_facts` refuses it too. `python -m
 jrbar.hook_client`, the command that runs when no compiled shim is installed,
-does the same for Claude and Codex: it reads at most the first MiB and a byte,
-builds the same record with the same rules and fingerprint, and sends it as an
-ordinary hook (a test feeds one payload to both and compares the two records);
-every other provider's oversize payload is still dropped.
+applies the same metadata rules to registered providers. Both clients send a
+content-free `payload_unreadable` record if the scan exceeds 256 MiB, hits
+the pipe deadline, or cannot recover the event and session. The daemon
+counts it in Hooks Doctor, including when it drains the record from the spool.
 
 A `ppid` of 1 or less in a frame means the agent had already exited and
 launchd had adopted the hook. The daemon reads such a frame as carrying no
@@ -2775,14 +2884,18 @@ close is never read as delivered, but it is neither counted nor written to
 the rejection log. A non-empty frame that fails to decode still is.
 
 Each line of `hook-ingress-rejections.jsonl` is `{version, recorded_at,
-sequence, provider, reason, detail?, bytes?}` (`detail` and `bytes` additive,
+sequence?, provider, reason, detail?, bytes?}` (`detail` and `bytes` additive,
 2026-10-27). `reason` is the outcome (`refused_invalid`, `refused_full`,
 `refused_closed`, `rejected_shutdown_timeout`). For a frame that did not
 decode, `detail` says why: `not_a_frame`, `short_frame`, `bad_lengths`,
 `cut_short`, `too_large`, `bad_header`, `bad_fields`, `wrong_version`,
 `orphaned_decide` or `bad_request`; `provider` is the header's provider only
 when it is a known provider id (otherwise null); and `bytes` is the frame's
-length. No header field, path or payload text is ever written.
+length. For an unreadable oversize payload, `reason` is `unreadable` and
+`detail` is `oversize_scan_limit`, `oversize_scan_timeout`, or
+`oversize_identity_unreadable`. These rows omit the ingress sequence because
+they can arrive through the spool.
+No header field, path or payload text is ever written.
 
 `cut_short` (2026-11-14) is a frame with sound lengths that ended early: the
 shim's 250 ms budget ran out while the daemon was slow to read, and the shim
@@ -2793,8 +2906,13 @@ late, not refused.
 
 `--decide` (the decide lane, installed only on Claude's and Codex's
 `PermissionRequest`) adds `"decide_ms":50000` to the header. Delivery and
-spooling are unchanged and keep the 250 ms budget; the shim then keeps
-reading for up to 50 s after its payload arrived. The daemon replies with
+spooling keep the 250 ms budget. The shim allows 1.5 s after delivery for
+the disposition and up to 50 s after its payload arrived for a verdict.
+The daemon writes the acknowledgement and checks the peer before publishing
+a hold or preview. If the shim has closed, the event can still describe a
+native prompt as an observation. The reducer keeps its request identity
+and original frame order. It gives the observation no answer controls, and
+a newer resolution keeps the request closed. The daemon replies with
 the disposition line and, when a click decides, one more line -- the
 verdict document -- and closes the connection; the shim prints that line
 only if it is whole, follows `accepted` and opens a
@@ -3296,13 +3414,14 @@ new_slot, previous_firmware, colour_check, restarted}`.
 - `outcome` is null while it runs, then `updated` (the device itself reports
   the new version), `failed` (the device is on its old firmware or an
   unexpected one; `code` and `what_to_do` say which and what to do) or
-  `unconfirmed` (the device's drive did not come back within two minutes: the
-  honest "check the device and reconnect", never a success).
+  `unconfirmed` (the drive did not return within two minutes or the copy or
+  flush failed after writing may have begun). Reconnect the device and check
+  the version before retrying.
 - `code` on a failure is a `PackageError` code (`bad_hash`, `too_large`,
   `bad_member`, `bad_zip`, `wrong_model`, `bad_header`, `bad_size`, `network`,
   `timeout`, `http_error`, `redirected`, `unreadable`), a drive code
   (`drive_full`, `no_space`, `no_room`, `copy_failed`), or `device_changed`,
-  `not_applied`, `unexpected_version`, `no_return`, `internal`.
+  `not_applied`, `unexpected_version`, `no_return`, `app_updating`, `internal`.
 - `source` is `download`, `cache` or `file`. `download` is `{bytes, total}`
   while downloading, else null.
 - `previous_firmware` is `{version, slot, valid, firmware}` after a Pro
@@ -3329,8 +3448,10 @@ the entries and removes only `._` files it has read and found to be sidecars
 names in the way if there is still no room. `copying`: a streamed write (no
 extended attributes) of `FIRMWARE.BIN`, replacing one that is there (the Dot's
 drive always shows a fixed `FIRMWARE.BIN`, so its presence proves nothing), then
-a flush. `restarting`: wait at least ten seconds, then up to 120 s in all for the
-drive (possibly under a new name, found by its serial) to answer.
+a flush. JR-Bar cleans up a partial image when the drive still lets it remove
+the file. A complete image stays in place if the flush fails. `restarting`
+leaves the drive alone for ten seconds, including reads of `STATUS.TXT`.
+Then JR-Bar waits for the drive to answer, up to 120 s from the copy.
 `confirming`: only the `release_version` (Pro) or `app_version` (Dot) the device
 itself reports counts. Then the `._FIRMWARE.BIN` sidecar macOS made is removed
 and the hold ends. The hold also ends on any failure and after a hard deadline
@@ -3350,7 +3471,7 @@ Added 2026-09-10 after a Pro account's Codex row carried a permanent red
 ### `usage.providers[].account`
 
 ```json
-"account": {"plan": "pro", "label": "sample@example.test", "id": "source-account-id", "fidelity": "official"}
+"account": {"plan": "pro", "label": "sample@example.test", "fidelity": "official"}
 ```
 
 `plan` is the provider's own word for the subscription, never inferred from
@@ -3358,8 +3479,13 @@ which windows arrived. Which windows an account *has* follows from its plan,
 so the plan is carried as a fact and applicability is derived from it rather
 than guessed backwards. The block appears as soon as either half is known;
 `plan` is `null` when no first-party source stated one. `label` is the human
-account label when available. The optional `id` carries the source account
-identifier for help only; views never shorten it into the account line.
+account label when available. JR-Bar uses a private, salted discriminator
+to match Codex quota readings to their account. The raw account ID stays
+out of the saved reading and the app's state.
+Codex can use quota from a rollout when the quota event names the current
+account. When the live read fails, the card can keep the last verified
+reading for that account and mark it stale. Without account evidence, the
+card reports that quota is unavailable.
 
 | provider | where `plan` comes from |
 | --- | --- |

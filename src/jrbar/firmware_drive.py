@@ -61,13 +61,21 @@ PROTECTED_NAMES: Final = frozenset(
 
 
 class DriveError(Exception):
-    """The drive cannot take the update. ``code`` is a short word; the
-    message says what to do. The device is still on its old firmware."""
+    """A drive failure, with whether the device could have seen the image."""
 
-    def __init__(self, code: str, message: str) -> None:
+    def __init__(self, code: str, message: str, *, outcome_unknown: bool = False) -> None:
         super().__init__(message)
         self.code = code
         self.message = message
+        self.outcome_unknown = outcome_unknown
+
+
+class _ImageOpenError(OSError):
+    """The firmware file was never opened for writing."""
+
+
+class _ImageSyncError(OSError):
+    """All image bytes were written before the flush failed."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -190,17 +198,28 @@ class DriveOps:
     def write_file(self, root: Path, name: str, data: bytes, *, replace: bool) -> None:
         """Stream ``data`` to ``root/name`` the way ``cp`` does: no extended
         attributes, chunked writes, flushed to the device before returning."""
-        flags = os.O_WRONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_CLOEXEC", 0)
-        flags |= os.O_TRUNC if replace else (os.O_CREAT | os.O_EXCL)
-        descriptor = os.open(root / name, flags, 0o644)
+        flags = os.O_WRONLY | os.O_NONBLOCK | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_CLOEXEC", 0)
+        if not replace:
+            flags |= os.O_CREAT | os.O_EXCL
         try:
+            descriptor = os.open(root / name, flags, 0o644)
+        except OSError as error:
+            raise _ImageOpenError(error.errno, error.strerror) from error
+        try:
+            if replace:
+                if not stat.S_ISREG(os.fstat(descriptor).st_mode):
+                    raise _ImageOpenError(errno.EPERM, "not a plain firmware file")
+                os.ftruncate(descriptor, 0)
             view = memoryview(data)
             while view:
                 written = os.write(descriptor, view[:_WRITE_CHUNK])
                 if written <= 0:
                     raise OSError(errno.EIO, "the device accepted no bytes")
                 view = view[written:]
-            os.fsync(descriptor)
+            try:
+                os.fsync(descriptor)
+            except OSError as error:
+                raise _ImageSyncError(error.errno, error.strerror) from error
         finally:
             os.close(descriptor)
 
@@ -228,6 +247,7 @@ class DrivePlan:
     needed: int
     free_bytes: int | None
     image_present: bool
+    image_bytes: int = 0
     removed: tuple[str, ...] = ()
     #: ``(name, why)`` of every ``._`` file left alone.
     kept_sidecars: tuple[tuple[str, str], ...] = ()
@@ -259,6 +279,7 @@ def entries_needed_for_image(entries: Iterable[RootEntry]) -> int:
 def inspect_root(ops: DriveOps, root: Path, image_size: int) -> DrivePlan:
     entries = ops.scan(root)
     sidecars = [entry for entry in entries if entry.name.startswith("._")]
+    existing = next((entry for entry in entries if entry.name == IMAGE_FILE_NAME), None)
     others = tuple(
         entry.name
         for entry in entries
@@ -269,7 +290,8 @@ def inspect_root(ops: DriveOps, root: Path, image_size: int) -> DrivePlan:
         used=used_entries(entries),
         needed=entries_needed_for_image(entries),
         free_bytes=ops.free_bytes(root),
-        image_present=any(entry.name == IMAGE_FILE_NAME for entry in entries),
+        image_present=existing is not None,
+        image_bytes=existing.size if existing is not None and existing.kind == "file" else 0,
         others=others,
     )
 
@@ -316,11 +338,12 @@ def prepare_drive(ops: DriveOps, root: Path, image_size: int) -> DrivePlan:
         needed=after.needed,
         free_bytes=after.free_bytes,
         image_present=after.image_present,
+        image_bytes=after.image_bytes,
         removed=tuple(removed),
         kept_sidecars=tuple(kept),
         others=after.others,
     )
-    if plan.free_bytes is not None and plan.free_bytes < image_size and not plan.image_present:
+    if plan.free_bytes is not None and plan.free_bytes + plan.image_bytes < image_size:
         raise DriveError(
             "no_space",
             f"The device's drive has {plan.free_bytes // 1024} KB free and the update needs "
@@ -341,29 +364,33 @@ def prepare_drive(ops: DriveOps, root: Path, image_size: int) -> DrivePlan:
 def copy_image(ops: DriveOps, root: Path, image: bytes, *, replace: bool) -> None:
     """Write ``FIRMWARE.BIN`` to the top of the drive and push it to the device.
 
-    A file this call created and could not finish is removed again, so the
-    drive is never left holding half an image."""
-    created = not replace
+    Remove an interrupted write. Keep a complete image if only the flush
+    failed, since the device may already have started applying it."""
     try:
         ops.write_file(root, IMAGE_FILE_NAME, image, replace=replace)
-        ops.sync(root)
     except OSError as error:
-        if created:
+        uncertain = not isinstance(error, _ImageOpenError)
+        if isinstance(error, _ImageSyncError):
+            raise DriveError("copy_failed", "JR-Bar could not confirm the firmware update.", outcome_unknown=True) from error
+        cleanup = ""
+        if uncertain:
             try:
                 ops.unlink(root, IMAGE_FILE_NAME)
-            except OSError:
+            except FileNotFoundError:
                 pass
-        if error.errno == errno.ENOSPC:
-            raise DriveError(
-                "no_room",
-                "The drive ran out of room while the file was being copied (its root directory is "
-                "full). Nothing was applied; the device is still on its old firmware.",
-            ) from error
+            except OSError:
+                cleanup = " The partial firmware file could not be removed."
+        detail = "The drive ran out of room" if error.errno == errno.ENOSPC else "The firmware copy failed"
+        result = "JR-Bar could not confirm the firmware update." if uncertain else "Nothing was written."
         raise DriveError(
-            "copy_failed",
-            f"The file could not be copied to the device ({error.strerror or error}). "
-            "The device is still on its old firmware. Reconnect it and try again.",
+            "no_room" if error.errno == errno.ENOSPC else "copy_failed",
+            f"{detail} ({error.strerror or error}).{cleanup} {result}",
+            outcome_unknown=uncertain,
         ) from error
+    try:
+        ops.sync(root)
+    except OSError as error:
+        raise DriveError("copy_failed", "JR-Bar could not confirm the firmware update.", outcome_unknown=True) from error
 
 
 @dataclass(slots=True)

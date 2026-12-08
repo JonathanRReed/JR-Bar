@@ -449,6 +449,39 @@ def test_provider_action_command_rejects_unknown_and_unmatched():
     assert error.value.code == "unsupported"
 
 
+def test_provider_action_preserves_credential_ownership():
+    """Gemini's credential is CLI-owned: the action must point the user
+    at `gemini`, never claim JR-Bar can sign in or onboard for them."""
+    controller = _controller()
+    controller.provider_usage_state = ProviderUsageState(
+        (
+            ProviderUsageSnapshot(
+                provider_id="gemini",
+                account_label=None,
+                observed_at=NOW,
+                state=ProviderSourceState.NEEDS_SIGN_IN,
+                reason_code="authentication_required",
+                action_label="Run gemini once to sign in",
+                lanes=(),
+                input_tokens=0,
+                cached_input_tokens=0,
+                output_tokens=0,
+                model_count=0,
+                estimated_cost_usd=None,
+                cache_savings_usd=None,
+                credits_remaining=None,
+                incident=None,
+            ),
+        ),
+        NOW,
+        None,
+        False,
+    )
+    reply = core_runtime._cmd_provider_action(controller, {"provider": "gemini"})
+    assert "gemini" in reply["message"].lower()
+    assert reply["provider"] == "gemini"
+
+
 def test_provider_action_resign_in_reconnects_and_forces_refresh():
     """`action="resign_in"` is the Usage Center's per-provider "Re-sign
     in": it runs the provider's own re-pull even when no staged action

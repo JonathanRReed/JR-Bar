@@ -69,6 +69,10 @@ def _dry_run(repo: Path, tmp_path: Path) -> subprocess.CompletedProcess:
     return _release(repo, _env(tmp_path), "--dry-run")
 
 
+def test_the_script_parses() -> None:
+    assert subprocess.run(["/bin/bash", "-n", str(SCRIPT)], capture_output=True, timeout=30).returncode == 0
+
+
 def test_a_ready_tree_passes_and_writes_the_notes(tmp_path: Path) -> None:
     repo = _repo(tmp_path)
 
@@ -79,6 +83,17 @@ def test_a_ready_tree_passes_and_writes_the_notes(tmp_path: Path) -> None:
     assert "would run: scripts/publish_release.sh" in result.stdout
     notes = (repo / "dist" / "release-notes-1.2.3.md").read_text()
     assert notes.strip() == "- The usage hooks run without a shell."
+
+
+def test_a_dry_run_does_not_claim_checks_it_does_not_make(tmp_path: Path) -> None:
+    repo = _repo(tmp_path)
+
+    result = _dry_run(repo, tmp_path)
+
+    assert result.returncode == 0, result.stderr
+    assert "every check passed" not in result.stdout
+    # What waits for publish time is named, so a green dry run is not read as a green release.
+    assert "release gate" in result.stdout and "when you publish" in result.stdout
 
 
 def test_release_passes_final_notes_before_publication_without_a_later_edit(tmp_path: Path) -> None:
@@ -147,7 +162,7 @@ def test_make_release_runs_the_checked_release_script() -> None:
     assert check.strip() == "./scripts/release.sh --dry-run"
 
 
-@pytest.mark.parametrize("arguments", [["--publish"]])
+@pytest.mark.parametrize("arguments", [[""], ["--dry-run", "extra"], ["--publish"]])
 def test_an_empty_or_unknown_argument_is_a_usage_error(tmp_path: Path, arguments: list[str]) -> None:
     repo = _repo(tmp_path)
 
@@ -156,6 +171,16 @@ def test_an_empty_or_unknown_argument_is_a_usage_error(tmp_path: Path, arguments
     assert result.returncode == 2, result.stderr
     assert "Usage" in result.stderr
     # It stopped before it wrote anything, and it did not publish.
+    assert not (repo / "dist").exists()
+
+
+def test_help_prints_the_header_and_touches_nothing(tmp_path: Path) -> None:
+    repo = _repo(tmp_path)
+
+    result = _release(repo, _env(tmp_path), "--help")
+
+    assert result.returncode == 0
+    assert "release.sh --dry-run" in result.stdout
     assert not (repo / "dist").exists()
 
 

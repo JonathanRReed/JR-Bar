@@ -16,8 +16,8 @@ struct SettingsProvidersPage: View {
                     Text("Hook").frame(width: 90)
                     Color.clear.frame(width: 20)
                 }
+                .foregroundStyle(JRBarTokens.Ink.secondary)
                 .jrbarType(.caption)
-                .foregroundStyle(.secondary)
                 .padding(.horizontal, JRBarTokens.Space.md)
             }
             SettingsGroup {
@@ -52,7 +52,7 @@ struct SettingsProvidersPage: View {
 
     private func providerRow(_ row: ProviderRow) -> some View {
         HStack(spacing: JRBarTokens.Space.sm) {
-            Image(systemName: "line.3.horizontal").foregroundStyle(.tertiary)
+            Image(systemName: "line.3.horizontal").foregroundStyle(JRBarTokens.Ink.decorative)
                 .help("Drag to reorder")
             ProviderLogoTile(provider: row.id, accent: store.providerStyle(row.id).accent, dim: !row.enabled)
             Button { store.selectedProvider = row.id } label: {
@@ -62,11 +62,11 @@ struct SettingsProvidersPage: View {
                         HStack(spacing: JRBarTokens.Space.xs) {
                             StateDot(state(row))
                             Text(row.enabled ? status(row) : "Not watched")
-                                .jrbarType(.caption).foregroundStyle(.secondary).lineLimit(1)
+                                .foregroundStyle(JRBarTokens.Ink.secondary).jrbarType(.caption).lineLimit(1)
                         }
                     }
                     if let account = row.accountLabel, !account.isEmpty {
-                        Text(account).jrbarType(.caption).foregroundStyle(.secondary).lineLimit(1)
+                        Text(account).foregroundStyle(JRBarTokens.Ink.secondary).jrbarType(.caption).lineLimit(1)
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -77,7 +77,7 @@ struct SettingsProvidersPage: View {
             ProviderHookMenu(store: store, provider: row.id)
                 .frame(width: 90)
             Button { store.selectedProvider = row.id } label: {
-                Image(systemName: "chevron.right").foregroundStyle(.tertiary)
+                Image(systemName: "chevron.right").foregroundStyle(JRBarTokens.Ink.decorative)
             }
             .buttonStyle(.plain).frame(width: 20)
             .accessibilityLabel("Open \(ProviderPalette.displayName(for: row.id)) settings")
@@ -131,6 +131,8 @@ struct SettingsProvidersPage: View {
 }
 
 struct SettingsProviderDetail: View {
+    nonisolated static let readUsageTitle = "Read usage"
+
     let store: SettingsStore
     let provider: String
     @ViewState private var asksForConsent = false
@@ -158,8 +160,8 @@ struct SettingsProviderDetail: View {
             .onChange(of: store.isLive) { _, live in
                 if live { doctor.refresh(core: store.core) }
             }
+        UsageConsentHeldNotice(seal: store.seal)
         if let row {
-            UsageConsentHeldNotice(seal: store.seal)
             SettingGroup(ProviderPalette.displayName(for: provider)) {
                 presentationToggle(SettingsFormRows.showInMenuBar.title, enabled: store.providerList.showsInMenuBar(row.id), row: row) {
                     try await store.providerList.setMenuBarVisible(row.id, $0)
@@ -167,8 +169,8 @@ struct SettingsProviderDetail: View {
                 presentationToggle(SettingsFormRows.showInPanel.title, enabled: store.providerList.showsInPanel(row), row: row) {
                     try await store.providerList.setPanelVisible(row, $0)
                 }
-                SettingsRow("Read usage", subtitle: Self.usageSubtitle(row.usageConsent)) {
-                    Toggle("Read usage", isOn: Binding(
+                SettingsRow(Self.readUsageTitle, subtitle: Self.usageSubtitle(row.usageConsent)) {
+                    Toggle(Self.readUsageTitle, isOn: Binding(
                         get: { row.usageConsent?.granted ?? false },
                         set: { on in
                             if on { asksForConsent = true }
@@ -195,6 +197,7 @@ struct SettingsProviderDetail: View {
                 AgentRow(store: store, provider: provider, doctor: doctor.entry(for: provider, live: store.isLive), showsActions: false)
                     .padding(JRBarTokens.Space.md)
             }
+            .id(SettingsStore.cardAnchor("provider:\(row.id)"))
             .disabled(!store.isLive)
             .confirmationDialog("Read \(ProviderPalette.displayName(for: provider)) usage?", isPresented: WindowPresenter.presentation($asksForConsent),
                                 titleVisibility: .visible) {

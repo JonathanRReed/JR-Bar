@@ -21,7 +21,7 @@ from jrbar.core_projection import lifecycle_for_mode
 from jrbar.liveness_sweep import expired_ask_payloads, reap_dead_agents
 from jrbar.models import AgentMode
 from jrbar.operator_state import RequestPhase
-from tests.test_ask_stays_visible import DAY, HOUR, SESSION, START, _asking_session
+from tests.test_ask_stays_visible import DAY, HOUR, MINUTE, SESSION, START, _asking_session
 
 ASKED_AT = START.timestamp() + 3.0
 
@@ -75,7 +75,7 @@ def _sweep(session, age: float, *, alive: bool, **kwargs):
 
 
 @pytest.mark.parametrize("alive", [True, False])
-@pytest.mark.parametrize("age", [6 * HOUR, 3 * DAY, 7 * DAY - 60])
+@pytest.mark.parametrize("age", [59 * MINUTE, 61 * MINUTE, 6 * HOUR, 3 * DAY, 7 * DAY - 60])
 def test_nothing_is_closed_before_the_outer_clock_whatever_the_process_says(
     age: float, alive: bool, tmp_path: Path
 ) -> None:
@@ -142,10 +142,10 @@ def test_the_outer_clock_is_configurable(tmp_path: Path) -> None:
 
 
 def test_only_asks_expire_not_other_quiet_sessions(tmp_path: Path) -> None:
-    session = _asking_session(tmp_path)
+    session = _asking_session(tmp_path, call_id="ask-tool")
     session.at(10.0)
     session.send(
-        "PostToolUse", tool_name="Bash", tool_input={"command": "rm -rf build"}, tool_response={}
+        "PostToolUse", tool_use_id="ask-tool", tool_name="Bash", tool_input={"command": "rm -rf build"}, tool_response={}
     )
     session.at(3.0 + 9 * DAY)
     snapshot = session.snapshot()

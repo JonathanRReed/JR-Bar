@@ -174,12 +174,13 @@ class DaemonLoop:
                         _, _, timer = heapq.heappop(self.timers)
                         target = timer.target
                         payload = timer.userInfo() if getattr(timer, "delayed_selector", False) else timer
-                        def callback():
+                        def callback(target=target, timer=timer, payload=payload):
                             return getattr(target, timer.selector.replace(":", "_"))(payload)
                         timer.registered = False
                         if timer.repeats:
                             timer.deadline = max(timer.deadline + timer.interval, now + 0.001)
                             self.add_timer(timer)
+                        del timer, target, payload
                     else:
                         delay = max(0.0, self.timers[0][0] - now) if self.timers else None
                         waiter = self._native_wait
@@ -197,6 +198,7 @@ class DaemonLoop:
                 except Exception:
                     traceback.print_exc()
                 finally:
+                    del callback
                     if watchdog is not None:
                         watchdog.finish()
         finally:

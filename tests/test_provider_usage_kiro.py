@@ -108,7 +108,7 @@ def test_readonly_regional_request_and_opaque_identity(preference, database, reg
         "Authorization": "Bearer synthetic-token"}, "body": {"profileArn": arn}, "timeout": 10})]
     assert hashlib.sha256(database.read_bytes()).hexdigest() == before
     assert sorted(path.name for path in database.parent.iterdir()) == ["data.sqlite3"]
-    assert result.account_discriminator.startswith("kiro-profile-credential:")
+    assert result.account_discriminator.startswith("kiro-profile:")
     assert "synthetic-token" not in result.account_discriminator
     assert arn not in result.account_discriminator
 
@@ -181,6 +181,12 @@ def test_optional_nulls_use_reported_top_level_reset_and_no_invented_overage():
     assert result.lanes[0].remaining_percent == 47.5
 
 
+def test_tests_cannot_default_to_real_cli_auth(preference):
+    def forbidden(*args, **kw):
+        pytest.fail("real CLI identity was requested")
+    assert collect_kiro(preference, observed_at=100, http_json=forbidden).state is State.NEEDS_SIGN_IN
+
+
 def test_missing_database_is_not_created(preference, tmp_path):
     missing = tmp_path / "missing.sqlite3"
     result = collect_kiro(preference, observed_at=100, database_path=missing,
@@ -189,14 +195,14 @@ def test_missing_database_is_not_created(preference, tmp_path):
     assert not missing.exists()
 
 
-def test_identical_credentials_in_separate_source_paths_do_not_merge(preference, database):
+def test_the_same_profile_keeps_its_identity_at_a_different_path(preference, database):
     other = database.parent / "other.sqlite3"
     other.write_bytes(database.read_bytes())
     def transport(*args, **kwargs):
         return payload()
     first = collect_kiro(preference, observed_at=100, database_path=database, http_json=transport)
     second = collect_kiro(preference, observed_at=100, database_path=other, http_json=transport)
-    assert first.account_discriminator != second.account_discriminator
+    assert first.account_discriminator == second.account_discriminator
 
 
 def test_header_injection_in_cli_token_is_refused_before_request(preference, database):
@@ -232,6 +238,8 @@ def test_registry_defaults_and_disclosure_keep_cli_auth_distinct_from_local_hist
     assert "kiro" not in CREDENTIAL_ACCOUNTS
     disclosure = usage_disclosure("kiro")
     assert disclosure.hosts == ("codewhisperer.us-east-1.amazonaws.com", "q.eu-central-1.amazonaws.com")
+    assert "profile ARN" in disclosure.detail
+    assert "never refreshes" in disclosure.detail
 
 
 def test_registered_collector_keeps_off_provider_inert(tmp_path, monkeypatch):

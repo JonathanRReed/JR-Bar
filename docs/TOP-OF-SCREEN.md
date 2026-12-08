@@ -256,18 +256,36 @@ the app's defaults puts the old per-tick resize back.
 
 ### The motion filmstrip
 
-Motion can be judged without a screen. `swift test --filter
-NotchFilmstripTests` plays the scenarios (open, close, open interrupted at
-40%, close interrupted at 40%, notice in and out, an ask arriving, a track
-change, a media strip expanding, the hover swell, and the swell followed by
-the open) on an injected clock and holds the rules in every test run: the
-top edge never leaves the bezel, overshoot only outward, no corner, shoulder
-or content step is a jump, and a retarget at any moment keeps the frame and
-the speed continuous.
+Motion can be judged without a screen. `JRBAR_RENDER_PROOF=1
+JRBAR_RENDER_PROOF_DIR=<folder> swift test --filter NotchFilmstripTests`
+plays eleven scenarios (open, close, open interrupted at 40%, close
+interrupted at 40%, notice in and out, an ask arriving, a track change, a
+media strip expanding, the hover swell, and the swell followed by the open)
+on an injected clock and writes, for each, `filmstrip-<name>.png` (sixteen
+frames of the real island view, with the curves for width, height, content,
+corner, shoulder, shadow and speed under them), `filmstrip-<name>.csv` (the
+sheet's frames), `-dense.csv` (every 1/120 s: width, height, top edge,
+corner radius, top flare, openness, content opacity, blur, scale and level, shadow,
+foot fade, speeds) and `filmstrip-metrics.csv`. The numbers half runs in
+every test run and holds the rules: the top edge never leaves the bezel,
+overshoot only outward, no corner, shoulder or content step is a jump, and a
+retarget at any of a hundred moments keeps the frame and the speed exactly.
+The content's own clock is played alongside (`content_level` in the CSVs,
+`NotchFilmstrip(directional: false)` plays the rule before it, so the two
+can be set side by side): the open's content is at 10% inside 25 ms where it
+was 90 ms, a fold has it at under 40% at 30 ms where it held 87%, and
+a reversal at any moment steps it by less than 7% of its range in 1/480 s.
 What it cannot judge is how it feels under a hand and a real display.
 
-The page turn's numbers (`NotchPageTurn`, the spring) are tested without
-a clock in `JRBarCoreTests/NotchPageTurnTests.swift`.
+`JRBAR_RENDER_PROOF=1 JRBAR_RENDER_PROOF_DIR=<folder> swift test --filter
+NotchPageTurnRenderProofTests` writes the page turn the same way: four
+contact sheets, `notch-pageturn-before.png` (the shelf whole on the first
+frame), `-after.png` (the shelf read at 0, 16, 33, 50, 66, 100, 150 and 250 ms
+off the `pageTurn` spring), `-reduced.png` (Reduce Motion's fade) and
+`-edge.png` (the nudge's six points). The "after" frames are the real card
+view at a forced moment of its arrival (`NotchCardView.stillTurn`), because
+a SwiftUI transition cannot be sampled by an injected clock; the numbers
+behind them (`NotchPageTurn`, the spring) are tested without one.
 
 ## Alcove parity audit (2026-10-08)
 
@@ -277,7 +295,7 @@ the code on this date. The row-by-row board with Boring Notch beside it is
 thing lives and what was decided this round. Alcove's own release notes
 (`github.com/henrikruscon/alcove-releases`) answered 404 on the day, so the
 Alcove column rests on tryalcove.com (v1.7), its FAQ, press reviews and the
-notes read for [the earlier research](archive/2026-10-07-notch-premium-research.md);
+notes read for [the earlier research](https://github.com/JonathanRReed/JR-Bar/blob/6e84493dd3b7fd2b08e37b217393413a5b27b86b/docs/archive/2026-10-07-notch-premium-research.md);
 nothing here was measured on a running Alcove.
 
 | Capability | JR-Bar today | Gap or decision |

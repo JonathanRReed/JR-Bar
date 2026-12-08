@@ -160,3 +160,9 @@ allowances. This command cannot add allowances. A necessary exception needs
 use that marker too. `make fast` runs the check and its tests.
 The other lane owns the remaining Menu Bar allowances. The shared notch
 demo badge and calendar copy retain their pinned presentation.
+
+Render the consistency matrix with `JRBAR_RENDER_PROOF=1` and
+`JRBAR_RENDER_PROOF_DIR=<scratch directory>`, then run
+`swift test --package-path app --no-parallel --filter ConsistencyRenderProofTests`.
+Leave `JRBAR_INTERACTIVE_TESTS` unset. The proof lays out offscreen windows
+without activating or ordering them. Open every PNG.

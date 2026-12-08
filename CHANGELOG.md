@@ -2,6 +2,15 @@
 
 All notable changes to JR-Bar are documented here.
 
+## 0.13.0
+
+- When an ask appears to have been answered in the terminal, JR-Bar stops alerting and keeps the card in Needs You for review. The session shows Working once the agent resumes. Quiet cards offer Approve and Deny only while JR-Bar still holds the permission hook.
+- Expand a shortened command on an ask card in the panel, Dock or Rail. If the background service received only part of the command, the card directs you to the session to review it.
+- Menu bar hiding works beyond the old spacer limit on ultrawide displays. Clicks and scrolls are tracked on the display where the items are hidden.
+- The background service reads less transcript data and writes less to disk. After an interruption, it recovers saved turn completions into History. Startup can take longer if the recovery checkpoint is missing.
+- If usage data is incomplete, JR-Bar keeps valid rows and marks the last good readings as stale. A missing agent count no longer appears as zero.
+- Ask cards, usage warnings and waiting-agent labels are easier to read in light and dark mode. The app distinguishes a dropped connection from a stopped background service.
+
 ## 0.12.0
 
 JR-Bar 0.12.0 keeps the usage switches honest, reads more of what the major providers report, waits a moment before announcing an ask, brings dismissed notch marks back, and gives remote peers post-quantum key exchange.

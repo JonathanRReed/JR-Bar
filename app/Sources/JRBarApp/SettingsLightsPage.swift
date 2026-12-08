@@ -30,8 +30,14 @@ struct DevicesPage: View {
             SettingToggle(store, SettingsFormRows.dimWhenNothingIsRunning.title, path: SettingsFormRows.dimWhenNothingIsRunning.path, default: true)
         }
         let connected = Layout(entries: store.deviceEntries).devices.filter { store.deviceConnection($0.id).isConnected }
-        if !connected.isEmpty || store.creatorMicroConnection.isConnected {
+        let error = store.core.deviceInventoryError
+        if store.core.devicesChecking || error != nil || !connected.isEmpty || store.creatorMicroConnection.isConnected {
             SettingGroup("Devices") {
+                if store.core.devicesChecking {
+                    Text(store.core.devicesStillChecking ? "Still checking" : "Checking for devices").foregroundStyle(.secondary)
+                } else if let error {
+                    Text("Devices unavailable").foregroundStyle(.secondary).help(error)
+                }
                 ForEach(connected) { device in
                     SettingsNavigationRow(device.name) { store.sheet = .device(device.id) }
                 }
@@ -78,7 +84,7 @@ struct DeviceCard: View {
                 DeviceRightNowRow(store: store, deviceID: device.id)
             }
             if connection.isConnected, device.kind == "pro" || device.kind == "dot" {
-                FirmwareRows(firmware: firmware, device: device, isLive: store.isLive,
+                FirmwareRows(firmware: firmware, device: device, isLive: store.isLive, service: store.core.serviceHeadline,
                              isFirst: isFirstFirmware, stateJob: store.core.firmware)
             }
             if connection.isConnected {
@@ -101,7 +107,7 @@ struct DeviceCard: View {
 
     private var savedBrightness: String {
         let value = store.values.double(SettingsPath("\(device.prefix).brightness")) ?? 255
-        return "Brightness \(Int((value / 255 * 100).rounded()))%"
+        return "Brightness \(UsageNumber.roundedPercent(value / 255 * 100))"
     }
 
     @ViewBuilder
@@ -173,9 +179,9 @@ extension SettingsStore {
         let glow = read(SettingsPath("\(prefix).resting_glow")) ?? 0
         let brightness = read(SettingsPath("\(prefix).brightness")) ?? 255
         if r == 1, g == 1, b == 1, glow == 0, brightness >= 255 { return "Uncalibrated" }
-        var summary = String(format: "R %.2f · G %.2f · B %.2f · glow %d%%", r, g, b, Int((glow * 100).rounded()))
+        var summary = String(format: "R %.2f · G %.2f · B %.2f · glow %d%%", r, g, b, Int(clampingFinite: (glow * 100).rounded(), to: 0...100) ?? 0)
         if brightness < 255 {
-            summary += String(format: " · %d%%", Int((brightness / 255 * 100).rounded()))
+            summary += " · " + UsageNumber.roundedPercent(brightness / 255 * 100)
         }
         return summary
     }
@@ -225,7 +231,7 @@ enum DeviceHealthLine {
             if let error = verdict.error { parts.append(error.description) }
         }
         if let drive = surface?.brightness {
-            parts.append("driven at \(Int((min(1, max(0, drive)) * 100).rounded()))%")
+            parts.append("driven at \(UsageNumber.roundedPercent(min(1, max(0, drive)) * 100))")
         }
         return parts.joined(separator: " · ")
     }
@@ -302,7 +308,7 @@ struct CreatorMicroCard: View {
                     case "no_device":
                         text = "No Creator Micro found. If Codex Micro is open, remove its device connection there first, then plug the pad in"
                     case "ambiguous_device_identity", "device_identity_unavailable":
-                        text = "More than one pad found — approve it in Creator Micro"
+                        text = "More than one pad found. Approve it in Creator Micro"
                     default:
                         text = reply?.error?.message ?? "Approval failed"
                     }
@@ -376,23 +382,23 @@ struct CreatorMicroCard: View {
         if let deck {
             DisclosureRow("Details") {
                 SettingsRow("Keymap") {
-                    Text(deck.keymap.label).foregroundStyle(deck.keymap.needsRecovery ? Tone.neutral.color : .secondary)
+                    Text(deck.keymap.label).foregroundStyle(deck.keymap.needsRecovery ? Tone.neutral.textColor : JRBarTokens.Ink.secondary)
                 }
                 SettingsRow("Compact rail") {
-                    Text(deck.rail.edge.label).foregroundStyle(.secondary)
+                    Text(deck.rail.edge.label).foregroundStyle(JRBarTokens.Ink.secondary)
                 }
                 SettingsRow("Sessions") {
                     Text("\(deck.keySlots.filter { !$0.isEmpty }.count) of 13 on this bank · \(deck.banks.title)")
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(JRBarTokens.Ink.secondary)
                 }
                 SettingsRow("Board scope") {
-                    Text(deck.scope == "automatic" ? "Automatic — all providers"
+                    Text(deck.scope == "automatic" ? "Automatic: all providers"
                          : ProviderStyle.style(for: deck.scope).name)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(JRBarTokens.Ink.secondary)
                 }
                 if let receipt = deck.device?.receipt {
                     SettingsRow("Last receipt") {
-                        Text(receipt.text).foregroundStyle(receipt.isProblem ? Tone.neutral.color : .secondary)
+                        Text(receipt.text).foregroundStyle(receipt.isProblem ? Tone.neutral.textColor : JRBarTokens.Ink.secondary)
                             .multilineTextAlignment(.trailing)
                     }
                 }
@@ -402,8 +408,8 @@ struct CreatorMicroCard: View {
                     ForEach(deck.keymap.layers.sorted(by: { $0.layer < $1.layer })) { layer in
                         if layer.layer == 0 {
                             SettingsRow("Layer 1") {
-                                Text("JR-Bar — the auto layer")
-                                    .foregroundStyle(.secondary)
+                                Text("JR-Bar: the auto layer")
+                                    .foregroundStyle(JRBarTokens.Ink.secondary)
                             }
                         } else {
                             Picker("Layer \(layer.layer + 1)", selection: layerOwnerBinding(layer.layer)) {
@@ -535,6 +541,8 @@ struct ScreenBarRightNowRow: View {
     }
 
     private var line: String {
+        if store.core.devicesStillChecking { return "Still checking for devices" }
+        if store.core.deviceInventoryError != nil { return "Devices unavailable" }
         let status = ScreenBarLiveStatus.shared
         let surface = store.screenBarSurface
         return ScreenBarSourceLine.describe(
@@ -548,7 +556,9 @@ struct ScreenBarRightNowRow: View {
             followingAlcove: status.followingAlcove,
             steppedAsideForVideo: status.steppedAsideForVideo,
             cue: surface?.cue?.name,
-            offlineFeed: status.offlineFeed)
+            offlineFeed: status.offlineFeed,
+            devicesChecking: store.core.devicesChecking,
+            service: store.core.serviceHeadline)
     }
 }
 
@@ -662,7 +672,7 @@ struct DeviceHardwareSettings: View {
         }
         SettingSlider(store, SettingsFormRows.adjustBrightness.title, subtitle: linkedBrightness ? "Follows the strip's brightness." : "Set how bright this device glows.",
                       path: "\(device.prefix).brightness", in: 0...255,
-                      step: 1, default: 255) { "\(Int(($0 / 255 * 100).rounded()))%" }
+                      step: 1, default: 255) { "\(UsageNumber.roundedPercent($0 / 255 * 100))" }
             .disabled(linkedBrightness || (store.values.bool(SettingsPath("\(device.prefix).auto_brightness_enabled")) ?? false))
         SettingToggle(store, SettingsFormRows.autoBrightness.title, subtitle: "Adjust brightness to match the room.", path: "\(device.prefix).auto_brightness_enabled")
             .disabled(linkedBrightness)
@@ -719,7 +729,7 @@ struct AutoDimSection: View {
                             DatePicker("", selection: store.minutesOfDay(AutoDimSettings.scheduleStartPath.description, default: AutoDimSettings.defaults.scheduleStartMinutes),
                                        displayedComponents: .hourAndMinute).labelsHidden()
                                 .accessibilityLabel("Auto-dim from")
-                            Text("to").foregroundStyle(.secondary)
+                            Text("to").foregroundStyle(JRBarTokens.Ink.secondary)
                             DatePicker("", selection: store.minutesOfDay(AutoDimSettings.scheduleEndPath.description, default: AutoDimSettings.defaults.scheduleEndMinutes),
                                        displayedComponents: .hourAndMinute).labelsHidden()
                                 .accessibilityLabel("Auto-dim until")
@@ -743,7 +753,7 @@ struct AutoDimSection: View {
                     SettingRow(SettingsFormRows.marksFromRoom.title, subtitle: "Dark below a quarter of the live lux, bright above 1.6 times it.") {
                         Button("Use current light") { useRoomLight() }
                             .disabled(roomMarks == nil)
-                            .help(roomMarks.map { "Writes “Dark below” \(Int($0.floor)) lux and “Bright above” \(Int($0.ceiling)) lux" }
+                            .help(roomMarks.map { "Writes “Dark below” \(Int(clampingFinite: $0.floor).map(String.init) ?? "unknown") lux and “Bright above” \(Int(clampingFinite: $0.ceiling).map(String.init) ?? "unknown") lux" }
                                   ?? "Needs a live ambient reading; the background service is not reporting one")
                     }
                 }
@@ -817,9 +827,9 @@ struct AutoDimLearning: Decodable, Equatable {
     var sentence: String {
         let moves = votes == 1 ? "1 slider move" : "\(votes) slider moves"
         if ready, let suggested {
-            return "From \(moves), a curve that fits you better: never below \(Int((suggested.minFraction * 100).rounded())) %, "
+            return "From \(moves), a curve that fits you better: never below \(UsageNumber.roundedPercent(suggested.minFraction * 100, unit: " %")), "
                 + "dark below \(Self.lux(suggested.luxFloor)), bright above \(Self.lux(suggested.luxCeiling)), "
-                + "at \(Int((suggested.brightness * 100).rounded())) % overall."
+                + "at \(UsageNumber.roundedPercent(suggested.brightness * 100, unit: " %")) overall."
         }
         switch reason {
         case "needs_votes":
@@ -836,7 +846,8 @@ struct AutoDimLearning: Decodable, Equatable {
     }
 
     static func lux(_ value: Double) -> String {
-        value < 10 ? String(format: "%.1f lux", value) : "\(Int(value.rounded())) lux"
+        guard let whole = Int(clampingFinite: value.rounded()), value >= 0 else { return "unknown" }
+        return value < 10 ? String(format: "%.1f lux", value) : "\(whole) lux"
     }
 }
 
@@ -899,11 +910,11 @@ struct AutoDimReadoutRow: View {
         SettingsRow("Right now", subtitle: AutoDimReadoutRow.smoothingNote(result)) {
             HStack(spacing: 6) {
                 Image(systemName: unavailable ? "exclamationmark.triangle.fill" : symbol)
-                    .foregroundStyle(unavailable ? AnyShapeStyle(Tone.neutral.color) : AnyShapeStyle(.secondary))
+                    .foregroundStyle(unavailable ? AnyShapeStyle(Tone.neutral.textColor) : AnyShapeStyle(JRBarTokens.Ink.secondary))
                     .jrbarType(.callout)
                 Text(line)
                     .monospacedDigit()
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(JRBarTokens.Ink.secondary)
                     .lineLimit(1)
                     .truncationMode(.tail)
             }

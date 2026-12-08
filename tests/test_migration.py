@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import os
 import socket
 from pathlib import Path
 
@@ -225,6 +226,25 @@ def test_area_failure_is_recorded_and_other_areas_continue__and_1_more(tmp_path:
     assert by_home["config"].destination == tmp_path / "home" / ".config" / "jrbar"
     assert by_home["state"].destination == tmp_path / "home" / ".local" / "state" / "jrbar"
     assert by_home["app-support"].destination == tmp_path / "home" / "Library" / "Application Support" / "JR-Bar"
+    assert os.environ["XDG_STATE_HOME"] == str(tmp_path / "xs")
+
+
+
+def test_startup_migration_runs_and_prints_the_summary(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    def fake_migrate(*args: object, **kwargs: object) -> migration.MigrationReport:
+        return migration.MigrationReport(
+            Path("/dev/null"),
+            (migration.AreaResult("state", Path("/new/state"), ("claude.jsonl",)),),
+        )
+
+    monkeypatch.setattr(migration, "migrate_from_sidepulse", fake_migrate)
+
+    report = migration.run_startup_migration()
+
+    assert report is not None and report.performed
+    assert "migration: copied 1 SidePulse entries" in capsys.readouterr().out
 
 
 def test_startup_migration_never_raises(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -251,3 +271,59 @@ def test_the_daemon_migrates_before_composing_the_application() -> None:
             names.append(func.attr if isinstance(func, ast.Attribute) else getattr(func, "id", "?"))
 
     assert names.index("run_startup_migration") < names.index("compose_status_bar_application")
+
+
+def test_cli_setup_runs_the_migration_first(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    import argparse
+
+    from jrbar import cli
+
+    calls: list[dict[str, object]] = []
+
+    def fake_migrate(*args: object, **kwargs: object) -> migration.MigrationReport:
+        calls.append(dict(kwargs))
+        return migration.MigrationReport(
+            Path("/dev/null"),
+            (migration.AreaResult("config", Path("/new/config"), ("settings.json",)),),
+            dry_run=True,
+        )
+
+    monkeypatch.setattr(migration, "migrate_from_sidepulse", fake_migrate)
+    monkeypatch.setattr(cli, "install_hook_results", lambda args, failures=None: [])
+    monkeypatch.setattr(cli, "print_install_results", lambda results, dry_run: None)
+    args = argparse.Namespace(
+        dry_run=True,
+        no_sd_eject_guard=True,
+        sd_eject_guard=False,
+        sd_eject_guard_scope="auto",
+        sd_eject_guard_volume_uuid=None,
+    )
+
+    assert cli.cmd_jrbar_setup(args) == 0
+    assert calls == [{"dry_run": True}]
+    out = capsys.readouterr().out
+    assert "migration: would copy 1 SidePulse entries" in out
+    assert "config: 1 -> /new/config" in out
+
+
+@pytest.mark.parametrize("held_by", [None, "legacy-cache", "symlink"])
+def test_startup_removes_only_the_orphaned_legacy_usage_sidecar(tmp_path, monkeypatch, held_by):
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
+    monkeypatch.setattr("jrbar.status_bar_launch.remove_retired_launch_agents", lambda: [])
+    state = tmp_path / "jrbar"
+    state.mkdir(mode=0o700)
+    sidecar = state / "usage-scan-cache.files.sqlite3"
+    active = state / "token-history.sqlite3"
+    active.write_bytes(b"synthetic active database")
+    if held_by == "symlink":
+        sidecar.symlink_to(active)
+    else:
+        sidecar.write_bytes(b"synthetic legacy database")
+    if held_by == "legacy-cache":
+        (state / "usage-scan-cache.json").write_text("{}")
+
+    migration.run_startup_migration()
+    migration.run_startup_migration()
+    assert sidecar.exists() == (held_by is not None)
+    assert active.read_bytes() == b"synthetic active database"

@@ -158,6 +158,19 @@ def test_import_takes_the_browser_session_and_never_mentions_a_key__and_2_more()
     assert "clipboard" not in message.lower()
     assert store.saved == {}
 
+    # --- scenario: import_falls_back_to_the_manual_route_when_no_session_exists
+    opened: list[str] = []
+    message = handle_provider_usage_action(
+        "devin",
+        "Import Devin browser session",
+        credential_store=FakeStore(),
+        clipboard_reader=lambda: "prose, not a token",
+        url_opener=opened.append,
+        session_importer=lambda provider: None,
+    )
+    assert opened and opened[0].startswith("https://app.devin.ai")
+    assert "clipboard" in message
+
     # --- scenario: reconnect_reimports_a_rotated_session_before_asking_for_anything
     """Devin reissues its web token routinely, so the common cause of a
     rejected session is rotation, not a wrong credential."""

@@ -187,7 +187,7 @@ enum AgentPaletteRows {
     nonisolated static func askSubtitle(summary: String, preview: String?) -> String {
         guard let preview else { return summary }
         let said = summary.count > 40 ? String(summary.prefix(39)) + "…" : summary
-        return "\(said) — \(middleClipped(preview, to: 72))"
+        return "\(said): \(middleClipped(preview, to: 72))"
     }
 
     nonisolated static func middleClipped(_ text: String, to limit: Int) -> String {
@@ -343,6 +343,8 @@ enum AgentPaletteRows {
         var completed: Int
         /// Rows the standing undo would put back, while it stands.
         var undoable: Int?
+        /// The stopped-service headline every other surface shows now.
+        var headline: String = MonitorWords.unavailable
     }
 
     struct CommandVerbs {
@@ -357,7 +359,7 @@ enum AgentPaletteRows {
         guard state.live else {
             var actions: [PaletteAction] = []
             if state.canRestart {
-                actions.append(PaletteAction(id: "restart", title: "Restart the \(SurfaceWords.backgroundService)",
+                actions.append(PaletteAction(id: "restart", title: MonitorWords.restartAction,
                                              symbol: "arrow.clockwise") {
                     verbs.restart()
                     return nil
@@ -368,7 +370,7 @@ enum AgentPaletteRows {
                 return nil
             })
             return [PaletteItem(
-                id: "agents.offline", title: MonitorWords.label, subtitle: state.connection,
+                id: "agents.offline", title: state.headline, subtitle: state.connection,
                 keywords: ["daemon", "monitor", "core", "restart", "sessions"],
                 icon: .symbol("bolt.horizontal.circle.fill", .semantic(.failure)), kind: "JR-Bar", section: .sessions,
                 actions: actions)]
@@ -774,7 +776,7 @@ enum ControlCenterPaletteRows {
     }
 
     static func subtitle(of toggle: SystemToggle) -> String? {
-        if toggle == .lock { return "Sleeps the display — it locks where a password is set" }
+        if toggle == .lock { return "Sleeps the display. It locks where a password is set" }
         return toggle.restarts.map { "Restarts \($0)" }
     }
 

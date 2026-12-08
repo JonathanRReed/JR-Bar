@@ -3,9 +3,9 @@
 Every published event is journaled under the flush lock with a
 stream-scoped cursor — the journal IS the wire's order. A client that
 missed frames (dropped slow consumer, reconnect) asks ``replay_events``
-for the suffix; a cursor from another stream or one the bounded journal
-evicted answers ``resync_required`` with the reason, never a fabricated
-empty catch-up. ``hello`` carries the stream and tail cursor so a
+for the suffix. The most recently evicted cursor resumes at the start of
+the retained journal. Older evicted cursors and foreign streams answer
+``resync_required`` with the reason. ``hello`` carries the stream and tail cursor so a
 reconnect anchors immediately.
 """
 
@@ -122,6 +122,37 @@ def test_suffix_pages_with_has_more(server):
     assert rest["has_more"] is False
 
 
+@pytest.mark.parametrize("custom_id", [{}, {"id": "synthetic-boundary"}])
+def test_page_cursor_can_resume_at_the_retained_boundary(server, custom_id):
+    older = server.publish_event({"kind": "completed"})
+    boundary = server.publish_event({"kind": "completed", **custom_id})
+    ask = server.publish_event({"kind": "ask_opened", "session": "synthetic"})
+    page = server.replay_events(limit=2)
+    assert page["has_more"] is True
+    assert page["cursor"] == boundary["cursor"]
+
+    for _ in range(MAX_JOURNAL_EVENTS - 1):
+        server.publish_event({"kind": "completed"})
+
+    resumed = server.replay_events(after=page["cursor"], limit=1)
+    assert resumed["dropped"] == 2
+    assert resumed["resync_required"] is False
+    assert resumed["events"] == [ask]
+    assert resumed["cursor"] == ask["cursor"]
+    assert resumed["has_more"] is True
+    assert server.replay_events(after=older["cursor"])["reason"] == "cursor_expired"
+
+
+def test_event_during_delivery_lands_in_the_suffix_once(server):
+    """T16: an event published between snapshot and replay appears in
+    exactly the post-cursor suffix — journaled and fanned under one lock."""
+    before = server.publish_event({"kind": "before"})
+    server.publish_event({"kind": "during-snapshot"})
+    server.publish_event({"kind": "after"})
+    reply = server.replay_events(after=before["cursor"])
+    assert [e["kind"] for e in reply["events"]] == ["during-snapshot", "after"]
+
+
 def test_wire_frames_carry_the_same_cursor(sock_dir):
     """The cursor a client sees on the wire is the cursor it replays
     with — the journal entry and the frame are one document."""
@@ -171,3 +202,10 @@ def test_replay_events_command(server):
     assert len(doc["events"]) == 1
     doc = core_runtime._cmd_replay_events(controller, {"after": "old:ev-1"})
     assert doc["resync_required"] is True and doc["reason"] == "foreign_stream"
+
+
+def test_replay_events_command_reports_unsupported(serverless=True):
+    controller = SimpleNamespace(_core=SimpleNamespace(), _core_state_generation=0)
+    with pytest.raises(core_runtime.CommandError) as error:
+        core_runtime._cmd_replay_events(controller, {})
+    assert error.value.code == "unsupported"

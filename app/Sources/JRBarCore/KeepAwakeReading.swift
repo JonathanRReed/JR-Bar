@@ -225,7 +225,7 @@ public struct KeepAwakeReading: Equatable, Sendable {
                 : "Keep the Mac awake (the display may still sleep and lock)."
         case .agents(let count):
             if count > 0 {
-                text = "Held awake while \(Self.agents(count)) work — their own switch, under Utilities & Toys › Keep Awake. It lets go a few minutes after they stop. Click to keep it awake after that too."
+                text = "Held awake while \(Self.agents(count)) work. Their own switch is in \(SettingsPageNames.path(SettingsPageNames.notchAndTools, "Keep Awake")). It lets go a few minutes after they stop. Click to keep it awake after that too."
             } else if let end = graceEnd(now: now) {
                 text = "Held awake until \(clock(end)), a few minutes after the agents stopped. Click to keep it awake."
             } else {
@@ -306,7 +306,9 @@ public struct KeepAwakeReading: Equatable, Sendable {
         }
         if let runway, runway.adapterShort == true {
             var line = "The charger can't keep up — the battery still falls under the agents' load"
-            if let watts = runway.fullSpeedWatts, watts > 0 { line += "; this Mac charges at full speed on \(Int(watts.rounded())) W" }
+            if let watts = runway.fullSpeedWatts, watts > 0, let whole = Int(clampingFinite: watts.rounded()) {
+                line += "; this Mac charges at full speed on \(whole) W"
+            }
             lines.append(line)
         }
         if let release = releaseLine() { lines.append(release) }
@@ -397,7 +399,7 @@ public struct KeepAwakeReading: Equatable, Sendable {
 
     /// Whole minutes, rounded up: a countdown never reads 0 while it runs.
     static func minutes(_ seconds: TimeInterval) -> Int {
-        max(1, Int((seconds / 60).rounded(.up)))
+        Int(clampingFinite: (seconds / 60).rounded(.up), to: 1...Int.max) ?? 1
     }
 
     /// "42m", "2h", "1h 5m" — a chip's worth.

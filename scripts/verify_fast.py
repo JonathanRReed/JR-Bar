@@ -39,6 +39,7 @@ CONTRACT_TESTS: Final = (
     "tests/test_build_origin_metadata.py",
     "tests/test_sbom_binding.py",
     "tests/test_runtime_sbom.py",
+    "tests/test_packaging_namespace.py",
     "tests/test_executable_packaging.py",
     "tests/test_release_gate_contract.py",
     "tests/test_dependency_and_entitlements.py",
@@ -47,6 +48,9 @@ CONTRACT_TESTS: Final = (
     # The protocol doc names every command the daemon answers.
     "tests/test_core_protocol_doc_contract.py",
     "tests/test_design_token_guard.py",
+    "tests/test_swift_test_gates.py",
+    # The agent rules in AGENTS.md that a machine can check.
+    "tests/test_agent_rules_guard.py",
 )
 FIXTURE_TESTS: Final = (
     "tests/test_provider_adapters.py",
@@ -76,6 +80,10 @@ FOCUSED_TESTS: Final = (
     "tests/test_presentation_safety_compiler.py",
     "tests/test_hook_client.py",
     "tests/test_hook_ingress.py",
+    "tests/test_daemon_disk_writes.py",
+    "tests/test_hook_single_write_budget.py",
+    "tests/test_hook_retry_order.py",
+    "tests/test_sqlite_write_bounds.py",
     "tests/test_provider_reset_delivery_feedback.py",
     "tests/test_provider_usage_sync_service.py",
     "tests/test_provider_usage_controller_actions.py",
@@ -93,6 +101,8 @@ FOCUSED_TESTS: Final = (
     "tests/test_local_health.py",
     "tests/test_why_light_context.py",
     "tests/test_why_light_projection.py",
+    # Session rows never invent a phase, a start time or an ask.
+    "tests/test_core_projection.py",
     # The colour model and its motion: live code that used to share test
     # files with the retired Settings window.
     "tests/test_colors_model.py",
@@ -118,6 +128,7 @@ def build_steps(*, python: str, root: Path, fix: bool) -> tuple[GateStep, ...]:
     )
     ordinary = (
         GateStep("Ruff", (python, "-m", "ruff", "check", *CHECK_PATHS)),
+        GateStep("Swift test gates", (python, str(root / "scripts" / "swift_test_gates.py"), "check")),
         GateStep("Design tokens", (python, str(root / "scripts" / "check_design_tokens.py"), "--root", str(root))),
         GateStep("Import smoke", (python, "-c", import_code)),
         _pytest_step(python, "Contract tests", CONTRACT_TESTS),
@@ -128,6 +139,14 @@ def build_steps(*, python: str, root: Path, fix: bool) -> tuple[GateStep, ...]:
         GateStep(
             "Doc links",
             (python, str(root / "scripts" / "check_doc_links.py"), "--root", str(root)),
+        ),
+        GateStep(
+            "Agent rules",
+            (python, str(root / "scripts" / "check_agent_rules.py"), "--root", str(root)),
+        ),
+        GateStep(
+            "Commit subjects",
+            (python, str(root / "scripts" / "check_commit_messages.py"), "--root", str(root)),
         ),
         _pytest_step(python, "Fixture validation", FIXTURE_TESTS),
         _pytest_step(python, "Focused tests", FOCUSED_TESTS),

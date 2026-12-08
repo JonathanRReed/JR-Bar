@@ -41,6 +41,16 @@ def test_urgent_refresh_cancels_trailing_wait_but_chatter_stays_coalesced():
     assert calls == [100.1] and len(timers) == 2
 
 
+def test_urgent_hint_is_not_lost_behind_already_queued_chatter():
+    schedule = method('daemon_controller.py', 'schedule_event_refresh', {})
+    calls = []
+    target = SimpleNamespace(event_refresh_pending=False,
+                             performSelectorOnMainThread_withObject_waitUntilDone_=lambda *args: calls.append(args))
+    schedule(target)
+    schedule(target, urgent=True)
+    assert len(calls) == 1 and target._event_refresh_urgent
+
+
 def test_persistence_deadline_replaces_later_delivery_timer():
     book = ResetPersistence()
     book.changed('final')
@@ -69,10 +79,10 @@ def test_transcript_lifecycle_edges_bypass_coalescing_while_detail_changes_do_no
     import threading
     from types import MethodType
 
-    from jrbar.transcript_runtime import TranscriptReplay
+    from jrbar.transcript_runtime import TranscriptFallbackBatch, TranscriptReplay
 
     edge = method('daemon_controller.py', '_event_refresh_edge', {})
-    namespace = dict(TranscriptFallbackBatch=SimpleNamespace, TranscriptReplay=TranscriptReplay,
+    namespace = dict(TranscriptFallbackBatch=TranscriptFallbackBatch, TranscriptReplay=TranscriptReplay,
                      TRANSCRIPT_CHUNK_RECORDS=32, TRANSCRIPT_CHUNK_CPU_SECONDS=0.005,
                      _legacy=SimpleNamespace(log_status_bar=lambda _: None),
                      time=SimpleNamespace(thread_time=lambda: 0))
@@ -93,10 +103,21 @@ def test_transcript_lifecycle_edges_bypass_coalescing_while_detail_changes_do_no
         target._event_refresh_edge = MethodType(edge, target)
         target.applyTranscriptReplayChunk_ = MethodType(chunk, target)
         target._apply_transcript_replay_chunk = MethodType(apply_chunk, target)
-        batch = SimpleNamespace(monitor_identity=id(transcript_monitor), generation=1, accepted=True,
-                                records=(SimpleNamespace(logged_at=100),), signature='fixture')
+        batch = TranscriptFallbackBatch(1, id(transcript_monitor), 'fixture', (SimpleNamespace(logged_at=100),))
         apply(target, batch)
         assert calls == [dict(urgent=change != 'detail')]
+
+
+def test_success_logs_use_debug_and_do_not_write_stdout(caplog, capsys):
+    import logging
+
+    debug = method('daemon_controller.py', 'log_status_bar_debug', {})
+    debug('quiet success')
+    assert not caplog.records
+    with caplog.at_level(logging.DEBUG, logger='jrbar.status'):
+        debug('quiet success')
+    assert caplog.records[-1].levelno == logging.DEBUG
+    assert capsys.readouterr().out == ''
 
 
 def test_urgent_burst_has_one_trailing_refresh_within_fifty_milliseconds():

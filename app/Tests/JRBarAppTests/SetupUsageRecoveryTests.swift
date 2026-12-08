@@ -176,6 +176,30 @@ struct SetupUsageRecoveryTests {
         #expect(store.usageOffersFailure == nil && !store.loadingUsageOffers)
     }
 
+    @Test("an accepted consent write retires an old read without leaving its loading state behind")
+    func consentWriteRetiresLoadingRead() async throws {
+        let gate = ReadGate<[SetupUsageOffer]>()
+        defer { gate.finish() }
+        let before = offer()
+        var writes = 0
+        var model = SetupModel()
+        model.monitorLive = { true }
+        model.usageOffers = { [before] }
+        model.setUsage = { _, _ in writes += 1; return SetupNote("Synthetic saved", isError: false) }
+        let store = SetupStore(model: model, load: { SetupState() }, persist: { _ in })
+        await store.refreshUsageOffers()
+        store.model.usageOffers = { try await gate.read() }
+        let read = Task { await store.refreshUsageOffers() }
+        try await until { gate.calls == 1 }
+        let write = try #require(store.turnOnUsage(for: "claude"))
+        await write.value
+        gate.answer(1, .success([before]))
+        await read.value
+        #expect(store.usageOffers.first?.isOn == true)
+        #expect(store.usageOffersFailure == nil && !store.loadingUsageOffers)
+        #expect(writes == 1)
+    }
+
     @Test("a cancelled read retains rows and ends loading without showing an error")
     func cancelledReadRetainsRows() async throws {
         let gate = ReadGate<[SetupUsageOffer]>()
@@ -224,5 +248,41 @@ struct SetupUsageRecoveryTests {
         #expect(saved.count == 1)
         #expect(saved.first?.grantedPermissions == ["camera"])
         #expect(store.status(of: .camera) == .granted)
+    }
+
+    @Test(.enabled(if: WindowsRenderProofTests.enabled))
+    func readStatesRenderProof() async throws {
+        let expected = offer("Asks the provider for subscription usage only after you turn it on.")
+        var model = SetupModel()
+        model.monitorLive = { true }
+        model.agents = { [SetupAgent(id: "claude", name: "Claude", detected: true, hookStatus: "ok")] }
+        model.usageOffers = { throw CoreClientError.notConnected }
+        let store = SetupStore(model: model, load: { SetupState() }, persist: { _ in })
+        await store.refreshUsageOffers()
+        try render("setup-usage-failed-empty", store: store)
+        store.model.usageOffers = { [expected] }
+        await store.refreshUsageOffers()
+        store.declineUsage(for: "claude")
+        store.model.usageOffers = { throw CoreClientError.notConnected }
+        await store.refreshUsageOffers()
+        try render("setup-usage-failed-retained", store: store)
+        let gate = ReadGate<[SetupUsageOffer]>()
+        defer { gate.finish() }
+        store.model.usageOffers = { try await gate.read() }
+        let read = Task { await store.refreshUsageOffers() }
+        try await until { gate.calls == 1 }
+        let proof = Result<Void, Error> { try render("setup-usage-reading-retained", store: store) }
+        gate.answer(1, .success([expected]))
+        await read.value
+        try proof.get()
+    }
+
+    private func render(_ name: String, store: SetupStore) throws {
+        try WindowsRenderProofTests.write(name, size: CGSize(width: 560, height: 390)) {
+            VStack(alignment: .leading, spacing: 14) {
+                Text("Connect your agents").font(.title2.weight(.semibold)).padding(.horizontal, 24)
+                SetupAgentsStep(store: store)
+            }.padding(.vertical, 24)
+        }
     }
 }

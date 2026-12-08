@@ -1,6 +1,7 @@
 import AppKit
 import Carbon
 import JRBarCore
+import JRBarUI
 import QuartzCore
 import SwiftUI
 
@@ -478,8 +479,8 @@ enum MenuBarEarChoice: CaseIterable, Sendable {
     var help: String {
         switch self {
         case .keep: return "Keep it on the menu bar"
-        case .tuckAway: return "Hide it behind the icon — a hover or the peek brings it back"
-        case .always: return "Always hidden — only the \(SurfaceWords.hiddenItemsList) and this peek reach it"
+        case .tuckAway: return "Hide it behind the icon. A hover or the peek brings it back"
+        case .always: return "Always hidden: only the \(SurfaceWords.hiddenItemsList) and this peek reach it"
         }
     }
 }
@@ -781,7 +782,7 @@ struct MenuBarBarView: View {
             } else if items.isEmpty && model.keys == nil {
                 Text("No hidden items")
                     .font(.system(size: 12, weight: .medium))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(JRBarTokens.Ink.secondary)
                     .frame(maxWidth: .infinity)
                     .frame(height: MenuBarBarLayout.tileSize)
             } else {
@@ -797,7 +798,7 @@ struct MenuBarBarView: View {
                                 if items.isEmpty {
                                     Text(query.isEmpty ? "No hidden items" : "No matches")
                                         .font(.system(size: 12, weight: .medium))
-                                        .foregroundStyle(.secondary)
+                                        .foregroundStyle(JRBarTokens.Ink.secondary)
                                         .frame(width: query.isEmpty ? MenuBarBarKeys.noItemsWidth : MenuBarBarKeys.noMatchesWidth)
                                 }
                                 ForEach(Array(zip(items, widths)), id: \.0.id) { item, width in
@@ -859,7 +860,7 @@ struct MenuBarBarView: View {
     private func searchField(_ query: String) -> some View {
         HStack(spacing: 4) {
             Image(systemName: "magnifyingglass")
-                .font(.system(size: 9.5, weight: .bold))
+                .font(.system(size: JRBarTokens.TypeStyle.caption.size, weight: .bold))
                 .foregroundStyle(Color.accentColor)
             MenuBarFilterField(text: query, editor: filterEditor, onChange: onQueryChange)
             if !query.isEmpty {
@@ -869,7 +870,7 @@ struct MenuBarBarView: View {
                 } label: {
                     Image(systemName: "xmark.circle.fill")
                         .font(.system(size: 12))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(JRBarTokens.Ink.secondary)
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Clear filter")
@@ -920,9 +921,9 @@ struct MenuBarBarView: View {
             if model.parkedIDs.contains(item.id), model.glyphs[item.id] == nil,
                tiles.images[item.id] == nil {
                 Image(systemName: "arrow.down.forward.and.arrow.up.backward")
-                    .font(.system(size: 7, weight: .heavy))
+                    .font(.system(size: JRBarTokens.TypeStyle.caption.size, weight: .heavy))
                     .foregroundStyle(.white)
-                    .frame(width: 13, height: 13)
+                    .frame(width: 16, height: 16)
                     .background(Circle().fill(Color.black.opacity(0.55)))
                     .offset(x: 1, y: 1)
                     .help("Parked off the menu bar by macOS")
@@ -965,7 +966,7 @@ struct MenuBarBarView: View {
     private func tooltip(for item: MenuBarItem) -> String {
         var name = item.displayName
         if let title = item.title { name += " · \(title)" }
-        return name + " — click to open, ⌘-click to keep it out, drag it onto the bar right of the icon to show it, right-click to move it"
+        return name + ": click to open, ⌘-click to keep it out, drag it onto the bar right of the icon to show it, right-click to move it"
     }
 }
 
@@ -1396,7 +1397,7 @@ struct MenuBarAppFace: View {
         } else {
             Text(String(item.displayName.prefix(1)).uppercased())
                 .font(.system(size: size * 0.5, weight: .semibold, design: .rounded))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(JRBarTokens.Ink.secondary)
                 .frame(width: size, height: size)
                 .background(RoundedRectangle(cornerRadius: size * 0.26, style: .continuous)
                     .fill(Color.primary.opacity(0.1)))
@@ -1448,7 +1449,7 @@ struct MenuBarDropNoteRow: View {
         HStack(spacing: 7) {
             Image(systemName: "info.circle")
                 .font(.system(size: 11.5, weight: .semibold))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(JRBarTokens.Ink.secondary)
             Text(text)
                 .font(.system(size: 12, weight: .medium))
                 .lineLimit(1)

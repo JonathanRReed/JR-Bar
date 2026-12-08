@@ -1182,19 +1182,19 @@ extension AquariumView {
                     // The logbook: the session it remembers, not a plan.
                     let log = residentLog?.id == fish.id ? residentLog?.log : nil
                     Text(log?.swam ?? "A resident")
-                        .jrbarType(.caption).fontWeight(.medium)
                         .foregroundStyle(.secondary)
+                        .jrbarType(.caption).fontWeight(.medium)
                         .lineLimit(1)
                     if let record = log?.record {
                         Text(record)
-                            .jrbarType(.caption)
                             .foregroundStyle(.secondary)
+                            .jrbarType(.caption)
                             .lineLimit(1)
                     }
                 } else {
                     Text(fish.plan?.evidence ?? fish.state.displayName)
-                        .jrbarType(.caption).fontDesign(.monospaced)
                         .foregroundStyle(.secondary)
+                        .jrbarType(.caption).fontDesign(.monospaced)
                         .lineLimit(1)
                         .truncationMode(.middle)
                 }
@@ -1202,14 +1202,14 @@ extension AquariumView {
                 // the evidence line above put it at.
                 if let cue = fish.cue, cue.isFresh(at: Date()), !fish.isFry {
                     Text(cue.phrase)
-                        .jrbarType(.caption).fontWeight(.medium)
                         .foregroundStyle(.secondary)
+                        .jrbarType(.caption).fontWeight(.medium)
                         .lineLimit(1)
                 }
                 if let note = careNote(for: fish) {
                     Text(note)
-                        .jrbarType(.caption)
                         .foregroundStyle(.secondary)
+                        .jrbarType(.caption)
                         .lineLimit(1)
                 }
             }

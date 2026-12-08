@@ -383,7 +383,10 @@ class UsageSampleBuffer:
             return False
         from .private_io import atomic_private_write
 
-        atomic_private_write(self.path, json.dumps(self.to_document(), separators=(",", ":")) + "\n")
+        atomic_private_write(
+            self.path, json.dumps(self.to_document(), separators=(",", ":")) + "\n",
+            reuse_snapshot_blocks=True,
+        )
         self._dirty = False
         self._saved_at = time.monotonic() if now is None else now
         return True

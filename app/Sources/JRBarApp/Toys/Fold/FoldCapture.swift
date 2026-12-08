@@ -1,3 +1,4 @@
+import JRBarCore
 import AppKit
 import CoreMedia
 import CoreVideo
@@ -513,7 +514,7 @@ final class FoldCapture {
             infos.append(PortalDepth.WindowInfo(
                 rect: rect,
                 layer: entry[kCGWindowLayer as String] as? Int ?? 0,
-                ownerPID: Int32(entry[kCGWindowOwnerPID as String] as? Int ?? 0),
+                ownerPID: (entry[kCGWindowOwnerPID as String] as? Int).flatMap { Int32(processID: $0) } ?? 0,
                 alpha: entry[kCGWindowAlpha as String] as? Double ?? 1))
         }
         let rects = PortalDepth.cardRects(

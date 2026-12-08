@@ -8,6 +8,7 @@ struct FirmwareRows: View {
     let device: SettingsStore.DeviceEntry
     /// The background service is connected, so a command can be sent at all.
     let isLive: Bool
+    var service: String = MonitorWords.unavailable
     /// The first firmware row asks for the status when the page opens
     /// and carries the search anchor.
     var isFirst = true
@@ -100,7 +101,7 @@ struct FirmwareRows: View {
 
     private func summary(_ card: FirmwareCardState) -> String {
         guard isLive else {
-            return firmware.status == nil ? MonitorWords.label : "Last reported: " + card.headline
+            return firmware.status == nil ? service : "Last reported: " + card.headline
         }
         switch card.display {
         case .upToDate(let version): return "\(version) · Up to date"

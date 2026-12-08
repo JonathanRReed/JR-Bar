@@ -222,6 +222,12 @@ struct NotchUtilityReliabilityTests {
         #expect(tray.selectedIDs == [saved[2].id])
     }
 
+    @Test func firedTimerAfterClockMovesBackward() {
+        let (model, clock) = timerAfterClockMovesBackward()
+        #expect(model.entries.first?.fired == true)
+        #expect(model.entries.first?.overdue(at: clock) == false)
+    }
+
     @Test("calendar filtering rejects impossible events and handles a zero limit")
     func calendarBounds() {
         let now = Date(timeIntervalSinceReferenceDate: 1000)
@@ -236,22 +242,48 @@ struct NotchUtilityReliabilityTests {
 @MainActor
 struct NotchTimerRowRenderProofTests {
     @Test(.enabled(if: ProcessInfo.processInfo.environment["JRBAR_RENDER_PROOF"] == "1"))
-    func firedTimerAfterClockMovesBackward() throws {
-        var clock = Date()
-        let url = TestTemporaryDirectory.currentURL.appendingPathComponent("jrbar-clock-back-\(UUID().uuidString).json")
-        defer { try? FileManager.default.removeItem(at: url) }
-        let model = ShelfTimerModel(storeURL: url, schedulingEnabled: false, clock: { clock })
-        let timer = model.add(label: "Tea", duration: 3600, now: clock)
-        clock = timer.deadline
-        model.sweep()
-        clock = clock.addingTimeInterval(-3600)
-        #expect(model.entries.first?.fired == true)
-        #expect(model.entries.first?.overdue(at: clock) == false)
+    func firedTimerAfterClockMovesBackwardProof() throws {
+        let (model, _) = timerAfterClockMovesBackward()
         let row = ShelfTimersRow(timers: model, style: .island)
             .padding(12)
             .frame(width: 350, height: 60)
             .background(Color.black)
         try ProofRender.write(row, size: CGSize(width: 350, height: 60), name: "notch-timers-fired-clock-back")
+    }
+
+    @Test(.enabled(if: ProcessInfo.processInfo.environment["JRBAR_RENDER_PROOF"] == "1"))
+    func clearedShelf() throws {
+        let defaults = try #require(UserDefaults(suiteName: "jrbar-proof-shelf-\(UUID().uuidString)"))
+        let tray = ShelfTrayModel(defaults: defaults)
+        tray.add([URL(fileURLWithPath: "/tmp/jrbar-fixture-one/a.txt")])
+        tray.removeAll()
+        let row = ShelfTrayRow(tray: tray, style: .island)
+            .padding(12)
+            .frame(width: 350, height: 60)
+            .background(Color.black)
+        try ProofRender.write(row, size: CGSize(width: 350, height: 60), name: "notch-shelf-undo-clear")
+    }
+
+    @Test(.enabled(if: ProcessInfo.processInfo.environment["JRBAR_RENDER_PROOF"] == "1"))
+    func timerRows() throws {
+        for (name, count, done) in [("notch-timers-running", 2, false),
+                                    ("notch-timers-many", 8, false),
+                                    ("notch-timers-done", 2, true)] {
+            let now = Date()
+            let model = ShelfTimerModel(storeURL: URL(fileURLWithPath: (TestTemporaryDirectory.currentURL.path + "/")
+                + "jrbar-proof-timers-\(UUID().uuidString).json"), schedulingEnabled: false)
+            for index in 0..<count {
+                let entry = model.add(label: index == 0 ? "Tea" : "Review \(index)", duration: 300,
+                                      now: done ? now.addingTimeInterval(-600) : now)
+                if index == 1 && !done { model.pause(entry) }
+            }
+            if done { model.sweep() }
+            let row = ShelfTimersRow(timers: model, style: .island)
+                .padding(12)
+                .frame(width: 350, height: 60)
+                .background(Color.black)
+            try ProofRender.write(row, size: CGSize(width: 350, height: 60), name: name)
+        }
     }
 
     @Test(.enabled(if: ProcessInfo.processInfo.environment["JRBAR_RENDER_PROOF"] == "1"))
@@ -286,4 +318,17 @@ struct NotchTimerRowRenderProofTests {
         }
     }
 
+}
+
+@MainActor
+private func timerAfterClockMovesBackward() -> (ShelfTimerModel, Date) {
+    var clock = Date(timeIntervalSince1970: 1_800_000_000)
+    let url = TestTemporaryDirectory.currentURL.appendingPathComponent("jrbar-clock-back-\(UUID().uuidString).json")
+    defer { try? FileManager.default.removeItem(at: url) }
+    let model = ShelfTimerModel(storeURL: url, schedulingEnabled: false, clock: { clock })
+    let timer = model.add(label: "Tea", duration: 3600, now: clock)
+    clock = timer.deadline
+    model.sweep()
+    clock = clock.addingTimeInterval(-3600)
+    return (model, clock)
 }

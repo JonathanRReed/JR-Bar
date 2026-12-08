@@ -4,7 +4,7 @@ import json
 import os
 import stat
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import date, datetime, time
 from pathlib import Path
 from unittest.mock import patch
 from zoneinfo import ZoneInfo
@@ -12,6 +12,7 @@ from zoneinfo import ZoneInfo
 import pytest
 
 from jrbar.capacity_types import SourceKey
+from jrbar.local_time_boundary import resolve_local_epoch
 from jrbar.mailbox_preference_store import (
     LegacyMailboxPreference,
     MailboxPreferenceDocument,
@@ -261,6 +262,29 @@ def test_corrupt_unsupported_nonlist_and_invalid_entry_data_fail_visible(
     assert load_mailbox_preference_document(target).degraded
 
 
+def test_oversized_valid_json_fails_visible(tmp_path: Path) -> None:
+    target = tmp_path / "state" / "mailbox-preferences.json"
+    target.parent.mkdir()
+    valid = json.dumps(
+        {
+            "version": 1,
+            "preferences": [
+                {
+                    "agent_id": "codex:session:oversized",
+                    "mode": "watched",
+                    "pin_order": None,
+                    "snoozed_at": None,
+                    "snoozed_until": None,
+                    "last_visited_at": None,
+                }
+            ],
+        }
+    )
+    target.write_text(" " * 1_048_577 + valid)
+
+    assert load_mailbox_preference_document(target).degraded
+
+
 def test_oversized_store_is_refused_from_opened_size_before_payload_read(
     tmp_path: Path,
 ) -> None:
@@ -460,6 +484,28 @@ def test_nonexistent_calendar_target_advances_to_next_valid_local_instant__and_2
     assert result == expected
     assert result < later
 
+    # --- scenario: mailbox_and_shared_local_boundary_keep_identical_gap_and_fold_rules
+    gap_zone = ZoneInfo("Pacific/Apia")
+    fold_zone = ZoneInfo("Pacific/Kwajalein")
+
+    assert resolve_local_epoch(date(2011, 12, 30), time(9, 0), gap_zone) == datetime(
+        2011,
+        12,
+        31,
+        0,
+        0,
+        tzinfo=gap_zone,
+    ).timestamp()
+    assert resolve_local_epoch(date(1969, 9, 30), time(9, 0), fold_zone) == datetime(
+        1969,
+        9,
+        30,
+        9,
+        0,
+        tzinfo=fold_zone,
+        fold=0,
+    ).timestamp()
+
 
 
 def test_timezone_change_recomputes_calendar_preset_without_changing_now() -> None:
@@ -522,7 +568,7 @@ def test_default_timezone_is_resolved_fresh_from_the_environment(
 
 @pytest.mark.parametrize(
     "now",
-    (float("nan"), float("inf"), 10**400),
+    (float("nan"), float("inf"), -float("inf"), 10**400),
 )
 def test_nonfinite_or_unrepresentable_clock_is_refused(now: float | int) -> None:
     assert (

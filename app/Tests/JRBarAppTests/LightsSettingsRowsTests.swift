@@ -1,3 +1,4 @@
+import EventKit
 import Foundation
 import SwiftUI
 import Testing
@@ -23,6 +24,14 @@ struct LightsSettingsRowsTests {
             let colors = sampler.colors(at: 0.6 + Double(step) * 1.2)
             #expect(colors.filter { $0.maxChannel > 0.01 }.count == 1, "step \(step)")
         }
+    }
+
+    @Test func aScenePacksOverridesReadAsWords() {
+        #expect(LightingPage.sceneList(["focus"]) == "Focus")
+        #expect(LightingPage.sceneList(["focus", "night"]) == "Focus and Night")
+        #expect(LightingPage.sceneList(["calm", "dnd", "travel"]) == "Calm, Do Not Disturb and Travel")
+        #expect(LightingPage.sceneList(["gallery"]) == "Gallery", "an unknown scene keeps its own name")
+        #expect(LightingPage.sceneList([]) == "")
     }
 
     @Test func theAmbientCurveSaysWhatItHasLearned() throws {
@@ -96,10 +105,18 @@ struct LightsSettingsRowsTests {
         // The state note: its own pairs and the cross pair, named once.
         let stateRows = PaletteCheck.rows(reply.pairs, own: states, others: providers)
         #expect(stateRows.map(\.text) == [
-            "Done and Working look alike with tritanopia (blue-blind) — both as shipped.",
+            "Done and Working look alike with tritanopia (blue-blind): both as shipped.",
             "Codex and Working look alike with deuteranopia (green-blind).",
         ])
         #expect(stateRows[0].nudge?.entry.path == "colors.mode_colors.working" && stateRows[0].nudge?.color == "#00A3B8")
         #expect(stateRows[1].nudge?.entry.path == "colors.agent_colors.codex", "the monitor moves the provider, not the state")
+    }
+
+    @Test func refusedEventKitGrantsAreNamed() {
+        #expect(EventKitAccessNote.isRefused(.denied))
+        #expect(EventKitAccessNote.isRefused(.restricted))
+        #expect(EventKitAccessNote.isRefused(.writeOnly))
+        #expect(!EventKitAccessNote.isRefused(.notDetermined), "the first prompt is still to come")
+        #expect(!EventKitAccessNote.isRefused(.fullAccess))
     }
 }

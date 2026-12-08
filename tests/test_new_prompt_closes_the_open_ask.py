@@ -59,7 +59,7 @@ class _Session:
         return [item.agent_id for item in projection.actionable_attention]
 
 
-@pytest.mark.parametrize("provider", ["codex"])
+@pytest.mark.parametrize("provider", ["claude", "codex"])
 def test_a_new_prompt_closes_the_ask_the_person_walked_away_from(provider: str, tmp_path: Path) -> None:
     session = _Session(provider, tmp_path)
     session.send("SessionStart")
@@ -88,6 +88,17 @@ def test_the_card_and_the_answer_name_the_same_ask(provider: str, tmp_path: Path
     assert session.live_asks() == [status.request_key.request_id.value]
 
 
+def test_a_second_ask_in_one_turn_does_not_close_the_first(tmp_path: Path) -> None:
+    # Two tools can wait at once inside one turn; only a new prompt, a stop or
+    # the tool's own result closes an ask.
+    session = _Session("claude", tmp_path)
+    session.send("SessionStart")
+    session.send("UserPromptSubmit", prompt="do both")
+    session.send("PermissionRequest", tool_name="Bash", tool_input={"command": "ls"})
+    session.send("PermissionRequest", tool_name="Bash", tool_input={"command": "pwd"})
+    assert len(session.live_asks()) == 2
+
+
 def test_a_later_ask_is_not_gated_out_by_an_earlier_resolved_one(tmp_path: Path) -> None:
     # The first ask is approved and its own PostToolUse resolves it; the
     # resolved record stays linked to the session. Whichever of the two ids
@@ -102,8 +113,8 @@ def test_a_later_ask_is_not_gated_out_by_an_earlier_resolved_one(tmp_path: Path)
         session.send("SessionStart")
         session.send("UserPromptSubmit", prompt="go")
         first = {"command": f"first-{index}"}
-        session.send("PermissionRequest", tool_name="Bash", tool_input=first)
-        session.send("PostToolUse", tool_name="Bash", tool_input=first, tool_response={})
+        session.send("PermissionRequest", tool_name="Bash", tool_input=first, tool_use_id=f"tool-{index}")
+        session.send("PostToolUse", tool_name="Bash", tool_input=first, tool_use_id=f"tool-{index}", tool_response={})
         session.send("PermissionRequest", tool_name="Bash", tool_input={"command": f"second-{index}"})
 
         snapshot = session.monitor.snapshot()

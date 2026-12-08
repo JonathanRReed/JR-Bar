@@ -10,6 +10,7 @@ output, dedupe)``.
 
 from __future__ import annotations
 
+import logging
 import threading
 import time
 import tomllib
@@ -21,16 +22,31 @@ from typing import Any, Final
 
 from . import usage_stats
 from .local_token_history import LOCAL_HISTORY_PROVIDERS
-from .state_paths import default_state_dir
 
 RANGE_DAYS: Final = {"7d": 7, "30d": 30, "90d": 90, "365d": 365}
 HOURS_SHOWN: Final = 7 * 24
 #: Providers whose transcripts ``scan_usage`` reads.
 SCANNED_PROVIDERS: Final = ("claude", "codex")
+
+
+def _scan_opencode(home: Path | None, since_epoch: float) -> list[tuple]:
+    from .provider_homes import opencode_data_root
+    from .usage_graph_worker import _scan_opencode_records
+
+    return _scan_opencode_records(opencode_data_root(home=home) / "opencode.db", since_epoch)
+
+
+#: Providers whose history is one local database, read whole each pass (the
+#: same read the usage graph makes), rather than transcripts the token
+#: index follows file by file.
+DATABASE_HISTORY_SCANNERS: Final = {"opencode": _scan_opencode}
 #: Every provider with a local token history: Claude and Codex, plus Pi,
 #: Grok, Gemini CLI and OpenClaw, whose own session files
-#: ``local_token_history`` reads.
-HISTORY_PROVIDERS: Final = (*SCANNED_PROVIDERS, *LOCAL_HISTORY_PROVIDERS)
+#: ``local_token_history`` reads, and OpenCode's database. Any other
+#: provider's history document says ``history_source: "none"``.
+HISTORY_PROVIDERS: Final = (*SCANNED_PROVIDERS, *LOCAL_HISTORY_PROVIDERS, *DATABASE_HISTORY_SCANNERS)
+HISTORY_SOURCE_LOCAL: Final = "local"
+HISTORY_SOURCE_NONE: Final = "none"
 #: Codex transcripts record the model as the literal ``codex``; the price
 #: is the configured default model's (``~/.codex/config.toml``).
 CODEX_RECORD_MODEL: Final = "codex"
@@ -130,8 +146,10 @@ def record_rates(provider: str, model: str, *, codex_default_model: str | None =
 
 def quote_write_rate(provider: str, quote: PriceQuote) -> float:
     """Dollars per million tokens a quote bills cache writes at."""
-    # OpenAI bills cache writes at the plain input rate; Anthropic at 1.25x.
-    default_write = 1.0 if provider == "codex" else usage_stats.CACHE_WRITE_RATE
+    # The model's maker decides: OpenAI and Google bill cache writes at the
+    # plain input rate, Anthropic at 1.25x, whichever agent ran the model.
+    rates = usage_stats.rates_for_record(provider, quote.model)
+    default_write = rates.cache_write_rate if rates is not None else usage_stats.CACHE_WRITE_RATE
     return quote.input_per_mtok * usage_stats.cache_write_rate_for_model(quote.model, default_write)
 
 
@@ -309,6 +327,9 @@ def usage_history_document(
         "pricing": quote.to_dict() if quote is not None else None,
         "account": account,
         "state": state,
+        # "none" for a provider that keeps no token history on this Mac: its
+        # zeros are an absence, not a quiet week.
+        "history_source": HISTORY_SOURCE_LOCAL if provider in HISTORY_PROVIDERS else HISTORY_SOURCE_NONE,
         "records": counted,
         # Transcripts the scan has not finished reading (the service fills it
         # in; a document built from records alone has read everything it was
@@ -381,13 +402,16 @@ def scan_provider_pass(
     start = (datetime.now() - timedelta(days=days - 1)).replace(hour=0, minute=0, second=0, microsecond=0)
     if provider not in HISTORY_PROVIDERS:
         return ScanPass([])
+    database = DATABASE_HISTORY_SCANNERS.get(provider)
+    if database is not None:
+        return ScanPass(database(home, start.timestamp()))
     from .provider_homes import scan_usage_all_homes
 
     # Every home of this provider (CLAUDE_CONFIG_DIR, CODEX_HOME and
     # provider_extra_homes), each real folder once.
     options = {} if seconds is None else {"budget": usage_stats.ScanBudget(seconds)}
     totals = scan_usage_all_homes(
-        default_state_dir() / "usage-scan-cache.json",
+        None,
         aggregate=True,
         since_epoch=start.timestamp(),
         provider_ids=(provider,),
@@ -692,14 +716,13 @@ class UsageHistoryService:
                 try:
                     if error is not None:
                         self._log(f"core: usage history scan {provider} {range_name} failed: {error}")
-                    else:
-                        still = f" reading={reading}" if reading else ""
-                        self._log(
-                            f"core: usage history scan {provider} {range_name} {finished - started:.1f}s "
-                            f"records={document['records'] if document else 0}{still}"
-                        )
                 except Exception:
                     pass
+            if error is None:
+                logging.getLogger(__name__).debug(
+                    "core: usage history scan %s %s %.1fs records=%d reading=%d",
+                    provider, range_name, finished - started, document["records"] if document else 0, reading,
+                )
             if self._publish is not None and owed:
                 try:
                     if document is not None:
@@ -755,10 +778,13 @@ class UsageHistoryService:
 
 __all__ = [
     "CODEX_RECORD_MODEL",
+    "DATABASE_HISTORY_SCANNERS",
     "FAILED_EVENT",
     "FAILURE_MESSAGE",
     "FRESH_SECONDS",
     "HISTORY_PROVIDERS",
+    "HISTORY_SOURCE_LOCAL",
+    "HISTORY_SOURCE_NONE",
     "HOURS_SHOWN",
     "PASS_PAUSE_SECONDS",
     "RANGE_DAYS",

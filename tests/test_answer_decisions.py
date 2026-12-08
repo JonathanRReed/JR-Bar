@@ -456,6 +456,51 @@ def test_a_click_sends_the_verdict_to_the_parked_hook__and_4_more() -> None:
     assert broker.parked("claude", "derived:abc") is None
     assert broker.decide("claude", "derived:abc", DecisionVerb.ALLOW) is DecisionResult.NOT_PARKED
 
+    # --- scenario: two identical calls answer oldest first
+    broker = _broker()
+    first, first_received, first_thread = _park_and_serve(broker, _facts())
+    second, second_received, second_thread = _park_and_serve(broker, _facts())
+    assert broker.decide("claude", "derived:abc", DecisionVerb.DENY) is DecisionResult.SENT
+    first_thread.join(2.0)
+    assert first_received and first_received[0]["hookSpecificOutput"]["decision"]["behavior"] == "deny"
+    assert second_thread.is_alive()
+    broker.release_all()
+    second_thread.join(2.0)
+    assert second_received == [None]
+
+
+def test_a_held_ask_scans_its_command_once(monkeypatch) -> None:
+    from jrbar import answer_decisions
+
+    previews: list = []
+    risks: list = []
+    real_preview = answer_decisions.tool_preview
+    real_risk = answer_decisions.tool_risk
+
+    def counting_preview(*args):
+        previews.append(args)
+        return real_preview(*args)
+
+    def counting_risk(*args):
+        risks.append(args)
+        return real_risk(*args)
+
+    monkeypatch.setattr(answer_decisions, "tool_preview", counting_preview)
+    monkeypatch.setattr(answer_decisions, "tool_risk", counting_risk)
+
+    broker = _broker()
+    slot = broker.park(_facts(tool_input={"command": "git push -f"}), wait_limit_seconds=50.0)
+    assert slot is not None
+
+    # Every state build reads the hold; none of them rescans the command.
+    snapshots = [broker.parked("claude", "derived:abc") for _ in range(5)]
+
+    assert len(previews) == 1 and len(risks) == 1
+    assert all(snapshot is not None for snapshot in snapshots)
+    assert {snapshot.preview for snapshot in snapshots} == {"git push -f"}
+    assert {snapshot.risk for snapshot in snapshots} == {"destructive"}
+    broker.release_all()
+
 
 def test_holds_end_on_their_own_without_ever_deciding__and_5_more() -> None:
     # --- scenario: a lapsed hold prints nothing
@@ -468,7 +513,7 @@ def test_holds_end_on_their_own_without_ever_deciding__and_5_more() -> None:
 
     # --- scenario: the matching PostToolUse proves it was answered in the terminal
     broker = _broker()
-    text = _claude_payload()
+    text = _claude_payload(tool_use_id="held-tool")
     facts = permission_facts("claude", text)
     _slot, received, thread = _park_and_serve(broker, facts)
     ran = json.loads(text)
@@ -481,7 +526,7 @@ def test_holds_end_on_their_own_without_ever_deciding__and_5_more() -> None:
     broker = _broker()
     _slot, received, thread = _park_and_serve(broker, facts)
     other = json.loads(text)
-    other.update({"hook_event_name": "PostToolUse", "tool_input": {"command": "ls"}})
+    other.update({"hook_event_name": "PostToolUse", "tool_input": {"command": "ls"}, "tool_use_id": "other-tool"})
     assert broker.observe("claude", json.dumps(other)) == 0
     assert broker.observe("codex", json.dumps({"hook_event_name": "Stop", "session_id": "claude-session-1"})) == 0
     assert broker.observe("claude", json.dumps({"hook_event_name": "Stop", "session_id": "someone-else"})) == 0
@@ -783,8 +828,8 @@ def test_a_new_hold_clears_only_its_own_works_tombstone() -> None:
 
 
 def test_a_sub_agents_events_never_release_the_mains_hold__and_2_more() -> None:
-    text = _claude_payload()
-    worker_text = _claude_payload(agent_id=WORKER_WORK)
+    text = _claude_payload(tool_use_id="held-tool")
+    worker_text = _claude_payload(agent_id=WORKER_WORK, tool_use_id="held-tool")
 
     def parked(broker: DecisionBroker):
         main = _park_and_serve(broker, permission_facts("claude", text))
@@ -850,7 +895,7 @@ def _decided_broker(text: str, *, clock: _Clock | None = None, **kwargs):
 
 
 def test_a_decided_request_is_remembered_until_the_agents_own_events_close_it__and_6_more() -> None:
-    text = _claude_payload()
+    text = _claude_payload(tool_use_id="held-tool")
 
     # --- scenario: the tool's PostToolUse ends it, however long the tool ran
     clock = _Clock()
@@ -868,7 +913,7 @@ def test_a_decided_request_is_remembered_until_the_agents_own_events_close_it__a
     # --- scenario: another call's PostToolUse, another provider's Stop and another session's Stop leave it be
     broker, facts = _decided_broker(text)
     other = json.loads(text)
-    other.update({"hook_event_name": "PostToolUse", "tool_input": {"command": "ls"}})
+    other.update({"hook_event_name": "PostToolUse", "tool_input": {"command": "ls"}, "tool_use_id": "other-tool"})
     assert broker.observe("claude", json.dumps(other)) == 0
     assert broker.observe("codex", json.dumps({"hook_event_name": "Stop", "session_id": "claude-session-1"})) == 0
     assert broker.observe("claude", json.dumps({"hook_event_name": "Stop", "session_id": "someone-else"})) == 0
@@ -894,7 +939,7 @@ def test_a_decided_request_is_remembered_until_the_agents_own_events_close_it__a
     assert broker.parked("claude", facts.request_id) is None
 
     # --- scenario: a sub-agent's events end only its own tombstone, and a main's end the whole session's
-    worker_text = _claude_payload(agent_id=WORKER_WORK)
+    worker_text = _claude_payload(agent_id=WORKER_WORK, tool_use_id="held-tool")
     broker, main = _decided_broker(text)
     worker = permission_facts("claude", worker_text)
     _slot, _received, worker_thread = _park_and_serve(broker, worker)
@@ -941,6 +986,30 @@ def test_a_decided_request_is_remembered_until_the_agents_own_events_close_it__a
     clicker.join(2.0)
     server.join(2.0)
     assert results == [DecisionResult.SENT]
+
+    # --- scenario: with nothing parked and nothing decided for the provider, nothing is parsed
+    from jrbar import answer_decisions
+
+    parsed: list = []
+
+    def refuse_to_parse(*args, **kwargs):
+        parsed.append(args)
+        raise AssertionError("an event for a provider with no hold was parsed")
+
+    broker, facts = _decided_broker(text)
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(answer_decisions, "json", SimpleNamespace(loads=refuse_to_parse))
+        assert _broker().observe("claude", _event(text, "PostToolUse")) == 0
+        assert broker.observe("codex", _event(text, "PostToolUse")) == 0
+    assert parsed == []
+    # ... and a lapsed tombstone is dropped before it is worth parsing for.
+    clock = _Clock()
+    broker, facts = _decided_broker(text, clock=clock)
+    clock.now += DECIDED_TOMBSTONE_CAP_SECONDS + 1
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(answer_decisions, "json", SimpleNamespace(loads=refuse_to_parse))
+        assert broker.observe("claude", _event(text, "PostToolUse")) == 0
+    assert parsed == []
 
 
 def test_the_decided_cap_is_the_ask_lifetime_not_the_old_hour() -> None:
@@ -1082,7 +1151,7 @@ def test_answer_ask_reaches_the_work_the_card_names_when_two_hold_the_same_call(
 
 def test_a_second_answer_is_refused_until_the_agent_moves_on__and_3_more() -> None:
     journal = _Journal()
-    text = _claude_payload()
+    text = _claude_payload(tool_use_id="held-tool")
     facts = permission_facts("claude", text)
 
     def call(controller, status, decision, broker):
@@ -1136,6 +1205,8 @@ def test_a_second_answer_is_refused_until_the_agent_moves_on__and_3_more() -> No
 
 
 def test_every_permission_request_leaves_its_card_a_preview__and_3_more() -> None:
+    from jrbar.core_projection import ask_document
+
     clock = _Clock()
     previews = AskPreviews(clock=clock)
     text = _claude_payload(tool_input={"command": "git push --force origin main"})
@@ -1144,6 +1215,19 @@ def test_every_permission_request_leaves_its_card_a_preview__and_3_more() -> Non
     # --- scenario: noted by its canonical id, with the risk mark
     assert previews.note("claude", text)
     assert previews.lookup("claude", request_id) == ("git push --force origin main", "destructive")
+
+    # --- scenario: the card of an ask the lane does not hold still shows it
+    controller, status, _request, _ = _controller(request_id=request_id)
+    document = ask_document(
+        status,
+        controller.current_operator_state,
+        with_session=False,
+        decision_lane=_broker(),
+        ask_previews=previews,
+    )
+    assert document["decision"] is None
+    assert document["preview"] == "git push --force origin main"
+    assert document["risk"] == "destructive"
 
     # --- scenario: only PermissionRequests with a tool are noted
     assert not previews.note("claude", _claude_payload(hook_event_name="PreToolUse"))
@@ -1180,6 +1264,20 @@ def test_the_ask_card_carries_the_expanded_detail_only_when_there_is_one() -> No
     )
     assert document["decision"] is None
     assert document["detail"] == {"plan": "1. Read\n2. Change", "truncated": False}
+
+    # --- scenario: a one-line ask has a null detail, not an empty one
+    short = _claude_payload()
+    short_id = _request_identity_for(short)
+    previews.note("claude", short)
+    controller, status, _request, _ = _controller(request_id=short_id)
+    document = ask_document(
+        status,
+        controller.current_operator_state,
+        with_session=False,
+        decision_lane=_broker(),
+        ask_previews=previews,
+    )
+    assert document["preview"] == "npm test" and document["detail"] is None
 
 
 def _request_identity_for(text: str) -> str:
@@ -1351,7 +1449,8 @@ def test_a_held_question_is_answered_through_the_agents_own_answers_field__and_4
 
     # --- scenario: answered in its own prompt, the question's PostToolUse (answers and all) releases it
     broker = _broker()
-    _slot, received, thread = _park_and_serve(broker, facts)
+    ask = {**json.loads(_question_payload()), "tool_use_id": "toolu_01"}
+    _slot, received, thread = _park_and_serve(broker, permission_facts("claude", json.dumps(ask)))
     ran = json.loads(_question_payload())
     ran.update(
         {

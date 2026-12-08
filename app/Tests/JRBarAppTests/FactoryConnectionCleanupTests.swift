@@ -40,7 +40,7 @@ struct FactoryConnectionCleanupTests {
     }
 
     @Test("Factory validation failures remain visible without exposing server details",
-          arguments: ["authentication_required", "network_unavailable"])
+          arguments: ["authentication_required", "usage_access_denied", "rate_limited", "network_unavailable", "invalid_response"])
     func validationFailure(_ code: String) async {
         let model = ProviderCredentialEditorModel(provider: "factory", instance: "work", account: "api-key",
             available: true, save: { _ in throw CoreReplyError(code: code, message: "synthetic-secret") }, remove: {})
@@ -50,7 +50,7 @@ struct FactoryConnectionCleanupTests {
         #expect(model.message != nil && model.message?.contains("synthetic-secret") == false)
     }
 
-    @Test("every provider names the account instead of the recovery action", arguments: ["factory"])
+    @Test("every provider names the account instead of the recovery action", arguments: PolishRound2Tests.providerIDs)
     func accountNames(_ providerID: String) {
         var reading = CoreProviderUsage(id: providerID, state: "needs_sign_in", action: "Connect synthetic account")
         #expect(UsageCenterStore.accountLine(reading, history: nil) == "Default")
@@ -103,7 +103,7 @@ struct FactoryConnectionCleanupTests {
         #expect(!labels.contains("Fix sign-in"))
     }
 
-    @Test("every detail keeps staged recovery in one place", arguments: ["factory", "devin", "kimi", "kilo", "claude"])
+    @Test("every detail keeps staged recovery in one place", arguments: PolishRound2Tests.providerIDs)
     func stagedActions(_ providerID: String) async throws {
         let (store, row, reading) = try await fixture(providerID)
         let detail = UsageProviderDetail(provider: reading, store: store, showCost: false)
@@ -121,5 +121,60 @@ struct FactoryConnectionCleanupTests {
         consentReading.reason = "usage_consent_required"
         let consentDetail = UsageProviderDetail(provider: consentReading, store: store, showCost: false)
         #expect(consentDetail.connectionOwnsAction)
+    }
+
+    @Test(.enabled(if: WindowsRenderProofTests.enabled))
+    func factoryProofs() async throws {
+        let states: [(name: String, key: Bool, reason: String)] = [
+            ("no-key", false, "authentication_required"),
+            ("saved", true, ""),
+            ("refresh-only", false, "browser_token_unavailable"),
+            ("expired", false, "browser_session_expired"),
+        ]
+        let suite = "jrbar-factory-proof-\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        defaults.set("factory", forKey: "usageCenter.provider")
+        for state in states {
+            let (store, row, _) = try await fixture(key: state.key, reason: state.reason)
+            for dark in [false, true] {
+                try await DesignFixBProof.write(UsageCenterView(store: store).defaultAppStorage(defaults),
+                    name: "factory-\(state.name)-minimum-window", title: "Usage Center",
+                    size: CGSize(width: 800, height: 480), dark: dark)
+                if state.name == "no-key" || state.key {
+                    try await U5Proof.render(ProviderCredentialControls(row: row, core: store.core, onChanged: {}).padding(20),
+                        name: "factory-\(state.name)-row", width: 580, dark: dark)
+                }
+            }
+        }
+        for dark in [false, true] {
+            let model = ProviderCredentialEditorModel(provider: "factory", instance: "work", account: "api-key",
+                available: false, save: { _ in }, remove: {})
+            try await U5Proof.render(ProviderCredentialEditor(model: model, dismiss: {}),
+                name: "factory-connect-sheet", width: 420, dark: dark)
+            let gate = ProviderCredentialEditorTests.Gate()
+            defer { gate.finish() }
+            let checking = ProviderCredentialEditorModel(provider: "factory", instance: "work", account: "api-key",
+                available: false, save: { _ in try await gate.run() }, remove: {})
+            checking.secret = "synthetic-key"
+            let pending = Task { await checking.save() }
+            await gate.waitUntilStarted()
+            try await U5Proof.render(ProviderCredentialEditor(model: checking, dismiss: {}),
+                name: "factory-checking-sheet", width: 420, dark: dark)
+            gate.finish()
+            #expect(await pending.value == false)
+            let validated = ProviderCredentialEditorModel(provider: "factory", instance: "work", account: "api-key",
+                available: false, save: { _ in }, remove: {})
+            validated.secret = "synthetic-key"
+            #expect(await validated.save())
+            try await U5Proof.render(ProviderCredentialEditor(model: validated, dismiss: {}),
+                name: "factory-validated-sheet", width: 420, dark: dark)
+            let failed = ProviderCredentialEditorModel(provider: "factory", instance: "work", account: "api-key",
+                available: false, save: { _ in throw CoreReplyError(code: "usage_access_denied") }, remove: {})
+            failed.secret = "synthetic-key"
+            #expect(await failed.save() == false)
+            try await U5Proof.render(ProviderCredentialEditor(model: failed, dismiss: {}),
+                name: "factory-denied-sheet", width: 420, dark: dark)
+        }
     }
 }

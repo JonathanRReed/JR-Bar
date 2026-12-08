@@ -20,7 +20,7 @@ from .provider_usage_platform import (
 from .provider_usage_qol import format_reset_countdown
 from .provider_usage_runtime import ProviderUsageState
 from .provider_usage_settings import MenuUsageDisplay
-from .usage_pace import PACE_CRITICAL, PACE_OUT, lane_pace, pace_phrase
+from .usage_pace import PACE_CRITICAL, PACE_OUT, pace_for_lane, pace_phrase
 from .wording import quota_used_from_remaining
 
 
@@ -98,12 +98,7 @@ def _lane_lines(
         if lane.remaining_percent is None:
             lines.append(f"{lane.label} · {countdown}")
             continue
-        pace = lane_pace(
-            remaining_percent=lane.remaining_percent,
-            reset_at=lane.reset_at,
-            lane_id=lane.lane_id,
-            now=now,
-        )
+        pace = pace_for_lane(lane, now=now)
         if (threshold is not None and lane.remaining_percent <= threshold) or (
             pace is not None and pace.verdict in {PACE_CRITICAL, PACE_OUT}
         ):
@@ -461,12 +456,7 @@ def _display_lane(snapshot: ProviderUsageSnapshot, *, now: float):
     for lane in snapshot.lanes:
         if not lane.bindable or lane.remaining_percent is None:
             continue
-        pace = lane_pace(
-            remaining_percent=lane.remaining_percent,
-            reset_at=lane.reset_at,
-            lane_id=lane.lane_id,
-            now=now,
-        )
+        pace = pace_for_lane(lane, now=now)
         if pace is not None and pace.verdict in {PACE_CRITICAL, PACE_OUT}:
             critical.append((pace.exhaustion_epoch or now, lane, pace))
     if critical:
@@ -475,12 +465,7 @@ def _display_lane(snapshot: ProviderUsageSnapshot, *, now: float):
     lane = most_constrained_lane(snapshot)
     if lane is None or lane.remaining_percent is None:
         return None, None
-    return lane, lane_pace(
-        remaining_percent=lane.remaining_percent,
-        reset_at=lane.reset_at,
-        lane_id=lane.lane_id,
-        now=now,
-    )
+    return lane, pace_for_lane(lane, now=now)
 
 
 def menu_bar_quota_glance(

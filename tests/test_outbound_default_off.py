@@ -80,6 +80,19 @@ def tripwires(*, commands: tuple[str, ...] = ()):
         yield net
 
 
+def test_the_tripwire_itself_records_and_refuses() -> None:
+    import urllib.request
+
+    from jrbar import status_feeds
+
+    with tripwires() as net:
+        with pytest.raises(AssertionError):
+            urllib.request.urlopen("https://example.invalid/")
+        with pytest.raises(AssertionError):
+            status_feeds.build_opener()
+    assert net.calls == ["urllib.request.urlopen", "jrbar.status_feeds.build_opener"]
+
+
 @pytest.fixture(params=["no file", "an empty document", "unrelated keys only", "a saved default document"])
 def settings(request: pytest.FixtureRequest, tmp_path: Path) -> AgentMonitorSettings:
     if request.param == "no file":
@@ -109,7 +122,6 @@ def test_every_outbound_switch_is_off(settings: AgentMonitorSettings) -> None:
     assert settings.claude_plan_limits_consent_version == 0
 
 
-@pytest.mark.parametrize("settings", ["no file"], indirect=True)
 def test_status_pages_ask_no_vendor(settings: AgentMonitorSettings) -> None:
     from jrbar.provider_usage_runtime import status_feed_incident_lookup
     from jrbar.status_feeds import STATUS_FEED_THREAD_NAME, shared_status_feed_poller
@@ -126,7 +138,6 @@ def test_status_pages_ask_no_vendor(settings: AgentMonitorSettings) -> None:
     assert net.calls == []
 
 
-@pytest.mark.parametrize("settings", ["no file"], indirect=True)
 def test_update_checks_ask_no_registry(settings: AgentMonitorSettings) -> None:
     from jrbar.core_runtime import _provider_updates_of
 
@@ -140,7 +151,6 @@ def test_update_checks_ask_no_registry(settings: AgentMonitorSettings) -> None:
     assert net.calls == []
 
 
-@pytest.mark.parametrize("settings", ["no file"], indirect=True)
 def test_the_hub_reads_no_key_and_asks_no_proxy(settings: AgentMonitorSettings) -> None:
     from jrbar.cliproxy_hub import HubSource, collect_hub
 
@@ -156,7 +166,6 @@ def test_the_hub_reads_no_key_and_asks_no_proxy(settings: AgentMonitorSettings) 
     assert net.calls == []
 
 
-@pytest.mark.parametrize("settings", ["no file"], indirect=True)
 def test_usage_hooks_run_nothing(settings: AgentMonitorSettings) -> None:
     from jrbar.usage_event_hooks import (
         UsageHookLimiter,

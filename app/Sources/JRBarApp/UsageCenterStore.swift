@@ -45,13 +45,18 @@ final class UsageCenterStore {
 
     private struct PendingChoice<Value> {
         let value: Value
+        let stream: String?
+        let connectionRevision: UInt64
         let request = UUID()
         var accepted = false
         var generation: Int?
 
-        func confirmed(by currentGeneration: Int?, matchingValue: Bool) -> Bool {
+        func confirmed(by frame: CoreSettingsFrame, matchingValue: Bool) -> Bool {
             guard accepted else { return false }
-            if let generation { return currentGeneration.map { $0 >= generation } ?? false }
+            if stream != frame.stream || (stream == nil && frame.connectionRevision != connectionRevision) {
+                return true
+            }
+            if let generation { return frame.settings.generation >= generation }
             return matchingValue
         }
     }
@@ -59,6 +64,7 @@ final class UsageCenterStore {
     private var pendingRange: PendingChoice<UsageHistoryRange>?
     private var pendingMetric: PendingChoice<Metric>?
     private var seenSettingsGeneration: Int?
+    private var seenSettingsRevision: UInt64?
     @ObservationIgnored var writeSetting: (SettingsPath, JSONValue) async throws -> CoreReply
 
     /// `usage_graph_days` as a `UsageHistoryRange`; anything else the
@@ -76,7 +82,8 @@ final class UsageCenterStore {
     @discardableResult
     func setRange(_ newValue: UsageHistoryRange) -> Task<Void, Never>? {
         guard newValue != range else { return nil }
-        let choice = PendingChoice(value: newValue)
+        let choice = PendingChoice(value: newValue, stream: core.hello?.stream,
+                                   connectionRevision: core.settingsConnectionRevision)
         pendingRange = choice
         let write = writeSetting
         let task = Task { [weak self] in
@@ -110,7 +117,8 @@ final class UsageCenterStore {
     @discardableResult
     func setMetric(_ newValue: Metric) -> Task<Void, Never>? {
         guard newValue != metric else { return nil }
-        let choice = PendingChoice(value: newValue)
+        let choice = PendingChoice(value: newValue, stream: core.hello?.stream,
+                                   connectionRevision: core.settingsConnectionRevision)
         pendingMetric = choice
         let write = writeSetting
         return Task { [weak self] in
@@ -136,12 +144,14 @@ final class UsageCenterStore {
     }
 
     private func settlePendingChoices() {
-        if let pendingRange, pendingRange.confirmed(by: core.settings?.generation,
-            matchingValue: document?.int("usage_graph_days") == pendingRange.value.days) {
+        guard let frame = core.settingsFrame, frame.connectionRevision == core.settingsConnectionRevision else { return }
+        let document = SettingsDocument(frame.settings.document)
+        if let pendingRange, pendingRange.confirmed(by: frame,
+            matchingValue: document.int("usage_graph_days") == pendingRange.value.days) {
             self.pendingRange = nil
         }
-        if let pendingMetric, pendingMetric.confirmed(by: core.settings?.generation,
-            matchingValue: document?.string("usage_display_mode") == pendingMetric.value.rawValue) {
+        if let pendingMetric, pendingMetric.confirmed(by: frame,
+            matchingValue: document.string("usage_display_mode") == pendingMetric.value.rawValue) {
             self.pendingMetric = nil
         }
     }
@@ -491,7 +501,7 @@ final class UsageCenterStore {
         _ = core.eventSequence
         _ = core.isLive
         _ = core.usage
-        _ = core.settings?.generation
+        _ = core.settingsFrame
     }
 
     private func track() {
@@ -553,11 +563,14 @@ final class UsageCenterStore {
         }
         if !historyEvents.isEmpty { historyDidComplete(historyEvents) }
         // A pushed settings document can carry a range or metric written
-        // from the Settings page. A pending choice becomes a fact only once
-        // its own accepted write generation has arrived.
-        let generation = core.settings?.generation
-        if generation != seenSettingsGeneration {
+        // from the Settings page. The first frame from a new daemon
+        // replaces choices acknowledged by the old one.
+        let frame = core.settingsFrame
+        let generation = frame?.settings.generation
+        let revision = frame?.connectionRevision
+        if generation != seenSettingsGeneration || revision != seenSettingsRevision {
             seenSettingsGeneration = generation
+            seenSettingsRevision = revision
             settlePendingChoices()
             loadAll()
         }
@@ -699,7 +712,7 @@ final class UsageCenterStore {
             do {
                 let history = try await store.readHistory(provider.id, range)
                 guard !Task.isCancelled, store.historyRequests[key] == request else { return }
-                store.histories[key] = history
+                try store.acceptHistory(history, key: key)
                 // The daemon answered from what it had while its scan runs
                 // on: keep the skeleton and wait to be told it landed.
                 if history.partial {
@@ -722,11 +735,22 @@ final class UsageCenterStore {
                     store.retryCold(provider: provider, key: key, range: range, request: request)
                 } else {
                     store.scanning.remove(key)
-                    if store.histories[key] != nil { store.dirtyHistoryKeys.insert(key) }
+                    if store.histories[key] != nil {
+                        store.histories[key]?.stale = true
+                        store.dirtyHistoryKeys.insert(key)
+                    }
                     store.errors[key] = Self.describe(error)
                 }
             }
         }
+    }
+
+    private func acceptHistory(_ history: UsageHistory, key: String) throws {
+        if history.hasUnreadableRows {
+            if histories[key] == nil { histories[key] = history }
+            throw CoreReplyError(code: "unavailable", message: "Some local history rows could not be read. Try again.")
+        }
+        histories[key] = history
     }
 
     /// A newer read owns this key, including its scan and loading state.
@@ -782,7 +806,7 @@ final class UsageCenterStore {
             let history = try await read(provider.id, range)
             guard !Task.isCancelled, historyRequests[key] == request else { return }
             historyDisabled = false
-            histories[key] = history
+            try acceptHistory(history, key: key)
             errors[key] = nil
             if history.partial {
                 scanning.insert(key)
@@ -803,6 +827,7 @@ final class UsageCenterStore {
                 retryCold(provider: provider, key: key, range: range, request: request)
             } else {
                 scanning.remove(key)
+                histories[key]?.stale = true
                 dirtyHistoryKeys.insert(key)
                 errors[key] = Self.describe(error)
             }
@@ -846,6 +871,47 @@ final class UsageCenterStore {
     /// Settings › Agents & Usage from this window: the app menu's selector builds
     /// the Settings window if it has never been shown, then the window's
     /// controller (its delegate) selects the page.
+    /// What the window shows when no provider is listed, and the one action
+    /// for it. Live and empty means no agent is chosen yet, so the action is to
+    /// choose some; stopped means nothing can be read until the service runs,
+    /// and the action is to restart it. Never one label for both.
+    struct EmptyState: Equatable {
+        let title: String
+        let text: String
+        let actionTitle: String?
+    }
+
+    var emptyState: EmptyState? {
+        guard providers.isEmpty else { return nil }
+        if core.isLive {
+            return EmptyState(title: "No usage yet",
+                              text: "Agents appear here once the \(SurfaceWords.backgroundService) reports them. Choose which ones to watch.",
+                              actionTitle: "Choose \(SettingsPageNames.agents.lowercased())")
+        }
+        guard core.serviceIsOffline else {
+            return EmptyState(title: core.serviceHeadline, text: "Usage will show here with its first update.",
+                              actionTitle: nil)
+        }
+        let notice = offlineNotice
+        return EmptyState(title: notice.title, text: notice.detail,
+                          actionTitle: restartService == nil ? nil : notice.actionTitle)
+    }
+
+    /// The one offline notice, with what this window still shows.
+    var offlineNotice: MonitorWords.OfflineNotice {
+        core.offlineNotice(kept: providers.isEmpty ? nil : MonitorWords.keptLine("readings"))
+    }
+
+    /// Restart the background service: the shared action, wired by the window's
+    /// controller to the app's restart.
+    @ObservationIgnored var restartService: (@MainActor () -> Void)?
+
+    /// The empty state's button: the restart while the service is stopped,
+    /// else the Agents page.
+    func performEmptyAction() {
+        if core.isLive { openUsageSettings() } else { restartService?() }
+    }
+
     func openUsageSettings() {
         NSApp.sendAction(Selector(("openSettings:")), to: nil, from: nil)
         if let controller = NSApp.windows

@@ -26,8 +26,8 @@ from .completion_visibility import (
     filter_visible_sessions,
 )
 from .models import AgentMode
-from .operator_state import CanonicalOperatorState
-from .provider_facts import WorkKey
+from .operator_state import CanonicalOperatorState, select_live_request
+from .provider_facts import RequestKey, WorkKey
 
 PROTOCOL_VERSION: Final = 1
 SETTINGS_SCHEMA: Final = 3
@@ -627,7 +627,7 @@ def aggregate_counts(
         # An ask counts for whichever listed session it names. A worker's ask
         # is in ``asks`` only while worker asks are on, and then it is as
         # real as a main session's: the panel gives it a row of its own.
-        "needs_you": sum(1 for ask in asks if str(ask.get("session") or "") in listed_ids),
+        "needs_you": sum(1 for ask in asks if not ask.get("quieted") and str(ask.get("session") or "") in listed_ids),
         "active": sum(
             1 for row in mains if row.get("mode") in working_values and not row.get("stale")
         ),
@@ -805,7 +805,7 @@ class _OperatorIndex:
     whole state per row. ``first`` wins for duplicate live requests, the
     order the old scans kept."""
 
-    __slots__ = ("live_requests_by_work_key", "works_by_key")
+    __slots__ = ("live_requests_by_key", "live_requests_by_work_key", "works_by_key")
 
     def __init__(self, operator_state: object) -> None:
         if type(operator_state) is CanonicalOperatorState:
@@ -818,14 +818,18 @@ class _OperatorIndex:
                     works_by_key[key] = work
             self.works_by_key = works_by_key
         live: dict[object, object] = {}
+        by_key: dict[object, object] = {}
         for request in getattr(operator_state, "requests", ()) or ():
             key = getattr(request, "key", None)
             work_key = getattr(key, "work_key", None)
-            if work_key is None or work_key in live:
+            if work_key is None:
                 continue
             phase = getattr(getattr(request, "phase", None), "value", "")
             if phase.startswith("live"):
-                live[work_key] = request
+                if type(key) is RequestKey:
+                    by_key[key] = request
+                live[work_key] = select_live_request((live.get(work_key), request))
+        self.live_requests_by_key = by_key
         self.live_requests_by_work_key = live
 
 
@@ -833,24 +837,27 @@ def _request_for_status(operator_state: object, status: object, index: _Operator
     work_key = getattr(status, "work_key", None)
     if operator_state is None or work_key is None:
         return None
+    request_key = getattr(status, "request_key", None)
+    if request_key is None and getattr(status, "event_name", "") == "Waiting":
+        return None
     if index is not None:
-        return index.live_requests_by_work_key.get(work_key)
-    for request in getattr(operator_state, "requests", ()) or ():
-        key = getattr(request, "key", None)
-        if getattr(key, "work_key", None) != work_key:
-            continue
-        phase = getattr(getattr(request, "phase", None), "value", "")
-        if phase.startswith("live"):
-            return request
-    return None
+        if type(request_key) is RequestKey:
+            return index.live_requests_by_key.get(request_key)
+        if request_key is None:
+            return index.live_requests_by_work_key.get(work_key)
+    return select_live_request(
+        request for request in getattr(operator_state, "requests", ()) or ()
+        if getattr(getattr(request, "key", None), "work_key", None) == work_key
+        and (request_key is None or request.key == request_key)
+    )
 
 
-def _work_for_status(operator_state: object, status: object, index: _OperatorIndex | None = None):
+def _work_for_status(operator_state: object, status: object):
     work_key = getattr(status, "work_key", None)
     if operator_state is None or work_key is None:
         return None
-    if index is not None:
-        return index.works_by_key.get(work_key)
+    if type(operator_state) is CanonicalOperatorState:
+        return operator_state.works_by_key.get(work_key)
     for work in getattr(operator_state, "works", ()) or ():
         if getattr(work, "key", None) == work_key:
             return work
@@ -903,11 +910,14 @@ def _answer_flags(
     """
     from .answer_in_place import answer_capability_for_request
     from .answer_local import host_offers_focused_tab_proof
+    from .provider_facts import ObservationAuthority
 
-    if request is None:
+    if request is None or getattr(request, "_observation_authority", None) is ObservationAuthority.RESTORED_LAST_KNOWN:
         return (False, False)
     if decision_parked:
         return (True, False)
+    if getattr(request, "quieted", False):
+        return (False, False)
     work_key = getattr(getattr(request, "key", None), "work_key", None)
     source_key = getattr(work_key, "source_key", None)
     if source_key is None or not isinstance(contracts_by_source, Mapping):
@@ -959,12 +969,12 @@ def ask_document(
     host_bundle_ids: object = None,
     decision_lane: object = None,
     ask_previews: object = None,
-    operator_index: _OperatorIndex | None = None,
     now: float | None = None,
     stale_after_seconds: float = ASK_MAY_BE_STALE_SECONDS,
     process_alive: bool | None = None,
 ) -> dict[str, Any]:
-    request = _request_for_status(operator_state, status, operator_index)
+    request = _request_for_status(operator_state, status)
+    quieted = bool(getattr(request, "quieted", getattr(status, "ask_quieted", False)))
     kind = getattr(getattr(request, "request_kind", None), "value", None)
     if kind in (None, "unknown"):
         event_name = getattr(status, "event_name", "")
@@ -982,7 +992,7 @@ def ask_document(
     preview: str | None = None
     risk: str | None = None
     detail: dict[str, Any] | None = None
-    if request is not None:
+    if request is not None and getattr(status, "restored_ask", False) is not True:
         from .answer_decisions import (
             ask_detail_for_request,
             ask_preview_for_request,
@@ -1039,7 +1049,7 @@ def ask_document(
     # (``ask_lifetime``). Both times are the Mac's own: when the request
     # opened and the newest thing its session said.
     last_activity_at = epoch(getattr(status, "updated_at", None))
-    may_be_stale = now is not None and (
+    may_be_stale = getattr(status, "restored_ask", False) is True or (now is not None and (
         ask_standing(
             opened_at_epoch=opened_at,
             last_activity_epoch=last_activity_at,
@@ -1048,14 +1058,15 @@ def ask_document(
             stale_after_seconds=stale_after_seconds,
         )
         is not AskStanding.CURRENT
-    )
+    ))
     remote_ask = str(getattr(status, "agent_id", "") or "").startswith("remote:")
     document: dict[str, Any] = {
         "kind": kind,
         "opened_at": opened_at,
         "last_activity_at": last_activity_at,
         "stale": may_be_stale,
-        "dismissible": may_be_stale and not remote_ask,
+        "dismissible": (may_be_stale or quieted) and not remote_ask,
+        **({"quieted": True} if quieted else {}),
         "summary": summary if isinstance(summary, str) else None,
         "answerable": answerable,
         "replyable": replyable,
@@ -1103,7 +1114,6 @@ def session_document(
     answer_contracts: object = None,
     has_answer_handler: object = None,
     acknowledged: bool = False,
-    operator_index: _OperatorIndex | None = None,
     now: float | None = None,
     ask_stale_after_seconds: float = ASK_MAY_BE_STALE_SECONDS,
 ) -> dict[str, Any]:
@@ -1113,7 +1123,7 @@ def session_document(
     agent_id = str(getattr(status, "agent_id", ""))
     stale = bool(getattr(status, "stale", False))
     is_subagent = bool(getattr(status, "is_subagent", False))
-    work = _work_for_status(operator_state, status, operator_index)
+    work = _work_for_status(operator_state, status)
     next_actor = getattr(getattr(work, "next_actor", None), "value", None)
     if next_actor is None:
         next_actor = (
@@ -1231,7 +1241,6 @@ def session_document(
                 answer_contracts=answer_contracts,
                 has_answer_handler=has_answer_handler,
                 host_bundle_ids=_extras_host_bundle_ids(extras),
-                operator_index=operator_index,
                 now=now,
                 stale_after_seconds=ask_stale_after_seconds,
                 process_alive=process_alive,
@@ -1274,7 +1283,7 @@ def session_document(
         # it out so the app shows nothing rather than a false zero.
         document["workers_waiting"] = max(0, int(workers_waiting))
     cause = getattr(getattr(status, "terminal_cause", None), "value", None)
-    if cause in {"claude_rate_limit", "codex_usage_limit"}:
+    if cause in {"claude_rate_limit", "codex_usage_limit", "capacity_limit"}:
         document["terminal_cause"] = cause
 
     return document
@@ -1485,7 +1494,6 @@ def usage_document(
                 "account": (
                     {
                         "plan": account_plan,
-                        **({"id": snapshot.account_id} if getattr(snapshot, "account_id", None) else {}),
                         "label": account_label if isinstance(account_label, str) and account_label else None,
                         "fidelity": "stale" if state == "stale" else "official",
                     }
@@ -1769,7 +1777,6 @@ def project_session_rows(
     ordered = sorted(statuses, key=lambda status: bool(getattr(status, "is_subagent", False)))
     documents_by_id: dict[str, dict[str, Any]] = {}
     acknowledged_at_by_id = acknowledged_epoch_by_session(acknowledged_keys or ())
-    operator_index = _OperatorIndex(operator_state) if operator_state is not None else None
     claude = getattr(operator_state, "claude_observations", None)
     claude_sessions = dict(claude.sessions) if claude is not None else {}
     for status in ordered:
@@ -1789,7 +1796,6 @@ def project_session_rows(
             answer_contracts=answer_contracts,
             has_answer_handler=has_answer_handler,
             acknowledged=agent_id in acknowledged_at_by_id,
-            operator_index=operator_index,
             now=now,
             ask_stale_after_seconds=ask_stale_after_seconds,
         )
@@ -1861,6 +1867,7 @@ def build_state_document(
     sessions, plus finished ones nobody has acknowledged yet. Everything
     older is in ``list_history``, and ``hidden_count`` says how many main
     sessions that is (see ``completion_visibility``)."""
+    unusable_hooks = dict(getattr(snapshot, "unusable_hooks", ()))
     group_resolution = _agent_group_resolution(snapshot, now=now)
     projected, ask_ids = project_session_rows(
         snapshot,
@@ -1895,7 +1902,6 @@ def build_state_document(
     # longer carries at all. Pinning cannot save a row that was never
     # projected, and a dangling ask is worse than a dropped one -- it is a
     # amber light with nothing behind it.
-    ask_operator_index = _OperatorIndex(operator_state) if operator_state is not None else None
     asks = [
         ask_document(
             status,
@@ -1906,7 +1912,6 @@ def build_state_document(
             host_bundle_ids=_extras_host_bundle_ids(
                 extras_by_id.get(str(getattr(status, "agent_id", "") or ""))
             ),
-            operator_index=ask_operator_index,
             now=now,
             stale_after_seconds=ask_stale_after_seconds,
             process_alive=getattr(
@@ -1986,6 +1991,9 @@ def build_state_document(
                     # The moment itself: stable between events, so a client
                     # ages it on its own clock.
                     "heard_at": epoch(getattr(intake, "event_accepted_at", None)),
+                    **({"unusable_hook_records": count} if (
+                        count := unusable_hooks.get(str(getattr(intake, "provider", "")), 0)
+                    ) else {}),
                 }
                 for intake in (getattr(intake_report, "providers", ()) or ())
             },

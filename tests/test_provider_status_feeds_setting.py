@@ -1,12 +1,22 @@
 """`provider_status_feeds_enabled`: off by default, and only a real true turns it on.
 
-The daemon's own settings key for Settings > Providers > Provider status pages. The
+The daemon's own settings key for Settings > Agents > Provider status pages. The
 behaviour it gates is in test_status_feeds_optin.py.
 """
 
 from __future__ import annotations
 
 from dataclasses import replace
+
+
+def test_the_default_settings_leave_the_feeds_off() -> None:
+    from jrbar.settings import AgentMonitorSettings
+
+    assert AgentMonitorSettings().provider_status_feeds_enabled is False
+    assert AgentMonitorSettings().to_dict()["provider_status_feeds_enabled"] is False
+    on = replace(AgentMonitorSettings(), provider_status_feeds_enabled=True)
+    assert on.provider_status_feeds_enabled is True
+    assert on.to_dict()["provider_status_feeds_enabled"] is True
 
 
 def test_the_setting_round_trips_and_a_mistyped_value_is_off(tmp_path) -> None:

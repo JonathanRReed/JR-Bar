@@ -128,6 +128,17 @@ import SwiftUI
         #expect(!store.shouldPresentOnLaunch)
     }
 
+    @Test func finishToToysFinishesAndOpensToys() {
+        let (store, _) = make()
+        var toys = false
+        var finished = false
+        store.onOpenToys = { toys = true }
+        store.onFinished = { finished = true }
+        store.finishToToys()
+        #expect(finished)
+        #expect(toys)
+    }
+
     // MARK: Launch gate
 
     @Test func shouldPresentOnLaunchUntilFinishedOrPresentedTwice() {
@@ -179,13 +190,21 @@ import SwiftUI
         // the pane can undo it.
         let notifications = SetupPermission.notifications
         #expect(notifications.action(for: .granted) == nil)
+        #expect(notifications.action(for: .needed)?.title == "Grant…")
         #expect(notifications.action(for: .needed)?.opensSettings == false)
+        #expect(notifications.action(for: .denied)?.title == "Open Settings…")
         #expect(notifications.action(for: .denied)?.opensSettings == true)
         #expect(notifications.action(for: .unavailable) == nil)
         // Grant-by-pane rows never promise a prompt.
         let accessibility = SetupPermission.accessibility
+        #expect(accessibility.action(for: .needed)?.title == "Open Settings…")
         #expect(accessibility.action(for: .needed)?.opensSettings == true)
         #expect(accessibility.action(for: .granted) == nil)
+        #expect(SetupPermissionStatus.granted.word == "Granted")
+        #expect(SetupPermissionStatus.needed.word == "Needed")
+        #expect(SetupPermissionStatus.denied.word == "Denied")
+        #expect(SetupPermissionStatus.unavailable.word == "Not available")
+        #expect(SetupPermissionStatus.unknown.word == "Unknown")
     }
 
     @Test func theAccessibilityButtonRegistersJRBarBeforeOpeningThePane() async {
@@ -213,7 +232,10 @@ import SwiftUI
     @Test func theConsolidatedRowsSayWhatTheyAre() {
         // Automation and Location prompt; the closed-lid helper is no TCC
         // grant — its only action is copying the Terminal command.
+        #expect(SetupPermission.automation.action(for: .unknown)?.title == "Grant…")
+        #expect(SetupPermission.location.action(for: .needed)?.title == "Grant…")
         #expect(SetupPermission.location.action(for: .denied)?.opensSettings == true)
+        #expect(SetupPermission.lidHelper.action(for: .needed)?.title == "Copy Command")
         #expect(SetupPermission.lidHelper.action(for: .unknown) == nil)
         #expect(SetupPermission.lidHelper.action(for: .granted) == nil)
     }
@@ -231,6 +253,15 @@ import SwiftUI
         #expect(SetupModel.lidHelperStatus(helperInstalled: true) == .granted)
         #expect(SetupModel.lidHelperStatus(helperInstalled: false) == .needed)
         #expect(SetupModel.lidHelperStatus(helperInstalled: nil) == .unknown)
+    }
+
+    @Test func permissionStatusesRefreshFromTheModel() async {
+        let (store, recorder) = make()
+        recorder.statuses = [.screenRecording: .granted, .notifications: .denied]
+        await store.refreshPermissions()
+        #expect(store.status(of: .screenRecording) == .granted)
+        #expect(store.status(of: .notifications) == .denied)
+        #expect(store.status(of: .calendar) == .unknown, "unprobed rows stay grey")
     }
 
     @Test func actRunsTheModelThenReProbes() async {
@@ -258,7 +289,7 @@ import SwiftUI
         #expect(store.agentRows[0].statusWord(monitorLive: true) == "Live")
         #expect(store.agentRows[1].statusWord(monitorLive: true) == "Not installed")
         #expect(store.agentRows[2].statusWord(monitorLive: true) == "Not reported")
-        #expect(store.agentRows[2].statusWord(monitorLive: false) == "Background service stopped")
+        #expect(store.agentRows[2].statusWord(monitorLive: false) == "Background service unavailable")
         #expect(store.canInstall(store.agentRows[0]), "live monitor + detected CLI")
         #expect(!store.canInstall(store.agentRows[1]), "no CLI found disables Install")
         recorder.live = false
@@ -310,6 +341,7 @@ import SwiftUI
         await store.refreshPermissions()
         let permissions = store.summaryRows.first { $0.text == "Permissions" }
         #expect(permissions?.ok == false)
+        #expect(permissions?.detail.contains("The panel still shows asks") == true)
     }
 
     @Test func optionalDeniedPermissionsDoNotMakeSetupIncomplete() async {
@@ -335,6 +367,14 @@ import SwiftUI
 /// and the round-trip the launch gate reads.
 @MainActor
 @Suite(.temporaryDirectory, .hangGuard) struct SetupStateFileTests {
+    @Test func roundTripThroughJSON() throws {
+        let state = SetupState(completedSteps: ["welcome", "agents"],
+                               skippedSteps: ["permissions"],
+                               finishedAt: 1234.5, presentedCount: 2)
+        let data = try JSONEncoder().encode(state)
+        #expect(try JSONDecoder().decode(SetupState.self, from: data) == state)
+    }
+
     @Test func tolerantDecodeFillsMissingKeys() throws {
         let decoded = try JSONDecoder().decode(SetupState.self, from: Data("{\"version\":1}".utf8))
         #expect(decoded == SetupState())
@@ -362,6 +402,12 @@ import SwiftUI
         try file.save(SetupState(presentedCount: 1))
         #expect(file.exists)
         #expect(file.load().presentedCount == 1)
+        try file.save(SetupState(finishedAt: 100, presentedCount: 1))
+        let loaded = file.load()
+        let store = SetupStore(model: SetupModel(), load: { loaded }, persist: { _ in })
+        #expect(!store.shouldPresentOnLaunch, "a finished setup never auto-presents again")
+        let fresh = SetupStore(model: SetupModel(), load: { SetupState(presentedCount: 1) }, persist: { _ in })
+        #expect(fresh.shouldPresentOnLaunch)
     }
 }
 

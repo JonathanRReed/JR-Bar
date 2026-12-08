@@ -46,8 +46,24 @@ struct MonitorRecoveryFlowTests {
         #expect(store.links.first { $0.id == "core" }?.tone == .good)
         core.handle(.disconnected(reason: "fixture closed"))
         utility.refreshSnapshot()
-        #expect(utility.status == .paused("Background service stopped"))
-        #expect(store.links.first { $0.id == "core" }?.subtitle == "Not connected")
+        #expect(utility.status == .paused("Background service unavailable"))
+        #expect(store.links.first { $0.id == "core" }?.subtitle == MonitorWords.unavailable)
+    }
+
+    @Test(.enabled(if: WindowsRenderProofTests.enabled))
+    func recoveryCardRender() throws {
+        let core = CoreModel()
+        core.handle(.connected)
+        core.handle(.stateRejected("fixture decode failure"))
+        let panel = PanelStore(core: core)
+        let utility = AgentUtility(core: core)
+        utility.connectionDescription = { panel.connectionDescription }
+        utility.onOpenMonitorDetails = {}
+        utility.onOpenOverview = {}
+        utility.refreshSnapshot()
+        try WindowsRenderProofTests.write("agent-monitor-recovery", size: CGSize(width: 620, height: 420)) {
+            AgentUtilityControls(utility: utility).padding()
+        }
     }
 
     @Test func waitingStateAndLegacySnapshotDefaults() {

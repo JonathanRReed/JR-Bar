@@ -1,4 +1,5 @@
 import JRBarCore
+import JRBarUI
 import SwiftUI
 
 /// The panel's keep-awake line: the one hold (`state.power.hold`) in a few
@@ -54,7 +55,7 @@ struct KeepAwakeFooter: View {
         Text(text)
             .font(.system(size: 11))
             .monospacedDigit()
-            .foregroundStyle(.secondary)
+            .foregroundStyle(JRBarTokens.Ink.secondary)
             .lineLimit(1)
             .fixedSize()
     }

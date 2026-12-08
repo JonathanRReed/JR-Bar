@@ -18,13 +18,13 @@ struct StatusMarkState: Equatable {
         }
     }
 
-    var working = 0
-    var asks = 0
+    var working: Int?
+    var asks: Int?
     var failed = 0
     var quota: Quota?
 
     private var attention: (text: String, cap: StatusIconSpec.MarkCap)? {
-        if asks > 0 {
+        if let asks, asks > 0 {
             let text = StatusMarkWords.asks(asks)
             return (text, .attention)
         }
@@ -41,24 +41,25 @@ struct StatusMarkState: Equatable {
     }
 
     private var spokenSummary: String {
-        var parts = ["\(working) \(working == 1 ? "agent" : "agents") working"]
-        if asks > 0 { parts.append(StatusMarkWords.asks(asks)) }
+        var parts: [String] = []
+        if let working { parts.append("\(working) \(working == 1 ? "agent" : "agents") working") }
+        if let asks, asks > 0 || working == nil { parts.append(StatusMarkWords.asks(asks)) }
         if failed > 0 { parts.append("\(failed) \(failed == 1 ? "session" : "sessions") failed") }
         if let quota, quota.alerts { parts.append(quota.spokenStatus) }
         return parts.joined(separator: ", ") + "."
     }
 
     func face(for style: StatusIconStyle) -> (label: String?, description: String, cap: StatusIconSpec.MarkCap) {
-        let notice = attention
+        guard working != nil || asks != nil else { return (nil, "Agent counts unavailable.", .neutral) }
+        let notice = asks == nil ? nil : attention
         if style == .markNumbers {
-            var parts = [StatusMarkWords.working(working), StatusMarkWords.asks(asks)]
+            var parts = [working.map(StatusMarkWords.working), asks.map(StatusMarkWords.asks)].compactMap { $0 }
             if failed > 0 { parts.append(StatusMarkWords.failed(failed)) }
             let description = (parts + [quota?.spokenStatus].compactMap { $0 }).joined(separator: ", ") + "."
             if let quota { parts.append(quota.percent) }
             return (parts.joined(separator: " · "), description, notice?.cap ?? .neutral)
         }
-        if let notice { return (notice.text, spokenSummary, notice.cap) }
-        return (nil, spokenSummary, .neutral)
+        return (notice?.text, spokenSummary, notice?.cap ?? .neutral)
     }
 }
 
@@ -66,21 +67,16 @@ struct StatusMarkState: Equatable {
 /// the lights are playing, and one line per provider shown in the menu bar.
 /// Raw socket reasons and the daemon's `why` codes stay in the log.
 enum StatusMenuLines {
-    /// "Monitor · Connected", "Monitor · Reconnecting…", "Monitor · Not
-    /// connected. The background service is not running.", or the supervisor's own
-    /// sentence while it restarts or has given up.
+    /// "Background service · Connected", "Starting the background service…",
+    /// or, whatever stopped it, the one headline every surface uses. The cause
+    /// is in the tooltip, the panel and Settings; the restart is an item below.
     static func monitor(_ connection: CoreModel.Connection, hasState: Bool,
-                        supervisor: CoreSupervisor.State? = nil) -> String {
-        switch supervisor {
-        case .crashed(let failures)?: return MonitorWords.crashed(failures: failures)
-        case .backingOff(let failures, let delay)?: return MonitorWords.restarting(failures: failures, delay: delay)
-        default: break
+                        supervisor: CoreSupervisor.State? = nil, startup: CoreModel.SupervisedStartup? = nil) -> String {
+        if MonitorWords.isOffline(connection, supervisor: supervisor, hasState: hasState, startup: startup) {
+            return MonitorWords.headline(connection, supervisor: supervisor, hasState: hasState, startup: startup)
         }
-        let status = MonitorWords.connection(connection, hasState: hasState)
-        if case .disconnected(let reason) = connection {
-            return MonitorWords.reason(reason) == MonitorWords.notRunning
-                ? "JR-Bar's background service stopped" : "Background service unavailable"
-        }
+        let status = MonitorWords.connection(connection, hasState: hasState, supervisor: supervisor, startup: startup)
+        if status == MonitorWords.starting || status == MonitorWords.startingSlowly { return status }
         if case .connecting = connection { return status }
         return "Background service · \(status)"
     }

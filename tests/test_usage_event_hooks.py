@@ -51,6 +51,7 @@ def snapshot(lanes, *, provider="claude", state=ProviderSourceState.READY):
         cache_savings_usd=None,
         credits_remaining=None,
         incident=None,
+        account_discriminator=f"fixture-{provider}",
     )
 
 
@@ -139,6 +140,37 @@ def _dispatch_legacy(path: str, events):
         limiter=UsageHookLimiter(interval=0.0),
         results=UsageHookResults(),
     )
+
+
+def test_runner_invokes_the_executable_with_event_argv(tmp_path) -> None:
+    record = tmp_path / "events.txt"
+    script = tmp_path / "hook.sh"
+    script.write_text(f'#!/bin/sh\necho "$1 $2 $3 $4" >> "{record}"\n')
+    os.chmod(script, stat.S_IRWXU)
+
+    events = detect_usage_hook_events(
+        (snapshot((lane(25.0),)),),
+        (snapshot((lane(18.0),)),),
+        thresholds=THRESHOLDS,
+    )
+    worker = _dispatch_legacy(str(script), events)
+    assert worker is not None
+    # Bounded, with room for a loaded machine: the worker starts the hook
+    # in its own session and waits for it.
+    worker.join(timeout=10.0)
+    assert not worker.is_alive()
+    assert record.read_text().strip() == "quota_low claude weekly 18"
+
+
+def test_hook_path_message_expands_home(tmp_path, monkeypatch) -> None:
+    from jrbar.usage_event_hooks import hook_path_message
+
+    script = tmp_path / "hook.sh"
+    script.write_text("#!/bin/sh\n")
+    script.chmod(0o755)
+    monkeypatch.setenv("HOME", str(tmp_path))
+    assert hook_path_message("~/hook.sh") == "Usage event hook saved."
+    assert "does not exist" in hook_path_message("~/missing.sh")
 
 
 def test_a_legacy_path_under_home_still_runs(tmp_path, monkeypatch) -> None:

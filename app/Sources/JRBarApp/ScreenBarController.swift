@@ -580,6 +580,7 @@ final class ScreenBarController {
     /// mistaken for the running one.
     private var lastSeenText = ""
     private var lastSeenTransfer: CoreStripTransfer?
+    private var lastSeenSourceCount: Int?
     private var stripTransfer: CoreStripTransfer?
     private var sourceLedCount = ScreenBarGeometry.ledCount
     private var lastSeenAnchor: Double?
@@ -690,6 +691,8 @@ final class ScreenBarController {
         let workspace = self.workspaceCenter
         workspace.addObserver(self, selector: #selector(screensDidSleep(_:)), name: NSWorkspace.screensDidSleepNotification, object: nil)
         workspace.addObserver(self, selector: #selector(screensDidWake(_:)), name: NSWorkspace.screensDidWakeNotification, object: nil)
+        workspace.addObserver(self, selector: #selector(sessionDidResignActive(_:)), name: NSWorkspace.sessionDidResignActiveNotification, object: nil)
+        workspace.addObserver(self, selector: #selector(sessionDidBecomeActive(_:)), name: NSWorkspace.sessionDidBecomeActiveNotification, object: nil)
         workspace.addObserver(self, selector: #selector(reduceMotionChanged(_:)), name: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification, object: nil)
         // The video guard's two moving parts besides the media feed: who
         // is frontmost, and a window going full screen (its own Space).
@@ -824,6 +827,7 @@ final class ScreenBarController {
     func hide() {
         clearWingDismissals()
         visibility.shown = false
+        visibility.sessionActive = true
         visibility.occluded = false
         visibility.steppedAside = false
         outsideAllowedSpace = false
@@ -878,7 +882,7 @@ final class ScreenBarController {
     /// handle click flips the hidden run right after the hit test
     /// answers. One debounced look covers them all.
     private func scheduleIslandRescan() {
-        guard isShown else { return }
+        guard isShown, visibility.sessionActive else { return }
         islandRescanWork?.cancel()
         let work = DispatchWorkItem { [weak self] in
             MainActor.assumeIsolated { self?.islandFrameChanged() }
@@ -892,6 +896,7 @@ final class ScreenBarController {
     /// including gone — reposition. The window notifications land here
     /// too, so the morph's steps and the poll share one dedup.
     private func islandFrameChanged() {
+        guard visibility.sessionActive else { return }
         let island = ScreenBarGeometry.islandScreenRect
         let stage = ScreenBarGeometry.islandStageScreenRect
         let avoidL = ScreenBarGeometry.earItemLimitLeft
@@ -909,10 +914,10 @@ final class ScreenBarController {
     /// how to come back, and runs at half the visible geometry rate.
     private func syncIslandWatch() {
         let interval = visibility.live ? Self.islandWatchInterval : Self.parkedWatchInterval
-        if isShown, islandWatch?.timeInterval == interval { return }
+        if isShown, visibility.sessionActive, islandWatch?.timeInterval == interval { return }
         islandWatch?.invalidate()
         islandWatch = nil
-        guard isShown else { return }
+        guard isShown, visibility.sessionActive else { return }
         let timer = Timer(timeInterval: interval, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.recheckVisibility() }
         }
@@ -936,7 +941,7 @@ final class ScreenBarController {
     }
 
     private func refreshVisibility(discardCover: Bool, checkVideo: Bool, animateReveal: Bool = false) {
-        guard isShown, let panel else { return }
+        guard isShown, visibility.sessionActive, let panel else { return }
         let previous = visibility
         let screen = ScreenBarGeometry.preferredScreen()
         visibility.displayUnavailable = screen == nil && !WindowPresenter.suppressesDesktop
@@ -1018,10 +1023,26 @@ final class ScreenBarController {
         let interval = AppLatency.begin("Screen Bar wake")
         defer { AppLatency.end("Screen Bar wake", interval) }
         visibility.displayAsleep = false
+        guard visibility.sessionActive else { return }
         realignAfterWake()
         refreshVisibility(discardCover: true, checkVideo: true)
         // Refresh playback even if a missed sleep left the band live.
         present()
+    }
+
+    @objc private func sessionDidResignActive(_ note: Notification) {
+        visibility.sessionActive = false
+        islandRescanWork?.cancel()
+        islandRescanWork = nil
+        videoGuardRecheck?.cancel()
+        videoGuardRecheck = nil
+        settleVisibility()
+    }
+
+    @objc private func sessionDidBecomeActive(_ note: Notification) {
+        visibility.sessionActive = true
+        realignAfterWake()
+        screensChanged(note)
     }
 
     private func realignAfterWake() {
@@ -1599,7 +1620,14 @@ final class ScreenBarController {
             refreshVisibility(discardCover: false, checkVideo: false)
         }
         let sourceCount = requestedSource ?? ScreenBarGeometry.ledCount
-        if sourceCount == sourceLedCount, text == lastSeenText, anchorEpoch == lastSeenAnchor, transfer == lastSeenTransfer, sampler != nil {
+        let sameProgram = sourceCount == sourceLedCount && text == lastRawText && sampler != nil
+        if sameProgram, lastRejection != nil {
+            lastRejection = nil
+            publishStatus()
+            updateAccessibility()
+        }
+        if sourceCount == lastSeenSourceCount, text == lastSeenText, anchorEpoch == lastSeenAnchor,
+           transfer == lastSeenTransfer, sampler != nil {
             // A verbatim republish -- same text at the same epoch -- carries
             // no new information at all.
             return
@@ -1607,7 +1635,8 @@ final class ScreenBarController {
         lastSeenText = text
         lastSeenAnchor = anchorEpoch
         lastSeenTransfer = transfer
-        if sourceCount == sourceLedCount, text == lastRawText, sampler != nil {
+        lastSeenSourceCount = sourceCount
+        if sameProgram {
             if transfer != stripTransfer {
                 stripTransfer = transfer
                 planQueue.discardPending()
@@ -1838,10 +1867,10 @@ final class ScreenBarController {
             view.setAccessibilityCustomActions([])
             return
         }
-        let summary = focusProvider?().map { "\($0.label) — \($0.word.lowercased())" }
+        let summary = focusProvider?().map { "\($0.label): \($0.word.lowercased())" }
         view.setAccessibilityLabel(lastRejection == nil
-            ? "Screen Bar — \(summary ?? "agent status light")"
-            : "Screen Bar — \(summary ?? "agent status light"); a program was refused, showing the last safe one")
+            ? "Screen Bar: \(summary ?? "agent status light")"
+            : "Screen Bar: \(summary ?? "agent status light"); a program was refused, showing the last safe one")
         view.onAccessibilityPress = { [weak self] in self?.onAccessibilityPress?() ?? false }
         var actions: [NSAccessibilityCustomAction] = []
         if let slot = effectiveWings.left, view.leftWingRect != nil {
@@ -1921,6 +1950,7 @@ final class ScreenBarController {
 /// overnight run with the display asleep, or a movie, wakes nothing.
 struct ScreenBarVisibility: Equatable {
     var shown = false
+    var sessionActive = true
     var displayAsleep = false
     var occluded = false
     var steppedAside = false
@@ -1928,7 +1958,7 @@ struct ScreenBarVisibility: Equatable {
     /// The `live` the clocks were last set to.
     private(set) var applied = false
 
-    var live: Bool { shown && !displayAsleep && !occluded && !steppedAside && !displayUnavailable }
+    var live: Bool { shown && sessionActive && !displayAsleep && !occluded && !steppedAside && !displayUnavailable }
 
     /// The edge since the last settle, once: true starts the clocks,
     /// false parks them, nil leaves them as they are.
@@ -2003,10 +2033,13 @@ enum ScreenBarSourceLine {
     static func describe(live: Bool, mirrorSetting: Bool, stripPresent: Bool, phaseOffsetMs: Double?,
                          why: String?, rejection: String?, motionNote: String?, followingAlcove: Bool,
                          steppedAsideForVideo: Bool = false, cue: String? = nil,
-                         offlineFeed: OfflineFeed? = nil) -> String {
+                         offlineFeed: OfflineFeed? = nil, devicesChecking: Bool = false,
+                         service: String = MonitorWords.unavailable) -> String {
         var parts: [String] = []
         if !live {
-            parts.append("\(MonitorWords.label) · " + (offlineFeed ?? .strip).playing)
+            parts.append("\(service) · " + (offlineFeed ?? .strip).playing)
+        } else if devicesChecking {
+            parts.append("Checking for devices")
         } else if mirrorSetting, stripPresent {
             var mirror = "Mirroring the strip, phase-locked"
             if let offset = phaseOffsetMs, abs(offset) >= 1 {
@@ -2014,7 +2047,7 @@ enum ScreenBarSourceLine {
             }
             parts.append(mirror)
         } else if mirrorSetting {
-            parts.append("Its own display — no strip to mirror")
+            parts.append("Its own display. No strip to mirror")
         } else {
             parts.append("Its own display")
         }

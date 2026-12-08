@@ -1,9 +1,9 @@
 import Foundation
-import JRBarCore
 import JRBarLEDS
 import SwiftUI
 import Testing
 @testable import JRBarApp
+@testable import JRBarCore
 
 @Suite("Reliability and latency")
 @MainActor
@@ -30,6 +30,15 @@ struct ReliabilityLatencyTests {
             previousRed = fallback[0].r
         }
         #expect(!controller.panelOnScreen && !controller.clockRunning)
+    }
+
+    @Test func healthyLayoutNeverComputesItsTypeName() {
+        var reflections = 0
+        func name() -> String { reflections += 1; return "LazySyntheticShelf" }
+        LayoutDiagnostics.check(CGSize(width: 10, height: 20), viewType: name(), phase: "fixture")
+        #expect(reflections == 0)
+        LayoutDiagnostics.check(CGSize(width: -1, height: 20), viewType: name(), phase: "fixture")
+        #expect(reflections == 1)
     }
 
     @Test func overviewRequiresASelectedSessionBeforeRefreshingItsTimeline() {
@@ -74,6 +83,7 @@ struct ReliabilityLatencyTests {
 
     @Test func bannerWaitsForStateOrOneDeadlineWithoutPolling() {
         let core = CoreModel()
+        core.handle(.connected)
         let coordinator = EventCoordinator(core: core, hudAnchor: { nil })
         var deadlines: [@MainActor () -> Void] = []
         var banners: [EventDelivery.Notification] = []

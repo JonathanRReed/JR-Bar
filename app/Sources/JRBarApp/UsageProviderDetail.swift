@@ -92,7 +92,7 @@ struct UsageProviderDetail: View {
                     Text(UsageCardCopy.pricingDisclosure(history))
                         .font(JRBarTokens.TypeStyle.caption.font).foregroundStyle(JRBarTokens.Ink.secondary)
                     if let share = history.cacheShare {
-                        Text("\(Int((share * 100).rounded()))% of input from cache")
+                        Text("\(UsageNumber.roundedPercent(share * 100)) of input from cache")
                             .font(JRBarTokens.TypeStyle.caption.font).foregroundStyle(JRBarTokens.Ink.secondary)
                     }
                     if let savings = history.cacheSavings, savings > 0 {
@@ -117,7 +117,7 @@ struct UsageProviderDetail: View {
                 ClockedReadout(clock: store.readoutClock) { _ in
                     if store.isCelebrating(provider.identity) {
                         Label("Window reset", systemImage: "arrow.counterclockwise.circle.fill")
-                            .font(JRBarTokens.TypeStyle.caption.font).foregroundStyle(JRBarTokens.Ink.reset)
+                            .font(JRBarTokens.TypeStyle.caption.font).foregroundStyle(JRBarTokens.Ink.resetText)
                     }
                 }
             }
@@ -146,12 +146,14 @@ struct UsageProviderDetail: View {
     var quotaRow: UsageGaugeRow {
         var shown = provider
         shown.windows = UsageSourceNotes.ringWindows(provider.windows)
-        return UsageGaugeRow(provider: shown, name: store.providerTitle(provider),
+        var row = UsageGaugeRow(provider: shown, name: store.providerTitle(provider),
                       now: store.now.timeIntervalSince1970, connected: store.isLive,
                       accent: accent, style: .detail, pace: pace,
                       forecasts: Dictionary(inspections.map { ($0.window.id, $0.displayForecast) }, uniquingKeysWith: { first, _ in first }),
                       onInspect: { inspectedWindow = $0 },
                       onAction: connectionOwnsAction ? nil : { store.runProviderAction(provider) }, onRetry: quotaRetry)
+        row.service = store.core.serviceHeadline
+        return row
     }
 
     var connectionOwnsAction: Bool {
@@ -182,6 +184,9 @@ enum UsageHistoryPresentation {
     static func state(provider: CoreProviderUsage, history: UsageHistory?, disabled: Bool,
                       loading: Bool, scanning: Bool, error: String?) -> State? {
         if disabled { return State(title: "Token history is off", detail: nil) }
+        if history?.hasLocalSource == false {
+            return State(title: "No local history", detail: "This provider keeps no token history on this Mac.")
+        }
         switch provider.tokenHistoryState {
         case "disk_full": return State(title: TokenHistoryWords.title(provider.tokenHistoryState), detail: "Free space to resume token history. Last totals stay visible.", failure: true)
         case "damaged": return State(title: TokenHistoryWords.title(provider.tokenHistoryState), detail: "The cache is damaged. Recovery will retry from local transcripts.", failure: true, retry: true)

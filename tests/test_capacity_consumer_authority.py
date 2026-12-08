@@ -24,6 +24,7 @@ from jrbar.capacity_types import (
     SourceHealthKind,
     SourceKey,
 )
+from jrbar.settings import LED_DISPLAY_QUOTA_RUNWAY
 from tests.test_jrbar import isolate_controller
 
 NOW = 1_000.0
@@ -187,6 +188,7 @@ def test_unauthoritative_capacity_cannot_reach_any_consumer__and_2_more(controll
         "partial_observation",
         "healthy_control",
     ):
+        target, status_bar = controller
         snapshot, context = _canonical_case(case_name)
         projection = select_binding_lanes(snapshot, context, NOW, allow_unbound_legacy=True)
         (authority,) = projection.detail_lanes
@@ -194,6 +196,25 @@ def test_unauthoritative_capacity_cannot_reach_any_consumer__and_2_more(controll
         assert authority.refusal_code == expected
         assert authority.presentable is _EXPECTED_PRESENTABLE[case_name]
         assert projection.binding_lanes == (() if expected else (authority,))
+
+        # The LEGACY capacity plane still cannot feed the runway LED: this
+        # base controller's producer stays None. Since 2026-08-26 the
+        # provider-usage facade overrides it with the JR plane's gated
+        # lanes (quota_runway.py) -- a different, authoritative producer,
+        # exactly what this test's contract demanded.
+        assert target.quota_runway_state() is None
+        runway_factory = target.signal_display_entries()[LED_DISPLAY_QUOTA_RUNWAY][0]
+        assert runway_factory(255, 8) is None
+
+        device = status_bar.StatusBarDevice(
+            device_id="isolated-capacity-device",
+            name="Isolated Capacity Device",
+            root=Path("/private/tmp/isolated-capacity-device"),
+            target=Path("/private/tmp/isolated-capacity-device/LEDS.LED"),
+            connected=True,
+            display=LED_DISPLAY_QUOTA_RUNWAY,
+        )
+        assert target.active_led_display_kind_for_device(device, None) != LED_DISPLAY_QUOTA_RUNWAY
 
     # --- scenario: the base screen bar has no capacity projection
     target, status_bar = controller

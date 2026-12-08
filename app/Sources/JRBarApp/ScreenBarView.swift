@@ -346,7 +346,7 @@ final class ScreenBarView: NSView {
         // is refused).
         setAccessibilityElement(false)
         setAccessibilityRole(.button)
-        setAccessibilityLabel("Screen Bar — agent status light")
+        setAccessibilityLabel("Screen Bar: agent status light")
         setAccessibilityHelp("Mirrors the agents' status; the same words are on the JR-Bar menu bar item")
     }
 

@@ -46,7 +46,6 @@ struct CoreErrorWordsTests {
                 MonitorWords.reason(error),
                 UsageCenterStore.describe(error),
                 EffectStudioStore.describe(error),
-                ProviderUsageSwitchesModel.words(for: error),
             ]
             for words in helpers {
                 #expect(Self.isPlain(words), "\(error) -> \(words)")
@@ -58,5 +57,9 @@ struct CoreErrorWordsTests {
         let refused = CoreReplyError(code: "disabled", message: "Kiro usage is off. Turn it on in Settings › Providers first.")
         #expect(refused.localizedDescription == "Kiro usage is off. Turn it on in Settings › Providers first.")
         #expect(CoreReplyError(code: "not_found", message: "no such session").sentence == "No such session.")
+    }
+
+    @Test func theDiagnosticFormStaysForTheLog() {
+        #expect(CoreClientError.timeout.description == "core did not reply in time")
     }
 }

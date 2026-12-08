@@ -16,7 +16,7 @@ struct AquariumResidentLog: Equatable {
 
     static func make(sessionID: String, care: FishCare?, rows: [CoreHistoryRow],
                      calendar: Calendar = .current) -> AquariumResidentLog {
-        let own = rows.filter { $0.session == sessionID }.sorted { $0.at < $1.at }
+        let own = rows.filter { $0.session == sessionID }.sorted { TimestampOrder.oldest($0.at, $1.at) }
         let raised = (care?.createdAt ?? 0) > 0 ? care?.createdAt : nil
         func day(_ t: Double) -> String {
             Date(timeIntervalSince1970: t).formatted(.dateTime.day().month(.abbreviated))

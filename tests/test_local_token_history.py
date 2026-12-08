@@ -205,6 +205,9 @@ def test_the_graph_cache_notices_new_gemini_chats_and_openclaw_events(tmp_path: 
     before = usage_graph_worker._local_history_fingerprint("gemini", gemini)
     (chats / "session-2.json").write_text('{"messages": []}', encoding="utf-8")
     assert usage_graph_worker._local_history_fingerprint("gemini", gemini) != before
+    before = usage_graph_worker._local_history_fingerprint("gemini", gemini)
+    (chats / "session-3.jsonl").write_text("{}\n", encoding="utf-8")
+    assert usage_graph_worker._local_history_fingerprint("gemini", gemini) != before
 
     openclaw = tmp_path / "openclaw"
     database = openclaw / "agents" / "main" / "agent" / "openclaw-agent.sqlite"
@@ -323,7 +326,7 @@ def test_a_streamed_session_file_past_64_mib_is_read_but_a_whole_document_is_not
     assert list(subject._files(tmp_path, "*.json", 0)) == []
 
 
-@pytest.mark.parametrize("bad", [float("nan"), float("inf")])
+@pytest.mark.parametrize("bad", [float("nan"), float("inf"), float("-inf")])
 def test_nonfinite_counts_do_not_abort_the_history_scan(tmp_path: Path, bad: float) -> None:
     root = tmp_path / "sessions"
     root.mkdir()

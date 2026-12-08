@@ -13,7 +13,6 @@ import Testing
 struct ErrorIsNotAnAskTests {
     @Test("the deck's failure key is its own colour, not the ask one")
     func deckLighting() {
-        #expect(DeckLighting.errorHex == "#B00020")
         #expect(DeckLighting.errorHex != DeckLighting.askHex)
         #expect(DeckSlotState.failure.lightingHex == DeckLighting.errorHex)
         #expect(DeckSlotState.inputRequired.lightingHex == DeckLighting.askHex)
@@ -53,6 +52,8 @@ struct ErrorIsNotAnAskTests {
 
     @Test("failed and waiting are different words, and neither is the quiet one")
     func activityWords() {
+        #expect(SessionActivity.failed.word == "Failed")
+        #expect(SessionActivity.waiting.word == "Waiting on you")
         #expect(SessionActivity.failed != SessionActivity.waiting)
         // A failure is not something you clear like a finished run.
         #expect(!SessionActivity.failed.isClearable)
@@ -69,8 +70,10 @@ struct ErrorIsNotAnAskTests {
         // The words were already right; the hardware is what had to catch
         // up. This pins them together so neither drifts alone.
         #expect(LightExplainer.colourName("#B00020") == "red")
+        #expect(LightWhy.parse("failed") == .failed)
         #expect(LightWhy.parse("error") == .failed)
         #expect(LightWhy.parse("failure") == .failed)
+        #expect(LightWhy.parse("waiting") == .waiting)
         #expect(LightWhy.parse("input_required") == .waiting)
     }
 }

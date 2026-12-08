@@ -29,8 +29,8 @@ final class BuddyRenamePanel: NSPanel {
         self.field = field
 
         let hint = NSTextField(labelWithString: "Return saves · Esc cancels · blank keeps the default")
-        hint.font = .systemFont(ofSize: 10)
-        hint.textColor = .tertiaryLabelColor
+        hint.font = .systemFont(ofSize: 11)
+        hint.textColor = .secondaryLabelColor
 
         let row = NSStackView(views: [label, field])
         row.orientation = .horizontal

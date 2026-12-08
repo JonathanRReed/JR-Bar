@@ -82,6 +82,7 @@ def test_settings_gets_its_own_words_and_a_line_it_cannot_keep_is_refused_before
     settings.write_text(json.dumps({"statusLine": {"type": "command", "command": "bun x ccusage statusline"}}))
     asked = source.core_install_command(None, {"wrap": False})
     assert asked["installed"] is False and asked["needs_wrap"] is True
+    assert "--wrap" not in asked["message"] and "Run again" not in asked["message"]
 
     # A status line that isn't a command can't be kept, so the reply is a
     # refusal Settings shows, not a question whose yes would fail.
@@ -90,6 +91,7 @@ def test_settings_gets_its_own_words_and_a_line_it_cannot_keep_is_refused_before
     for wrap in (False, True):
         refused = source.core_install_command(None, {"wrap": wrap})
         assert refused["installed"] is False and refused["needs_wrap"] is False
+        assert "isn't a command" in refused["message"]
     assert settings.read_text() == before
     assert applied == []
 
@@ -112,16 +114,16 @@ def test_wrap_then_unwrap_restores_it_exactly(places) -> None:
     assert _read(settings) == {"statusLine": theirs, "model": "opus"}
 
 
-def test_unwrap_works_even_without_the_backup(places) -> None:
+def test_unwrap_restores_the_command_without_a_backup(places) -> None:
     settings, state, shim = places
     theirs = {"type": "command", "command": "echo hi"}
     settings.write_text(json.dumps({"statusLine": theirs}))
     install_statusline(shim=shim, settings_path=settings, state_dir=state, wrap=True)
-    (state / "claude-statusline-backup.json").unlink()
+    assert not (state / "claude-statusline-backup.json").exists()
 
     uninstall_statusline(settings_path=settings, state_dir=state)
 
-    assert _read(settings)["statusLine"]["command"] == "echo hi"
+    assert _read(settings)["statusLine"] == theirs
 
 
 def test_uninstall_leaves_someone_elses_statusline_alone(places) -> None:
@@ -167,6 +169,108 @@ def test_the_cli_routes_install_and_refuses_without_wrap(places, monkeypatch, ca
     assert code == 0
     assert flips == [True, False]
     assert _read(settings)["statusLine"]["command"] == "echo mine"
+
+
+@pytest.mark.parametrize("verb", ["install", "uninstall"])
+def test_cli_respects_live_statusline_refusal(places, monkeypatch, capsys, short_tmp_path, verb) -> None:
+    from jrbar.cli_entry import jrbar_main
+    from jrbar.settings import default_settings_path
+    from tests.test_cli_control import FakeCore
+
+    settings, state, shim = places
+    original = b'{"theme":"dark"}'
+    if verb == "uninstall":
+        original = json.dumps({"statusLine": {"type": "command", "command": f"{shim} --statusline"}}).encode()
+    settings.write_bytes(original)
+    monkeypatch.setattr("jrbar.install.hook_shim_path", lambda: shim)
+    monkeypatch.setattr("jrbar.claude_statusline_source.claude_settings_path", lambda: settings)
+    monkeypatch.setattr("jrbar.state_paths.default_state_dir", lambda: state)
+    preferences = default_settings_path()
+    preferences.parent.mkdir(parents=True, exist_ok=True)
+    preferences.write_bytes(b'{"_seal":{"version":1},"claude_statusline_source":false}')
+    sealed = preferences.read_bytes()
+    socket_path = short_tmp_path / "core.sock"
+    monkeypatch.setattr("jrbar.cli_control.default_socket_path", lambda: socket_path)
+    refusal = {"ok": False, "error": {"code": "unauthenticated", "message": "Use JR-Bar Settings"}}
+    core = FakeCore(socket_path, state={}, settings={}, replies={
+        "set_setting": refusal,
+        f"claude_statusline_{verb}": refusal,
+    })
+    try:
+        code = jrbar_main(["agent-monitor", verb, "claude-statusline"])
+    finally:
+        core.close()
+
+    assert code == 1
+    assert "Settings" in capsys.readouterr().err
+    assert settings.read_bytes() == original
+    assert preferences.read_bytes() == sealed
+
+
+def test_offline_install_leaves_sealed_statusline_settings_alone(places, monkeypatch, capsys) -> None:
+    from jrbar.cli_entry import jrbar_main
+    from jrbar.settings import default_settings_path
+
+    settings, state, shim = places
+    original = b'{"theme":"dark"}'
+    settings.write_bytes(original)
+    monkeypatch.setattr("jrbar.install.hook_shim_path", lambda: shim)
+    monkeypatch.setattr("jrbar.claude_statusline_source.claude_settings_path", lambda: settings)
+    monkeypatch.setattr("jrbar.state_paths.default_state_dir", lambda: state)
+    monkeypatch.setattr("jrbar.cli_control.default_socket_path", lambda: state / "absent.sock")
+    preferences = default_settings_path()
+    preferences.parent.mkdir(parents=True, exist_ok=True)
+    sealed = b'{"_seal":{"version":1},"claude_statusline_source":false}'
+    preferences.write_bytes(sealed)
+
+    assert jrbar_main(["agent-monitor", "install", "claude-statusline"]) == 1
+    assert "Settings" in capsys.readouterr().err
+    assert settings.read_bytes() == original
+    assert preferences.read_bytes() == sealed
+
+
+def test_statusline_install_preserves_a_concurrent_replacement(places, monkeypatch) -> None:
+    from jrbar import claude_statusline_source as source
+
+    settings, state, shim = places
+    settings.write_bytes(b'{"theme":"before"}')
+    original_builder = source.statusline_command
+    changed_by_user = b'{"theme":"concurrent edit"}'
+
+    def edit_during_install(*args, **kwargs):
+        staged = settings.with_name("editor-save")
+        staged.write_bytes(changed_by_user)
+        staged.replace(settings)
+        return original_builder(*args, **kwargs)
+
+    monkeypatch.setattr(source, "statusline_command", edit_during_install)
+    with pytest.raises(OSError, match="changed"):
+        install_statusline(shim=shim, settings_path=settings, state_dir=state)
+
+    assert settings.read_bytes() == changed_by_user
+    assert not (state / "claude-statusline-backup.json").exists()
+
+
+def test_statusline_uninstall_preserves_a_concurrent_replacement(places, monkeypatch) -> None:
+    from jrbar import claude_statusline_source as source
+
+    settings, state, shim = places
+    settings.write_text('{"theme":"before"}')
+    assert install_statusline(shim=shim, settings_path=settings, state_dir=state)["changed"]
+    managed = source.is_ours
+    edited = b'{"theme":"concurrent edit"}'
+
+    def edit_after_read(entry):
+        staged = settings.with_name("editor-save")
+        staged.write_bytes(edited)
+        staged.replace(settings)
+        return managed(entry)
+
+    monkeypatch.setattr(source, "is_ours", edit_after_read)
+    with pytest.raises(OSError, match="changed"):
+        uninstall_statusline(settings_path=settings, state_dir=state)
+
+    assert settings.read_bytes() == edited
 
 
 @pytest.mark.parametrize(

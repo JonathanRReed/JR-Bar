@@ -50,6 +50,11 @@ def _dry_run(home: Path, *extra: str, env_extra: dict[str, str] | None = None) -
     )
 
 
+def test_the_script_parses() -> None:
+    result = subprocess.run(["/bin/bash", "-n", str(SCRIPT)], capture_output=True, text=True, timeout=30)
+    assert result.returncode == 0, result.stderr
+
+
 def test_a_real_run_still_insists_on_sudo(tmp_path: Path) -> None:
     if os.geteuid() == 0:
         pytest.skip("running as root")
@@ -181,14 +186,16 @@ class _RealFlow:
 
 
 def _real_flow(
-    tmp_path: Path, *, fail_on: tuple[str, ...] = (), args: tuple[str, ...] = ()
+    tmp_path: Path, *, fail_on: tuple[str, ...] = (), args: tuple[str, ...] = (),
+    home_name: str = "fixture-home", trashed: bool = False, agent_jobs: bool = False,
+    env_extra: dict[str, str] | None = None,
 ) -> _RealFlow:
     """Run the script for real against stand-in tools, all inside tmp_path.
 
     ``fail_on`` lists helper command lines (as the fake core sees "$*") for
     which the fake core exits 1.
     """
-    home = tmp_path / "fixture-home"
+    home = tmp_path / home_name
     helper_log = tmp_path / "helper.log"
     app = _fake_app(home / "Applications")
     core = app / "Contents" / "Helpers" / "jrbar-core.app" / "Contents" / "MacOS" / "jrbar-core"
@@ -210,6 +217,19 @@ def _real_flow(
         encoding="utf-8",
     )
     app_binary.chmod(0o755)
+    if trashed:
+        trash = home / ".Trash"
+        trash.mkdir()
+        app.rename(trash / app.name)
+    bin_home = home / ".local/bin"
+    bin_home.mkdir(parents=True)
+    (bin_home / "jrbar").symlink_to(core)
+    if agent_jobs:
+        agents = home / "Library/LaunchAgents"
+        agents.mkdir(parents=True)
+        for label in ("com.jonathanreed.jrbar.core", "com.jonathanreed.jrbar.ui",
+                      "com.jonathanreed.jrbar.sdejectguard", "io.sidepulse.sdejectguard"):
+            (agents / f"{label}.plist").write_text("fixture")
 
     system_root = tmp_path / "system"
     fixed_paths = {
@@ -320,6 +340,7 @@ exit 0
 
     copied = tmp_path / "uninstall-macos.sh"
     text = SCRIPT.read_text(encoding="utf-8")
+    text = text.replace(":-/Applications}", f":-{tmp_path / 'system-apps'}}}")
     replacements = {
         "/usr/bin/id": str(fake_id),
         "/usr/bin/dscl": str(fake_dscl),
@@ -356,6 +377,7 @@ exit 0
         "HOME": str(tmp_path / "unused-root-home"),
         "JRBAR_USER": "fixture",
         "FAKE_EFFECTIVE_USER": "root",
+        **(env_extra or {}),
     }
     result = subprocess.run(
         ["/bin/bash", str(copied), *args],
@@ -401,49 +423,79 @@ def test_real_flow_never_runs_the_user_writable_helper_for_root_cleanup(tmp_path
     assert "sdejectguard uninstall --scope system" not in commands
 
 
+def test_uninstall_cleans_agents_links_and_state_after_app_was_trashed(tmp_path: Path) -> None:
+    custom_state = tmp_path / "custom state"
+    flow = _real_flow(
+        tmp_path, args=("--purge-state",), home_name="fixture home", trashed=True, agent_jobs=True,
+        env_extra={"XDG_STATE_HOME": str(custom_state)},
+    )
+    result = flow.result
+    assert result.returncode == 1
+    assert "bundled daemon is missing" in result.stderr
+    assert "hook cleanup" in result.stderr
+    assert not flow.helper_log.exists()
+    commands = _command_log_text(flow)
+    home = flow.app.parent.parent
+    for label in ("com.jonathanreed.jrbar.core", "com.jonathanreed.jrbar.ui",
+                  "com.jonathanreed.jrbar.sdejectguard", "io.sidepulse.sdejectguard"):
+        plist = home / "Library/LaunchAgents" / f"{label}.plist"
+        assert f"launchctl bootout gui/501 {plist}" in commands
+    assert f"rm -f {home / '.local/bin/jrbar'}" in commands
+    assert str(custom_state / "jrbar") in commands
+    for path in ("Preferences/com.jonathanreed.jrbar.plist", "Logs/JR-Bar", "HTTPStorages/com.jonathanreed.jrbar"):
+        assert str(home / "Library" / path) in commands
+
+
+def test_purging_state_still_removes_hooks_with_an_older_helper(tmp_path: Path) -> None:
+    flow = _real_flow(
+        tmp_path, args=("--purge-state",), fail_on=("agent-monitor uninstall all --purge-backups",),
+    )
+    calls = flow.helper_log.read_text().splitlines()
+    assert "fixture:agent-monitor uninstall all" in calls
+    assert "fixture:agent-monitor uninstall all --purge-backups" not in calls
+    assert "config backups" in flow.result.stderr
+    assert flow.result.returncode == 1
+
+
 def _command_log_text(flow: _RealFlow) -> str:
     return flow.command_log.read_text(encoding="utf-8") if flow.command_log.exists() else ""
 
 
-def _assert_the_app_was_kept(flow: _RealFlow, *, step: str) -> None:
+def _assert_uninstall_continued(
+    flow: _RealFlow, *, step: str, keep_app: bool = True, purge_state: bool = False,
+) -> None:
     result = flow.result
     assert result.returncode == 1, result.stderr
     assert step in result.stderr
-    assert "JR-Bar.app was kept" in result.stderr
     commands = _command_log_text(flow)
-    assert f"rm -rf {flow.app}" not in commands
-    assert ".local/state/jrbar" not in commands
-    assert "Library/Application Support/JR-Bar" not in commands
-    # Nothing past the hook steps ran: no system cleanup, no link removal.
+    assert (f"rm -rf {flow.app}" not in commands) == keep_app
+    if not purge_state:
+        assert ".local/state/jrbar" not in commands
+        assert str(flow.app.parent.parent / "Library/Application Support/JR-Bar") not in commands
     for target in flow.fixed_paths.values():
-        assert str(target) not in commands
+        assert str(target) in commands
     for target in flow.fixed_directories.values():
-        assert f"rmdir {target}" not in commands
-    assert flow.app.is_dir()
+        assert f"rmdir {target}" in commands
     assert "JR-Bar integrations removed" not in result.stdout
 
 
-def test_failed_hook_uninstall_keeps_the_app_and_exits_nonzero(tmp_path: Path) -> None:
-    """A config JR-Bar could not clean still points into the app. Deleting
-    the app would leave that hook running a program that is gone."""
+def test_failed_hook_uninstall_reports_failure_after_other_cleanup(tmp_path: Path) -> None:
     flow = _real_flow(tmp_path, fail_on=("agent-monitor uninstall all",))
 
-    _assert_the_app_was_kept(flow, step="agent-monitor uninstall all")
+    _assert_uninstall_continued(flow, step="agent-monitor uninstall all")
     # The other hook steps still ran, so everything removable is removed.
     assert flow.helper_log.read_text(encoding="utf-8").splitlines() == [
         "fixture:agent-monitor uninstall claude-statusline",
         "fixture:agent-monitor uninstall all",
         "fixture:sdejectguard uninstall --scope user",
     ]
-    assert "run this script again" in flow.result.stderr
+    assert "remaining JR-Bar entries" in flow.result.stderr
 
 
 def test_failed_statusline_restore_keeps_the_app(tmp_path: Path) -> None:
-    """A symlinked ~/.claude/settings.json makes the status-line restore
-    fail first. The hooks step still runs, and the app stays."""
     flow = _real_flow(tmp_path, fail_on=("agent-monitor uninstall claude-statusline",))
 
-    _assert_the_app_was_kept(flow, step="agent-monitor uninstall claude-statusline")
+    _assert_uninstall_continued(flow, step="agent-monitor uninstall claude-statusline")
     assert flow.helper_log.read_text(encoding="utf-8").splitlines() == [
         "fixture:agent-monitor uninstall claude-statusline",
         "fixture:agent-monitor uninstall all",
@@ -451,10 +503,10 @@ def test_failed_statusline_restore_keeps_the_app(tmp_path: Path) -> None:
     ]
 
 
-def test_a_failed_user_guard_removal_keeps_the_app(tmp_path: Path) -> None:
+def test_a_failed_user_guard_removal_allows_other_cleanup(tmp_path: Path) -> None:
     flow = _real_flow(tmp_path, fail_on=("sdejectguard uninstall --scope user",))
 
-    _assert_the_app_was_kept(flow, step="sdejectguard uninstall --scope user")
+    _assert_uninstall_continued(flow, step="sdejectguard uninstall --scope user", keep_app=False)
 
 
 def test_every_failed_hook_step_is_named(tmp_path: Path) -> None:
@@ -463,9 +515,37 @@ def test_every_failed_hook_step_is_named(tmp_path: Path) -> None:
         fail_on=("agent-monitor uninstall claude-statusline", "agent-monitor uninstall all"),
     )
 
-    _assert_the_app_was_kept(flow, step="agent-monitor uninstall claude-statusline")
+    _assert_uninstall_continued(flow, step="agent-monitor uninstall claude-statusline")
     assert "agent-monitor uninstall all" in flow.result.stderr
     assert "sdejectguard" not in flow.result.stderr
+
+
+def test_uninstall_keeps_the_helpers_until_config_cleanup_succeeds(tmp_path: Path) -> None:
+    flow = _real_flow(tmp_path, args=("--purge-state",), fail_on=("agent-monitor uninstall all",))
+
+    _assert_uninstall_continued(flow, step="agent-monitor uninstall all", purge_state=True)
+    assert ".local/share/jrbar" not in _command_log_text(flow)
+    assert "kept the app and helper" in flow.result.stderr
+
+
+def test_uninstall_can_remove_the_app_if_the_person_accepts_leftover_hooks(tmp_path: Path) -> None:
+    flow = _real_flow(tmp_path, args=("--force-remove-app",), fail_on=("agent-monitor uninstall all",))
+
+    _assert_uninstall_continued(flow, step="agent-monitor uninstall all", keep_app=False)
+    assert "kept the app" not in flow.result.stderr
+
+
+def test_a_dry_run_is_not_stopped_by_the_hook_guard(tmp_path: Path) -> None:
+    """The guard changes nothing in a dry run: every step is still printed
+    and the exit is 0, because a dry run runs no helper."""
+    home = tmp_path / "home"
+    _fake_app(home / "Applications")
+
+    result = _dry_run(home)
+
+    assert result.returncode == 0, result.stderr
+    assert "was kept" not in result.stderr
+    assert "Dry run: nothing was removed" in result.stdout
 
 
 def test_the_running_app_is_quit_and_sleep_is_put_back_before_the_rule_goes(tmp_path: Path) -> None:
@@ -537,3 +617,13 @@ def test_a_dry_run_names_every_copy_of_the_app_and_each_new_step(tmp_path: Path)
     assert "JRBAR_LOGIN_ITEM=off" in out
     assert "delete-generic-password -s com.jonathanreed.jrbar.settings-seal" in out
     assert out.index("/usr/bin/pmset") < out.index("/bin/rm -rf " + str(mine))
+
+
+def test_a_dry_run_without_the_purge_flag_names_no_keychain_step(tmp_path: Path) -> None:
+    home = tmp_path / "home"
+    _fake_app(home / "Applications")
+
+    result = _dry_run(home)
+
+    assert result.returncode == 0, result.stderr
+    assert "delete-generic-password" not in result.stdout

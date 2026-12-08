@@ -522,8 +522,8 @@ _CONFORMANCE = (
     ("codex", "PreToolUse", "pre_tool_use", WorkLifecycle.ACTIVE, False),
     ("codex", "PostToolUse", "post_tool_use", WorkLifecycle.ACTIVE, False),
     ("codex", "PermissionRequest", "permission_request", WorkLifecycle.WAITING, True),
-    ("codex", "PreCompact", "pre_compact", WorkLifecycle.ACTIVE, False),
-    ("codex", "PostCompact", "post_compact", WorkLifecycle.ACTIVE, False),
+    ("codex", "PreCompact", "pre_compact", None, False),
+    ("codex", "PostCompact", "post_compact", None, False),
     ("codex", "SubagentStart", "subagent_start", WorkLifecycle.ACTIVE, False),
     ("codex", "SubagentStop", "subagent_stop", WorkLifecycle.COMPLETED, False),
     ("codex", "Stop", "stop", WorkLifecycle.COMPLETED, False),
@@ -534,7 +534,7 @@ _CONFORMANCE = (
     ("claude", "PostToolUseFailure", "post_tool_use_failure", WorkLifecycle.ACTIVE, False),
     ("claude", "PermissionRequest", "permission_request", WorkLifecycle.WAITING, True),
     ("claude", "Notification", "notification", None, False),
-    # Compaction is maintenance on Claude: it never starts a turn, so it
+    # Compaction is maintenance: it never starts a turn, so it
     # carries no lifecycle and the work keeps the state it had.
     ("claude", "PreCompact", "pre_compact", None, False),
     ("claude", "PostCompact", "post_compact", None, False),
@@ -549,7 +549,7 @@ _CONFORMANCE = (
     ("devin", "PreToolUse", "pre_tool_use", WorkLifecycle.ACTIVE, False),
     ("devin", "PostToolUse", "post_tool_use", WorkLifecycle.ACTIVE, False),
     ("devin", "PermissionRequest", "permission_request", WorkLifecycle.WAITING, True),
-    ("devin", "PostCompaction", "post_compact", WorkLifecycle.ACTIVE, False),
+    ("devin", "PostCompaction", "post_compact", None, False),
     ("devin", "Stop", "stop", WorkLifecycle.COMPLETED, False),
     ("devin", "SessionEnd", "session_end", WorkLifecycle.COMPLETED, False),
     ("grok", "SessionStart", "session_start", WorkLifecycle.IDLE, False),
@@ -557,10 +557,10 @@ _CONFORMANCE = (
     ("grok", "PreToolUse", "pre_tool_use", WorkLifecycle.ACTIVE, False),
     ("grok", "PostToolUse", "post_tool_use", WorkLifecycle.ACTIVE, False),
     ("grok", "PostToolUseFailure", "post_tool_use_failure", WorkLifecycle.ACTIVE, False),
-    ("grok", "PermissionDenied", "permission_denied", WorkLifecycle.FAILED, False),
+    ("grok", "PermissionDenied", "permission_denied", None, False),
     ("grok", "Notification", "notification", None, False),
-    ("grok", "PreCompact", "pre_compact", WorkLifecycle.ACTIVE, False),
-    ("grok", "PostCompact", "post_compact", WorkLifecycle.ACTIVE, False),
+    ("grok", "PreCompact", "pre_compact", None, False),
+    ("grok", "PostCompact", "post_compact", None, False),
     ("grok", "SubagentStart", "subagent_start", WorkLifecycle.ACTIVE, False),
     ("grok", "SubagentStop", "subagent_stop", WorkLifecycle.COMPLETED, False),
     ("grok", "Stop", "stop", WorkLifecycle.COMPLETED, False),
@@ -581,7 +581,7 @@ _CONFORMANCE = (
     ("cursor", "afterMCPExecution", "post_tool_use", WorkLifecycle.ACTIVE, False),
     ("cursor", "subagentStart", "subagent_start", WorkLifecycle.ACTIVE, False),
     ("cursor", "subagentStop", "subagent_stop", WorkLifecycle.COMPLETED, False),
-    ("cursor", "preCompact", "pre_compact", WorkLifecycle.ACTIVE, False),
+    ("cursor", "preCompact", "pre_compact", None, False),
     ("cursor", "stop", "stop", WorkLifecycle.COMPLETED, False),
     ("cursor", "sessionEnd", "session_end", WorkLifecycle.COMPLETED, False),
     ("hermes", "on_session_start", "session_start", WorkLifecycle.IDLE, False),
@@ -602,10 +602,10 @@ _CONFORMANCE = (
     ("opencode", "PostToolUseFailure", "post_tool_use_failure", WorkLifecycle.ACTIVE, False),
     ("opencode", "PermissionRequest", "permission_request", WorkLifecycle.WAITING, True),
     ("opencode", "Notification", "notification", None, False),
-    ("opencode", "PreCompact", "pre_compact", WorkLifecycle.ACTIVE, False),
-    ("opencode", "PostCompact", "post_compact", WorkLifecycle.ACTIVE, False),
+    ("opencode", "PreCompact", "pre_compact", None, False),
+    ("opencode", "PostCompact", "post_compact", None, False),
     ("opencode", "Stop", "stop", WorkLifecycle.COMPLETED, False),
-    ("opencode", "StopFailure", "stop_failure", WorkLifecycle.FAILED, False),
+    ("opencode", "StopFailure", "stop_incomplete", WorkLifecycle.UNKNOWN, False),
     ("opencode", "SessionEnd", "session_end", WorkLifecycle.COMPLETED, False),
 )
 
@@ -638,7 +638,7 @@ def test_static_provider_event_conformance_is_exact__and_2_more() -> None:
             )
             assert fact_source.source_instance_id == "source:local-01"
 
-    # --- scenario: unknown_event_is_inert_partial_and_text_cannot_classify_it
+    # --- scenario: unknown_event_is_source_neutral_and_text_cannot_classify_it
     """Unknown provider copy must not create lifecycle, request, failure, or completion truth."""
     normalized, batch = _batch(
         _event(
@@ -653,8 +653,9 @@ def test_static_provider_event_conformance_is_exact__and_2_more() -> None:
     assert normalized.diagnostic.identifier.value == "unknown_provider_event"
     assert batch.work_facts == ()
     assert batch.request_facts == ()
-    assert batch.source_health is SourceHealth.PARTIAL
-    assert batch.source_freshness is SourceFreshness.PARTIAL
+    assert batch.source_health is SourceHealth.HEALTHY
+    assert batch.source_freshness is SourceFreshness.FRESH
+    assert batch.unusable_hook
 
     # --- scenario: question_phrases_paths_and_raw_failures_do_not_override_typed_events
     """Message and payload heuristics would reintroduce phantom asks and failures."""
@@ -688,7 +689,7 @@ def test_static_provider_event_conformance_is_exact__and_2_more() -> None:
 def test_notification_text_is_semantically_inert_without_typed_kind__and_2_more() -> None:
     # --- scenario: notification_text_is_semantically_inert_without_typed_kind
     """Notification prose is private display copy, not canonical provider truth."""
-    for message in ["permission needed", "done"]:
+    for message in ["permission needed", "done", "complete"]:
         normalized, batch = _batch(
             _event("claude", "Notification", raw={"message": message}, message=message)
         )
@@ -747,7 +748,7 @@ def test_notification_text_is_semantically_inert_without_typed_kind__and_2_more(
     assert type(without_id) is NormalizedProviderRecord
     assert without_id.notification_kind is NotificationKind.PERMISSION_REQUEST
     assert without_id_batch.request_facts == ()
-    assert without_id_batch.source_health is SourceHealth.PARTIAL
+    assert without_id_batch.source_health is SourceHealth.HEALTHY
 
 
 
@@ -760,7 +761,7 @@ def test_permission_request_without_provider_request_id_creates_no_request__and_
     assert normalized.provider_request_id is None
     assert batch.work_facts[0].lifecycle is WorkLifecycle.WAITING
     assert batch.request_facts == ()
-    assert batch.source_health is SourceHealth.PARTIAL
+    assert batch.source_health is SourceHealth.HEALTHY
     assert tuple(item.identifier.value for item in batch.diagnostics) == (
         "missing_request_identity",
     )
@@ -775,7 +776,7 @@ def test_permission_request_without_provider_request_id_creates_no_request__and_
     assert type(normalized) is NormalizedProviderRecord
     assert batch.work_facts[0].lifecycle is WorkLifecycle.WAITING
     assert batch.request_facts == ()
-    assert batch.source_health is SourceHealth.PARTIAL
+    assert batch.source_health is SourceHealth.HEALTHY
     assert tuple(item.identifier.value for item in batch.diagnostics) == (
         "insufficient_request_authority",
     )
@@ -1011,7 +1012,7 @@ def test_record_decoder_rejects_extra_missing_invalid_and_secret_shaped_fields__
     valid = normalized_provider_record_to_payload(record)
 
     for payload in (
-        {**valid, "event_name": "post_tool_use_failure"},
+        {**valid, "event_name": "permission_denied"},
         {
             **valid,
             "event_name": "notification",
@@ -1035,6 +1036,7 @@ def test_record_decoder_rejects_extra_missing_invalid_and_secret_shaped_fields__
         )
     )
     _, completed_batch = _batch(_event("codex", "Stop", epoch=_EPOCH + 2.0))
+    _, old_batch = _batch(_event("codex", "PreToolUse", epoch=_EPOCH + 0.5))
 
     active = reduce_operator_state(
         empty_operator_state(),
@@ -1051,9 +1053,17 @@ def test_record_decoder_rejects_extra_missing_invalid_and_secret_shaped_fields__
         completed_batch,
         clock=ClockSample(_EPOCH + 2.0, 102.0, BootIdentifier("boot:01")),
     )
+    old = reduce_operator_state(
+        completed.state,
+        old_batch,
+        clock=ClockSample(_EPOCH + 3.0, 103.0, BootIdentifier("boot:01")),
+    )
+
     assert TransitionKind.BECAME_ACTIVE in tuple(event.kind for event in active.events)
     assert TransitionKind.REQUEST_OPENED in tuple(event.kind for event in requested.events)
     assert TransitionKind.COMPLETED in tuple(event.kind for event in completed.events)
+    assert old.state.works[0].lifecycle is WorkLifecycle.COMPLETED
+    assert old.events == ()
 
 
 
@@ -1061,10 +1071,8 @@ def test_permission_request_with_tool_call_derives_its_request_identity__and_1_m
     # --- scenario: permission_request_with_tool_call_derives_its_request_identity
     """Codex and Claude Code PermissionRequest hooks name the call, never the request.
 
-    The identity is the turn plus the exact tool call (Codex's escalation
-    ``description`` excluded), so the PostToolUse for that call resolves the
-    request a PermissionRequest opened, and a payload naming no tool still
-    gets no identity.
+    A derived ask keeps its identity. A keyed result can settle only its
+    own call. A permission payload naming no tool gets no derived identity.
     """
     opened, opened_batch = _batch(
         _event(
@@ -1095,14 +1103,14 @@ def test_permission_request_with_tool_call_derives_its_request_identity__and_1_m
     assert opened.provider_request_id is not None
     assert opened.provider_request_id.value.startswith("derived:")
     assert type(resolved) is NormalizedProviderRecord
-    assert resolved.provider_request_id == opened.provider_request_id
+    assert resolved.provider_request_id is None
     assert type(other) is NormalizedProviderRecord
     assert other.provider_request_id != opened.provider_request_id
     assert len(opened_batch.request_facts) == 1
     assert opened_batch.request_facts[0].state is ProviderRequestState.LIVE
     assert opened_batch.source_health is SourceHealth.HEALTHY
-    assert len(resolved_batch.request_facts) == 1
-    assert resolved_batch.request_facts[0].state is ProviderRequestState.RESOLVED
+    assert {fact.key.request_id.value for fact in resolved_batch.request_facts} == {"tool:call_1"}
+    assert all(fact.state is ProviderRequestState.RESOLVED for fact in resolved_batch.request_facts)
 
     # --- scenario: record_level_diagnostics_do_not_read_as_source_loss
     """A record without a request identity is still a fresh observation.
@@ -1113,7 +1121,7 @@ def test_permission_request_with_tool_call_derives_its_request_identity__and_1_m
     """
     _normalized, batch = _batch(_event("codex", "PermissionRequest"))
 
-    assert batch.source_health is SourceHealth.PARTIAL
+    assert batch.source_health is SourceHealth.HEALTHY
     assert batch.source_freshness is SourceFreshness.FRESH
     assert tuple(item.identifier.value for item in batch.diagnostics) == (
         "missing_request_identity",
@@ -1127,8 +1135,17 @@ def test_permission_request_with_tool_call_derives_its_request_identity__and_1_m
 # these stays inert, and none may read as the source going quiet.
 _INFORMATIONAL_NOTIFICATIONS = (
     ("claude", "idle_prompt"),
+    ("claude", "auth_success"),
+    ("claude", "agent_completed"),
+    ("claude", "push_notification"),
+    ("claude", "computer_use_enter"),
+    ("claude", "computer_use_exit"),
+    ("claude", "quota_auto_resume_scheduled"),
+    ("claude", "model_refusal_fallback"),
     # Not mapped to an ask: nothing in the repo proves it waits on the owner.
     ("claude", "worker_permission_prompt"),
+    ("grok", "idle_prompt"),
+    ("grok", "task_complete"),
     ("gemini", "Other"),
 )
 
@@ -1156,10 +1173,10 @@ def test_an_informational_notification_type_leaves_the_source_healthy(
 
 @pytest.mark.parametrize(
     "identifier",
-    sorted(_INERT_DIAGNOSTIC_IDS - {"unknown_notification_kind"}),
+    sorted(_INERT_DIAGNOSTIC_IDS - {"unknown_notification_kind", "unknown_provider_event"}),
 )
 def test_every_other_inert_diagnostic_still_reads_as_source_loss(identifier: str) -> None:
-    """The neutral set is exactly one id: any other inert record stays PARTIAL/PARTIAL."""
+    """Timing, identity and contract failures still report partial coverage."""
     source = _source("claude")
     contract = _contract("claude")
     record = InertProviderRecord(

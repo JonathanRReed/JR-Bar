@@ -85,11 +85,13 @@ def test_sign_in_and_consent_are_neutral_with_their_fix():
     consent = availability_document(kiro(ProviderSourceState.NEEDS_CONSENT, "usage_consent_required",
                                          "Allow Kiro usage"), now=10, installed=True)
     assert consent["availability"] == "available"
-    assert consent["status_text"] == "Turn on Kiro usage in Settings > Providers."
+    assert consent["status_text"] == "Turn on Kiro usage in Settings > Agents."
     assert consent["action_kind"] == "manage"
 
 
 @pytest.mark.parametrize("provider,state,reason,label", [
+    ("kiro", ProviderSourceState.NEEDS_SIGN_IN, "cli_session_changed", "Run kiro-cli login"),
+    ("kiro", ProviderSourceState.NEEDS_CONSENT, "usage_consent_required", "Allow Kiro usage"),
     ("kiro", ProviderSourceState.UNSUPPORTED, "cli_default_account_only", "Use the default Kiro CLI account"),
     ("kilo", ProviderSourceState.NEEDS_SIGN_IN, "authentication_required", "Run kilo auth login or add Kilo API key"),
     ("kimi", ProviderSourceState.NEEDS_SIGN_IN, "credential_changed", "Run kimi login"),

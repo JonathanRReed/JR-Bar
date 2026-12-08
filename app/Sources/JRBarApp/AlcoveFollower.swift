@@ -201,10 +201,10 @@ final class AlcoveFollower {
     /// bounds and the screen's numbers cross over; the capsule is worked
     /// out back on the main actor when the frames land.
     private func readContent(of container: AlcoveWindowRow, in world: AlcovePollContext) {
+        guard let pid = pid_t(processID: container.ownerPID) else { return }
         generation += 1
         let token = generation
         let read = readFrames
-        let pid = pid_t(container.ownerPID)
         let window = container.bounds
         let screenFrame = world.screenFrame
         let primaryHeight = world.primaryHeight

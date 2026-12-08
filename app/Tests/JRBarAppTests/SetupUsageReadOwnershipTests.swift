@@ -1,5 +1,6 @@
 import JRBarTestSupport
 import Foundation
+import SwiftUI
 import Testing
 @testable import JRBarApp
 
@@ -116,6 +117,26 @@ struct SetupUsageReadOwnershipTests {
         #expect(!store.loadingUsageOffers)
     }
 
+    @Test("an offline action does not retire a current metadata read")
+    func offlineActionKeepsLoading() async throws {
+        let reads = Gate<[SetupUsageOffer]>()
+        defer { reads.finish() }
+        var writes = 0
+        var model = SetupModel()
+        model.monitorLive = { false }
+        model.usageOffers = { try await reads.read() }
+        model.setUsage = { _, _ in writes += 1; return SetupNote("Unexpected write", isError: true) }
+        let store = SetupStore(model: model, load: { SetupState() }, persist: { _ in })
+        let read = Task { await store.refreshUsageOffers() }
+        try await until { reads.calls == 1 }
+        #expect(store.turnOnUsage(for: "claude") == nil)
+        #expect(store.loadingUsageOffers)
+        reads.answer(1, [offer(on: false)])
+        await read.value
+        #expect(!store.loadingUsageOffers)
+        #expect(writes == 0)
+    }
+
     @Test("a duplicate action does not retire a read while the admitted write is held")
     func duplicateActionKeepsLoading() async throws {
         let reads = Gate<[SetupUsageOffer]>()
@@ -139,5 +160,49 @@ struct SetupUsageReadOwnershipTests {
         reads.answer(1, [offer(on: false)])
         await read.value
         #expect(writes.calls == 1)
+    }
+
+    @Test(.enabled(if: WindowsRenderProofTests.enabled), arguments: [false, true])
+    func settledConsentRenderProof(accepted: Bool) async throws {
+        let reads = Gate<[SetupUsageOffer]>()
+        defer { reads.finish() }
+        let before = offer(on: false)
+        let result = SetupNote("Synthetic consent refused. Try again.", isError: true)
+        var model = SetupModel()
+        model.monitorLive = { true }
+        model.agents = { [SetupAgent(id: "claude", name: "Claude", detected: true, hookStatus: "ok")] }
+        model.usageOffers = { [before] }
+        model.setUsage = { _, _ in accepted ? SetupNote("Synthetic saved", isError: false) : result }
+        let store = SetupStore(model: model, load: { SetupState() }, persist: { _ in })
+        await store.refreshUsageOffers()
+        store.model.usageOffers = { try await reads.read() }
+        let oldRead = Task { await store.refreshUsageOffers() }
+        try await until { reads.calls == 1 }
+        #expect(store.loadingUsageOffers)
+        let state = accepted ? "saved" : "refused"
+        let readingProof = Result<Void, Error> {
+            try render("setup-consent-\(state)-reading", store: store)
+        }
+        let write = try #require(store.turnOnUsage(for: "claude"))
+        await write.value
+        #expect(!store.loadingUsageOffers)
+        #expect(store.usageOffer(for: "claude")?.isOn == accepted)
+        #expect(store.usageNotes["claude"] == (accepted ? nil : result))
+        let settledProof = Result<Void, Error> {
+            try render("setup-consent-\(state)-settled", store: store)
+        }
+        reads.answer(1, [before])
+        await oldRead.value
+        try readingProof.get()
+        try settledProof.get()
+    }
+
+    private func render(_ name: String, store: SetupStore) throws {
+        try WindowsRenderProofTests.write(name, size: CGSize(width: 560, height: 390)) {
+            VStack(alignment: .leading, spacing: 14) {
+                Text("Connect your agents").font(.title2.weight(.semibold)).padding(.horizontal, 24)
+                SetupAgentsStep(store: store)
+            }.padding(.vertical, 24)
+        }
     }
 }

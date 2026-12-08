@@ -119,10 +119,10 @@ struct UsageDetailWindowsLine: View {
         HStack(alignment: .firstTextBaseline, spacing: JRBarTokens.Space.sm) {
             Text("Also reported")
                 .font(JRBarTokens.TypeStyle.section.font)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(JRBarTokens.Ink.secondary)
             Text(text)
                 .font(JRBarTokens.TypeStyle.caption.font)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(JRBarTokens.Ink.secondary)
                 .monospacedDigit()
                 .fixedSize(horizontal: false, vertical: true)
         }

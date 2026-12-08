@@ -178,7 +178,8 @@ enum AppCommand: Equatable, Sendable {
             return .toggle(toggle, on: on)
         case "awake":
             if let raw = query["until"] {
-                guard query["for"] == nil, let seconds = secondsUntil(raw, now: now, calendar: calendar) else { return nil }
+                guard query["for"] == nil, let seconds = secondsUntil(raw, now: now, calendar: calendar),
+                      seconds <= maximumSeconds else { return nil }
                 return .keepAwake(seconds: seconds)
             }
             guard let raw = query["for"] else { return .keepAwake(seconds: nil) }
@@ -388,9 +389,10 @@ enum AppCommand: Equatable, Sendable {
         }
         guard (0...23).contains(hour),
               let next = calendar.nextDate(after: now, matching: DateComponents(hour: hour, minute: minute, second: 0),
-                                           matchingPolicy: .nextTime) else { return nil }
-        let seconds = Int(next.timeIntervalSince(now).rounded(.up))
-        return (1...maximumSeconds).contains(seconds) ? seconds : nil
+                                           matchingPolicy: .nextTime),
+              let tomorrow = calendar.date(byAdding: .day, value: 1, to: now),
+              next <= tomorrow else { return nil }
+        return Int(clampingFinite: next.timeIntervalSince(now).rounded(.up))
     }
 
     /// `1/0`, `true/false`, `on/off`, `yes/no`.
