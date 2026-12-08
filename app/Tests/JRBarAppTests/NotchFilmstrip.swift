@@ -11,7 +11,9 @@ import JRBarCore
 /// picks for each change, the silhouette's corner and shoulder read off
 /// the same `NotchSilhouetteGeometry` the view draws, and the content's
 /// opacity, blur and scale read off `NotchReveal` of the shape's own
-/// travel. Nothing here reads a wall clock.
+/// travel. Nothing here reads a wall clock. The numbers go to a CSV; the
+/// renderer (`NotchFilmstripRender.swift`) draws the real view at the
+/// same sampled sizes.
 struct NotchFilmstrip {
     /// The hardware and the faces a script moves between: a 14-inch
     /// MacBook Pro's notch unless a render proof measures its own card.
@@ -284,6 +286,32 @@ struct NotchFilmstrip {
             let swell = NotchMotion.hoverMarks.step(at: since)
             return (1, 0, 1 + (NotchMotion.hoverContentScale - 1) * swell)
         }
+    }
+
+    /// `count` samples evenly spaced from 0 to the script's end.
+    func film(_ script: Script, count: Int) -> [Sample] {
+        let dense = play(script)
+        guard count > 1, dense.count > 1 else { return dense }
+        return (0..<count).map { index in
+            dense[Int((Double(index) / Double(count - 1) * Double(dense.count - 1)).rounded())]
+        }
+    }
+
+    // MARK: Output
+
+    static let csvHeader = "t_ms,width,height,top_edge,corner_radius,top_flare,openness,"
+        + "content_opacity,content_blur,content_scale,content_level,shadow,foot_fade,width_velocity,height_velocity"
+
+    static func csv(_ samples: [Sample]) -> String {
+        func f(_ v: CGFloat, _ places: Int = 3) -> String { String(format: "%.\(places)f", Double(v)) }
+        var lines = [csvHeader]
+        for s in samples {
+            lines.append([String(format: "%.1f", s.t * 1000), f(s.size.width), f(s.size.height), f(s.topEdge, 4),
+                          f(s.radius), f(s.flare), f(s.openness, 4), f(s.contentOpacity, 4), f(s.contentBlur),
+                          f(s.contentScale, 4), f(s.contentLevel, 4), f(s.shadow, 4), f(s.footFade, 2), f(s.velocity.width, 1), f(s.velocity.height, 1)]
+                .joined(separator: ","))
+        }
+        return lines.joined(separator: "\n") + "\n"
     }
 
     /// What a reviewer asks of a move, reduced to numbers.

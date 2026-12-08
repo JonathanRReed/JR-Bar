@@ -49,6 +49,10 @@ struct NotchReleaseParityTests {
         let hover = NotchIslandLayout.peekAdjusted(closed, bare: false)
         #expect(abs(hover.width - 283) <= 2)
         #expect(abs(hover.height - 36) <= 2)
+        let wing = ScreenBarWingSlot(text: "Working", provider: "codex")
+        #expect(wing.preferredEarWidth == 32)
+        #expect(wing.minimumMarkWidth == 13)
+        #expect(NotchCardView.width == 320)
         #expect(NotchIslandLayout.expandedWidth(slotWidth: 185) == 320)
         #expect(NotchIslandLayout.expandedWidth(slotWidth: 1000) == 380)
     }
@@ -92,5 +96,75 @@ struct NotchReleaseParityTests {
         if ProcessInfo.processInfo.environment["JRBAR_CAPTURE_CARD"] == nil {
             #expect(window.sharingType == .none)
         }
+    }
+
+    @Test(.enabled(if: render))
+    func releaseMatrix() throws {
+        for dark in [false, true] {
+            let (toy, owner) = fixture()
+            defer { withExtendedLifetime(owner) {} }
+            let look = dark ? "dark" : "light"
+            // Resting Screen Bar widths are covered by ScreenBarHousingRenderProofTests.
+            let closed = NotchIslandLayout.idleSize(slotWidth: slot, notchDepth: depth,
+                leftShoulder: toy.idleLayout.windowShoulder, rightShoulder: toy.idleLayout.windowShoulder)
+            try capture(NotchIslandView(toy: toy), size: closed, name: "closed-\(look)", dark: dark)
+            toy.islandHoverPeek = true
+            try capture(NotchIslandView(toy: toy), size: NotchIslandLayout.peekAdjusted(closed, bare: false),
+                        name: "hover-\(look)", dark: dark)
+            toy.islandHoverPeek = false
+            toy.cardModel.pinned = true
+            defer { toy.cardModel.pinned = false }
+            for page in [NotchCardModel.Page.now, .shelf] {
+                toy.cardModel.show(page)
+                let card = NotchCardView(model: toy.cardModel, style: .island, width: 320, stillTurn: 1, stillReduced: true)
+                let probe = NSHostingView(rootView: card)
+                probe.layoutSubtreeIfNeeded()
+                let size = CGSize(width: 320, height: 36 + ceil(probe.fittingSize.height))
+                let face = ZStack(alignment: .top) {
+                    NotchSilhouette(notchDepth: depth, restingRadius: 8, notchWidth: slot).fill(.black)
+                    card.padding(.top, 36)
+                }
+                try capture(face, size: size, name: "open-\(page == .now ? "now" : "shelf")-\(look)", dark: dark)
+                toy.stage.noteFace(expanded: true, settled: true)
+                toy.stage.cardWidth = size.width
+                toy.stage.cardHeight = size.height
+                try capture(NotchIslandView(toy: toy), size: size,
+                    name: "island-\(page == .now ? "now" : "shelf")-\(look)", dark: dark)
+            }
+            // 0.9.17.2 had these optional quota glances on Now.
+            toy.cardModel.show(.now)
+            toy.cardModel.meters = [NotchIslandMeter(id: "claude", provider: "claude", window: "5h", percent: 42)]
+            let glance = NotchCardView(model: toy.cardModel, style: .island, width: 320, stillTurn: 1, stillReduced: true)
+            let probe = NSHostingView(rootView: glance)
+            probe.layoutSubtreeIfNeeded()
+            let face = glance.padding(.top, 36).background(.black)
+            try capture(face, size: CGSize(width: 320, height: 36 + ceil(probe.fittingSize.height)), name: "quota-glance-\(look)", dark: dark)
+            toy.cardModel.pinned = false
+            toy.stage.noteFace(expanded: false, settled: true)
+            let ask = CoreAsk(session: "claude:sample", summary: "Run the checks?", answerable: true, request: "fixture")
+            toy.core.apply(.state(CoreState(sessions: [
+                CoreSession(id: "claude:sample", provider: "claude", label: "Sample task", ask: ask),
+            ], asks: [ask])))
+            let desk = AskAnswerDesk(send: { _, _, _ in CoreReply(id: "fixture", ok: true) })
+            toy.cardModel.askDesk = { desk }
+            for takeover in [false, true] {
+                toy.activeCapsule = AlcoveNotice(id: "sample", kind: .ask, title: "Claude · Sample task",
+                    subtitle: "Run the checks?", provider: "claude", session: "claude:sample", key: "ask:sample",
+                    ask: ask, takeover: takeover)
+                let size = NotchIslandLayout.askSize(slotWidth: slot, notchDepth: depth, summaryLines: 1,
+                                                    takeover: takeover, underHousing: nil)
+                try capture(NotchIslandView(toy: toy), size: size, name: "ask-\(takeover ? "takeover" : "ordinary")-\(look)", dark: dark)
+            }
+        }
+    }
+
+    private func capture<V: View>(_ face: V, size: CGSize, name: String, dark: Bool) throws {
+        let canvas = CGSize(width: 520, height: size.height + 40)
+        let scene = ZStack(alignment: .top) {
+            (dark ? Color(white: 0.18) : Color(white: 0.87))
+            Rectangle().fill(dark ? Color.black.opacity(0.2) : Color.white.opacity(0.3)).frame(height: depth)
+            face.frame(width: size.width, height: size.height)
+        }.frame(width: canvas.width, height: canvas.height)
+        try ProofRender.write(scene, size: canvas, name: "parity-\(name)", dark: dark, scale: 2)
     }
 }
