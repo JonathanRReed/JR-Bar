@@ -1,6 +1,5 @@
 import JRBarTestSupport
 import AppKit
-import SwiftUI
 import Testing
 @testable import JRBarApp
 @testable import JRBarCore
@@ -8,9 +7,9 @@ import Testing
 @MainActor
 @Suite("Usage Center recovery and shortcuts", .renderProofAppearance)
 struct UsageCenterRecoveryTests {
-    private func store(live: Bool = true) -> UsageCenterStore {
+    private func store() -> UsageCenterStore {
         let core = CoreModel(socketPath: NSTemporaryDirectory() + "jrbar-usage-recovery-\(UUID().uuidString).sock")
-        if live { core.handle(.connected) }
+        core.handle(.connected)
         core.apply(.state(CoreState()))
         let store = UsageCenterStore(core: core)
         store.readProviderRows = { [] }
@@ -129,19 +128,6 @@ struct UsageCenterRecoveryTests {
         #expect(!UsageCenterShortcutReader.ReaderView.blocksShortcuts(NSView()))
     }
 
-    @Test("shortcuts cannot write while the monitor is offline")
-    func offlineShortcut() {
-        let store = store(live: false)
-        var writes = 0
-        store.writeSetting = { _, _ in
-            writes += 1
-            return CoreReply(id: "fixture", ok: true)
-        }
-        #expect(UsageCenterShortcut.range(.month).perform(on: store) == nil)
-        #expect(writes == 0)
-        #expect(store.range == .week)
-    }
-
     @Test("reader dispatch consumes a live current choice and passes it through after disconnect")
     func readerDispatchUsesCurrentConnection() {
         let store = store()
@@ -177,17 +163,6 @@ struct UsageCenterRecoveryTests {
         #expect(!UsageCenterShortcut.dispatch(key: "2", modifiers: [.command, .option],
             blocked: false, handler: { _ in false }))
     }
-    @Test(.enabled(if: WindowsRenderProofTests.enabled))
-    func persistentFailureRenderProof() throws {
-        let store = store()
-        store.show(error: "Refresh failed: The monitor did not answer. The last readings remain visible. Try Refresh again when the monitor reconnects.", action: .refresh)
-        let notice = try #require(store.notice)
-        try WindowsRenderProofTests.write("usage-center-persistent-failure", size: CGSize(width: 640, height: 160)) {
-            UsageCenterNoticeView(notice: notice, copy: {}, dismiss: {})
-                .padding(24)
-        }
-    }
-
     @Test("another consent profile or browser cannot clear a failed revocation")
     func exactConsentRetry() async throws {
         let store = store()

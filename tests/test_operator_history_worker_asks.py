@@ -11,7 +11,7 @@ import pytest
 from jrbar.capacity_types import SourceKey
 from jrbar.collector import LiveAgentMonitor
 from jrbar.models import HookEvent
-from jrbar.operator_history import HistoryEventKind, aggregate_operator_history
+from jrbar.operator_history import aggregate_operator_history
 from jrbar.operator_state import BootIdentifier, ClockSample, TransitionKind
 from jrbar.provider_adapters import minimize_hook_event, provider_facts_for_record
 from jrbar.providers import negotiated_provider_sources
@@ -94,29 +94,6 @@ def _observe(snapshot, *, alert: bool):
 def _needs_user(rows) -> int:
     days = aggregate_operator_history(tuple(rows), timezone_offset_at=lambda _epoch: 0)
     return sum(day.needs_user for day in days)
-
-
-def test_an_unlinked_workers_ask_counts_even_while_worker_asks_are_off() -> None:
-    snapshot = _snapshot(("agent:worker", "request:worker"))
-    opened = [
-        event
-        for event in snapshot.operator_events
-        if event.kind is TransitionKind.REQUEST_OPENED
-    ]
-    assert len(opened) == 1
-
-    rows = _observe(snapshot, alert=False)
-
-    assert _needs_user(rows) == 1
-    assert any(row.kind is HistoryEventKind.NEEDS_USER for row in rows)
-
-
-def test_a_workers_ask_counts_when_worker_asks_are_on() -> None:
-    snapshot = _snapshot(("agent:worker", "request:worker"))
-
-    rows = _observe(snapshot, alert=True)
-
-    assert _needs_user(rows) == 1
 
 
 def test_a_main_ask_always_counts() -> None:

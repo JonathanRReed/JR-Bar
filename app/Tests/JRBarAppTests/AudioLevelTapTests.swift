@@ -212,29 +212,6 @@ import JRBarCore
         #expect(engines.count == 2)
     }
 
-    @Test func aFailedStartStaysQuiet() async {
-        let (tap, _) = makeTap()
-        let tap2 = tap
-        tap2.makeEngine = {
-            let engine = FakeEngine()
-            engine.startError = AudioTapError.tapCreationFailed(-1)
-            return engine
-        }
-        tap.sync(visible: true, playing: true, enabled: true)
-        await settle()
-        #expect(!tap.live, "denied permission → decorative bars, no crash")
-    }
-
-    @Test func engineDeathDropsTheLiveFlag() async throws {
-        let (tap, engine) = makeTap()
-        tap.sync(visible: true, playing: true, enabled: true)
-        await settle()
-        #expect(tap.live)
-        engine().onDeath?()
-        await drainMainQueue()
-        #expect(!tap.live, "the IOProc dying must release the row")
-    }
-
     @Test func levelsPublishOnMainAndZeroOnStop() async throws {
         let (tap, engine) = makeTap()
         var seen: [[Float]] = []

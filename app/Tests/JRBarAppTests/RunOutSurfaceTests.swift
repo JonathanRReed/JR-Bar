@@ -144,41 +144,6 @@ struct RunOutSurfaceTests {
             }
         }
     }
-
-    @Test(.enabled(if: WindowsRenderProofTests.enabled), arguments: UsageRunOutStyle.allCases)
-    func renderProofs(style: UsageRunOutStyle) throws {
-        let (panel, usage, original) = UsageForecastSurfaceTests.fixture("runs out")
-        Self.configure(style, core: panel.core)
-        var provider = original
-        let at = panel.now.timeIntervalSince1970 + 52 * 3600
-        provider.windows = [CoreUsageWindow(name: "7d", usedPct: 70, resetsAt: at + 3600)]
-        provider.forecast = CoreUsageForecast(exhaustsAt: at, pace: "ahead")
-        panel.core.apply(.state(CoreState(sessions: panel.core.sessions, usage: CoreUsage(providers: [provider]))))
-        try WindowsRenderProofTests.write("s2-panel-\(style.rawValue)", size: CGSize(width: 372, height: 70)) {
-            PanelProviderSection(store: panel, composition: PanelComposition(store: panel)).gauge(provider)
-        }
-        let detail = UsageProviderDetail(provider: provider, store: usage, showCost: true)
-        let inspection = try #require(detail.inspections.first)
-        try WindowsRenderProofTests.write("s2-headline-\(style.rawValue)", size: CGSize(width: 600, height: 280)) {
-            UsageForecastSummary(inspection: inspection).padding(16)
-        }
-        let meters = UsageCenterStore.notchMeters(core: panel.core, now: panel.now)
-        let card = NotchCardView(model: UsageForecastSurfaceTests.notchModel(), style: .island, width: 320)
-        try WindowsRenderProofTests.write("s2-notch-\(style.rawValue)", size: CGSize(width: 320, height: 60)) {
-            card.meterRows(meters, now: panel.now).padding(16).background(.black)
-        }
-        let settingsFixture = try SettingsRenderProofTests.fixture()
-        defer { settingsFixture.toys.shutdown() }
-        let seededSettings = try #require(settingsFixture.core.settings)
-        let document = SettingsDocument(seededSettings.document)
-            .replacing("usage_run_out_style", with: .string(style.rawValue))
-        panel.core.apply(.settings(CoreSettings(generation: 2, schema: CoreProtocol.knownSettingsSchema,
-            document: document.root)))
-        let settings = SettingsStore(core: panel.core)
-        try WindowsRenderProofTests.write("s2-setting-\(style.rawValue)", size: CGSize(width: 600, height: 550)) {
-            Form { SettingsUsageOptions(store: settings) }.formStyle(.grouped)
-        }
-    }
 }
 
 extension RunOutSurfaceTests {

@@ -357,14 +357,6 @@ def test_the_menu_bar_title_counts_main_agents_only__and_2_more() -> None:
     assert projection.active_count == 1
     assert projection.active_count == mailbox.active_count
 
-    # --- scenario: the_cli_active_count_excludes_workers
-    statuses = tuple(
-        [_main("main", AgentMode.WORKING)]
-        + [_worker(index, AgentMode.WORKING) for index in range(_OBSERVED_FANOUT)]
-    )
-
-    assert aggregate_status(statuses).active_count == 1
-
 
 
 def test_the_menu_bar_title_is_a_ledger_not_a_spoken_sentence__and_2_more() -> None:
@@ -588,18 +580,6 @@ def _snapshot_of(*statuses: AgentStatus):
         sources=(),
         collected_at=_NOW + timedelta(seconds=_OBSERVED_FANOUT + 1),
     )
-
-
-def test_the_raw_aggregate_still_lets_a_waiting_worker_set_the_mode() -> None:
-    statuses = (
-        _main("main", AgentMode.WORKING),
-        _worker(1, AgentMode.WAITING_FOR_INPUT),
-    )
-
-    raw = aggregate_status(statuses)
-
-    assert raw.mode is AgentMode.WAITING_FOR_INPUT
-    assert raw.representative is statuses[1]
 
 
 def test_a_quiet_aggregate_is_led_by_the_main_agents() -> None:

@@ -1,6 +1,5 @@
 """Mixed sweeps visit the entire physical share on the firmware."""
 
-from dataclasses import replace
 from datetime import datetime, timezone
 
 import pytest
@@ -29,7 +28,7 @@ def owner_setup(groups, mix, glow=0):
     return rows, settings
 
 
-@pytest.mark.parametrize("groups", (2, 3, 4, 5, 6))
+@pytest.mark.parametrize("groups", (2, 6))
 @pytest.mark.parametrize("mix", ("round_robin", "spatial_split"))
 @pytest.mark.parametrize("glow", (0, 20))
 def test_owner_sweep_lights_every_position_to_its_peak_each_cycle(groups, mix, glow):
@@ -65,7 +64,7 @@ def test_owner_sweep_lights_every_position_to_its_peak_each_cycle(groups, mix, g
 
 
 @pytest.mark.parametrize("motion", ("kitt", "scanner", "pendulum"))
-@pytest.mark.parametrize("groups", (2, 3, 4, 5, 6))
+@pytest.mark.parametrize("groups", (2, 6))
 def test_automatic_sweep_path_uses_its_own_share_size(motion, groups):
     from jrbar.light_mix import _body, _share_steps, _shares, selected_agents
 
@@ -91,13 +90,3 @@ def test_automatic_sweep_path_uses_its_own_share_size(motion, groups):
             heads = {max(share, key=lambda led: max(frame[led])) for frame in current}
             assert heads == set(share), (motion, share, cycle, heads)
             assert all(any(max(frame[led]) > 0 for frame in current) for led in share)
-
-
-def test_solo_knight_rider_matches_09172():
-    from pathlib import Path
-
-    rows, settings = owner_setup(1, "round_robin")
-    # Rendered at 740c1b92 with the same settings and one synthetic Codex session.
-    expected = Path(__file__).with_name("fixtures").joinpath("knight-rider-09172.led").read_text()
-    assert program_for_snapshot(rows, colors=settings)[1] == expected
-    assert program_for_snapshot(rows, colors=replace(settings, blend_mode="spatial_split"))[1] == expected

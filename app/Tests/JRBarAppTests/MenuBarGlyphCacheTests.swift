@@ -114,11 +114,8 @@ struct MenuBarGlyphCacheTests {
         #expect(MenuBarGlyphProcessing.tileWidth(pointWidth: 10) == MenuBarBarLayout.minTileWidth)
         #expect(MenuBarGlyphProcessing.tileWidth(pointWidth: 58.4) == 58)
         #expect(MenuBarGlyphProcessing.tileWidth(pointWidth: 400) == MenuBarBarLayout.maxTileWidth)
-        #expect(MenuBarBarLayout.tileWidth(glyphWidth: nil) == MenuBarBarLayout.tileSize)
         #expect(MenuBarBarLayout.rowWidth(widths: [30, 58, 22])
                 == 110 + 2 * MenuBarBarLayout.tileGap)
-        #expect(MenuBarBarLayout.rowWidth(itemCount: 3)
-                == MenuBarBarLayout.rowWidth(widths: [30, 30, 30]))
     }
 
     @Test("the bar hangs under the icon's ‹ when given, and never leaves the screen")

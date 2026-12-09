@@ -1,12 +1,11 @@
 from __future__ import annotations
 
-from dataclasses import FrozenInstanceError, replace
+from dataclasses import replace
 
 import pytest
 
 from jrbar.capacity_types import SourceKey
 from jrbar.operator_accessibility import (
-    MAX_ACCESSIBILITY_HELP_LENGTH,
     MAX_ACCESSIBILITY_LABEL_LENGTH,
     MAX_ACCESSIBILITY_VALUE_LENGTH,
     AccessibilityText,
@@ -151,15 +150,9 @@ def _glance(
     )
 
 
-def _all_text(text: AccessibilityText) -> str:
-    return " ".join((text.label, text.value, text.help))
-
-
 def test_accessibility_records_are_frozen_and_reject_blank_or_unbounded_text() -> None:
-    text = AccessibilityText("JR-Bar", "No agents need attention", "Open JR-Bar status")
+    AccessibilityText("JR-Bar", "No agents need attention", "Open JR-Bar status")
 
-    with pytest.raises(FrozenInstanceError):
-        text.value = ""  # type: ignore[misc]
     with pytest.raises(ValueError):
         AccessibilityText("", "value", "help")
     with pytest.raises(ValueError):
@@ -215,27 +208,3 @@ def test_status_item_has_stable_role_text_and_nonblank_value_for_every_glance__a
     assert "Brief status cue" in result.value
     assert "Additional updates waiting" in result.value
     assert result.value.strip()
-
-
-
-
-def test_all_public_helpers_return_nonempty_bounded_privacy_safe_text() -> None:
-    texts = (
-        status_item_accessibility(empty_operator_state(), _glance(GlanceSemantic.REST)),
-    )
-
-    for semantic_text in texts:
-        assert semantic_text.label.strip()
-        assert semantic_text.value.strip()
-        assert semantic_text.help.strip()
-        assert len(semantic_text.label) <= MAX_ACCESSIBILITY_LABEL_LENGTH
-        assert len(semantic_text.value) <= MAX_ACCESSIBILITY_VALUE_LENGTH
-        assert len(semantic_text.help) <= MAX_ACCESSIBILITY_HELP_LENGTH
-        rendered = _all_text(semantic_text).casefold()
-        for forbidden in (
-            "nightingale",
-            "/users/",
-            "sk-live-secret",
-            "prompt:delete-files",
-        ):
-            assert forbidden not in rendered

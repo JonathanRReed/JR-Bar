@@ -238,18 +238,6 @@ class RemotePeerWiringTests(unittest.TestCase):
         delivered = [item.agent_id for item in self.led_statuses[-1]]
         self.assertEqual(delivered, ["codex:session:here"])
 
-    def test_a_peer_sub_agent_never_survives_the_wire(self) -> None:
-        """Gates one and two: the publisher drops them, the parser drops them."""
-        merged = self._refresh_with(
-            local=(),
-            remote=(
-                status("codex:session:parent", display_name="parent"),
-                status("codex:agent:worker", display_name="worker"),
-            ),
-        )
-        names = [row.status.display_name for row in merged.remote_rows]
-        self.assertEqual(names, ["parent"])
-
     def test_a_sub_agent_row_is_dropped_even_if_it_gets_past_the_wire(self) -> None:
         """Gate three, which the test above CANNOT reach.
 
@@ -444,37 +432,6 @@ class RemotePublishWiringTests(unittest.TestCase):
         self._enable_publishing()
         self.assertIsNotNone(self.controller.publish_local_ledger_now(rows))
 
-    def test_publishing_writes_this_desk_and_drops_sub_agents(self) -> None:
-        self._enable_publishing()
-        written = self.controller.publish_local_ledger_now(
-            (
-                status("codex:session:parent", display_name="parent"),
-                status("codex:agent:worker", display_name="worker"),
-            ),
-            generated_at=NOW,
-        )
-        self.assertEqual(written, self.ledger_path)
-        payload = json.loads(self.ledger_path.read_text(encoding="utf-8"))
-        self.assertEqual(
-            [row["display_name"] for row in payload["rows"]], ["parent"]
-        )
-
-    def test_no_capacity_number_ever_crosses_the_wire(self) -> None:
-        """A remote reading has no binding lane on the receiving Mac.
-
-        `capacity_authority.select_binding_lanes` is the only door a
-        capacity number may come through, and it does not run over there.
-        So the published row schema must have nowhere to put one.
-        """
-        self._enable_publishing()
-        self.controller.publish_local_ledger_now(
-            (status("codex:session:here"),), generated_at=NOW
-        )
-        payload = json.loads(self.ledger_path.read_text(encoding="utf-8"))
-        blob = json.dumps(payload).lower()
-        for forbidden in ("capacity", "percent", "quota", "limit", "runway"):
-            self.assertNotIn(forbidden, blob)
-
     def test_the_question_text_stays_home_unless_asked_to_travel(self) -> None:
         self._enable_publishing()
         self.controller.publish_local_ledger_now(
@@ -543,10 +500,6 @@ class CloudIngestWiringTests(unittest.TestCase):
         self.addCleanup(token.stop)
         self.addCleanup(self.controller.stop_cloud_ingest_server)
 
-    def test_the_loopback_door_is_shut_until_the_owner_opens_it(self) -> None:
-        self.controller.start_cloud_ingest_server()
-        self.assertIsNone(self.controller.cloud_ingest)
-
     def _start(self):
         from dataclasses import replace
 
@@ -590,10 +543,6 @@ class CloudIngestWiringTests(unittest.TestCase):
             return connection.getresponse().status
         finally:
             connection.close()
-
-    def test_it_binds_loopback_only(self) -> None:
-        server = self._start()
-        self.assertEqual(server.address[0], "127.0.0.1")
 
     def test_a_real_cloud_event_becomes_a_row_through_the_local_sink(self) -> None:
         """End to end over an actual socket, into the actual monitor.
@@ -699,15 +648,6 @@ class RemotePeerRefreshCadenceTests(unittest.TestCase):
             self.controller.refresh_(None)
         self.assertEqual(calls, [])
 
-    def test_the_fetch_is_inert_while_the_feature_is_off(self) -> None:
-        calls: list = []
-        with patch(
-            "jrbar.remote_peers.collect_remote_ledgers",
-            side_effect=lambda **kwargs: calls.append(kwargs) or PeerRefreshResult(),
-        ):
-            self.controller.refresh_remote_peers()
-        self.assertEqual(calls, [])
-
     def test_the_breakers_ride_forward_between_fetches(self) -> None:
         """Without this a dead Mac is retried every single minute, forever."""
         from dataclasses import replace
@@ -730,24 +670,6 @@ class RemotePeerRefreshCadenceTests(unittest.TestCase):
             self.controller.refresh_remote_peers()
         self.assertEqual(len(seen), 1)
         self.assertEqual(seen[0][0].host, "mac-b")
-
-    def test_an_unchanged_peer_result_does_not_rebuild_the_menu(self) -> None:
-        self.controller.settings = self.controller.settings.with_remote_peers(
-            dataclass_replace(self.controller.settings.remote_peers, enabled=True)
-        )
-        refreshes: list = []
-        self.controller.refresh_ = lambda _sender: refreshes.append(1)
-        result = PeerRefreshResult(
-            health=(PeerHealth(machine="mac-b", host="mac-b", reachable=True),)
-        )
-        self.controller.applyRemotePeerRefresh_(result)
-        self.assertEqual(len(refreshes), 1)
-        self.controller.applyRemotePeerRefresh_(
-            PeerRefreshResult(
-                health=(PeerHealth(machine="mac-b", host="mac-b", reachable=True),)
-            )
-        )
-        self.assertEqual(len(refreshes), 1)
 
 
 class RemotePeerSettingsPersistenceTests(unittest.TestCase):

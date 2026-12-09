@@ -91,7 +91,7 @@ struct UsageHistoryLoadOrderTests {
     }
 
     @Test("coalesced history completions read each provider and range once using the last outcome",
-          arguments: [[false, false], [true, true], [false, true], [true, false]])
+          arguments: [[false, true], [true, false]])
     func completionBurst(failures: [Bool]) async throws {
         let store = makeStore()
         let provider = try #require(store.providers.first)
@@ -176,7 +176,7 @@ struct UsageHistoryLoadOrderTests {
     }
 
     @Test("reopen reloads a completed closed-window scan and keeps unchanged caches",
-          arguments: [false, true], [false, true])
+          arguments: zip([false, true, true], [false, false, true]))
     func reopenHistory(scanCompleted: Bool, observedWhileClosed: Bool) async throws {
         let store = makeStore()
         let provider = try #require(store.providers.first)

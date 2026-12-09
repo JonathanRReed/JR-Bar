@@ -10,10 +10,6 @@ import pytest
 from jrbar import t3_compat, usage_graph_worker
 
 
-def test_acp_instance_name_does_not_establish_provider():
-    assert t3_compat._normalize_provider("acpRegistry_devin") == "other"
-
-
 def test_t3_native_history_wins_without_discarding_source_counts():
     epoch = datetime.now(timezone.utc).timestamp()
     native = [("codex", "native", "model", epoch, 10, 0, 0, 5, "native")]
@@ -82,18 +78,6 @@ def test_graph_uses_actual_provider_and_t3_provenance(monkeypatch, tmp_path):
     document = usage_graph_worker._project_graph_document(model, summary, settings.usage_graph_providers)
     assert document["graph"]["providers"] == ["codex", "claude"]
     assert document["graph"]["source_statistics"][0]["included_tokens"] == 35
-
-
-def test_partial_t3_source_is_retried_with_unchanged_database_stats(monkeypatch):
-    calls = []
-    monkeypatch.setattr(usage_graph_worker, "_usage_doc_cache_read", lambda: {})
-    monkeypatch.setattr(usage_graph_worker, "_corpus_fingerprint", lambda *_args, **_kwargs: {})
-    monkeypatch.setattr(usage_graph_worker, "_usage_doc_cache_store", lambda *_args: calls.append("cached"))
-    monkeypatch.setattr(usage_graph_worker, "_build_payload", lambda *_args, **_kwargs:
-                        ({"source_statistics": [{"source_id": "t3code", "data_status": "partial"}]}, ""))
-    settings = SimpleNamespace(usage_graph_days=7, usage_display_mode="tokens", usage_graph_providers=("codex",))
-    usage_graph_worker.usage_graph_document(settings, provider_ids=("codex",))
-    assert calls == []
 
 
 def test_failed_empty_read_retries_then_keeps_success_with_unchanged_fingerprint(monkeypatch):

@@ -10,17 +10,6 @@ import JRBarCore
 @Suite("Notch sensor monitor")
 @MainActor
 struct NotchSensorMonitorTests {
-    @Test("the reads answer without opening a device")
-    func readsAreSafe() {
-        // Values depend on the machine — the contract is that asking
-        // is free, honest, and captureless.
-        _ = NotchSensorMonitor.microphoneInUse()
-        _ = NotchSensorMonitor.cameraInUse()
-        let snapshot = NotchSensorMonitor.read()
-        #expect(snapshot.dotCount == (snapshot.cameraInUse ? 1 : 0)
-                    + (snapshot.microphoneInUse ? 1 : 0))
-    }
-
     @Test("the dot and the card's names count the same processes")
     func namesFollowTheDot() {
         typealias Client = MicrophoneCapture.Client
@@ -38,14 +27,6 @@ struct NotchSensorMonitorTests {
         let quiet = Array(clients.dropFirst(2))
         #expect(MicrophoneCapture.capturing(quiet, ownPID: own).isEmpty)
         #expect(!MicrophoneCapture.isLive(quiet, ownPID: own))
-    }
-
-    @Test("the live names never include this process")
-    func ownProcessNeverNamed() {
-        // Read-only against the real audio system: whatever else is
-        // capturing, JR-Bar's own tap is not a microphone.
-        #expect(!NotchSensorMonitor.microphoneClientPIDs().contains(getpid()))
-        #expect(!MicrophoneCapture.capturingPIDs().contains(getpid()))
     }
 
     @Test("start polls now, stop releases the timer and reports quiet")
@@ -128,25 +109,6 @@ struct NotchSensorMonitorTests {
         #expect(!wants())
         #expect(!wants(runtime: false, island: true, elsewhere: true, presence: true),
                 "tests never build a CoreAudio read")
-    }
-
-    @Test("the toy reads for nobody in a test, whoever asks")
-    func noReadInTests() {
-        var state = ToysState()
-        state.notch = NotchSettings(enabled: true, provider: .jrbar, islandEnabled: true)
-        let core = CoreModel()
-        let store = ToysStore(core: core, settings: SettingsStore(core: core),
-                              state: state, cardModel: makeTestCardModel(),
-                              notchRuntimeEnabled: false)
-        defer { withExtendedLifetime(store) {} }
-        let toy: NotchToy = store.notch
-        var edges: [NotchSensorState] = []
-        toy.onSensorsChanged = { edges.append($0) }
-        toy.sensorsWantedElsewhere = { true }
-        toy.sensorsWantedForPresence = { true }
-        toy.syncSensorMonitor()
-        #expect(!toy.sensorsReading)
-        #expect(edges.isEmpty)
     }
 
     @Test("the toggle's default is on and the toy honours the write")

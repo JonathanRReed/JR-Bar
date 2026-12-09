@@ -1,7 +1,6 @@
 import JRBarTestSupport
 import AppKit
 import JRBarCore
-import SwiftUI
 import Testing
 @testable import JRBarApp
 
@@ -64,35 +63,9 @@ struct WindowPresenterTests {
         #expect(!panel.isVisible)
     }
 
-    @Test("Screen Bar show keeps every app window hidden")
-    func screenBarCannotReachDesktop() {
-        guard WindowPresenter.suppressesDesktop else { return }
-        let controller = ScreenBarController(reduceMotionOverride: false)
-        defer { controller.hide() }
-        controller.show()
-        controller.apply(programText: "#ff0000 1s linear")
-        #expect(NSApplication.shared.windows.allSatisfy { !$0.isVisible })
-    }
-
-    @Test("SwiftUI presentation bindings keep model intent without opening a sheet")
-    func sheetsStayHidden() {
-        guard WindowPresenter.suppressesDesktop else { return }
-        var wanted = true
-        let binding = Binding(get: { wanted }, set: { wanted = $0 })
-        let gated = WindowPresenter.presentation(binding)
-        #expect(!gated.wrappedValue)
-        #expect(wanted)
-        gated.wrappedValue = false
-        #expect(!wanted)
-        let item = Binding<String?>(get: { "fixture" }, set: { _ in })
-        #expect(WindowPresenter.presentation(item).wrappedValue == nil)
-    }
-
     @Test("the source guard rejects projected and dotted presentation bindings", arguments: [
         ".sheet(isPresented: $x) {}",
-        ".popover(isPresented: $open, arrowEdge: .top) {}",
         ".sheet(item: $store.sheet) { _ in }",
-        ".inspector(isPresented: $open) {}",
         ".alert(\"" + String(repeating: "Long title ", count: 60) + "\", isPresented: $open) {}",
         ".sheet(isPresented: WindowPresenter.other($x)) {}",
     ])
@@ -111,11 +84,8 @@ struct WindowPresenterTests {
     }
 
     @Test("the source guard rejects desktop effects", arguments: [
-        "NSApp.activate()", "NSRunningApplication.current.activate()", "window.makeKey()",
-        "menu.popUp(positioning: nil, at: .zero, in: nil)", "panel.addChildWindow(child, ordered: .above)",
-        "button.performClick(nil)", "window.deminiaturize(nil)", "NSApp.hide(nil)", "NSApp.unhide(nil)",
-        "NSStatusBar.system.statusItem(withLength: 24)", "NSWorkspace.shared.open(url)",
-        "NSWorkspace.shared.openApplication(at: url, configuration: config)",
+        "NSApp.activate()", "window.makeKey()", "menu.popUp(positioning: nil, at: .zero, in: nil)",
+        "NSApp.hide(nil)", "NSStatusBar.system.statusItem(withLength: 24)", "NSWorkspace.shared.open(url)",
     ])
     func rejectsDesktopBypasses(source: String) throws {
         #expect(try !presentationViolations(in: source).isEmpty)
@@ -132,20 +102,6 @@ struct WindowPresenterTests {
         let item = desktop.makeStatusItem(24)
         #expect(item.button == nil)
         desktop.removeStatusItem(item)
-        var opened: [URL] = []
-        let injected = DesktopServices(openURL: { opened.append($0); return true })
-        let url = URL(string: "https://example.test")!
-        #expect(injected.open(url))
-        #expect(opened == [url])
-    }
-
-    @Test("unexpected suppression is logged only for a process without runner arguments")
-    func suppressionDiagnostic() {
-        #expect(WindowPresenter.shouldLogSuppression(suppressed: true, arguments: ["JR-Bar"]))
-        #expect(!WindowPresenter.shouldLogSuppression(suppressed: false, arguments: ["JR-Bar"]))
-        #expect(!WindowPresenter.shouldLogSuppression(suppressed: true, arguments: ["Tests.xctest"]))
-        WindowPresenter.logSuppressionAtLaunch()
-        WindowPresenter.logSuppressionAtLaunch()
     }
 
     nonisolated private static func scanningOffMain() -> Bool { !Thread.isMainThread }

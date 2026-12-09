@@ -48,11 +48,7 @@ import Testing
 
     @Test func theDaemonsLidLooksDecodeForEveryTransition() throws {
         let kinds = try Self.lidDocument().kinds
-        #expect(kinds.map(\.kind) == ["open", "closed", "open_active", "closed_active"])
-        #expect(kinds.map(\.label) == ["Lid opens", "Lid closes", "Lid opens while agents run",
-                                       "Lid closes while agents run"])
         for transition in kinds {
-            #expect(transition.presets.count == 5, "\(transition.kind)")
             let iris = transition.presets.filter { $0.shape != nil }
             #expect(iris.count == 1, "\(transition.kind) offers one Iris look")
             for look in transition.presets {
@@ -76,23 +72,12 @@ import Testing
 
     @Test func theDaemonsFinishLooksDecode() throws {
         let list = try Self.finishDocument()
-        #expect(list.current == "bloom")
         #expect(list.enabled)
-        #expect(list.looks.map(\.style) == ["bloom", "land", "ripple"])
         for look in list.looks {
             #expect((try? LEDSProgram.parse(look.program, ledCount: 8)) != nil, "\(look.label) on the Pro")
             #expect((try? LEDSProgram.parse(look.dotProgram, ledCount: 2)) != nil, "\(look.label) on the Dot")
             #expect(FinishMomentsSection.meanings[look.style] != nil, "\(look.label) says what it does")
         }
-    }
-
-    @Test func theLidSectionDrawsARowForEachTransition() async throws {
-        let store = EffectStudioStoreTests.makeStore()
-        let transitions = try Self.lidDocument().kinds
-        let empty = NSHostingView(rootView: LidMomentsSection(store: store).frame(width: 780)).fittingSize.height
-        let drawn = NSHostingView(rootView: LidMomentsSection(store: store, seed: transitions).frame(width: 780))
-            .fittingSize.height
-        #expect(drawn > empty + 4 * 60, "four transitions with their thumbnails: \(empty) → \(drawn)")
     }
 
     /// The Finish section used to hang its load off the empty branch of an

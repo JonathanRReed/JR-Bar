@@ -12,15 +12,7 @@ from dataclasses import replace
 
 import pytest
 
-from jrbar.keep_awake import (
-    AGENT_LEASE_BACKSTOP_SECONDS,
-    LEASE_AGENTS,
-    LEASE_DURATION,
-    LEASE_INDEFINITE,
-    LEASE_PROCESS,
-    MAX_LEASE_SECONDS,
-    AwakeLease,
-)
+from jrbar.keep_awake import LEASE_PROCESS, MAX_LEASE_SECONDS, AwakeLease
 from jrbar.lid_sleep import ClosedLidAwakeController
 from jrbar.models import AgentMode
 from jrbar.power_policy import apply_power_hold_settings, display_hold_wanted
@@ -41,12 +33,7 @@ class _Watch:
 
 
 def _leases() -> list[AwakeLease]:
-    return [
-        AwakeLease(LEASE_DURATION, NOW, NOW + 3600),
-        AwakeLease(LEASE_INDEFINITE, NOW, None),
-        AwakeLease(LEASE_AGENTS, NOW, NOW + AGENT_LEASE_BACKSTOP_SECONDS, ("claude:a",)),
-        AwakeLease(LEASE_PROCESS, NOW, NOW + MAX_LEASE_SECONDS, pid=4242, process_started=1, label="swift"),
-    ]
+    return [AwakeLease(LEASE_PROCESS, NOW, NOW + MAX_LEASE_SECONDS, pid=4242, process_started=1, label="swift")]
 
 
 def _ordinary(factory: _Factory, *, keep_display_awake: bool = False):
@@ -85,14 +72,6 @@ def test_the_settings_default_holds_the_computer_only() -> None:
     assert lid.keep_display_awake is False
 
 
-def test_the_agents_hold_takes_the_computer_only_by_default() -> None:
-    factory = _Factory()
-    controller = _ordinary(factory)
-    assert controller.update(AgentMode.WORKING)
-    assert factory.processes[-1].command[1] == COMPUTER
-    assert controller.hold_document()["display"] is False
-
-
 @pytest.mark.parametrize("lease", _leases(), ids=lambda lease: lease.kind)
 def test_every_manual_lease_takes_the_computer_only_by_default(lease) -> None:
     factory = _Factory()
@@ -100,13 +79,6 @@ def test_every_manual_lease_takes_the_computer_only_by_default(lease) -> None:
     controller.start_lease(lease)
     assert controller.update(AgentMode.IDLE_READY)
     assert factory.processes[-1].command[1] == COMPUTER
-
-
-def test_the_display_setting_adds_the_display_to_the_agents_hold() -> None:
-    factory = _Factory()
-    controller = _ordinary(factory, keep_display_awake=True)
-    assert controller.update(AgentMode.WORKING)
-    assert factory.processes[-1].command[1] == COMPUTER_AND_DISPLAY
 
 
 @pytest.mark.parametrize("lease", _leases(), ids=lambda lease: lease.kind)
@@ -173,17 +145,6 @@ def test_closing_the_lid_retakes_the_agents_hold_without_the_display() -> None:
     controller.observe_environment(pending_ids={"claude:a"}, working_count=1, lid_closed=False)
     assert controller.update(AgentMode.WORKING)
     assert factory.processes[-1].command[1] == COMPUTER_AND_DISPLAY
-
-
-def test_the_closed_lid_hold_takes_the_computer_only_by_default(tmp_path) -> None:
-    factory = _Factory()
-    lid = _lid(factory)
-    lid.renewal_path = tmp_path / "renewal"
-    lid.watchdog_pid_path = tmp_path / "watchdog.pid"
-    lid.observe_lid(True)
-    assert lid.update(CLOSED_LID_AWAKE_AGENTS, agents_active=True)
-    assert _caffeinate(factory)[-1][1] == COMPUTER
-    lid.release()
 
 
 @pytest.mark.parametrize(

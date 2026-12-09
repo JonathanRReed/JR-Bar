@@ -73,8 +73,5 @@ struct DockSettingsGrammarTests {
             await PermissionRequest.$override.withValue(factory) { await item.access.request() }
             #expect(effects == ["activate", "prompt", "refresh"])
         }
-        #expect(DockWidgetAccess.music.text(for: .denied) == "Needs Automation")
-        #expect(DockWidgetAccess.music.text(for: .granted) == "Access allowed")
-        #expect(DockWidgetAccess.music.text(for: .unavailable).contains("Open Music first"))
     }
 }

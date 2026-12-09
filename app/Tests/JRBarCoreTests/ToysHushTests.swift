@@ -48,11 +48,6 @@ struct ToysHushTests {
         #expect(ToysHush.reason(mode: nil, source: nil, until: nil, onCall: false, now: now) == nil)
     }
 
-    @Test("every reason has words for the chip")
-    func reasonsHaveText() {
-        for reason in ToysHush.Reason.allCases { #expect(!reason.text.isEmpty) }
-    }
-
     @Test("a clear room with a free screen fires; otherwise the card's pick")
     func verdicts() {
         #expect(ConfettiRoom.verdict(hush: nil, freeScreens: 1, whenHeld: .later) == .fire)

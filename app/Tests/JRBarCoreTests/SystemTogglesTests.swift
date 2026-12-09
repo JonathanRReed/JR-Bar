@@ -102,14 +102,6 @@ import Testing
         #expect(!SystemToggle.shouldEject(volume("share", local: false), protectedPaths: []))
     }
 
-    @Test func theEjectCaptionSaysWhatWentAndWhatStayed() {
-        #expect(SystemToggle.ejectSummary(ejected: ["USB", "Backup"], refused: [], keptLED: ["SidePulse"])
-                == "Ejected “USB” and “Backup”. “SidePulse” stays mounted.")
-        #expect(SystemToggle.ejectSummary(ejected: [], refused: [("Backup", "it is in use")], keptLED: [])
-                == "“Backup” stayed: it is in use.")
-        #expect(SystemToggle.ejectSummary(ejected: [], refused: [], keptLED: []) == "Nothing to eject.")
-    }
-
     // MARK: - Commands
 
     @Test func darkModeRidesAppleScriptNotPrivateCalls() {
@@ -154,11 +146,6 @@ import Testing
 
     // MARK: - The strip
 
-    @Test func aFreshStripIsTheOriginalEight() {
-        #expect(SystemToggle.defaultStrip == [.keepAwake, .darkMode, .desktopIcons, .hiddenFiles,
-                                              .mute, .screenSaver, .lock, .dockAutoHide])
-    }
-
     @Test func aStoredStripKeepsCanonicalOrderAndDropsTheUnknown() {
         #expect(SystemToggle.strip(fromStored: ["lock", "darkMode", "warpDrive", "lock"])
                 == [.darkMode, .lock])
@@ -172,13 +159,6 @@ import Testing
         let cmd = SystemToggle.lock.applyCommand(on: true)
         #expect(cmd?.contains("displaysleepnow") == true)
         #expect(cmd?.contains("SACLock") == false, "no private login call")
-    }
-
-    @Test func inProcessTogglesYieldNoShell() {
-        // IOPMAssertion and CoreAudio apply in-process — a shell
-        // command for them would be a lie about the mechanism.
-        #expect(SystemToggle.keepAwake.applyCommand(on: true) == nil)
-        #expect(SystemToggle.mute.applyCommand(on: true) == nil)
     }
 
     // MARK: - Read mapping

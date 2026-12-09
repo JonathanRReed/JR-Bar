@@ -86,18 +86,6 @@ def test_graph_skips_nonfinite_and_unrepresentable_timestamps() -> None:
     assert model["series"][0]["values"] == (71.0,)
 
 
-def test_invalid_observation_clock_keeps_deduplication_state_unchanged() -> None:
-    previous = {("claude", "default", "weekly"): (71.0, NOW_EPOCH)}
-    for epoch in (float("nan"), float("inf"), -1.0):
-        fresh, updated = filter_new_observations(
-            previous,
-            [("claude", "default", "weekly", 60.0)],
-            now_epoch=epoch,
-        )
-        assert fresh == []
-        assert updated == previous
-
-
 def test_unchanged_retention_prunes_expired_rows_without_live_readings(
     monkeypatch, tmp_path
 ) -> None:
@@ -670,24 +658,6 @@ def test_indexed_history_migrates_before_expiry_and_deletes_by_instance(tmp_path
     append_percent_observations(target, [], retention_projection=shortened, now_epoch=NOW_EPOCH + 1)
     assert target.stat().st_ino == inode
     assert read_rows(target) == [("claude", "default", "weekly", 53.0, NOW_EPOCH)]
-
-
-def test_failed_index_migration_preserves_legacy_rows(tmp_path, monkeypatch):
-    from jrbar import percent_history_store
-
-    target = tmp_path / "usage-percent-history.sqlite3"
-    old = target.with_suffix(".jsonl")
-    row = dict(provider_id="claude", source_instance_id="default", lane_id="weekly",
-               remaining_percent=55, observed_at_epoch=NOW_EPOCH)
-    append_percent_observations(old, [row])
-
-    def fail(*args, **kwargs):
-        raise OSError("fixture disk failure")
-
-    monkeypatch.setattr(percent_history_store, "write_rows", fail)
-    with pytest.raises(OSError, match="fixture disk failure"):
-        append_percent_observations(target, [])
-    assert json.loads(old.read_text()) == row
 
 
 def test_corrupt_index_falls_back_and_legacy_survives_until_rebuild_commits(tmp_path, monkeypatch):

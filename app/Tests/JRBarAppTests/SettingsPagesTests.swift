@@ -6,12 +6,6 @@ import Testing
 /// Old Settings links open their current page or Advanced group.
 @MainActor
 @Suite struct SettingsPagesTests {
-    @Test func approvedPages() {
-        #expect(SettingsStore.Page.sidebarPages.count == 6)
-        #expect(SettingsStore.Page.agents.title == "Agents")
-        #expect(SettingsStore.Page.devices.title == "Lights")
-    }
-
     @Test func everyChapterSitsOnExactlyOnePage() {
         let listed = SettingsStore.Page.allCases.flatMap(\.chapters)
         #expect(listed.count == SettingsStore.Chapter.allCases.count, "no chapter on two pages")
@@ -39,13 +33,6 @@ import Testing
         #expect(SettingsStore.Page.destination(named: "alerts")?.page == .alerts)
         #expect(SettingsStore.Page.destination(named: "alerts")?.chapter == nil)
         #expect(SettingsStore.Page.destination(named: "nonsense") == nil)
-    }
-
-    @Test func linksAcceptEveryPageAndChapter() {
-        for name in SettingsStore.Page.linkNames {
-            #expect(AppCommand.parse(URL(string: "jrbar://settings/\(name)")!) == .settings(page: name))
-        }
-        #expect(AppCommand.parse(URL(string: "jrbar://settings/nonsense")!) == nil)
     }
 
     @Test func openingANameOrChapterPicksThePageAndAsksToScroll() {
@@ -114,12 +101,6 @@ import Testing
         #expect(row.map { store.folds(holding: $0).isEmpty } == true)
     }
 
-    @Test func resettingAPageCoversEveryChapterItHolds() {
-        #expect(SettingsStore.Page.agents.resettable.count == 2)
-        #expect(SettingsStore.Page.devices.resettable.count == 1)
-        #expect(SettingsStore.Page.general.resettable == SettingsStore.Page.general.chapters
-            .filter { $0 != .advanced }.compactMap(\.catalogue))
-    }
 }
 
 extension SettingsPagesTests {

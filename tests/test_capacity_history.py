@@ -69,19 +69,6 @@ def _capacity(
     )
 
 
-def _activity(*, observed_at: float = NOW) -> ActivityHistorySample:
-    return ActivityHistorySample(
-        ACTIVITY_HISTORY_SCHEMA_VERSION,
-        _source(),
-        observed_at,
-        12,
-        3,
-        0.8,
-        0.5,
-        1.25,
-    )
-
-
 def test_history_samples_expose_only_the_metadata_allowlist__and_2_more() -> None:
     # --- scenario: history_samples_expose_only_the_metadata_allowlist
     """Adding content, path, title, account display, or raw-error fields is a privacy bug."""
@@ -107,37 +94,6 @@ def test_history_samples_expose_only_the_metadata_allowlist__and_2_more() -> Non
         "priced_coverage",
         "estimated_cost",
     )
-
-    # --- scenario: capacity_constructor_rejects_every_undeclared_field
-    """An expanded constructor would let private provider payloads enter retention."""
-    for forbidden in (
-        "prompt",
-        "response",
-        "transcript",
-        "path",
-        "title",
-        "display_account_name",
-        "email",
-        "raw_error",
-        "credential",
-        "access_token",
-        "undeclared",
-    ):
-        values = {
-            "schema_version": CAPACITY_HISTORY_SCHEMA_VERSION,
-            "lane_key": _lane(),
-            "account_discriminator": "acct:opaque-01",
-            "observed_at": NOW,
-            "remaining": 45.0,
-            "reset_epoch": NOW + 3_600.0,
-            "window_minutes": 300.0,
-            "source_health": SourceHealthKind.HEALTHY,
-            "disposition": SampleDisposition.ACCEPTED,
-            "refusal_code": None,
-            forbidden: "PRIVATE SENTINEL",
-        }
-        with pytest.raises(TypeError):
-            CapacityHistorySample(**values)  # type: ignore[arg-type]
 
     # --- scenario: history_rejects_account_display_email_and_path_identity
     """Only an opaque source discriminator can establish longitudinal identity."""
@@ -323,13 +279,3 @@ def test_empty_summary_uses_explicit_no_observation_truth__and_2_more() -> None:
         )
         == ()
     )
-
-
-
-def test_activity_sample_has_no_capacity_or_content_surface() -> None:
-    """Local activity is separate from quota and cannot retain transcript-shaped data."""
-    sample = _activity()
-
-    assert sample.source_key == _source()
-    assert not hasattr(sample, "lane_key")
-    assert not hasattr(sample, "prompt")

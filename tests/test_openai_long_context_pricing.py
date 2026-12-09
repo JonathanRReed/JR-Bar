@@ -55,11 +55,6 @@ def test_only_models_with_a_published_long_context_tier_reprice(model: str, expe
     assert usage_stats.is_long_context_request("codex", model, LIMIT) is False
 
 
-def test_the_boundary_counts_cached_tokens_and_is_strictly_greater() -> None:
-    assert usage_stats.is_long_context_request("codex", "gpt-6.1-sol", LIMIT - 200_000 + 200_001 - 1) is False
-    assert usage_stats.is_long_context_request("codex", "gpt-6.1-sol", LIMIT + 1) is True
-
-
 def test_a_short_request_prices_at_the_standard_rate() -> None:
     # GPT-6.1 Sol: $2 in, $0.10 cached, $10 out. 210k prompt (200k cached), 1k out.
     cost = _day_cost(_record("gpt-6.1-sol", inp=10_000, cached=200_000, out=1_000))

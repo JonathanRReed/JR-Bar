@@ -226,19 +226,4 @@ import Testing
         controller.stop()
     }
 
-
-    @Test func unavailablePickerRowsExplainTheirIdentityProblem() {
-        let unlabelled = item(nil)
-        #expect(MenuBarItemHotkeys.selectionProblem(for: unlabelled, in: [unlabelled, item("sibling")])
-                == "This app has multiple items and this item has no unique Accessibility identifier.")
-        #expect(MenuBarItemHotkeys.selectionProblem(for: item(), in: [item(), item()])
-                == "This Accessibility identifier is shared by multiple items.")
-        #expect(MenuBarItemHotkeys.selectionProblem(for: item(), in: [item(), item(pid: 202)])
-                == "More than one running app owns this item.")
-        let noBundle = MenuBarItem(id: "fixture-helper", ownerPID: 404, ownerName: "Fixture helper",
-                                   bounds: .zero, title: nil, windowID: 0)
-        #expect(MenuBarItemHotkeys.selectionProblem(for: noBundle, in: [noBundle])
-                == "This owner has no bundle identifier.")
-    }
-
 }

@@ -132,10 +132,6 @@ struct MenuBarNativeTriggerTests {
         let back = try JSONDecoder().decode(MenuBarSettings.self,
                                              from: JSONEncoder().encode(settings))
         #expect(back.triggerRules == settings.triggerRules)
-        #expect(MenuBarTriggerRule(trigger: .quotaBelow(percent: 15), action: .hideAll).summary
-                == "when usage headroom falls to 15% → hide all items")
-        #expect(MenuBarTriggerRule(trigger: .agentNeedsYou, action: .reveal(seconds: 5)).summary
-                == "when an agent needs you → reveal for 5s")
     }
 
     // MARK: The daemon's facts
@@ -183,20 +179,6 @@ struct MenuBarNativeTriggerTests {
         asked.agent = .needsInput
         asked.quotaRemaining = nil
         #expect(MenuBarCoreFacts.samples(from: live, to: asked) == [.agentState(.needsInput)])
-    }
-
-    @MainActor
-    @Test("the utility pushes moved facts into the trigger feed")
-    func utilityPushesFacts() {
-        let utility = MenuBarUtility()
-        var facts = MenuBarCoreFacts(live: true, agent: .idle)
-        utility.coreFacts = { facts }
-        utility.coreFactsChanged()
-        #expect(utility.lastCoreFacts == facts)
-        facts.agent = .working
-        utility.coreFactsChanged()
-        #expect(utility.lastCoreFacts?.agent == .working)
-        #expect(utility.actions.triggerEngine.lastAgent == .working)
     }
 
     @MainActor

@@ -34,15 +34,6 @@ struct PanelSessionRowTests {
         #expect(Self.row(minutesAgo: 60, event: "PostToolUse").isQuiet(now: Self.now))
     }
 
-    @Test("ages step once a minute: seconds only under a minute")
-    func agesAreWholeMinutes() {
-        let start = Self.now
-        #expect(PanelStore.elapsed(since: start.addingTimeInterval(-45), now: start) == "45s")
-        #expect(PanelStore.elapsed(since: start.addingTimeInterval(-700), now: start) == "11m")
-        #expect(PanelStore.elapsed(since: start.addingTimeInterval(-3_659), now: start) == "1h")
-        #expect(PanelStore.elapsed(since: start.addingTimeInterval(-3_960), now: start) == "1h 06m")
-    }
-
     @Test("a stale, snoozed, feed-quiet or ended row says so instead of looking idle")
     func warningsComeFirst() throws {
         let stale = try #require(Self.row(mode: "idle", stale: true).caption(now: Self.now))

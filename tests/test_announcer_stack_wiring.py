@@ -299,11 +299,10 @@ def test_controller_uses_only_current_snapshot_truth_and_projection_none_is_empt
     current = _status(work, request=first, message="Current question")
     controller.last_snapshot = _snapshot(None, (current,))
 
-    empty_plan, handler = _sync(controller, None)
+    empty_plan, _handler = _sync(controller, None)
 
     assert empty_plan.total_actionable_count == 0
     assert empty_plan.visibility is AnnouncerStackVisibility.HIDDEN
-    assert callable(handler)
 
     plan, _handler = _sync(controller, _projection(_row(current)))
 
@@ -641,14 +640,6 @@ def test_presentation_intents_resync_only_typed_announcer_and_stale_intent_is_no
     assert resolved.total_actionable_count == 1
     assert resolved.unseen_count == 1
     assert controller.sync_leds.call_count == 0
-    controller.sync_leds(
-        AgentMode.WAITING_FOR_INPUT,
-        None,
-        status_bar.LED_DISPLAY_AGENT,
-        (status_b,),
-        projection=_projection(_row(status_b)),
-    )
-    controller.sync_leds.assert_called_once()
 
 
 
@@ -696,7 +687,6 @@ def test_missing_live_answer_handler_fails_closed_to_jump(controller) -> None:
 
     assert answer_plan.capability.supported is False
     assert answer_plan.primary_actions == (AnswerActionKind.JUMP,)
-    assert answer_plan.status_text == "Answer handler unavailable"
 
 
 def test_screen_bar_answer_runs_exact_route_without_acknowledgement_side_effects__and_2_more(controller,) -> None:

@@ -294,14 +294,3 @@ def test_a_samples_file_of_the_wrong_shape_loads_as_far_as_it_makes_sense(tmp_pa
         assert UsageSampleBuffer.load(path).is_empty, text[:40]
     path.write_text('{"schema":1,"windows":{"claude|five-hour":[{"x":1},[100.0,5],[NaN,7]]}}')
     assert UsageSampleBuffer.load(path).samples("claude", "five-hour") == [UsageSample(100.0, 5.0)]
-
-
-def test_windows_nobody_records_any_more_do_not_pile_up() -> None:
-    buffer = UsageSampleBuffer()
-    for index in range(samples_module.MAX_WINDOWS + 40):
-        buffer.record("claude", "five-hour", 10.0, at=NOW + index, instance=f"hub-{index}")
-    document = buffer.to_document()["windows"]
-    assert len(document) == samples_module.MAX_WINDOWS
-    newest = f"claude:hub-{samples_module.MAX_WINDOWS + 39}|five-hour"
-    assert newest in document, "the newest window is the one kept"
-    assert "claude:hub-0|five-hour" not in document

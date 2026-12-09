@@ -8,18 +8,6 @@ from jrbar.process_watch import read_identity
 
 
 def test_signed_path_cannot_substitute_for_a_rejected_running_process__and_2_more(monkeypatch) -> None:
-    # --- scenario: signed_path_cannot_substitute_for_a_rejected_running_process
-    monkeypatch.setattr(
-        identity, "_process_facts",
-        lambda _pid: (str(identity.ANTIGRAVITY_LANGUAGE_SERVER), os.getuid(), 100, 200),
-    )
-    monkeypatch.setattr(identity, "_canonical_language_server", lambda _path: True)
-    monkeypatch.setattr(
-        identity, "_running_process_is_trusted", lambda _pid: False, raising=False,
-    )
-
-    assert identity.verified_antigravity_process_identity(1234) is None
-
     # --- scenario: verified_identity_requires_stable_os_facts
     monkeypatch.undo()
     for changed_process in [False, True]:

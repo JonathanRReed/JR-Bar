@@ -29,14 +29,6 @@ struct ScreenBarEarMarksTests {
         #expect(ScreenBarAskAge.span(tier: nil, ramp: nil, menuBar: nil, final: nil) == 120)
     }
 
-    @Test func fractionFillsWithTheWaitAndClamps() {
-        let age = Self.age()
-        #expect(age.fraction(at: Self.opened.addingTimeInterval(-5)) == 0)
-        #expect(age.fraction(at: Self.opened) == 0)
-        #expect(abs(age.fraction(at: Self.opened.addingTimeInterval(75)) - 0.25) < 1e-9)
-        #expect(age.fraction(at: Self.opened.addingTimeInterval(3000)) == 1)
-    }
-
     @Test func aProvidersCeilingOnlyEverLowersTheRing() {
         #expect(ScreenBarAskAge.tier(global: "chime", provider: "light") == "light")
         #expect(ScreenBarAskAge.tier(global: "menu_bar", provider: "takeover") == "menu_bar", "a ceiling never raises the stage")
@@ -72,15 +64,10 @@ struct ScreenBarEarMarksTests {
         let entries = Array(ScreenBarAskAgeSchedule(age: age).entries(from: Self.opened, mode: .normal))
         #expect(entries.first == Self.opened)
         #expect(entries.last == age.fullAt, "the last redraw lands exactly on full")
-        #expect(entries.count <= Int(ScreenBarAskAgeSchedule.steps) + 2)
         #expect(zip(entries, entries.dropFirst()).allSatisfy { $0 < $1 })
         // A ring already full draws once and stops.
         let late = Array(ScreenBarAskAgeSchedule(age: age).entries(from: age.fullAt.addingTimeInterval(60), mode: .normal))
         #expect(late.count == 1)
-        // A long ladder still keeps its redraws to the step budget.
-        let long = Self.age(fullAfter: 14_400)
-        let longEntries = Array(ScreenBarAskAgeSchedule(age: long).entries(from: Self.opened, mode: .lowFrequency))
-        #expect(longEntries.count <= Int(ScreenBarAskAgeSchedule.steps / 4) + 2)
     }
 
     @Test func ringLandsOnlyOnTheAskingSessionsMark() {

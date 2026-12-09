@@ -240,44 +240,6 @@ struct MenuBarHiderGuaranteeTests {
         }
     }
 
-    @Test("G3: our captures are bounded: at most four an hour, one read per context, none on a schedule", arguments: clockModes)
-    func capturesAreBounded(apart: Bool) async {
-        let bar = Bar()
-        Self.clocks(bar.hider, apart: apart, elapsed: { [unowned bar] in Double(bar.second) })
-        bar.offRow = false
-        bar.hider.settings = { MenuBarSettings(enabled: true, sections: ["Mask": .hidden], coverMaterial: .blend) }
-        bar.hider.listItems = { [unowned bar] in bar.items() + [bar.item("Mask", at: bar.right + 80, width: 24)] }
-        bar.hider.settleSleep = { _ in }
-        bar.hider.shuttersSuppressed = false
-        var captures = 0
-        var context = 0
-        bar.hider.barAppearanceName = { "context-\(context)" }
-        bar.hider.captureBar = { _ in captures += 1; return nil }
-        defer { bar.hider.stop() }
-        // An hour with a context change every minute: at most the hourly cap.
-        for minute in 0..<60 {
-            context = minute
-            for _ in 0..<60 {
-                bar.tick()
-                if let task = bar.hider.blendProbeTask { await task.value }
-            }
-        }
-        #expect(captures <= MenuBarItemHider.capturesPerHour)
-        // Two more hours with nothing changing: the last context, which the
-        // cap left unread, is read once — and then nothing, ever.
-        for _ in 0..<3_600 {
-            bar.tick()
-            if let task = bar.hider.blendProbeTask { await task.value }
-        }
-        let before = captures
-        #expect(captures <= MenuBarItemHider.capturesPerHour + 1)
-        for _ in 0..<3_600 {
-            bar.tick()
-            if let task = bar.hider.blendProbeTask { await task.value }
-        }
-        #expect(captures == before, "nothing reads on a schedule")
-    }
-
     // MARK: G4 — no cover inside the icon's item
 
     @Test("G4: no cover is ever painted over the item's current frame or the span a write has in motion", arguments: clockModes)

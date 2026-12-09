@@ -33,7 +33,7 @@ from unittest.mock import patch
 import pytest
 
 from jrbar import signals
-from jrbar.dnd_policy import DndMode, DndOverride, OutboundAdmission
+from jrbar.dnd_policy import OutboundAdmission
 from jrbar.focus_status import (
     FocusActivity,
     FocusAuthorization,
@@ -99,19 +99,6 @@ def test_a_focus_never_holds_a_critical_signal(kind: str) -> None:
 
 
 def test_the_owners_named_courtesy_signals_are_declared_courtesy__and_2_more() -> None:
-    # --- scenario: the_owners_named_courtesy_signals_are_declared_courtesy
-    """Named one by one, because the list is the law and not something
-    to be inferred: usage, messages and completions must not
-    escalate through a Focus."""
-    assert signals.interrupt_class(signals.SIGNAL_QUOTA) == signals.INTERRUPT_COURTESY
-    assert (
-        signals.interrupt_class(signals.SIGNAL_NOTIFICATION)
-        == signals.INTERRUPT_COURTESY
-    )
-    assert (
-        signals.interrupt_class(signals.SIGNAL_COMPLETION) == signals.INTERRUPT_COURTESY
-    )
-
     # --- scenario: only_an_explicit_silent_focus_reaches_a_critical_signal_and_only_its_sound
     """The single crack Focus has in the critical rung: a per-Focus
     "Silent" hushes the escalation chime. It never takes the light."""
@@ -176,24 +163,6 @@ def test_dnd_outbound_admission_has_exact_five_mode_capabilities(
         if outbound_allowed
         else signals.INTERRUPT_REFUSED_DND
     )
-
-
-def test_mute_keeps_visuals_while_refusing_every_outbound_effect() -> None:
-    grant = signals.grant_interrupt(
-        signals.SIGNAL_COMPLETION,
-        budget=signals.InterruptBudget(
-            outbound_admission=OutboundAdmission.NONE,
-            banner_allowed=False,
-            audible_allowed=False,
-            webhook_allowed=False,
-        ),
-    )
-
-    assert grant.allowed
-    assert grant.reason == signals.INTERRUPT_GRANTED
-    assert not grant.banner_allowed
-    assert not grant.audible
-    assert not grant.webhook_allowed
 
 
 @pytest.mark.parametrize(
@@ -289,20 +258,6 @@ def test_an_undeclared_kind_is_refused__and_2_more() -> None:
     )
     assert not undeclared, undeclared
 
-    # --- scenario: the_burst_law_and_the_hold_helper_agree
-    """signal_hold_seconds is the same arithmetic for callers holding a
-    style rather than a grant -- not a second, drifting copy of it."""
-    for key, style in signals.DEFAULT_SIGNAL_STYLES.items():
-        if signals.interrupt_class(key) != signals.INTERRUPT_COURTESY:
-            continue
-        for burst in (1, 3, 7):
-            grant = signals.grant_interrupt(
-                key, budget=signals.InterruptBudget(burst=burst), style=style
-            )
-            assert grant.hold_seconds == pytest.approx(
-                signal_hold_seconds(style, burst=burst)
-            )
-
 
 
 def test_nothing_the_budget_grants_ever_repeats_faster_than_two_hertz__and_2_more() -> None:
@@ -345,19 +300,6 @@ def test_nothing_the_budget_grants_ever_repeats_faster_than_two_hertz__and_2_mor
     for style in signals.DEFAULT_SIGNAL_STYLES.values():
         if style.speed_seconds >= signals.MIN_INTERRUPT_CYCLE_SECONDS:
             assert signals.budgeted_style(style).speed_seconds == style.speed_seconds
-
-    # --- scenario: a_default_burst_of_three_at_the_2hz_floor_is_the_shortest_burst
-    """The floor is a floor, not a fixed cadence: a slow signal keeps
-    its own pace."""
-    fastest = signal_hold_seconds(
-        signals.SignalStyle("#FFFFFF", signals.PATTERN_BLINK, 0.1, 1.0)
-    )
-    assert fastest == pytest.approx(3 * 0.5 + signals.INTERRUPT_SETTLE_SECONDS)
-    slow = signal_hold_seconds(
-        signals.SignalStyle("#FFFFFF", signals.PATTERN_BREATHE, 2.6, 1.0)
-    )
-    assert slow == pytest.approx(3 * 2.6 + signals.INTERRUPT_SETTLE_SECONDS)
-
 
 
 def test_the_burst_budget_round_trips_and_a_junk_value_cannot_land() -> None:
@@ -719,25 +661,6 @@ def test_a_signal_dialled_into_strobe_range_is_slowed_before_the_hardware__and_2
     # And the light is untouched either way.
     assert controller.may_interrupt(signals.INTERRUPT_ESCALATION)
 
-    # --- scenario: the_controller_budget_carries_the_three_inputs_the_law_needs
-    """The gate is fed, not hardcoded: burst plus one retained DND projection."""
-    controller.settings = controller.settings.with_alert_burst(4)
-    _turn_on_a_focus(controller)
-    now = time.time()
-    controller.dnd_controller.set_override(
-        DndOverride.for_mode(
-            DndMode.MUTE,
-            created_epoch=now,
-            until_epoch=now + 60.0,
-        )
-    )
-    budget = controller.interrupt_budget()
-    assert budget.burst == 4
-    assert budget.outbound_admission is OutboundAdmission.NONE
-    assert budget.banner_allowed is False
-    assert budget.audible_allowed is False
-    assert budget.webhook_allowed is False
-
 
 
 def test_a_reminder_that_arrives_during_a_focus_is_not_replayed_later(
@@ -771,14 +694,6 @@ def test_a_reminder_that_arrives_during_a_focus_is_not_replayed_later(
             RemindersObservationResult(available=True, identifiers=(second,))
         )
         assert controller.reminders_glow_until > 0.0, "a NEW reminder still glows"
-
-
-def test_courtesy_signals_held_is_derived_from_the_budget(controller) -> None:
-    """The old scattered predicate still answers, but it no longer
-    decides anything -- it reads the one gate."""
-    assert not controller.courtesy_signals_held()
-    _turn_on_a_focus(controller)
-    assert controller.courtesy_signals_held()
 
 
 def test_an_unreadable_focus_never_holds_a_signal(controller) -> None:

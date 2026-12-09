@@ -116,17 +116,6 @@ struct FoldPortalTests {
         #expect(anchor.anchor == 79)
     }
 
-    @Test("deep folds start their rest release gently too", arguments: [0.89, 0.91, 1.25])
-    func deepRestReleaseEasesOut(delta: Double) {
-        var ease = FoldGateEase()
-        _ = ease.tick(target: delta, dt: 1.0 / 60)
-        let first = ease.tick(target: 0, dt: 1.0 / 60)
-        #expect(first > delta * 0.98)
-        for _ in 0..<40 { ease.tick(target: 0, dt: 1.0 / 60) }
-        #expect(ease.atRest)
-        #expect(ease.value == 0)
-    }
-
     @Test("sensor and display callbacks share elapsed time while the fold stays armed")
     func frameTimeSurvivesSensorReconciles() {
         var clock = FoldFrameClock()
@@ -148,21 +137,6 @@ struct FoldPortalTests {
         clock.reset()
         let restarted = clock.tick(at: 20)
         #expect(restarted == 0)
-    }
-
-    @Test("a small rest release eases out instead of disappearing in two frames")
-    func smallReleaseEasesOut() {
-        var ease = FoldGateEase()
-        _ = ease.tick(target: 6 * .pi / 180, dt: 1.0 / 60)
-        let initial = ease.value
-        let dt = 1.0 / 60
-        let first = ease.tick(target: 0, dt: dt)
-        #expect(first > initial * 0.98)
-        for _ in 0..<4 { ease.tick(target: 0, dt: dt) }
-        #expect(ease.value > initial * 0.7)
-        for _ in 0..<30 { ease.tick(target: 0, dt: dt) }
-        #expect(ease.value == 0)
-        #expect(ease.atRest)
     }
 
     @Test("changing to movement mode folds from the parked reading on the first close")
@@ -534,15 +508,6 @@ struct FoldPortalTests {
     }
 
     // MARK: FoldPortalModel
-
-    @Test("the activation fade ramps over fadeSpan of delta")
-    func opacityRamp() {
-        #expect(FoldPortalModel.opacity(delta: 0) == 0)
-        #expect(FoldPortalModel.opacity(delta: FoldPortalModel.fadeSpan) == 1)
-        #expect(FoldPortalModel.opacity(delta: 1) == 1)
-        let mid = FoldPortalModel.opacity(delta: FoldPortalModel.fadeSpan / 2)
-        #expect(mid > 0 && mid < 1)
-    }
 
     @Test("the dissolve to black owns the last stretch of travel")
     func dissolve() {

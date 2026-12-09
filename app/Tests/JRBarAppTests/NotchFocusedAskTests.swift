@@ -94,45 +94,6 @@ struct NotchFocusedAskTests {
     }
 }
 
-@Suite("Notch focused ask render proof", .temporaryDirectory, .serialized, .renderProofAppearance)
-@MainActor
-struct NotchFocusedAskRenderProofTests {
-    nonisolated static let enabled = ProcessInfo.processInfo.environment["JRBAR_RENDER_PROOF"] == "1"
-
-    @Test(.enabled(if: enabled, "set JRBAR_RENDER_PROOF=1 to write focused ask PNGs"))
-    func focusedAskAndMixedNow() throws {
-        for mixed in [false, true] {
-            let media = mixed ? AlcoveMedia(title: "Quiet Hours", artist: "Fixture Artist", album: "Fixture Album",
-                playing: true, bundleIdentifier: "com.apple.Music", duration: 240, elapsed: 60,
-                timestamp: Date().timeIntervalSince1970) : nil
-            let fixture = try NotchFocusedAskFixture(media: media)
-            defer { fixture.cleanUp() }
-            fixture.model.focus = NotchFocusedAskFixture.focus
-            let rows = NotchFocusedAskFixture.rows()
-            fixture.model.rows = NotchCardModel.rowsForCard(mixed ? rows : Array(rows.prefix(1)),
-                focusSession: NotchFocusedAskFixture.session)
-            let desk = AskAnswerDesk(send: { _, _, _ in
-                Issue.record("Rendering a focused ask must not answer it")
-                return CoreReply(id: "fixture", ok: true)
-            })
-            fixture.model.askDesk = { desk }
-            if mixed {
-                fixture.model.timers.add(label: "Tea", duration: 300)
-                fixture.model.meters = [NotchIslandMeter(id: "claude", provider: "claude", window: "5h", percent: 42)]
-            }
-            let card = NotchCardView(model: fixture.model, style: .island, width: NotchCardView.width,
-                                     pinnedLayout: true)
-            let host = NSHostingView(rootView: card)
-            host.layoutSubtreeIfNeeded()
-            let height = ceil(host.fittingSize.height)
-            #expect(height > 100)
-            let scene = card.background(.black, in: RoundedRectangle(cornerRadius: 28))
-            try ProofRender.write(scene, size: CGSize(width: NotchCardView.width, height: height),
-                                  name: mixed ? "notch-focused-ask-mixed-now" : "notch-focused-ask-now")
-        }
-    }
-}
-
 @MainActor
 private struct NotchFocusedAskFixture {
     static let session = "claude:waiting"

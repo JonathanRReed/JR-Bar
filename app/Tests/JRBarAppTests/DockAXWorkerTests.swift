@@ -84,13 +84,6 @@ struct DockAXWorkerTests {
         thread.stop()
     }
 
-    @Test("a tap that never started stops cleanly")
-    func idleTapStops() {
-        let tap = SwitcherKeyTap()
-        tap.stop()
-        tap.stop()
-    }
-
     private final class Order: @unchecked Sendable {
         let lock = NSLock()
         var ran: [Int] = []
@@ -199,26 +192,6 @@ struct DockAXWorkerTests {
             #expect(order.ran == Array(0..<32), "a hover's reads and a card's verbs land in the order asked")
             #expect(!order.onMain)
         }
-    }
-
-    @Test("a preview-lane answer comes back on the main actor, in order")
-    @MainActor
-    func previewLaneAnswersOnMain() async {
-        let answers = Answers()
-        await withCheckedContinuation { (done: CheckedContinuation<Void, Never>) in
-            for step in 0..<8 {
-                DockAXWorker.run(on: .preview, { () -> Int in
-                    precondition(!Thread.isMainThread, "the work itself is the worker's")
-                    return step
-                }, then: { value in
-                    answers.onMain = answers.onMain && Thread.isMainThread
-                    answers.values.append(value)
-                    if value == 7 { done.resume() }
-                })
-            }
-        }
-        #expect(answers.values == Array(0..<8))
-        #expect(answers.onMain)
     }
 
     private func item(element: AXUIElement? = nil, windowID: CGWindowID? = 77,

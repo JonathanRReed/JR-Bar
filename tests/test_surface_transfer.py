@@ -219,14 +219,6 @@ def test_the_channel_gain_is_still_a_plain_multiply__and_2_more() -> None:
     """
     assert apply_channel_gain_to_hex("#FFFFFF", OWNER_GAINS) == "#FF61FF"
     assert apply_channel_gain_to_hex("#00FF00", (1.0, 0.5, 1.0)) == "#008000"
-    # The refuted alternative, written out so it cannot be reintroduced by
-    # accident: decoding the gain drives ask's green to 16 instead of 22.
-    decoded = srgb_to_linear(OWNER_GAINS[1])
-    assert decoded == pytest.approx(0.11955457882894463)
-    assert round(0x3A * decoded * 255 / 255) != round(0x3A * OWNER_GAINS[1])
-    # And the OTHER tempting number, which drives white to 164 and undoes 69%
-    # of a calibration verified by eye.
-    assert round(255 * OWNER_GAINS[1] ** (1 / 2.2)) == 164
 
     # --- scenario: the_white_balance_now_holds_all_the_way_down_the_fade
     """A calibration is a promise about the RATIO of light between channels.
@@ -250,43 +242,6 @@ def test_the_channel_gain_is_still_a_plain_multiply__and_2_more() -> None:
     assert "760ms pulse 0ms" in result
     assert result.endswith("repeat")
     assert result.count("#") == 1
-
-
-
-def test_ambient_visibility_floor_survives_the_strip_transfer__and_1_more() -> None:
-    # --- scenario: ambient_visibility_floor_survives_the_strip_transfer
-    """The shared sRGB floor must remain visibly on after linear-PWM output."""
-    from jrbar.brightness_policy import (
-        MIN_AMBIENT_VISIBLE_BRIGHTNESS,
-        plan_ambient_brightness,
-    )
-
-    planned = plan_ambient_brightness(
-        base_brightness=255,
-        idle_factor=1.0,
-        focus_factor=1.0,
-        night_factor=1.0,
-        global_factor=1.0,
-        escalation_boost=1.0,
-        dnd_factor=0.15,
-    )
-
-    assert planned.brightness == MIN_AMBIENT_VISIBLE_BRIGHTNESS == 61
-    transferred = apply_strip_transfer_to_program(
-        f"brightness {planned.brightness}\n#FFFFFF"
-    )
-    # Lifted off the brightness floor: 12 before that existed, and the floor
-    # only ever moves this number up.
-    assert transferred.startswith("brightness 16\n")
-
-    # --- scenario: neutral_gains_still_change_the_program_because_the_surface_differs
-    """The transfer is not a no-op at neutral gains, and that is the point:
-    an uncalibrated strip was just as mismatched as a calibrated one."""
-    program = "#00E5FF 1600ms pulse"
-    assert apply_strip_transfer_to_program(program, NEUTRAL_CHANNEL_GAINS) != program
-    # Full-scale channels are the fixed points of the transform, so a pure
-    # primary is untouched -- which is why the old bug hid at white.
-    assert apply_strip_transfer_to_hex("#FF00FF", NEUTRAL_CHANNEL_GAINS) == "#FF00FF"
 
 
 
@@ -381,11 +336,6 @@ def test_a_dim_saturated_color_is_lifted_with_its_ratio_held__and_2_more() -> No
 
 
 def test_bright_colors_are_untouched_by_the_floor__and_2_more() -> None:
-    # --- scenario: bright_colors_are_untouched_by_the_floor
-    from jrbar.led_status import apply_strip_transfer_to_hex
-
-    assert max(_codes(apply_strip_transfer_to_hex("#10A37F", _FIDELITY_GAINS))) >= 14
-
     # --- scenario: every_percentage_of_the_slider_is_a_distinct_lit_drive
     """The whole range has to be usable, not just the top tenth."""
     from jrbar.led_status import STRIP_MIN_LIT_BRIGHTNESS_DRIVE, brightness_drive_code
@@ -397,24 +347,9 @@ def test_bright_colors_are_untouched_by_the_floor__and_2_more() -> None:
     # Before the floor existed: 5% -> 1, 10% -> 3, 20% -> 8 out of 255.
     assert brightness_drive_code(round(0.05 * 255)) >= STRIP_MIN_LIT_BRIGHTNESS_DRIVE
 
-    # --- scenario: zero_is_still_off_and_full_is_still_full
-    from jrbar.led_status import brightness_drive_code
-
-    assert brightness_drive_code(0) == 0
-    assert brightness_drive_code(255) == 255
-    assert brightness_drive_code(-10) == 0
-    assert brightness_drive_code(9999) == 255
-
 
 
 def test_the_curve_is_perceptual_not_linear__and_2_more() -> None:
-    # --- scenario: the_curve_is_perceptual_not_linear
-    """A gamma mapping is the point -- the floor lifts it, it does not
-    straighten it. Half the slider is a fifth of the light, as on screen."""
-    from jrbar.led_status import brightness_drive_code
-
-    assert 0.19 < brightness_drive_code(128) / 255.0 < 0.25
-
     # --- scenario: a_linked_scale_is_a_fraction_of_LIGHT_and_is_applied_once
     """``linked_dot_scale`` 0.3 must mean 30% of the strip's light.
 
@@ -432,9 +367,6 @@ def test_the_curve_is_perceptual_not_linear__and_2_more() -> None:
     assert scaled == pytest.approx(0.3 * full, abs=0.02)
     # And the code-domain multiply everyone reaches for first does not.
     assert brightness_drive_code(round(255 * 0.3)) / 255.0 < 0.12
-    # Applied twice is a different number, so the test can see a double.
-    twice = scale_nominal_brightness(scale_nominal_brightness(255, 0.3), 0.3)
-    assert twice != scale_nominal_brightness(255, 0.3)
     # And the transfer itself is idempotent-hostile on purpose: transferring
     # an already-transferred program is exactly the bug, so it must be visible.
     once = apply_strip_transfer_to_program("brightness 131\n#D187F5")

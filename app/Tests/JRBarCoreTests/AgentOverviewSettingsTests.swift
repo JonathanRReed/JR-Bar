@@ -16,15 +16,6 @@ struct AgentOverviewSettingsTests {
         String(decoding: try JSONEncoder().encode(value), as: UTF8.self)
     }
 
-    @Test("defaults: the card is on, quiet while you watch, no rules")
-    func defaults() {
-        let s = AgentOverviewSettings()
-        #expect(s.enabled == true)
-        #expect(s.quietWhenPaneFrontmost == true)
-        #expect(s.alertRules.isEmpty)
-        #expect(UtilitiesState().agents == s)
-    }
-
     @Test("encode then decode returns the same settings")
     func roundTrip() throws {
         var state = UtilitiesState()

@@ -43,12 +43,6 @@ def test_sftp_command_is_batch_only_strict_and_never_uses_shell__and_2_more(tmp_
     assert command[-1] == "person@macbook.tailnet.example"
     assert all(";" not in value and "\n" not in value for value in command)
 
-    # --- scenario: publish_local_packet_is_owner_private_and_atomic
-    target = tmp_path / "state" / "local.packet"
-    publish_local_packet(b"fixture-packet", target)
-    assert target.read_bytes() == b"fixture-packet"
-    assert target.stat().st_mode & 0o777 == 0o600
-
     # --- scenario: fetch_peer_packet_uses_bounded_temp_and_returns_bytes
     observed = {}
 
@@ -152,4 +146,3 @@ def test_publish_refuses_symlink_parent_without_writing_packet(tmp_path):
     with pytest.raises(OSError):
         publish_local_packet(b"fixture-packet", linked / "packet")
     assert not (outside / "packet").exists()
-

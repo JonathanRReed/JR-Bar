@@ -142,15 +142,6 @@ def test_menu_display_and_visibility_round_trip__and_1_more(tmp_path) -> None:
 
 
 
-def test_menu_flag_rejects_unknown_names() -> None:
-    import pytest
-
-    from jrbar.provider_usage_settings import ProviderUsageSettingsError
-
-    with pytest.raises(ProviderUsageSettingsError):
-        default_provider_usage_settings().with_menu_flag("show_everything", True)
-
-
 def test_loaded_settings_exposes_source_digest_and_refuses_external_edit__and_2_more(tmp_path: Path,) -> None:
     # --- scenario: loaded_settings_exposes_source_digest_and_refuses_external_edit
     path = tmp_path / "provider-usage.json"

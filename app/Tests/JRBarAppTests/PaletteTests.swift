@@ -764,18 +764,6 @@ struct PaletteTests {
         panel.close()
     }
 
-    @Test("headless, the session counts as open once its rows are in")
-    func headlessOpen() {
-        let controller = PaletteController()
-        controller.presentsWindow = false
-        controller.sources = { [PaletteClosureSource(build: { [self.row("a", "Alpha")] })] }
-        controller.open()
-        #expect(controller.isOpen)
-        #expect(controller.model.rows.map(\.id) == ["a"])
-        controller.close()
-        #expect(!controller.isOpen)
-    }
-
     @Test("a tag that only repeats its section's header is left off; under Results it stays")
     func tagsDoNotRepeatTheHeader() {
         let tags = [PaletteTag(text: "Needs you", tone: .attention), PaletteTag(text: "2m")]

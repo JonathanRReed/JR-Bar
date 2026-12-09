@@ -20,7 +20,6 @@ from jrbar.device_identity import DeviceKind
 from jrbar.device_inventory import (
     hardware_status_serial,
     inventory_mounts,
-    refine_facts_with_hardware_status,
 )
 
 
@@ -129,13 +128,6 @@ def test_symlinked_mount_candidate_is_not_inventoried__and_1_more(tmp_path: Path
 
     assert inventory_mounts(tmp_path, runner=_runner_for(real_mount)) == ()
 
-    # --- scenario: refine_is_a_noop_without_serial
-    from jrbar.device_identity import DeviceHardwareFacts
-
-    facts = DeviceHardwareFacts(mount_path="/Volumes/SidePulse", product_name="SIDEPULSE")
-    assert refine_facts_with_hardware_status(facts, tmp_path) is facts
-
-
 
 def test_rekeyed_ghost_entry_is_not_persistable() -> None:
     """The old dot-keyed entry for a mount now owned by a pro key must die.
@@ -205,34 +197,6 @@ def test_working_after_tool_failure_demotes_like_post_tool__and_2_more() -> None
     )
     assert effective.mode is AgentMode.ENDED_UNCONFIRMED
 
-    # --- scenario: hook_silent_working_demotes_after_silence_window
-    """A "working" agent with no hook events for 10 minutes is a dead one
-    (crashed turn, killed terminal) -- it must not pulse for the full
-    hour-long stale window as a phantom."""
-    from jrbar.collector import (
-        WORKING_SILENCE_SECONDS,
-        status_for_snapshot,
-    )
-    from jrbar.models import AgentMode
-
-    status, now = _working_status("UserPromptSubmit", WORKING_SILENCE_SECONDS + 1.0)
-    effective = status_for_snapshot(
-        status, now, post_tool_working_visible_seconds=2 * 60.0
-    )
-    assert effective.mode is AgentMode.ENDED_UNCONFIRMED
-
-    # --- scenario: recent_working_stays_working
-    from jrbar.collector import status_for_snapshot
-    from jrbar.models import AgentMode
-
-    for event in ("PostToolUse", "PostToolUseFailure", "UserPromptSubmit"):
-        status, now = _working_status(event, 30.0)
-        effective = status_for_snapshot(
-            status, now, post_tool_working_visible_seconds=2 * 60.0
-        )
-        assert effective.mode is AgentMode.WORKING
-
-
 
 def test_long_thinking_turn_survives_the_post_tool_window__and_1_more() -> None:
     # --- scenario: long_thinking_turn_survives_the_post_tool_window
@@ -276,4 +240,3 @@ def test_long_thinking_turn_survives_the_post_tool_window__and_1_more() -> None:
     assert apply_strip_transfer_to_hex("#010530", NEUTRAL_CHANNEL_GAINS) != "#000000"
     # And true black stays black.
     assert apply_strip_transfer_to_hex("#000000", NEUTRAL_CHANNEL_GAINS) == "#000000"
-

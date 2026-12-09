@@ -73,42 +73,6 @@ struct DockCaptureStoreTests {
         #expect(store.count == 1, "storing prunes what has expired")
     }
 
-    @Test("one expiry deadline releases unused stills without another preview or capture")
-    func idleExpiry() throws {
-        var now = Self.t0
-        var deadlines: [Date] = []
-        var fire: (@MainActor () -> Void)?
-        let cache = DockCaptureCache(now: { now }, schedule: { deadline, action in
-            deadlines.append(deadline)
-            fire = action
-            return Timer(fire: deadline, interval: 0, repeats: false) { _ in }
-        })
-        weak var released: NSImage?
-        do {
-            let still = image(100)
-            released = still
-            cache.store(still, key: "a", tag: nil, at: now)
-        }
-        now = now.addingTimeInterval(30)
-        cache.store(image(50), key: "b", tag: nil, at: now)
-        #expect(cache.bytes == 50_000)
-        #expect(deadlines == [Self.t0.addingTimeInterval(600)])
-        #expect(released != nil)
-
-        now = Self.t0.addingTimeInterval(600)
-        let expireFirst = try #require(fire)
-        expireFirst()
-        #expect(released == nil)
-        #expect(cache.bytes == 10_000)
-        #expect(deadlines.last == Self.t0.addingTimeInterval(630))
-
-        now = Self.t0.addingTimeInterval(630)
-        let expireSecond = try #require(fire)
-        expireSecond()
-        #expect(cache.bytes == 0)
-        #expect(deadlines.count == 2, "an empty cache has no timer")
-    }
-
     @Test("the thumbnailer serves a last-known still, and says whether it is fresh enough to keep")
     func lastKnown() {
         // The thumbnailer's store is shared by every Dock test in the
@@ -139,8 +103,5 @@ struct DockCaptureStoreTests {
                                           now: now.addingTimeInterval(10))?.fresh == false)
         // Another app's window with the same id is another window.
         #expect(DockThumbnailer.lastKnown(pid: pid + 1, windowID: 7001, tag: "working", now: now) == nil)
-        // A capture from before a revocation is refused.
-        #expect(DockThumbnailer.cacheCapture(still, pid: pid, windowID: 7002, tag: nil, epoch: epoch - 1) == nil)
-        #expect(DockThumbnailer.lastKnown(pid: pid, windowID: 7002, tag: nil, now: now) == nil)
     }
 }

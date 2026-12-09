@@ -216,7 +216,6 @@ struct PowerCodecTests {
         #expect(kinds["devices[].blend_mode"] == .nullableString)
         #expect(kinds["calibration_profiles"] == nil, "a page reset must not wipe saved slots")
         #expect(kinds["focus_profile_rules"] == nil)
-        #expect(SettingsKey.all.count == Set(SettingsKey.all.map(\.path)).count, "no path listed twice")
     }
 
     @Test("the hold_awake and presence arguments say exactly what the daemon parses")

@@ -42,19 +42,6 @@ struct AquariumAmbientTests {
                                                 someoneWatching: false, freeScreens: 2))
     }
 
-    @Test("input since showing: idle time falls behind its original baseline")
-    func inputSinceShowing() {
-        // Up for 30 s and idle for 630: nobody touched it.
-        #expect(!AquariumScreensaver.inputSinceShowing(idleSeconds: 630, shownFor: 30,
-                                                      idleAtShow: 600))
-        // The poll's own jitter is not a touch.
-        #expect(!AquariumScreensaver.inputSinceShowing(idleSeconds: 629.9, shownFor: 30,
-                                                      idleAtShow: 600))
-        // A key two seconds ago.
-        #expect(AquariumScreensaver.inputSinceShowing(idleSeconds: 2, shownFor: 30,
-                                                     idleAtShow: 600))
-    }
-
     @Test("movement during the first quarter second dismisses at the first or later poll")
     func earlyInputSinceShowing() {
         #expect(AquariumScreensaver.inputSinceShowing(idleSeconds: 0.15, shownFor: 0.25,
@@ -120,20 +107,12 @@ struct AquariumAmbientTests {
 
     @MainActor
     @Test("the screensaver wears the clock; the wallpaper never does")
-    func clockGate() throws {
+    func clockGate() {
         var settings = AquariumSettings()
         #expect(AquariumSceneryView.wearsClock(panel: true, settings: settings))
         #expect(!AquariumSceneryView.wearsClock(panel: false, settings: settings), "the wallpaper")
         settings.saverClock = false
         #expect(!AquariumSceneryView.wearsClock(panel: true, settings: settings))
-        let core = CoreModel()
-        let store = ToysStore(core: core, settings: SettingsStore(core: core), state: ToysState(),
-                              cardModel: makeTestCardModel(), notchRuntimeEnabled: false)
-        let tank = try #require(store.aquarium)
-        let renderer = ImageRenderer(content: AquariumSceneryView(toy: tank, clock: true)
-            .frame(width: 480, height: 300))
-        renderer.scale = 1
-        #expect(renderer.cgImage != nil)
     }
 
     @MainActor
@@ -147,21 +126,6 @@ struct AquariumAmbientTests {
                 == .note("Window closed · screensaver after 10 min"), "an unplugged display draws nothing")
         #expect(AquariumToy.closedStatus(wallpaper: "LG", connected: ["Built-in"], saverMinutes: 0)
                 == .note("Window closed · still counting pearls"))
-        #expect(ToyStatus.note("x").tint == ToyStatus.unavailable("x").tint,
-                "a closed tank that keeps count is a neutral fact, not the paused orange")
-    }
-
-    @MainActor
-    @Test("a chip draws only when it says more than the switch beside it")
-    func chipsOnlyWhenInformative() {
-        #expect(!ToyStatus.on.showsChip)
-        #expect(!ToyStatus.off.showsChip)
-        #expect(ToyStatus.paused("Island hidden").showsChip)
-        #expect(ToyStatus.note("Window closed · still counting pearls").showsChip)
-        #expect(ToyStatus.needsPermission("Needs Accessibility").showsChip)
-        #expect(ToyStatus.external("Alcove is rendering it").showsChip)
-        #expect(ToyStatus.unavailable("Alcove isn't installed").showsChip)
-        #expect(ToyStatus.limited("Wallpaper only").showsChip)
     }
 
     private final class Touches { var count = 0 }

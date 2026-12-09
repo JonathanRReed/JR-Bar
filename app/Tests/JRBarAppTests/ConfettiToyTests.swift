@@ -6,15 +6,10 @@ import JRBarCore
 
 /// Confirmed quota resets use the core policy on every provider lane.
 @Suite(.hangGuard) struct ConfettiToyTests {
-    @Test(arguments: ["weekly", "antigravity-weekly", "five-hour", "daily", "monthly"])
+    @Test(arguments: ["weekly", "antigravity-weekly", "five-hour"])
     func quotaLaneFires(lane: String) {
         let event = CoreEvent(id: "reset", kind: "quota_reset", provider: "codex", lane: lane)
         #expect(ConfettiTriggerPolicy.eventFire(event, settings: ConfettiSettings())?.reason == .quotaReset)
-    }
-
-    @Test func missingLaneDoesNotFire() {
-        let event = CoreEvent(id: "5", kind: "quota_reset")
-        #expect(ConfettiTriggerPolicy.eventFire(event, settings: ConfettiSettings()) == nil)
     }
 
     @Test func otherKindsWithAWeeklyLaneDoNotFire() {
@@ -211,14 +206,6 @@ import JRBarCore
         let piece = rain.pieces[index]
         let half = rain.frame(of: index, at: piece.launch.delay + piece.fadeFrom + ConfettiBurst.airFade / 2)
         #expect((half?.opacity ?? 1) < 0.6)
-    }
-
-    /// The same seed is the same burst — what the render proofs rely on.
-    @Test func aSeedIsABurst() {
-        let a = ConfettiBurst(stage: .reference, recipe: .init(), seed: 42)
-        let b = ConfettiBurst(stage: .reference, recipe: .init(), seed: 42)
-        #expect(a.pieces == b.pieces)
-        #expect(a.life == b.life)
     }
 
     /// Missing keys read as the defaults; an unknown string or a

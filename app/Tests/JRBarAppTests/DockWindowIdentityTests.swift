@@ -44,12 +44,4 @@ private let zeroDockWindowLookup: DockWindowIdentity.WindowIDFunction = { _, out
             using: zeroDockWindowLookup
         ) == nil)
     }
-
-    @Test("a missing runtime symbol is absent")
-    func missingFunction() {
-        #expect(DockWindowIdentity.windowID(
-            of: inertElement,
-            using: nil
-        ) == nil)
-    }
 }

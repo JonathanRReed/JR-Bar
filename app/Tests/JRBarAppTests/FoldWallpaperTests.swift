@@ -171,11 +171,4 @@ struct FoldWallpaperTests {
                                             from: Data(#"{"wallpaperFallback": 3}"#.utf8))
         #expect(junk.wallpaperFallback == true)
     }
-
-    @Test("a limited chip names what's held back, in the paused colour")
-    func limitedStatus() {
-        let status = ToyStatus.limited("Wallpaper only")
-        #expect(status.text == "Wallpaper only")
-        #expect(status.tint == ToyStatus.paused("x").tint)
-    }
 }

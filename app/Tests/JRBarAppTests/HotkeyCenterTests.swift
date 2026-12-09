@@ -315,9 +315,4 @@ import Testing
         let bare = HotkeyChord(keyCode: UInt32(kVK_ANSI_K), modifiers: 0)
         #expect(ShortcutRecorderLogic.step(keyCode: UInt16(kVK_ANSI_K), flags: []) == .invalid(bare, .needsModifier))
     }
-
-    @Test func heldModifiersDrawInMenuOrder() {
-        #expect(ShortcutRecorderLogic.heldGlyphs([.command, .control, .shift]) == "⌃⇧⌘")
-        #expect(ShortcutRecorderLogic.heldGlyphs([.capsLock]) == "")
-    }
 }

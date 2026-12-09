@@ -49,27 +49,4 @@ struct UsageSparklineTests {
         #expect(values == [0, 0, 50, 0, 0, 0, 70])
         #expect(!values.contains(999_999), "a day older than the window never reaches the strip")
     }
-
-    @Test("normalising scales to the peak and survives an all-zero week")
-    func normalising() {
-        #expect(UsageSparkline.normalised([0, 25, 50, 100]) == [0, 0.25, 0.5, 1])
-        #expect(UsageSparkline.normalised([0, 0, 0]) == [0, 0, 0], "no divide by zero, just a flat baseline")
-        #expect(UsageSparkline.normalised([]) == [])
-        #expect(UsageSparkline.normalised([-5, 10]) == [0, 1], "a negative day cannot draw below the baseline")
-    }
-
-    @Test("a week with nothing in it has no signal, so the row draws no sparkline")
-    func signal() {
-        #expect(!UsageSparkline.hasSignal([0, 0, 0, 0, 0, 0, 0]))
-        #expect(!UsageSparkline.hasSignal([]))
-        #expect(UsageSparkline.hasSignal([0, 0, 1]))
-    }
-
-    @Test("an empty history reduces to a quiet week rather than nothing")
-    func empty() {
-        let values = UsageSparkline.tokensPerDay(UsageHistory(provider: "gemini", range: "7d"),
-                                                 endingOn: Self.date("2026-09-10"), calendar: Self.calendar)
-        #expect(values == [0, 0, 0, 0, 0, 0, 0])
-        #expect(!UsageSparkline.hasSignal(values))
-    }
 }

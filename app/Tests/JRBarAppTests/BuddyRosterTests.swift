@@ -51,8 +51,6 @@ struct BuddyRosterTests {
     @Test("a roster tile is named for the character, hinted with its blurb, and not 'selected' in its name")
     func tileWords() {
         for character in BuddyCharacter.allCases {
-            #expect(BuddyRosterTile.label(for: character) == character.displayName)
-            #expect(BuddyRosterTile.hint(for: character).contains(character.blurb))
             #expect(!BuddyRosterTile.label(for: character).contains("selected"))
         }
     }

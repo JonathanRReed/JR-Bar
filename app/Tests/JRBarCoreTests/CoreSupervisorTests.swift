@@ -66,14 +66,20 @@ struct CoreSupervisorTests {
     @Test("a child that exits at once is restarted on the backoff schedule, then given up on")
     func restartsThenGivesUp() async throws {
         let log = Log()
+        let gaveUp = TestSignal()
         let supervisor = CoreSupervisor(executable: "/bin/sh", arguments: ["-c", "echo hello from $$; echo oops >&2; exit 3"],
                                         maxFailures: 4, failureWindow: 60, backoffScale: 0.02)
         supervisor.onOutput = { stream, line in log.add("\(stream): \(line)") }
-        supervisor.onStateChange = { log.add($0) }
+        supervisor.onStateChange = { state in
+            log.add(state)
+            if state == .crashed(failures: 4) { gaveUp.signal() }
+        }
         supervisor.start()
         defer { supervisor.stop(gracePeriod: 0.2) }
 
-        #expect(await Self.wait { supervisor.state == .crashed(failures: 4) }, "state was \(supervisor.state)")
+        // The crash callback follows the final log line.
+        try #require(await gaveUp.wait())
+        #expect(supervisor.state == .crashed(failures: 4))
         let lines = log.lines
         #expect(lines.filter { $0.hasPrefix("stdout: hello from") }.count == 4, "\(lines)")
         #expect(lines.filter { $0 == "stderr: oops" }.count == 4)
@@ -89,7 +95,8 @@ struct CoreSupervisorTests {
         // Restart forgets the history and tries again.
         supervisor.restart()
         #expect(await Self.wait { log.lines.filter { $0.hasPrefix("stdout: hello from") }.count >= 5 })
-        #expect(await Self.wait { supervisor.state == .crashed(failures: 4) })
+        try #require(await gaveUp.wait())
+        #expect(supervisor.state == .crashed(failures: 4))
     }
 
     @Test("a long-running child is terminated cleanly on stop")

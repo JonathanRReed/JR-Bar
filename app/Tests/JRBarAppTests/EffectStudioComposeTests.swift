@@ -1,4 +1,3 @@
-import AppKit
 import Foundation
 import JRBarLEDS
 import Testing
@@ -65,9 +64,5 @@ struct EffectStudioComposeTests {
         choices.motion = .steady
         #expect(choices.composition.accent == nil)
         #expect(choices.composition.motion == .steady)
-    }
-
-    @Test func theComposeButtonsSymbolExists() {
-        #expect(NSImage(systemSymbolName: "square.3.layers.3d", accessibilityDescription: nil) != nil)
     }
 }

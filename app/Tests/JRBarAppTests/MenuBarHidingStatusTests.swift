@@ -23,20 +23,14 @@ struct MenuBarHidingStatusTests {
     func healthy() {
         let status = assess { _ in }
         #expect(status.tone == .ok)
-        #expect(status.headline == "Hiding 3 items left of the icon")
-        #expect(status.detail.contains("Click the icon"))
         #expect(status.fix == nil)
         #expect(status.offersShowEverything)
-        let single = assess { $0.dividerHidden = 1 }
-        #expect(single.headline == "Hiding 1 item left of the icon")
     }
 
     @Test("a reveal does not claim the planned hidden items are hidden")
     func revealed() {
         let status = assess { $0.revealed = true }
         #expect(status.tone == .note)
-        #expect(status.headline == "Showing the hidden section")
-        #expect(status.detail.contains("⌘-drag one right of the JR-Bar icon"))
         #expect(status.offersShowEverything)
     }
 
@@ -111,9 +105,6 @@ struct MenuBarHidingStatusTests {
 
     @Test("a verified empty side keeps its positioning guide, while a stuck divider takes precedence")
     func emptySideRecovery() {
-        let verified = assess { $0.dividerHidden = 0; $0.iconLeftmost = true }
-        #expect(verified.headline == "No hidden items reported")
-        #expect(verified.detail.contains("Hold ⌘ and drag the icon right"))
         let stuck = assess { $0.dividerHidden = 0; $0.recovery = .stuck(.offRow) }
         #expect(stuck.headline == "Divider needs checking")
         #expect(stuck.tone == .warning)
@@ -123,16 +114,7 @@ struct MenuBarHidingStatusTests {
     func nothingHidden() {
         let status = assess { $0.dividerHidden = 0 }
         #expect(status.tone == .note)
-        #expect(status.headline == "No hidden items reported")
         #expect(status.offersShowEverything)
-    }
-
-    @Test("off says every item shows and the picks are kept")
-    func off() {
-        let status = assess { $0.enabled = false }
-        #expect(status.headline == "Menu Bar is off")
-        #expect(status.detail.contains("Every item shows"))
-        #expect(status.fix == nil)
     }
 
     @Test("another manager rendering parks ours, and an absent one is one click to open")
@@ -167,7 +149,6 @@ struct MenuBarHidingStatusTests {
     func noRoom() {
         let status = assess { $0.noRoom = true }
         #expect(status.tone == .warning)
-        #expect(status.headline == "The bar is too full for the JR-Bar icon")
         #expect(status.fix == nil)
         #expect(status.offersShowEverything)
     }

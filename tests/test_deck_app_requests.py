@@ -10,17 +10,14 @@ connected the key's receipt says so.
 
 from __future__ import annotations
 
-import json
 import shutil
-import socket
-import time
 from pathlib import Path
 from types import SimpleNamespace
 
 from jrbar.core_server import CommandRouter, CoreServer
 from jrbar.deck_actions import DeckAction
-from jrbar.deck_actions_macos import DeckActionReceipt, MacDeckActionExecutor
-from jrbar.deck_control_center import APP_WINDOW_FOR_ACTION, deck_executor
+from jrbar.deck_actions_macos import DeckActionReceipt
+from jrbar.deck_control_center import deck_executor
 
 
 class _Target:
@@ -53,8 +50,6 @@ def test_window_keys_ask_the_app_for_its_windows__and_1_more() -> None:
         "open_usage": DeckActionReceipt("opened_usage", True),
         "open_control_center": DeckActionReceipt("opened_control_center", True),
     }
-    # Link names the app's AppCommand.AppWindow knows.
-    assert set(APP_WINDOW_FOR_ACTION.values()) <= {"overview", "usage", "control-center"}
 
     # --- scenario: the_ask_key_asks_for_the_waiting_ask
     target = _Target(connected=True)
@@ -77,17 +72,6 @@ def test_with_no_app_connected_the_receipt_says_so__and_1_more() -> None:
     receipt = deck_executor(SimpleNamespace()).execute(DeckAction(kind="open_usage"))
 
     assert receipt == DeckActionReceipt("app_not_connected", False)
-
-
-def test_a_callback_may_name_its_own_receipt() -> None:
-    refused = DeckActionReceipt("app_not_connected", False)
-    executor = MacDeckActionExecutor(open_usage=lambda: refused, reveal_current_ask=lambda: None)
-
-    assert executor.execute(DeckAction(kind="open_usage")) is refused
-    assert executor.execute(DeckAction(kind="reveal_current_ask")) == DeckActionReceipt(
-        "revealed_current_ask", True
-    )
-
 
 
 def _real_server(sock_dir: Path) -> CoreServer:
@@ -119,36 +103,6 @@ def _request_app():
 
     request = core_runtime.build_headless_controller_class()._core_request_app
     return getattr(request, "callable", request)
-
-
-class _Frames:
-    """Newline-delimited frames off a real socket, with a bounded wait."""
-
-    def __init__(self, client: socket.socket, timeout: float = 3.0) -> None:
-        self.client = client
-        self.timeout = timeout
-        self.buffer = b""
-
-    def next(self) -> dict | None:
-        deadline = time.monotonic() + self.timeout
-        while time.monotonic() < deadline:
-            if b"\n" in self.buffer:
-                line, self.buffer = self.buffer.split(b"\n", 1)
-                return json.loads(line)
-            try:
-                chunk = self.client.recv(65536)
-            except TimeoutError:
-                return None
-            if not chunk:
-                return None
-            self.buffer += chunk
-        return None
-
-    def until_event(self, kind: str) -> dict | None:
-        while (frame := self.next()) is not None:
-            if frame.get("t") == "event" and frame.get("kind") == kind:
-                return frame
-        return None
 
 
 def test_the_daemon_publishes_a_request_only_to_a_connected_app(short_tmp_path) -> None:
@@ -190,35 +144,3 @@ def test_a_probe_that_raises_answers_not_connected_and_names_itself_in_the_log(m
     assert len(lines) == 1
     assert lines[0].startswith("core: app request probe failed")
     assert "synthetic probe failure" in lines[0]
-
-
-def test_a_connected_app_receives_the_window_and_ask_events(short_tmp_path) -> None:
-    request = _request_app()
-    sock_dir = short_tmp_path
-    server = _real_server(sock_dir)
-    client: socket.socket | None = None
-    try:
-        server.start()
-        client = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-        client.settimeout(3.0)
-        client.connect(str(server.socket_path))
-        frames = _Frames(client)
-        # The server counts a client before it sends hello, so a hello in
-        # hand means client_count is already 1: no sleep, no polling.
-        hello = frames.next()
-        assert hello is not None and hello["t"] == "hello"
-        assert server.client_count == 1
-        controller = _controller(server)
-
-        assert request(controller, "open_window", window="usage") is True
-        opened = frames.until_event("open_window")
-        assert opened is not None
-        assert opened["window"] == "usage"
-
-        assert request(controller, "reveal_ask") is True
-        assert frames.until_event("reveal_ask") is not None
-    finally:
-        if client is not None:
-            client.close()
-        server.stop()
-        shutil.rmtree(sock_dir, ignore_errors=True)

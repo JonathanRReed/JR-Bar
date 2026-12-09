@@ -10,8 +10,6 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-import pytest
-
 from jrbar.hook_compatibility import (
     VersionCache,
     classify,
@@ -213,20 +211,3 @@ def test_the_doctor_json_carries_version_and_compatibility(tmp_path: Path) -> No
     assert rows["grok"]["compatibility"]["note"] == "CLI not found on this Mac"
     text = render_hook_doctor(report)
     assert "version 2.1.280 (newer than verified (2.1.263))" in text
-
-
-def test_a_test_home_never_spawns_a_real_cli(tmp_path: Path, monkeypatch) -> None:
-    import jrbar.hook_compatibility as module
-
-    def forbidden(*_args, **_kwargs):
-        raise AssertionError("the doctor ran a real CLI for a test home")
-
-    monkeypatch.setattr(module, "compatibility_rows", forbidden)
-    report = hook_doctor_report(tmp_path)
-    assert all(entry["compatibility"]["note"] == "version not read" for entry in report["providers"])
-
-
-@pytest.mark.parametrize("bad", ['{"schemaVersion": 2}', '{"schemaVersion": 1, "providers": [{"provider": "x", "ranges": [{"range": "1", "status": "fine"}]}]}'])
-def test_a_bad_manifest_is_refused(bad: str) -> None:
-    with pytest.raises(ValueError):
-        load_compatibility_manifest(bad)

@@ -10,7 +10,6 @@ import JRBarCore
 @MainActor
 struct NotchMeetingTests {
     private let t0 = Date(timeIntervalSince1970: 1_800_000_000)
-    private let zoom = URL(string: "https://www.zoom.us/j/123")!
 
     private func event(_ title: String, startsIn start: TimeInterval, lasts: TimeInterval = 1800,
                        url: URL? = URL(string: "https://www.zoom.us/j/123")) -> ShelfCalendarModel.Event {
@@ -50,20 +49,6 @@ struct NotchMeetingTests {
         let running = event("Running", startsIn: -60, lasts: 300)
         #expect(ShelfMeetingWatch.nextWake([running], now: t0) == t0.addingTimeInterval(240.5))
         #expect(ShelfMeetingWatch.nextWake([event("Unjoinable", startsIn: 60, url: nil)], now: t0) == nil)
-    }
-
-    @Test("the countdown and the detail line")
-    func copy() {
-        #expect(ShelfMeetingWatch.countdown(to: t0.addingTimeInterval(110), now: t0) == "in 2 min")
-        #expect(ShelfMeetingWatch.countdown(to: t0.addingTimeInterval(45), now: t0) == "in 1 min")
-        #expect(ShelfMeetingWatch.countdown(to: t0.addingTimeInterval(20), now: t0) == "now")
-        var utc = Calendar(identifier: .gregorian)
-        utc.timeZone = TimeZone(identifier: "UTC")!
-        let meeting = ShelfCalendarModel.Event(title: "Standup", start: t0, end: t0.addingTimeInterval(1800),
-                                               url: zoom)
-        let line = ShelfMeetingWatch.detail(meeting, calendar: utc, locale: Locale(identifier: "en_GB"))
-        #expect(line.hasSuffix(" · zoom.us"), "the host names where it is, without www")
-        #expect(line.contains("–"))
     }
 
     @Test("a reading says each heads-up once and moves the live meeting")

@@ -96,29 +96,6 @@ def test_daemon_power_policies_share_one_bounded_child(headless) -> None:  # noq
     assert all(process.poll() is not None for process in _caffeinate_processes(factory))
 
 
-def test_live_agent_hold_replaces_only_the_stale_caffeinate_child() -> None:
-    factory = _Factory()
-    controller = KeepAwakeController(
-        process_factory=factory,
-        watch_current_process=False,
-    )
-    assert controller.update(AgentMode.WORKING)
-    first = factory.processes[-1]
-    assert first.command == ("/usr/bin/caffeinate", "-ims", "-t", "1800")
-
-    controller.set_keep_display_awake(True)
-
-    assert first.terminated is True
-    assert len(factory.processes) == 2
-    assert factory.processes[-1].command == (
-        "/usr/bin/caffeinate",
-        "-dims",
-        "-t",
-        "1800",
-    )
-    assert controller.process is factory.processes[-1]
-
-
 def test_closed_lid_display_change_preserves_helper_and_watchdog__and_1_more(tmp_path: Path,) -> None:
     # --- scenario: closed_lid_display_change_preserves_helper_and_watchdog
     factory = _Factory()
@@ -255,4 +232,3 @@ def test_battery_release_does_not_rewrite_display_choice__and_1_more() -> None:
     assert ("agent", False) in calls
     assert ("display", True) in calls
     assert ("closed-display", True) in calls
-

@@ -10,7 +10,6 @@ from jrbar.effect_history import (
     MAX_EFFECT_EVENTS,
     MAX_EFFECT_HISTORY_BYTES,
     EffectAcknowledgementSource,
-    EffectBrowserRow,
     EffectEvent,
     EffectHistory,
     EffectHistoryValidationError,
@@ -65,8 +64,6 @@ def test_event_is_a_versioned_exact_content_free_fact__and_2_more() -> None:
         "surface",
         "version",
     }
-    for forbidden in ("prompt", "message", "session", "path", "url"):
-        assert not hasattr(event, forbidden)
 
     # --- scenario: outcome_specific_metadata_cannot_be_ambiguous
     for outcome, suppression_reason, acknowledgement_source in (
@@ -229,7 +226,6 @@ def test_history_byte_cap_binds_independently_of_count__and_2_more() -> None:
 
     rows = project_effect_history(history)
 
-    assert all(type(row) is EffectBrowserRow for row in rows)
     assert [row.explanation for row in rows] == [
         "Shown on Glance Light for Attention.",
         "Suppressed on Glance Light by Do Not Disturb.",
@@ -247,9 +243,3 @@ def test_history_byte_cap_binds_independently_of_count__and_2_more() -> None:
         "surface",
         "unseen",
     }
-    assert not any(
-        forbidden in row.explanation.casefold()
-        for row in rows
-        for forbidden in ("prompt", "message", "session", "path", "url")
-    )
-

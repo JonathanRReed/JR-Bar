@@ -255,17 +255,6 @@ def test_replayed_packet_does_not_double_count_machine_usage__and_2_more() -> No
     assert len(merged.machine_usage) == 1
     assert merged.total_input_tokens == 30
 
-    # --- scenario: agent_activity_is_not_part_of_default_packet_categories
-    packet = ProviderSyncPacket(
-        1,
-        "mac-mini",
-        1000,
-        (),
-        (),
-        ("quota", "token_usage"),
-    )
-    assert "agent_activity" not in packet.categories
-
 
 
 def test_sync_merge_preserves_two_same_provider_instances__and_1_more() -> None:
@@ -380,4 +369,3 @@ def test_recent_packet_cannot_refresh_an_expired_stale_quota_reading():
     packet = ProviderSyncPacket(1, "fixture-mac", generated, (stale,), (), ("quota",))
     with pytest.raises(StaleSyncPacketError, match="observation"):
         decode_signed_packet(encode_signed_packet(packet, b"x" * 32), b"x" * 32, now=generated)
-

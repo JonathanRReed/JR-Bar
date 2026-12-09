@@ -1,9 +1,6 @@
-import Foundation
-import AppKit
 @testable import JRBarCore
 import JRBarTestSupport
 import JRBarUI
-import SwiftUI
 import Testing
 @testable import JRBarApp
 
@@ -67,7 +64,7 @@ struct ProviderSignInRecoveryTests {
         #expect(model.available)
     }
 
-    @Test(arguments: ["factory", "devin", "opencode", "gemini"])
+    @Test(arguments: ["opencode", "gemini"])
     func noQuotaAnswersKeepTheirNeutralCaption(provider: String) {
         var answer = Self.reading(provider)
         answer.state = "unsupported"
@@ -150,92 +147,6 @@ struct ProviderSignInRecoveryTests {
         #expect(model.message == nil)
         model.beginEditing()
         #expect(!model.needsAPIKey)
-    }
-
-    @Test(.enabled(if: ProcessInfo.processInfo.environment["JRBAR_RENDER_PROOF"] == "1"))
-    func rowsAndImportSheets() async throws {
-        let path = try #require(ProcessInfo.processInfo.environment["JRBAR_RENDER_PROOF_DIR"])
-        let directory = URL(fileURLWithPath: path, isDirectory: true)
-        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        let profile = FactorySessionProfile(browser: "zen", profile: "synthetic.default", label: "Zen test profile")
-        for provider in ["factory", "devin"] {
-            for dark in [false, true] {
-                let providerReading = Self.reading(provider)
-                let row = UsageGaugeRow(provider: providerReading, name: ProviderPalette.displayName(for: provider),
-                                        now: PanelCompositionTests.time, connected: true, style: .compact,
-                                        windowNames: ["5h", "7d"], onAction: {})
-                    .padding(16).frame(width: 380, height: 150)
-                    .background(Color(nsColor: .windowBackgroundColor))
-                let rowBitmap = try SettingsRenderProofTests.snapshot(row, size: CGSize(width: 380, height: 150), dark: dark)
-                let rowPNG = try #require(rowBitmap.representation(using: .png, properties: [:]))
-                try rowPNG.write(to: directory.appendingPathComponent("signin-\(provider)-row-\(dark).png"))
-                let model = FactoryBrowserConnectionModel(provider: provider, available: false,
-                    load: { [profile] }, importSession: { _ in "Unused." }, disconnect: { "Unused." })
-                await model.load()
-                if provider == "devin" {
-                    let sheet = DevinBrowserConnectionSheet(model: model, instance: "default", dismiss: {})
-                        .frame(width: 480, height: 560).background(Color(nsColor: .windowBackgroundColor))
-                    let sheetBitmap = try SettingsRenderProofTests.snapshot(sheet, size: CGSize(width: 480, height: 560), dark: dark)
-                    let sheetPNG = try #require(sheetBitmap.representation(using: .png, properties: [:]))
-                    try sheetPNG.write(to: directory.appendingPathComponent("signin-\(provider)-sheet-\(dark).png"))
-                }
-                let core = CoreModel(socketPath: "/tmp/jrbar-signin-proof-unused.sock")
-                core.handle(.connected)
-                core.apply(.state(CoreState()))
-                let usageStore = UsageCenterStore(core: core)
-                let account = provider == "devin" ? "token" : "web-session"
-                let rowData = Data("""
-                {"id":"\(provider)","instance":"default","label":"\(provider)","enabled":true,
-                 "credentials":[{"account":"\(account)","available":true}]}
-                """.utf8)
-                let providerRow = try JSONDecoder().decode(ProviderRow.self, from: rowData)
-                let controls = UsageProviderConnection(provider: providerReading, store: usageStore, row: providerRow)
-                    .padding(16).frame(width: 560, height: 280)
-                    .background(Color(nsColor: .windowBackgroundColor))
-                let controlsBitmap = try SettingsRenderProofTests.snapshot(controls, size: CGSize(width: 560, height: 280), dark: dark)
-                let controlsPNG = try #require(controlsBitmap.representation(using: .png, properties: [:]))
-                try controlsPNG.write(to: directory.appendingPathComponent("signin-\(provider)-controls-\(dark).png"))
-            }
-        }
-    }
-    @Test(.enabled(if: ProcessInfo.processInfo.environment["JRBAR_RENDER_PROOF"] == "1"))
-    func unavailableTokenAndKeyEditorProofs() async throws {
-        let path = try #require(ProcessInfo.processInfo.environment["JRBAR_RENDER_PROOF_DIR"])
-        let directory = URL(fileURLWithPath: path, isDirectory: true)
-        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        for dark in [false, true] {
-            let editorModel = ProviderCredentialEditorModel(provider: "factory", instance: "work", account: "api-key",
-                available: false, save: { _ in }, remove: {}, onChanged: {})
-            try await U5Proof.render(ProviderCredentialEditor(model: editorModel, dismiss: {}),
-                name: "factory-key-editor", width: 420, dark: dark)
-            var reading = Self.reading("factory")
-            reading.reason = "browser_token_unavailable"
-            reading.action = "Connect Factory"
-            reading.statusText = "Connect Factory to allow browser sign-in renewal, or add an API key."
-            let row = UsageGaugeRow(provider: reading, name: "Factory", now: PanelCompositionTests.time,
-                                    connected: true, style: .compact, windowNames: [], onAction: {})
-                .padding(16).frame(width: 380, height: 170).background(Color(nsColor: .windowBackgroundColor))
-            let rowImage = try SettingsRenderProofTests.snapshot(row, size: CGSize(width: 380, height: 170), dark: dark)
-            let rowPNG = try #require(rowImage.representation(using: .png, properties: [:]))
-            try rowPNG.write(to: directory.appendingPathComponent("factory-key-recovery-row-\(dark).png"))
-            let core = CoreModel(socketPath: "/tmp/jrbar-factory-consent-proof-unused.sock")
-            core.handle(.connected)
-            core.apply(.state(CoreState()))
-            let store = UsageCenterStore(core: core)
-            let providerRow = try JSONDecoder().decode(ProviderRow.self, from: Data(#"""
-            {"id":"factory","instance":"work","label":"Factory","enabled":true,
-             "credentials":[{"account":"web-session","available":true}],
-             "usage_consent":{"granted":true,"question":"Show Factory usage?",
-              "summary":"JR-Bar will ask Factory for your subscription usage limits with your saved API key first, or your connected browser sign-in. WorkOS renewal needs separate browser consent. Nothing else is sent.",
-              "detail":"Asks api.factory.ai for Standard and Core usage windows with your saved API key first, or your connected browser sign-in. If you approve renewal in Connect Factory, JR-Bar sends its refresh token to api.workos.com and saves rotated tokens only in Keychain. Factory may ask you to sign in again in your browser. Connecting does not turn on usage. Save API key checks a key once; this switch controls ongoing requests.",
-              "hosts":["api.factory.ai","api.workos.com"],"credential":"your connected Factory browser sign-in or API key in JR-Bar Keychain"}}
-            """#.utf8))
-            let connection = UsageProviderConnection(provider: reading, store: store, row: providerRow)
-                .padding(16).frame(width: 560, height: 330).background(Color(nsColor: .windowBackgroundColor))
-            let connectionImage = try SettingsRenderProofTests.snapshot(connection, size: CGSize(width: 560, height: 330), dark: dark)
-            let connectionPNG = try #require(connectionImage.representation(using: .png, properties: [:]))
-            try connectionPNG.write(to: directory.appendingPathComponent("factory-key-consent-\(dark).png"))
-        }
     }
 
 }

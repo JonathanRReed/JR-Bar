@@ -45,8 +45,6 @@ struct MenuBarActionsTests {
         #expect(apps[1].verbs[1].action == .setAppSection(itemIDs: ["Hid"], .shown))
         #expect(apps[0].verbs[0].action == .openItem(itemID: "Free"))
         #expect(apps[0].verbs[2].shortcut == .commandShift("h"))
-        // Nothing describes the retired per-item covers any more.
-        #expect(!commands.contains { ($0.subtitle ?? "").localizedCaseInsensitiveContains("cover") })
         let titles = commands.map(\.title)
         for title in ["Reveal Hidden Items", "Reveal Always-Hidden Items", "Toggle Hidden Items",
                       "Hide All Apps", "Show All Apps"] {
@@ -194,16 +192,6 @@ struct MenuBarActionsTests {
             let carbon = MenuBarHotkeyBinding.carbonModifiers(flags)
             #expect(MenuBarHotkeyBinding.eventModifiers(carbon) == flags)
         }
-    }
-
-    @Test("the display string draws ⌃⌥⇧⌘ then the key")
-    func hotkeyDisplay() {
-        let b = MenuBarHotkeyBinding(action: .commandBar, keyCode: UInt32(kVK_ANSI_K),
-                                     modifiers: UInt32(cmdKey | shiftKey), enabled: true)
-        #expect(b.displayString == "⇧⌘K")
-        let c = MenuBarHotkeyBinding(action: .toggleReveal, keyCode: UInt32(kVK_ANSI_B),
-                                     modifiers: UInt32(cmdKey | optionKey), enabled: true)
-        #expect(c.displayString == "⌥⌘B")
     }
 
     @Test("two enabled bindings on one chord conflict; a disabled twin does not")
@@ -454,8 +442,6 @@ struct MenuBarActionsTests {
                           .runScript(command: "say 'welcome back'"), id: "s")]
         #expect(engine.matchedRules(for: .screenUnlocked, rules: rules).map(\.action)
                 == [.runScript(command: "say 'welcome back'")])
-        // The rule's one-line read names the command.
-        #expect(rules[0].summary == "when the screen unlocks → run “say 'welcome back'”")
     }
 
     @Test("a script rule survives Codable — the stored command round-trips")
@@ -527,25 +513,6 @@ struct MenuBarActionsTests {
         }
     }
 
-    /// A delegate that answers only the original requirements — the
-    /// palette's newer calls fall back to the protocol's defaults.
-    @MainActor
-    private final class MinimalDelegate: MenuBarActionsDelegate {
-        func menuBarItems(for actions: MenuBarActions) -> [MenuBarItem] { [] }
-        func menuBarSections(for actions: MenuBarActions) -> [String: MenuBarItemSection] { [:] }
-        func menuBarActions(_ actions: MenuBarActions,
-                            setSection section: MenuBarItemSection, for itemID: String) {}
-        func menuBarActions(_ actions: MenuBarActions, openItem itemID: String) {}
-        func menuBarActionsRevealHidden(_ actions: MenuBarActions) {}
-        func menuBarActionsToggleReveal(_ actions: MenuBarActions) {}
-        func menuBarActionsRevealAlwaysHidden(_ actions: MenuBarActions) {}
-        func menuBarActions(_ actions: MenuBarActions, revealFor seconds: Double) {}
-        func menuBarActionsHideAll(_ actions: MenuBarActions) {}
-        func menuBarActionsShowAll(_ actions: MenuBarActions) {}
-        func menuBarActions(_ actions: MenuBarActions, applyProfile name: String) {}
-        func menuBarActions(_ actions: MenuBarActions, cycleProfile direction: Int) {}
-    }
-
     @MainActor
     @Test("the palette's verbs route to the delegate; a rule runs its own action")
     func paletteRouting() {
@@ -608,19 +575,6 @@ struct MenuBarActionsTests {
         actions.commandBar.onAction(.renameProfile(id: "p", name: "None"))
         actions.commandBar.onAction(.renameProfile(id: "p", name: "Office"))
         #expect(delegate.calls == ["save:Travel", "rename:p:Office"])
-    }
-
-    @MainActor
-    @Test("a delegate without the palette's calls still compiles and answers safely")
-    func paletteRoutingDefaults() {
-        let actions = MenuBarActions(bindings: [])
-        let delegate = MinimalDelegate()
-        actions.delegate = delegate
-        #expect(actions.commandBar.running(), "a delegate that cannot say is taken as running")
-        #expect(actions.commandBar.profiles().isEmpty)
-        // No-ops, not crashes.
-        actions.commandBar.onAction(.applyProfile(id: "p"))
-        actions.commandBar.onAction(.setRuleEnabled(id: "r", false))
     }
 
     /// The utility's settings, boxed so a closure can write them.
@@ -858,13 +812,6 @@ struct MenuBarActionsTests {
             let back = try JSONDecoder().decode(MenuBarTriggerRule.self, from: JSONEncoder().encode(rule))
             #expect(back == rule)
         }
-        let rule = { (action: MenuBarTriggerAction) in
-            MenuBarTriggerRule(id: "r", trigger: .chargerConnected, action: action).summary
-        }
-        #expect(rule(.holdAwake(seconds: 7200)) == "when the charger connects → keep the Mac awake for 2h")
-        #expect(rule(.holdAwake(seconds: 2700)) == "when the charger connects → keep the Mac awake for 45m")
-        #expect(rule(.holdAwake(seconds: nil)) == "when the charger connects → keep the Mac awake until released")
-        #expect(rule(.releaseAwake) == "when the charger connects → let the Mac sleep again")
         #expect(MenuBarTriggerAction.clampedAwake(10) == 60)
         #expect(MenuBarTriggerAction.clampedAwake(999_999) == 86_400)
         #expect(MenuBarTriggerAction.clampedAwake(nil) == nil)

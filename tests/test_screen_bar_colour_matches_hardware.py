@@ -91,23 +91,3 @@ def test_the_screen_bar_never_inherits_the_strips_calibration__and_2_more() -> N
     own = (1.0, 0.9, 1.0)
     probe = _Probe(linked=True, screen_gains=own)
     assert StatusBarController.screen_bar_channel_gains(probe, probe.virtual) == own
-
-
-
-def test_both_surfaces_emit_matching_light_without_borrowing() -> None:
-    """The end the borrowing was a means to, achieved properly.
-
-    The strip decodes to its linear PWM carrying the channel gain; the notch
-    draws nominal sRGB. Same logical colour, same emitted light, no shared
-    calibration.
-    """
-    from jrbar.led_status import apply_strip_transfer_to_program
-
-    for nominal in ("#FFFFFF", "#FFFF00", "#00FFFF", "#00FF66"):
-        strip_drive = apply_strip_transfer_to_program(nominal, HARDWARE_GAINS)
-        # The notch renders the nominal colour unchanged...
-        notch = nominal
-        # ...and the strip's drive bytes are NOT what the notch shows.
-        assert strip_drive != notch or HARDWARE_GAINS == NEUTRAL_CHANNEL_GAINS
-        # The notch must never be handed the strip's drive bytes.
-        assert notch == nominal

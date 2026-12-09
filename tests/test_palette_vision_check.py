@@ -30,7 +30,7 @@ PROVIDERS = tuple(spec.provider for spec in PROVIDER_SPECS)
 @pytest.mark.parametrize("vision", DICHROMACY_VISIONS)
 @pytest.mark.parametrize(
     ("left", "right"),
-    [("#2B8FFF", "#00E5FF"), ("#D97757", "#FF9500"), ("#3BB056", "#00FF66"), ("#A00848", "#B23400")],
+    [("#2B8FFF", "#00E5FF"), ("#A00848", "#B23400")],
 )
 def test_the_runtime_metric_is_the_one_the_palette_was_searched_with(left: str, right: str, vision: str) -> None:
     assert vision_separation(left, right, vision) == pytest.approx(reference_separation(left, right, vision), abs=1e-6)

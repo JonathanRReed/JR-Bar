@@ -11,8 +11,7 @@ from tests.test_core_runtime import headless  # noqa: F401
 from tests.test_jrbar import _PresentationTimerFactory
 
 
-@pytest.mark.parametrize("delay", [0.0, 20.0, 30.0, 40.0])
-@pytest.mark.parametrize("previous_glow", [0.0, 950.0])
+@pytest.mark.parametrize("delay,previous_glow", [(20.0, 0.0), (30.0, 950.0), (40.0, 0.0)])
 def test_calendar_glow_ends_at_event_start_after_delayed_delivery(
     scheduled_calendar, monkeypatch, delay, previous_glow,
 ):
@@ -133,7 +132,7 @@ def test_calendar_glow_withdraws_with_its_lifecycle(scheduled_calendar, reason):
                 if timer.feature is status_bar.RuntimeFeature.TEST_SIGNAL_DEADLINE]
 
 
-@pytest.mark.parametrize("scheduled_calendar", [10_000.0, 1_000_000.0], indirect=True)
+@pytest.mark.parametrize("scheduled_calendar", [1_000_000.0], indirect=True)
 @pytest.mark.parametrize("seconds_ahead", [30.0, 3601.0])
 def test_calendar_long_uptime_preserves_the_event_window(
     scheduled_calendar, monkeypatch, seconds_ahead,

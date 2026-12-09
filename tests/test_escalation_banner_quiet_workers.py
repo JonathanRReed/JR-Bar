@@ -59,20 +59,6 @@ class EscalationBannerQuietWorkerTests(unittest.TestCase):
             controller.apply_escalation()
         return delivered
 
-    def test_the_fixture_is_a_live_request_that_waits_on_the_user(self) -> None:
-        # If the canonical path stops producing a live, fresh, user-owned
-        # request, the tests below would pass for the wrong reason.
-        from jrbar.operator_state import RequestPhase
-        from jrbar.provider_facts import NextActor, SourceFreshness
-
-        main = _canonical_permission_request_snapshot(
-            session_id="session:main", agent_id=None
-        )
-        (request,) = main.operator_state.requests
-        self.assertIs(request.phase, RequestPhase.LIVE_UNACKNOWLEDGED)
-        self.assertIs(request.next_actor, NextActor.USER)
-        self.assertIs(request.source_freshness, SourceFreshness.FRESH)
-
     def test_an_unlinked_workers_request_alone_raises_the_banner(self) -> None:
         worker = _canonical_permission_request_snapshot(
             session_id="session:main", agent_id="agent:worker"

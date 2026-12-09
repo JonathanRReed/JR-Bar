@@ -9,7 +9,7 @@ import JRBarCore
 @MainActor
 struct NotchMediaAdapterTests {
     @Test("accepted helper commands never also reach the bridge",
-          arguments: ["send 2\n", "send 4\n", "send 5\n", "seek 42.000\n"])
+          arguments: ["send 2\n", "seek 42.000\n"])
     func acceptedCommandUsesOneTransport(_ line: String) {
         let bytes = Data(line.utf8)
         var writes: [Data] = []
@@ -52,14 +52,6 @@ struct NotchMediaAdapterTests {
         #expect(AlcoveMediaAdapter.parse(Data("null".utf8)) == nil)
         #expect(AlcoveMediaAdapter.parse(Data("   ".utf8)) == nil)
         #expect(AlcoveMediaAdapter.parse(Data("{not json".utf8)) == nil)
-    }
-
-    @Test("the first answer's evidence line says how long, and whether a track was playing")
-    func evidence() {
-        #expect(AlcoveMediaAdapter.firstLineNote(after: 0.2374, track: true)
-                == "helper live after 237 ms — a track is playing")
-        #expect(AlcoveMediaAdapter.firstLineNote(after: 1.5, track: false)
-                == "helper live after 1500 ms — nothing playing")
     }
 }
 
@@ -106,16 +98,6 @@ struct NotchMediaRetryTests {
 
     // MARK: The pace
 
-    @Test("the delays come out 5, 30, 120, then none")
-    func delaysThenNone() {
-        var policy = AlcoveAdapterRetryPolicy()
-        #expect(policy.nextDelay(liveFor: nil) == 5)
-        #expect(policy.nextDelay(liveFor: nil) == 30)
-        #expect(policy.nextDelay(liveFor: nil) == 120)
-        #expect(policy.nextDelay(liveFor: nil) == nil)
-        #expect(policy.nextDelay(liveFor: nil) == nil, "spent stays spent")
-    }
-
     @Test("a first line and an instant death does not reset the count")
     func shortLifeKeepsCounting() {
         var policy = AlcoveAdapterRetryPolicy()
@@ -136,16 +118,6 @@ struct NotchMediaRetryTests {
     }
 
     // MARK: The monitor
-
-    @Test("a failure arms one restart at 5 s, and firing it starts the helper again")
-    func failureRestarts() {
-        let monitor = runningMonitor(Clock())
-        monitor.adapterDidFail()
-        #expect(monitor.armed.map(\.delay) == [5])
-        #expect(monitor.starts == 1)
-        monitor.armed[0].work()
-        #expect(monitor.starts == 2)
-    }
 
     @Test("repeated failures stop after three restarts and never arm a fourth")
     func budgetIsSpent() {

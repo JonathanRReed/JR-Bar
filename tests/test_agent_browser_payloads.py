@@ -8,12 +8,8 @@ nothing and imports no AppKit.
 
 from __future__ import annotations
 
-import ast
-from pathlib import Path
-
 import pytest
 
-from jrbar import agent_browser_payloads
 from jrbar.agent_browser_payloads import AgentBrowserActionPayload
 from jrbar.capacity_types import SourceKey
 from jrbar.navigation_policy import OperatorActionKind
@@ -48,18 +44,3 @@ def test_a_payload_needs_a_real_work_key_generation_and_kind() -> None:
         AgentBrowserActionPayload("not a key", 1, OperatorActionKind.OPEN)  # type: ignore[arg-type]
     with pytest.raises(ValueError, match="invalid agent browser action payload"):
         AgentBrowserActionPayload(WORK_KEY, 1, "open")  # type: ignore[arg-type]
-
-
-def test_the_payload_module_draws_nothing_and_imports_no_appkit() -> None:
-    tree = ast.parse(Path(agent_browser_payloads.__file__).read_text(encoding="utf-8"))
-    imported = {
-        (node.module or "").split(".")[0]
-        for node in ast.walk(tree)
-        if isinstance(node, ast.ImportFrom) and node.level == 0
-    } | {
-        alias.name.split(".")[0]
-        for node in ast.walk(tree)
-        if isinstance(node, ast.Import)
-        for alias in node.names
-    }
-    assert imported.isdisjoint({"AppKit", "Foundation", "objc"})

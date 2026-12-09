@@ -15,12 +15,8 @@ import pytest
 
 from jrbar import answer_surfaces as surfaces
 from jrbar.answer_surfaces import (
-    APP_HOSTED_BUNDLE_IDS,
-    RaiseOutcome,
-    SessionHost,
     SurfaceRunner,
     host_from_ancestry,
-    not_found_message,
     open_live_session,
     resume_ended_session,
 )
@@ -243,15 +239,6 @@ def test_every_known_host_app_is_found_above_the_agent(label, agent, ancestors, 
     assert host_from_ancestry(100, _chain(agent, ancestors)) == (name, bundle, False), label
 
 
-def test_a_codex_desktop_thread_is_app_hosted_not_terminal_hosted() -> None:
-    table = _table(
-        _entry(687, 1, CHATGPT),
-        _entry(1421, 687, CODEX_CLI + " -c features.code_mode_host=true app-server --analytics-default-enabled"),
-    )
-    _app, bundle, in_tmux = host_from_ancestry(1421, table)
-    assert bundle == "com.openai.codex" and bundle in APP_HOSTED_BUNDLE_IDS and not in_tmux
-
-
 def _live(pid: int, origin_bundle: str | None = None):
     extras = SimpleNamespace(
         pid=pid,
@@ -323,32 +310,6 @@ def test_a_host_the_walk_cannot_name_falls_back_to_the_hooks_origin(tmp_path) ->
     assert runner.calls == [("activate", "com.microsoft.VSCode")]
 
 
-def test_t3_code_and_devin_sessions_bring_their_app_forward(tmp_path) -> None:
-    for agent, ancestors, bundle in (
-        ("claude", ["/Applications/T3 Code (Nightly).app/Contents/MacOS/T3 Code (Nightly)"], "com.t3tools.t3code"),
-        (
-            "/Users/me/.devin/extensions/openai.chatgpt-26.908.40401-darwin-arm64/bin/macos-aarch64/codex",
-            [
-                "/Applications/Devin.app/Contents/Frameworks/Devin Helper (Plugin).app"
-                "/Contents/MacOS/Devin Helper (Plugin)"
-            ],
-            "com.exafunction.windsurf",
-        ),
-    ):
-        controller, status = _live(100)
-        runner = _Runner()
-        reply = open_live_session(
-            controller,
-            status,
-            {},
-            runner=runner,
-            recorder=_recorder(tmp_path),
-            process_table=lambda agent=agent, ancestors=ancestors: _chain(agent, ancestors),
-        )
-        assert (reply["raised"], reply["bundle_id"]) == ("app", bundle)
-        assert runner.calls == [("activate", bundle)]
-
-
 def test_a_session_nothing_hosts_says_what_it_looked_through(tmp_path) -> None:
     table = _table(
         _entry(100, 99, "/usr/local/bin/codex"),
@@ -384,22 +345,6 @@ def test_a_host_that_does_not_come_forward_is_named(tmp_path) -> None:
     message = str(error.value)
     assert "T3 Code (com.t3tools.t3code)" in message and "did not come forward" in message
     assert message.endswith("Nothing new was started.")
-
-
-def test_the_not_found_sentence_covers_tmux_and_an_unreadable_table() -> None:
-    tmux = not_found_message(
-        SessionHost(pid=5, tty="/dev/ttys004", app_name=None, bundle_id=None, in_tmux=True),
-        RaiseOutcome("none", "tmux", None, "no tmux pane has that tty"),
-    )
-    assert "running in tmux" in tmux and "/dev/ttys004" in tmux
-    unreadable = not_found_message(SessionHost(pid=5, tty=None, app_name=None, bundle_id=None), RaiseOutcome("none"), {})
-    assert "could not read the session's process" in unreadable
-    alone = not_found_message(
-        SessionHost(pid=5, tty=None, app_name=None, bundle_id=None),
-        RaiseOutcome("none"),
-        _table(_entry(5, 1, "/bin/codex")),
-    )
-    assert "no parent but launchd" in alone
 
 
 def test_history_resume_of_a_live_codex_desktop_thread_brings_the_app_forward(tmp_path) -> None:

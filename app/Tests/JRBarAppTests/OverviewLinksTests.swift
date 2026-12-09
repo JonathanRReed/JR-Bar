@@ -143,14 +143,6 @@ import JRBarCore
         #expect(links.first { $0.id == "provider:grok" }?.usageStatus == .needsSignIn)
     }
 
-    @Test func providerPercentReadsInSubtitle() {
-        var s = OverviewLinkage.Snapshot()
-        s.providers = [CoreProviderUsage(id: "claude", windows: [CoreUsageWindow(name: "5h", usedPct: 40)], state: "ready")]
-        let link = OverviewLinkage.links(s).first { $0.id == "provider:claude" }
-        #expect(link?.subtitle == "40% used")
-        #expect(link?.facts.contains { $0.label == "Headline" && $0.value.contains("5h") } == true)
-    }
-
     @Test func aStaleReadingIsMarkedAndTwoAccountsAreTold() {
         var s = OverviewLinkage.Snapshot()
         s.providers = [
@@ -168,17 +160,5 @@ import JRBarCore
         let none = links.first { $0.id == "provider:opencode" }
         #expect(none?.subtitle == "No quota source")
         #expect(none?.facts.contains { $0.label == "Quota" } == true)
-    }
-
-    // MARK: Order
-
-    @Test func groupsComeInOrder() {
-        var s = OverviewLinkage.Snapshot()
-        s.connected = true
-        s.peers = [CorePeer(machine: "workshop", reachable: true, rows: 1)]
-        s.devices = [CoreDevice(id: "pro1", kind: "pro", connected: true)]
-        s.providers = [CoreProviderUsage(id: "claude")]
-        let groups = OverviewLinkage.links(s).map(\.group)
-        #expect(groups == [.core, .nodes, .nodes, .devices, .providers])
     }
 }

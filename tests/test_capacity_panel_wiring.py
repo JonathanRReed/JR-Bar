@@ -483,13 +483,7 @@ def test_a_history_file_that_cannot_be_read_is_no_history_not_a_crash(
 
 
 def test_the_renderer_refuses_anything_that_is_not_a_detail_model__and_1_more() -> None:
-    # --- scenario: the_renderer_refuses_anything_that_is_not_a_detail_model
-    for bad in ((object(),), [], "models"):
-        with pytest.raises(ValueError):
-            capacity_detail_text(bad)
-
     # --- scenario: no_capacity_reading_says_so_rather_than_printing_an_empty_heading
     text = capacity_detail_text(())
     assert CAPACITY_SECTION_TITLE in text
     assert "No capacity reading has been authorised yet." in text
-

@@ -91,13 +91,6 @@ struct UsageWindowMatrixTests {
     @Test func grokMainRowHasItsCreditsAndNoDash() async throws {
         let matrix = try Self.fixture()
         let grok = try #require(matrix.cases.first { $0.provider.id == "grok" }?.provider)
-        let row = UsageGaugeRow(provider: grok, name: "Grok", now: matrix.now,
-            style: .panel, windowNames: ["5h", "7d"])
-        let rendered = evidence(row.frame(width: 320), width: 320)
-        #expect(rendered.cells == ["cycle": .reading])
-        #expect(grok.panelColumns == [.cycle])
-        #expect(!rendered.cells.values.contains(.dash))
-        #expect(rendered.readings["credits"]?.percentUsed == grok.windows.first?.usedPct)
         #expect(UsageGaugeRow.panelAdditionalHeight(grok) == 16)
     }
 

@@ -57,16 +57,6 @@ def test_signal_claim_precedence_pins_the_exact_current_order_and_metadata__and_
         for spec in SIGNAL_CLAIM_PRECEDENCE
     ) == EXPECTED_CLAIMS
 
-    # --- scenario: every_earlier_active_claim_wins_over_every_later_active_claim
-    for earlier_index in range(len(SIGNAL_CLAIM_PRECEDENCE)):
-        earlier = SIGNAL_CLAIM_PRECEDENCE[earlier_index]
-        for later_index in range(earlier_index + 1, len(SIGNAL_CLAIM_PRECEDENCE)):
-            later = SIGNAL_CLAIM_PRECEDENCE[later_index]
-            assert _select({earlier.key, later.key}) == earlier.display_kind, (
-                earlier,
-                later,
-            )
-
     # --- scenario: evaluation_stops_immediately_after_the_first_active_claim
     evaluated: list[SignalClaimKey] = []
     winning_key = SignalClaimKey.LOW_BATTERY

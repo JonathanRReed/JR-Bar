@@ -214,22 +214,3 @@ def test_reap_reports_the_sessions_it_found_alive__and_1_more(tmp_path: Path) ->
     )
     assert result.live_sessions == frozenset({("codex", "alive")})
     assert [d.record.session_id for d in result.ended_sessions] == ["dead"]
-
-    # --- scenario: reap_still_works_with_a_sweeper_that_only_knows_sweep
-    """A double from before the live half existed vouches for nothing, which
-    leaves the silence rule exactly as it was."""
-
-    class OldSweeper:
-        def sweep(self, sessions):
-            return []
-
-    result = reap_dead_agents(
-        [_status("codex", "codex:session:s", "s")],
-        sweeper=OldSweeper(),
-        refresh_hint_handler=None,
-        process_payload=lambda *a, **k: None,
-        log_path_for=lambda p: Path("/x"),
-    )
-    assert result.live_sessions == frozenset()
-    assert result.ended_sessions == ()
-

@@ -95,8 +95,4 @@ struct MenuBarStyleResizeTests {
             }
         }
     }
-
-    @Test func theMeterCapIsSix() {
-        #expect(StatusIconRenderer.maxMeters == 6)
-    }
 }

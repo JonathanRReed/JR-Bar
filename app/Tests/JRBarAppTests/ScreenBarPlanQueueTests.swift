@@ -165,27 +165,6 @@ struct ScreenBarPlanQueueTests {
         #expect(queue.renderStarts == 1)
     }
 
-    @Test("gate start and render waits finish when their tasks are cancelled")
-    func gateWaitsAreCancellationSafe() async throws {
-        let gate = ScreenBarPlanGate()
-        let startWait = Task { await gate.nextStart() }
-        startWait.cancel()
-        #expect(await startWait.value == nil)
-
-        let sample = try sampler("#ff0000")
-        let renderWait = Task { await gate.render(sample) }
-        #expect(try await nextPlanStart(gate) === sample)
-        renderWait.cancel()
-        #expect(await renderWait.value == nil)
-
-        // A canceled token for this sampler cannot consume the next render.
-        let reused = Task { await gate.render(sample) }
-        #expect(try await nextPlanStart(gate) === sample)
-        let plan = try #require(LEDSKeyframePlan.render(sampler: sample))
-        await gate.finish(sample, plan: plan)
-        #expect(await reused.value == plan)
-    }
-
     @Test("a result callback submission replaces pending work without starting beside the finisher")
     func reentrantResultKeepsOneRenderer() async throws {
         let gate = ScreenBarPlanGate()

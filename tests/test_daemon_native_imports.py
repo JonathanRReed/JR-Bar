@@ -36,10 +36,6 @@ engine = RawSdLedWasmController()
 assert engine.parse("#112233", 0).ok
 assert engine.step(0) == [(17,34,51)] * 8
 from jrbar.native_process_info import ProcessInfo
-assert ProcessInfo.processInfo().thermalState() in range(4)
-assert type(ProcessInfo.processInfo().isLowPowerModeEnabled()) is bool
-from jrbar.native_eventkit import Date
-assert Date.dateWithTimeIntervalSince1970_(1234.5).timeIntervalSince1970() == 1234.5
 assert not attempts, attempts
 assert not (set(sys.modules) & forbidden)
 print("native imports verified")

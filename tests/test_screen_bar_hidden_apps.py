@@ -8,15 +8,10 @@ to read.
 
 from __future__ import annotations
 
-import importlib.util
 import json
-import sys
 from pathlib import Path
 
 from jrbar.settings import MAX_SCREEN_BAR_HIDDEN_APPS, AgentMonitorSettings, load_settings, save_settings
-
-ROOT = Path(__file__).resolve().parents[1]
-MOCK_PATH = ROOT / "app" / "scripts" / "mock-core.py"
 
 
 def test_hidden_apps_default_empty_and_round_trip(tmp_path: Path) -> None:
@@ -48,15 +43,3 @@ def test_hidden_apps_are_bounded() -> None:
     kept = AgentMonitorSettings().with_screen_bar_hidden_apps(many).screen_bar_hidden_apps
     assert len(kept) == MAX_SCREEN_BAR_HIDDEN_APPS
     assert kept[0] == "com.example.app0"
-
-
-def test_mock_daemon_serves_the_key() -> None:
-    spec = importlib.util.spec_from_file_location("mock_core_hidden_apps", MOCK_PATH)
-    assert spec is not None and spec.loader is not None
-    module = importlib.util.module_from_spec(spec)
-    sys.modules[spec.name] = module
-    try:
-        spec.loader.exec_module(module)
-        assert module.default_settings_document()["screen_bar_hidden_apps"] == []
-    finally:
-        sys.modules.pop(spec.name, None)

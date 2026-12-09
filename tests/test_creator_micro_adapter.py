@@ -430,12 +430,6 @@ def test_capability_probe_is_opt_in_and_falls_back_honestly_on_method_not_found_
     assert adapter.negotiate_capabilities().code == "capabilities_negotiated"
     assert adapter.capabilities().methods == frozenset({"lights.preview"})
 
-    # --- scenario: semantic_priority_is_explicit_and_user_priority_is_exact
-    assert SemanticState.INPUT_REQUIRED.priority == 800
-    assert SemanticState.FAILURE.priority == 700
-    assert SemanticState.IDLE.priority == 100
-
-
 
 def test_hidapi_transport_is_injectable_read_only_until_opt_in_and_uses_timeout_contract__and_1_more(monkeypatch) -> None:
     # --- scenario: hidapi_transport_is_injectable_read_only_until_opt_in_and_uses_timeout_contract

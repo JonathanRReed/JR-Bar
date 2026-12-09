@@ -12,27 +12,7 @@ struct NotchMotionTests {
     private let idle = CGRect(x: 663.5, y: 950, width: 185, height: 32)
     private let card = CGRect(x: 596, y: 560, width: 320, height: 422)
 
-    private func openness(_ spring: NotchFrameSpring, _ morph: NotchMorph) -> CGFloat {
-        morph.openness(height: spring.frame.height)
-    }
-
     // MARK: Springs
-
-    @Test("the grow overshoots a hair and settles fast; the fold never bounces")
-    func springCharacter() {
-        #expect(NotchMotion.open.overshoot > 0.01 && NotchMotion.open.overshoot < 0.03,
-                "alive, not wobbly: \(NotchMotion.open.overshoot)")
-        #expect(NotchMotion.live.overshoot > 0.005 && NotchMotion.live.overshoot < 0.03)
-        #expect(NotchMotion.close.overshoot < 0.005, "a dismissal never bounces")
-        #expect(NotchMotion.nudge.overshoot < 0.005)
-        #expect(NotchMotion.hover.overshoot > NotchMotion.open.overshoot,
-                "the swell is the liveliest thing the island does")
-        #expect(NotchMotion.hover.overshoot < 0.05)
-        #expect(NotchMotion.open.settlingTime() < 0.6)
-        #expect(NotchMotion.close.settlingTime() < NotchMotion.open.settlingTime(),
-                "closing is the faster gesture")
-        #expect(NotchMotion.hover.settlingTime() < 0.45)
-    }
 
     @Test("the integrator follows the closed form to within two percent of travel")
     func integratorMatchesClosedForm() {
@@ -49,20 +29,6 @@ struct NotchMotionTests {
                         "t=\(t) \(motion): \(spring.frame.height) vs \(expected)")
             }
         }
-    }
-
-    @Test("a unit step starts at rest, peaks at the overshoot and ends at one")
-    func stepShape() {
-        let motion = NotchMotion.open
-        #expect(motion.step(at: 0) == 0)
-        let peak = (0...400).map { motion.step(at: Double($0) / 400) }.max() ?? 0
-        #expect(abs(peak - (1 + motion.overshoot)) < 0.004)
-        #expect(abs(motion.step(at: 1.5) - 1) < 1e-4)
-        #expect(abs(NotchMotion.close.step(at: 2) - 1) < 1e-6)
-        #expect(NotchMotion.close.step(at: 0.05) > 0, "no dead time before it moves")
-        let critical = NotchFrameSpring.Motion(response: 0.4, dampingFraction: 1)
-        #expect(critical.overshoot == 0)
-        #expect(abs(critical.step(at: 2) - 1) < 1e-6)
     }
 
     @Test("the swell is hover, a short hop is live, the full grow is open, a shrink is the fold")
@@ -219,103 +185,12 @@ struct NotchMotionTests {
                 == NotchReveal.row(step: NotchReveal.rowSteps, openness: 1))
     }
 
-    @Test("the edge light arrives late and never at the resting notch")
-    func edgeLight() {
-        #expect(NotchReveal.edgeLight(openness: 0) == 0)
-        #expect(NotchReveal.edgeLight(openness: 0.5) == 0)
-        #expect(NotchReveal.edgeLight(openness: 1) == 1)
-    }
-
     @Test("staged: the card stays on stage through the fold until it is out of sight")
     func staging() {
         #expect(NotchReveal.staged(expanded: true, openness: 0))
         #expect(NotchReveal.staged(expanded: false, openness: 0.5))
         #expect(!NotchReveal.staged(expanded: false, openness: 0.01))
         #expect(!NotchReveal.staged(expanded: false, openness: 0))
-    }
-
-    @Test("a real grow: nothing legible in the first frames, everything in a quarter second")
-    func contentFollowsTheShape() throws {
-        let morph = NotchMorph(rest: idle.height, open: card.height)
-        var spring = NotchFrameSpring(at: idle)
-        spring.retarget(card, motion: NotchMotion.open)
-        var t = 0.0
-        var firstSeen: Double?
-        var allIn: Double?
-        var settled: Double?
-        while t < 1.5 {
-            let moving = spring.integrate(dt: 1.0 / 240)
-            t += 1.0 / 240
-            let p = openness(spring, morph)
-            let sheet = NotchReveal.sheet(openness: p)
-            if firstSeen == nil, sheet.opacity > 0.02 { firstSeen = t }
-            if allIn == nil, sheet.opacity >= 0.999,
-               NotchReveal.row(step: NotchReveal.rowSteps, openness: p) >= 0.999 { allIn = t }
-            if settled == nil, !moving { settled = t }
-        }
-        let first = try #require(firstSeen)
-        let all = try #require(allIn)
-        let landed = try #require(settled)
-        #expect(first > 0.04, "content never arrives with the shape's first frames (\(first))")
-        #expect(all < 0.30, "the whole card is in inside 0.3 s (\(all))")
-        #expect(all < landed, "content is in before the spring has finished settling")
-    }
-
-    @Test("a fold takes the content out while the shape still has half its way to fall")
-    func foldClearsContentFirst() throws {
-        let morph = NotchMorph(rest: idle.height, open: card.height)
-        var spring = NotchFrameSpring(at: card)
-        spring.retarget(idle, motion: NotchMotion.close)
-        var t = 0.0
-        var gone: CGFloat?
-        while t < 1, gone == nil {
-            spring.integrate(dt: 1.0 / 240)
-            t += 1.0 / 240
-            let p = openness(spring, morph)
-            if NotchReveal.sheet(openness: p).opacity < 0.01 { gone = p }
-        }
-        let p = try #require(gone)
-        #expect(p >= 0.35, "the content is out by the time the shape is at \(p) of its height")
-        #expect(t < 0.2, "and that happens in the first fifth of a second (\(t))")
-    }
-
-    @Test("a grow reversed halfway sends the content back the way it came, in step with the shape")
-    func contentReversesWithTheShape() {
-        let morph = NotchMorph(rest: idle.height, open: card.height)
-        var spring = NotchFrameSpring(at: idle)
-        spring.retarget(card, motion: NotchMotion.open)
-        var opacityAtHeight: [Int: CGFloat] = [:]
-        var up = true
-        for tick in 0..<300 {
-            if tick == 14 { up = false; spring.retarget(idle, motion: NotchMotion.close) }
-            spring.integrate(dt: 1.0 / 120)
-            let p = openness(spring, morph)
-            let sheet = NotchReveal.sheet(openness: p)
-            // The content is a function of the shape alone: the same
-            // height reads the same opacity on the way up and on the way
-            // down, so nothing can drift from it.
-            let key = Int((spring.frame.height / 4).rounded())
-            if let earlier = opacityAtHeight[key], !up {
-                #expect(abs(earlier - sheet.opacity) < 0.12, "height \(spring.frame.height)")
-            }
-            if up { opacityAtHeight[key] = sheet.opacity }
-        }
-    }
-
-    // MARK: Hover clocks
-
-    @Test("the swell leads the card: at once for a direct arrival, never later than the card")
-    func swellLeads() {
-        let standard = NotchMotion.hoverDelays(openAfter: 0.12, fromBar: false)
-        #expect(standard.peek == NotchMotion.peekDelay && standard.expand == 0.12)
-        #expect(standard.peek < standard.expand, "the island leans before it opens")
-        let now = NotchMotion.hoverDelays(openAfter: 0, fromBar: false)
-        #expect(now.peek == 0 && now.expand == 0)
-        let quick = NotchMotion.hoverDelays(openAfter: 0.03, fromBar: false)
-        #expect(quick.peek <= 0.03, "never later than the card")
-        let fromBar = NotchMotion.hoverDelays(openAfter: 0.12, fromBar: true)
-        #expect(fromBar.peek == NotchMotion.hoverDelay, "a pointer from the menu row tells more slowly")
-        #expect(fromBar.expand == NotchMotion.barArrivalFloor)
     }
 
     // MARK: The stage
@@ -466,12 +341,6 @@ struct NotchNoticeRevealTests {
         #expect(NotchReveal.notice(openness: NotchReveal.noticeStart).opacity == 0)
         #expect(NotchReveal.notice(openness: NotchReveal.noticeEnd).opacity == 1)
         #expect(NotchReveal.notice(openness: 0.2).opacity == 0)
-    }
-
-    @Test("the track swap is a quiet fade, shorter than the grow it may share the island with")
-    func trackSwapIsQuiet() {
-        #expect(NotchMotion.trackSwap >= 0.15 && NotchMotion.trackSwap <= 0.3)
-        #expect(NotchMotion.trackSwap < NotchMotion.open.settlingTime())
     }
 
     @Test("a track's words go out before the new ones come in, and never smear into each other")

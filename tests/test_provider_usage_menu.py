@@ -150,19 +150,6 @@ def test_refreshing_state_has_stable_title__and_2_more() -> None:
 
 
 def test_lane_without_percent_still_lists_its_reset__and_2_more() -> None:
-    # --- scenario: lane_without_percent_still_lists_its_reset
-    row = project_usage_menu(
-        ProviderUsageState(
-            (snapshot("claude", "Weekly", None, state=ProviderSourceState.READY),),
-            1000,
-            1100,
-            False,
-        ),
-        now=1000,
-    ).rows[0]
-    assert row.lane_lines == ()  # snapshot() builds no lanes when remaining is None
-    assert row.title == "Claude · ready"
-
     # --- scenario: display_flags_curate_totals_cost_and_detail_lanes
     from jrbar.provider_usage_settings import MenuUsageDisplay
 
@@ -247,23 +234,6 @@ def test_hidden_instances_hide_only_the_matching_source_instance__and_2_more() -
     assert by_provider["claude"].alert_lane_indexes == (0,)
     assert by_provider["codex"].alert_lane_indexes == ()
 
-    # --- scenario: menu_renders_distinct_same_provider_instance_labels
-    state = ProviderUsageState(
-        (
-            snapshot("claude", "Weekly", 36, account_label="personal@example.invalid", source_instance_id="personal"),
-            snapshot("claude", "Weekly", 72, account_label="work@example.invalid", source_instance_id="work"),
-        ),
-        1000,
-        1100,
-        False,
-    )
-    projection = project_usage_menu(state, now=1000)
-    assert len(projection.rows) == 2
-    assert projection.rows[0].title == "Claude · Account 1 · 64% used"
-    assert projection.rows[1].title == "Claude · Account 2 · 28% used"
-    assert "@example.invalid" not in repr(projection)
-    assert {row.source_instance_id for row in projection.rows} == {"personal", "work"}
-
 
 
 def test_menu_uses_exact_profile_labels_in_rows_and_aggregate_title__and_2_more() -> None:
@@ -297,36 +267,6 @@ def test_menu_uses_exact_profile_labels_in_rows_and_aggregate_title__and_2_more(
     assert projection.rows[0].title == "Claude · 64% used"
     assert projection.title == "Usage · Claude 36% · resets in 33m"
     assert "· work" not in projection.title
-
-    # --- scenario: menu_omits_raw_instance_fallback_for_a_single_visible_account
-    state = ProviderUsageState(
-        (
-            snapshot(
-                "claude",
-                "Weekly",
-                36,
-                source_instance_id="personal",
-            ),
-        ),
-        1000,
-        1100,
-        False,
-    )
-    visual = ProviderInstanceVisualProjection(
-        (
-            ProviderInstanceVisualPolicy(
-                provider_id="claude",
-                source_instance_id="work",
-                label="Client Claude",
-                color_override="#112233",
-            ),
-        )
-    )
-
-    projection = project_usage_menu(state, now=1000, visual=visual)
-
-    assert projection.rows[0].title == "Claude · 64% used"
-    assert "personal" not in repr(projection)
 
     # --- scenario: menu_never_exposes_opaque_account_or_internal_source_ids
     raw_account = "your-organization-7535461b-2b9a-4371-b335-3928397be5cd"

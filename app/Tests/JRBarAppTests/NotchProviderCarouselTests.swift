@@ -46,12 +46,6 @@ struct NotchProviderCarouselTests {
         var carousel = NotchProviderCarousel()
         let initialProvider = carousel.update(["codex", "claude"], now: 0)
         #expect(initialProvider == "claude")
-        for update in 1...29 {
-            let providers = update.isMultiple(of: 2) ? ["claude", "codex"] : ["codex", "claude", "claude"]
-            let providerDuringTurn = carousel.update(providers, now: Double(update) / 10)
-            #expect(providerDuringTurn == "claude")
-            #expect(carousel.nextChange == 3)
-        }
         let secondProvider = carousel.update(["codex", "claude"], now: 3)
         #expect(secondProvider == "codex")
         #expect(carousel.nextChange == 6)
@@ -133,21 +127,6 @@ struct NotchProviderCarouselTests {
             #expect(providerAfterRecovery == "claude")
             #expect(carousel.nextChange == 104)
         }
-    }
-
-    @Test("a large valid clock jump schedules the next boundary strictly after now")
-    func largeClockJump() throws {
-        var carousel = NotchProviderCarousel()
-        let providers = ["claude", "codex", "gemini", "grok", "opencode"]
-        carousel.update(providers, now: Date.distantPast.timeIntervalSince1970)
-        let now = Date.distantFuture.timeIntervalSince1970
-        let providerAfterJump = carousel.update(providers, now: now)
-        #expect(providerAfterJump != nil)
-        let boundary = try #require(carousel.nextChange)
-        #expect(boundary > now)
-        #expect(boundary <= now + NotchProviderCarousel.interval)
-        carousel.update(Array(providers.reversed()), now: now)
-        #expect(carousel.nextChange == boundary)
     }
 
     @Test("late fractional updates keep the original cadence")

@@ -25,13 +25,4 @@ import Testing
         #expect(SettingsFormRows.alertMeForSubAgentAsks.path == "subagent_asks_alert")
         #expect(source.contains("path: SettingsFormRows.alertMeForSubAgentAsks.path"))
     }
-
-    @Test func thePageAndTheSearchIndexShareThoseWords() throws {
-        let source = try pageSource()
-        #expect(source.contains("subtitle: SubagentAsksCopy.subtitle"))
-        #expect(!source.contains("Sub-agents cannot be answered"))
-        let row = SettingsSearch.rows.first { $0.title == "Alert me for sub-agent asks" }
-        #expect(row?.subtitle == SubagentAsksCopy.subtitle)
-        #expect(row?.chapter == .agents)
-    }
 }

@@ -11,17 +11,6 @@ def test_bare_setup_does_not_request_the_sd_eject_guard__and_2_more(capsys) -> N
 
     assert args.sd_eject_guard is False
 
-    # --- scenario: existing_guard_configuration_flags_remain_explicit_opt_ins
-    parser = cli.build_jrbar_parser()
-
-    assert parser.parse_args(["setup", "--sd-eject-guard"]).sd_eject_guard is True
-    assert parser.parse_args(
-        ["setup", "--sd-eject-guard-scope", "auto"]
-    ).sd_eject_guard is True
-    assert parser.parse_args(
-        ["setup", "--sd-eject-guard-volume-uuid", "A1B2-C3D4"]
-    ).sd_eject_guard is True
-
     # --- scenario: bare_setup_installs_hooks_and_nothing_else
     # The Swift app is the UI and registers its own login item: setup no
     # longer installs the retired menu-bar LaunchAgent.

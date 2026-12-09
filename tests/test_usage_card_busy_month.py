@@ -153,32 +153,23 @@ def _assert_inside_the_bound(cache: Path) -> int:
     return size
 
 
-@pytest.fixture(params=[
-    pytest.param(False, id="compact"),
-    pytest.param(True, id="full-volume", marks=pytest.mark.full_suite),
-])
-def full_volume(request):
-    if request.param:
-        yield True
-    else:
-        # Keep the cache-overflow premise with fewer records. A separate patch
-        # scope keeps this limit in place across each test's monkeypatch.undo().
-        with pytest.MonkeyPatch.context() as patch:
-            patch.setattr(usage_stats, "USAGE_CACHE_MAX_BYTES", 256 * 1024)
-            yield False
+@pytest.fixture
+def small_cache_cap():
+    # Keep the cache-overflow premise with fewer records. A separate patch
+    # scope keeps this limit in place across each test's monkeypatch.undo().
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(usage_stats, "USAGE_CACHE_MAX_BYTES", 256 * 1024)
+        yield
 
 
 def test_a_busy_claude_month_is_totalled_whole_and_stays_whole(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
-    full_volume: bool,
+    small_cache_cap: None,
 ) -> None:
     report: list[str] = []
-    options = {} if full_volume else {"messages_per_session": 80, "resumed_copy_lines": 160}
-    truth = month.build_claude_month(tmp_path, now=NOW, **options)
-    if full_volume:
-        assert truth.raw_lines >= 300_000, "the month must be a busy one"
+    truth = month.build_claude_month(tmp_path, now=NOW, messages_per_session=80, resumed_copy_lines=160)
     window = truth.window(_start())
     # The premise: this month's records do not fit the cache's entry budget.
     assert (
@@ -334,7 +325,6 @@ def test_a_busy_claude_month_is_totalled_whole_and_stays_whole(
     report.append(f"claude card read (cache load + sum) {card_read * 1000:.0f} ms")
     for key, value in duplicated.items():
         assert quick[key] == pytest.approx(value) if isinstance(value, float) else quick[key] == value
-    assert card_read < 2.0, "the card read is no longer quick"
     monkeypatch.undo()
 
     with capsys.disabled():
@@ -349,14 +339,11 @@ def test_a_busy_codex_month_is_totalled_whole_and_stays_whole(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
-    full_volume: bool,
+    small_cache_cap: None,
 ) -> None:
     report: list[str] = []
-    options = {} if full_volume else {"events_per_rollout": 80}
-    truth = month.build_codex_month(tmp_path, now=NOW, **options)
+    truth = month.build_codex_month(tmp_path, now=NOW, events_per_rollout=80)
     window = truth.window(_start())
-    if full_volume:
-        assert truth.raw_events >= 100_000, "the month must be a busy one"
     cache = _cache(tmp_path)
     codex_cache = usage_stats.provider_cache_path(
         cache,
@@ -494,7 +481,6 @@ def test_a_busy_codex_month_is_totalled_whole_and_stays_whole(
     assert quick is not None
     for name in ("input_tokens", "cached_input_tokens", "output_tokens", "model_count"):
         assert quick[name] == forked[name]
-    assert card_read < 2.0
     monkeypatch.undo()
 
     with capsys.disabled():

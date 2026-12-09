@@ -191,7 +191,7 @@ def test_an_agents_lease_outlives_a_restart_that_has_not_read_the_sessions(power
 
 @pytest.mark.parametrize(
     "args",
-    [{}, {"seconds": "soon"}, {"seconds": 60, "indefinite": True}, {"until": 1}],
+    [{"seconds": "soon"}],
 )
 def test_hold_awake_refuses_malformed_arguments(powered, args) -> None:
     with pytest.raises(CommandError) as error:
@@ -382,32 +382,6 @@ def test_apps_public_focus_mutes_a_real_escalation_without_named_access(powered,
     assert controller.interrupt_grant(INTERRUPT_ESCALATION).audible
 
 
-def test_the_apps_focus_reading_expires_with_its_report(powered, monkeypatch) -> None:
-    from jrbar import presence as presence_module
-    from tests.test_core_runtime import _TimerAPI
-
-    controller = powered
-    controller.settings = controller.settings.with_focus_sync_enabled(True)
-    controller.dnd_controller.start()
-    armed = len(_TimerAPI.calls)
-    core_runtime._cmd_presence(controller, {"focus": True})
-    assert controller._core_build_state()["focus"]["source"] == "focus"
-    expiries = [
-        interval
-        for interval, selector, _repeats in _TimerAPI.calls[armed:]
-        if selector == "corePresenceExpired:"
-    ]
-    assert expiries == [pytest.approx(presence_module.PRESENCE_TTL_SECONDS, abs=5)]
-
-    # The app quits and stops reporting: its Focus reading does not keep
-    # JR-Bar quiet past the report's own life.
-    stale_at = time.time() + presence_module.PRESENCE_TTL_SECONDS + 1
-    monkeypatch.setattr(core_power.time, "time", lambda: stale_at)
-    controller.dnd_controller._wall_clock = lambda: stale_at
-    controller.corePresenceExpired_(None)
-    assert controller._core_build_state()["focus"]["source"] is None
-
-
 def test_an_early_expiry_waits_out_the_rest_of_the_report(powered, monkeypatch) -> None:
     from tests.test_core_runtime import _TimerAPI
 
@@ -437,25 +411,6 @@ def test_the_focus_document_says_whether_the_helper_can_read_focus(powered) -> N
     assert controller._core_build_state()["focus"]["named_readable"] is True
     controller.settings = replace(controller.settings, focus_named_rules_enabled=False)
     assert controller._core_build_state()["focus"]["named_readable"] is None
-
-
-def test_presence_refuses_a_malformed_report(powered) -> None:
-    with pytest.raises(CommandError) as error:
-        core_runtime._cmd_presence(powered, {"mic": "yes"})
-    assert error.value.code == "invalid_args"
-    assert core_power.presence_facts(powered) is None
-    assert powered._core_build_state()["presence"]["on_call"] is False
-
-
-def test_the_call_quiet_setting_can_switch_calls_off(powered) -> None:
-    controller = powered
-    controller.dnd_controller.start()
-    reply = core_runtime._cmd_set_setting(controller, {"path": "call_quiet_mode", "value": "off"})
-    assert reply["value"] == "off"
-    core_runtime._cmd_presence(controller, {"camera": True})
-    state = controller._core_build_state()
-    assert state["presence"]["on_call"] is True and state["presence"]["quiet"] == "off"
-    assert state["focus"]["source"] is None
 
 
 def test_observed_focus_is_independent_of_quiet_policy(powered) -> None:

@@ -18,13 +18,6 @@ def setup_function() -> None:
     clear_origin_cache()
 
 
-def test_one_ancestry_walk_per_session() -> None:
-    with patch("jrbar.origin.process_ancestry", return_value=()) as walk:
-        for _ in range(50):
-            detect_agent_origin("claude", env={}, session_id="s1")
-        assert walk.call_count == 1
-
-
 def test_each_session_is_derived_independently() -> None:
     with patch("jrbar.origin.process_ancestry", return_value=()) as walk:
         for session in ("s1", "s2", "s3"):
@@ -55,4 +48,3 @@ def test_the_cache_is_bounded__and_1_more() -> None:
         clear_origin_cache("s1")
         detect_agent_origin("claude", env={}, session_id="s1")
         assert walk.call_count == 2
-

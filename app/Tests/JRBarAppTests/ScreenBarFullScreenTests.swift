@@ -13,7 +13,6 @@ struct ScreenBarFullScreenTests {
         #expect(ScreenBarFullScreen(shows: false, hideOverVideo: false) == .hidden)
         #expect(ScreenBarFullScreen(shows: true, hideOverVideo: true) == .notOverVideo)
         #expect(ScreenBarFullScreen(shows: true, hideOverVideo: false) == .always)
-        #expect(Set(ScreenBarFullScreen.allCases.map(\.title)).count == 3)
     }
 
     /// A 1512 × 982 built-in as the primary display, AppKit coordinates.

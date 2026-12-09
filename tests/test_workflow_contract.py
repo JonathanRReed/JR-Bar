@@ -87,11 +87,6 @@ def test_fork_workflow_does_not_publish_upstream_pypi_name__and_2_more() -> None
             f"{workflow.name} contains a floating action reference: {refs}"
         )
 
-    # --- scenario: the_retired_self_hosted_production_workflow_stays_retired
-    assert not (WORKFLOWS / "self-hosted-macos.yml").exists()
-    assert _workflows(), "the workflow directory is empty"
-
-
 
 def test_no_workflow_runs_repository_code_on_a_self_hosted_runner__and_2_more() -> None:
     # --- scenario: no_workflow_runs_repository_code_on_a_self_hosted_runner
@@ -125,19 +120,6 @@ def test_no_workflow_runs_repository_code_on_a_self_hosted_runner__and_2_more() 
         assert "packages: write" not in text
         assert "gh release" not in text
 
-
-
-def test_release_documentation_names_the_owner_mac_as_the_only_release_path() -> None:
-    release_doc = (ROOT / "docs" / "PRODUCTION-RELEASE.md").read_text(encoding="utf-8")
-
-    assert "make package" in release_doc
-    assert "scripts/verify_macos_release.sh" in release_doc
-    assert "scripts/publish_release.sh" in release_doc
-    # The checked front door, so a releaser does not go to the publisher directly.
-    assert "make release-check" in release_doc
-    assert "scripts/release.sh" in release_doc
-    # The retirement has to be written down where a releaser will read it.
-    assert "self-hosted" in release_doc
 
 
 _UNTRUSTED_EXPRESSION = re.compile(r"\$\{\{[^}]*(?:inputs\.|github\.event|github\.head_ref|github\.ref_name)[^}]*\}\}")

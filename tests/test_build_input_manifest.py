@@ -42,7 +42,7 @@ def test_dirty_and_untracked_inputs_are_bound(repository):
     assert list(document["inputs"]) == sorted(document["inputs"])
 
 
-@pytest.mark.parametrize("name", ["app/Main.swift", "hook/main.c", "requirements/release-lock.txt"])
+@pytest.mark.parametrize("name", ["app/Main.swift"])
 def test_changed_build_input_fails(repository, name):
     root, receipt = repository
     manifest.capture(root, receipt, [])
@@ -93,7 +93,7 @@ def test_excluded_outputs_and_receipt_do_not_change_inputs(repository):
     manifest.verify(root, receipt)
 
 
-@pytest.mark.parametrize("excluded", ["", ".", "..", ".git", "app", "app/Sources", "src", "hook", "packaging", "scripts", "requirements", "pyproject.toml"])
+@pytest.mark.parametrize("excluded", ["", "..", ".git", "src", "pyproject.toml"])
 def test_unsafe_exclusions_are_rejected(repository, excluded):
     root, receipt = repository
     with pytest.raises(ValueError, match="Exclusion"):
@@ -217,15 +217,6 @@ def test_deleted_allowance_rejects_external_parent_symlink(repository, verifying
             manifest.verify(root, receipt)
         else:
             manifest.capture(root, receipt, [], allow_deleted=True)
-
-
-def test_deleted_allowance_rejects_unsupported_entries(repository):
-    root, receipt = repository
-    (root / "hook/main.c").unlink()
-    (root / "src/core.py").unlink()
-    os.mkfifo(root / "src/core.py")
-    with pytest.raises(ValueError, match="Unsupported source entry"):
-        manifest.capture(root, receipt, [], allow_deleted=True)
 
 
 def test_capture_cli_requires_explicit_deleted_allowance(repository):

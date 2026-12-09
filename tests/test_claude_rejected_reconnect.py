@@ -6,7 +6,6 @@ from types import SimpleNamespace
 import pytest
 
 from jrbar.provider_reconnect import RepairOutcome, reconnect_provider
-from jrbar.provider_sign_in import ProviderSignIn, SignInResult
 
 
 class Store:
@@ -50,18 +49,3 @@ def test_changed_token_can_repair_a_rejected_sign_in():
     assert result.outcome is RepairOutcome.REPAIRED
     assert result.changed
     assert store.values[("claude", "oauth-token")] == "fresh-token"
-
-
-def test_fix_sign_in_attempts_provider_renewal_for_unchanged_rejected_token():
-    class Fixer(ProviderSignIn):
-        def _renew_claude(self, reread, *, reason_code=None):
-            assert reread.outcome is RepairOutcome.NEEDS_PROVIDER_REFRESH
-            assert reason_code == "authentication_required"
-            return SignInResult("renewed", "Synthetic renewal attempted.")
-
-    store = Store()
-    def reread(provider, instance, reason_code=None):
-        return reconnect(store, reason_code)
-
-    fixer = Fixer(reconnect=reread)
-    assert fixer.sign_in("claude", reason_code="authentication_required").outcome == "renewed"

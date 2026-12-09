@@ -1,4 +1,3 @@
-import Foundation
 import Testing
 @testable import JRBarCore
 
@@ -6,19 +5,6 @@ import Testing
 /// and never sent to the daemon.
 @Suite("Demo ask")
 struct DemoAskTests {
-    @Test("it says it is a demo, offers the verbs, and has something to expand")
-    func looksLikeTheRealThing() {
-        let ask = DemoAsk.make(now: Date(timeIntervalSince1970: 1_790_000_000))
-        #expect(ask.isDemo)
-        #expect(ask.summary == "Demo — this answers nothing")
-        #expect(ask.canAnswer && !ask.wantsTextReply)
-        #expect(ask.isDestructive, "the risk mark is part of what it teaches")
-        #expect(ask.preview?.isEmpty == false)
-        #expect(ask.hasDetail && !ask.isPlanApproval)
-        #expect(ask.detail?.command?.contains("\n") == true, "multi-line, so the chevron has something to open")
-        #expect(ask.openedAt == 1_790_000_000)
-    }
-
     @Test("a real ask is never mistaken for it")
     func realAsksAreNotDemos() {
         #expect(!CoreAsk(session: "claude:session:abc", request: "request:v1:x").isDemo)

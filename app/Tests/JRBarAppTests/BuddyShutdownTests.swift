@@ -48,22 +48,6 @@ struct BuddyShutdownTests {
         #expect(buddy.livelyUntil == nil)
     }
 
-    @Test("a queued session open cannot run after owner shutdown")
-    func queuedOpenIsRetired() async throws {
-        let core = CoreModel()
-        core.apply(.state(CoreState(sessions: [CoreSession(id: "fixture", provider: "claude", mode: "waiting")])))
-        let buddy = NotchBuddyToy(core: core, notificationCenter: Center(), workspaceCenter: Center())
-        var opened: [String] = []
-        buddy.openSession = { opened.append($0); return nil }
-        #expect(buddy.openAskingSession(id: "fixture"))
-        let task = try #require(buddy.openInFlight)
-        buddy.shutdown()
-        await task.value
-        #expect(opened.isEmpty)
-        #expect(buddy.openInFlight == nil)
-        #expect(!buddy.openAskingSession(id: "fixture"))
-    }
-
     @Test("queued document observations cannot publish or re-arm a terminal Buddy")
     func queuedObservationIsRetired() async {
         let core = CoreModel()

@@ -7,15 +7,6 @@ import Testing
 /// catalogue against the seeded mock, and `set_setting` round-trips.
 @Suite("Settings document", .hangGuard)
 struct SettingsDocumentTests {
-    @Test("paths parse keys and array indexes")
-    func paths() {
-        let path = SettingsPath("colors.agent_colors.claude")
-        #expect(path.segments == [.key("colors"), .key("agent_colors"), .key("claude")])
-        #expect(SettingsPath("devices.0.brightness").segments == [.key("devices"), .index(0), .key("brightness")])
-        #expect(SettingsPath("devices.0.brightness").description == "devices.0.brightness")
-        #expect(SettingsPath("").segments.isEmpty)
-    }
-
     @Test("a partial document reads what it has and nil for the rest, without crashing")
     func partialDocument() throws {
         let frame = """

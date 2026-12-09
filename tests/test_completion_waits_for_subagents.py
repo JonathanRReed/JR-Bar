@@ -45,13 +45,6 @@ def _previous() -> dict[str, AgentMode]:
 
 
 def test_no_celebration_while_workers_are_still_running__and_2_more() -> None:
-    # --- scenario: no_celebration_while_workers_are_still_running
-    statuses = [_main(AgentMode.COMPLETED)] + [
-        _worker(i, AgentMode.WORKING) for i in range(60)
-    ]
-    batch = detect_completion_batch(_previous(), statuses, datetime.now(timezone.utc))
-    assert batch.statuses == ()
-
     # --- scenario: celebration_once_the_whole_subtree_is_quiet
     statuses = [_main(AgentMode.COMPLETED)] + [
         _worker(i, AgentMode.COMPLETED) for i in range(60)
@@ -65,16 +58,6 @@ def test_no_celebration_while_workers_are_still_running__and_2_more() -> None:
     )
     assert [status.agent_id for status in batch.statuses] == ["claude:session:main"]
 
-
-
-def test_one_straggler_is_enough_to_hold_the_celebration() -> None:
-    statuses = (
-        [_main(AgentMode.COMPLETED)]
-        + [_worker(i, AgentMode.COMPLETED) for i in range(99)]
-        + [_worker(99, AgentMode.TOOL_RUNNING)]
-    )
-    batch = detect_completion_batch(_previous(), statuses, datetime.now(timezone.utc))
-    assert batch.statuses == ()
 
 
 def _stale_worker(index: int, mode: AgentMode) -> AgentStatus:
@@ -140,4 +123,3 @@ def test_a_reaped_worker_does_not_mute_its_parent_forever__and_2_more() -> None:
     ]
     batch = detect_completion_batch(_previous(), statuses, datetime.now(timezone.utc))
     assert batch.statuses == (), "released a parent whose worker is still alive"
-

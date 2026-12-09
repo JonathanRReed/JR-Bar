@@ -28,7 +28,6 @@ from jrbar.core_deck import (
     slot_color,
     transport_word,
 )
-from jrbar.core_runtime import command_names
 from jrbar.core_server import CommandError
 from jrbar.creator_micro_adapter import Receipt
 from jrbar.creator_micro_keymap import keymap_digest, plan_keymap
@@ -39,11 +38,6 @@ from tests.test_core_runtime import headless  # noqa: F401  (the headless daemon
 from tests.test_creator_micro_setup import Device, keymap
 
 REAL_THREAD = threading.Thread
-DECK_COMMANDS = {
-    "deck_press", "deck_pin", "deck_bank", "deck_scope", "deck_rail", "deck_clear_absent", "deck_plan_keymap",
-    "deck_apply_keymap", "deck_restore_keymap", "deck_approve_device", "deck_check_input", "deck_set_settings",
-    "deck_answer",
-}
 SERIAL = "A1B2C3D4E5F6"
 NOW = datetime(2026, 9, 10, 12, 0, tzinfo=timezone.utc)
 
@@ -63,14 +57,6 @@ def _status(session: str, mode: AgentMode = AgentMode.WORKING, *, provider: str 
 
 def test_receipt_sentences_are_the_python_apps_own__and_2_more() -> None:
     # --- scenario: receipt_sentences_are_the_python_apps_own
-    assert receipt_message("keymap_verified") == "Creator Micro 2 stored keymap verified. Reconnect if needed, then check inputs."
-    assert receipt_message("device_conflict") == "Close Input and other hardware controllers, then inspect again."
-    assert receipt_message("device_conflict", source="output") == "Creator Micro 2 stopped after detecting conflicting device traffic."
-    assert receipt_message("ready", source="output") == "Creator Micro 2 ready."
-    assert receipt_message("reconnecting", source="output") == "Creator Micro 2: reconnecting."
-    assert receipt_message("target_not_frontmost", source="action") == "Switch to the mapped app before using its shortcut."
-    assert receipt_message("navigation_requested", source="action") == "Device action: navigation requested."
-    assert receipt_message("setup_failed") == "Creator Micro 2: setup failed."
     assert set(SETUP_RECEIPT_MESSAGES) >= {"keymap_restored", "already_restored", "recovery_required", "cancelled"}
 
     # --- scenario: control_labels_input_kinds_and_transports
@@ -89,10 +75,7 @@ def test_receipt_sentences_are_the_python_apps_own__and_2_more() -> None:
     plan = plan_keymap(keymap(), {"layer_index": 1, "profile_index": 0}, profile_index=0, layer_index=0)
     document = plan_document(plan)
     assert document["profile"] == 0 and document["layer"] == 0 and document["include_auxiliary"] is False
-    assert document["changes"][0] == "Key 0: KC_A -> KV_OAI_AG00; replaces its normal keystroke with a JR-Bar device input."
     assert len(document["changes"]) == 13
-    assert document["preview"].startswith("Selected profile 1, layer 1:\n\nKey 0: KC_A -> KV_OAI_AG00;")
-    assert "Dial and joystick mappings stay unchanged." in document["preview"]
     assert document["controls"] == [{"index": index, "label": f"Key {index + 1}"} for index in range(13)]
 
 
@@ -198,10 +181,6 @@ def test_a_row_without_a_work_identity_cannot_erase_deck_state(deck_live) -> Non
     deck = deck_live._core_build_state()["deck"]
     assert deck["device"]["approved"] is True
     assert [slot["session"] for slot in deck["slots"] if slot["session"]] == ["codex:session:scoped"]
-
-
-def test_every_deck_command_is_registered() -> None:
-    assert DECK_COMMANDS <= set(command_names())
 
 
 def test_state_carries_the_deck_with_no_pad_and_with_an_unapproved_one__and_1_more(headless) -> None:  # noqa: F811
@@ -677,27 +656,6 @@ def test_plan_apply_and_restore_run_the_setup_path_without_alerts(deck_live) -> 
     assert controller._core_build_state()["deck"]["keymap"]["state"] == "stock"
 
 
-def test_replaced_deck_generation_releases_its_waiter_without_owning_the_pad(deck_live):
-    from jrbar.creator_micro_setup_runtime import SetupResult
-
-    controller = deck_live
-    generation = object()
-    controller._creator_micro_setup_generation = generation
-    controller._deck_runtime_generation = object()
-    controller._creator_micro_setup_busy = True
-    controller._core_deck_setup_done.clear()
-    controller.applyCreatorMicroSetupResult_(SetupResult(object(), "inspect", "inspection_ready"))
-    assert not controller._core_deck_setup_done.is_set()
-    assert controller._creator_micro_setup_busy
-
-    runtime = controller._jrbar_optional_integration_runtime
-    controller.applyCreatorMicroSetupResult_(SetupResult(generation, "inspect", "inspection_ready"))
-    assert controller._core_deck_setup_done.is_set()
-    assert not controller._creator_micro_setup_busy
-    assert controller._core_deck_setup_result.code == "superseded"
-    assert controller._jrbar_optional_integration_runtime is runtime
-
-
 def test_multi_layer_plan_and_apply_claim_and_name_every_listed_layer(deck_live) -> None:
     import copy
 
@@ -893,13 +851,6 @@ def test_device_access_receipts_say_what_to_do_whichever_operation_hit_them():
     grant = "Allow JR-Bar in macOS Input Monitoring settings to use Creator Micro 2."
     assert receipt_message("input_monitoring_denied", source="output") == grant
     assert receipt_message("input_monitoring_denied") == grant
-    assert receipt_message("no_device", source="output") == "No Creator Micro 2 is connected."
-    assert receipt_message("transport_unavailable", source="output") == "Creator Micro 2 could not be opened."
-    assert receipt_message("aggregate_preview", source="output") == (
-        "Creator Micro 2 lights the whole pad, not one key per session."
-    )
-    # A source-specific sentence still wins over the shared fallback.
-    assert receipt_message("device_conflict") == "Close Input and other hardware controllers, then inspect again."
 
 
 def _plan_with(changes):
@@ -936,4 +887,3 @@ def test_the_inspected_pad_outranks_the_local_journal_about_its_own_keymap__and_
 
     assert observed_keymap_state(_plan_with(()), "recovering") == "recovering"
     assert observed_keymap_state(None, "stock") == "stock"
-

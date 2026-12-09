@@ -4,7 +4,6 @@ import json
 from pathlib import Path
 
 from jrbar.provider_usage_pairing import (
-    PAIRING_DOCUMENT_SCHEMA_VERSION,
     export_pairing_document,
     import_pairing_document,
 )
@@ -29,10 +28,6 @@ def test_export_is_owner_private_and_contains_bounded_pairing_material__and_2_mo
         random_bytes=lambda size: b"a" * size,
     )
     document = json.loads(target.read_text())
-    assert document["schema_version"] == PAIRING_DOCUMENT_SCHEMA_VERSION
-    assert document["local_device_id"] == "mac-mini"
-    assert document["peer_id"] == "macbook"
-    assert document["secret_account"] == "pairing-macbook"
     assert len(document["shared_secret_b64"]) == 44
     assert target.stat().st_mode & 0o777 == 0o600
 

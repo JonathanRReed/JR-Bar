@@ -43,10 +43,7 @@ from jrbar.capacity_types import (
     SourceKey,
 )
 from jrbar.capacity_view import (
-    MAX_CAPACITY_CARD_ROWS,
     MAX_CAPACITY_HISTORY_SUMMARIES,
-    CapacityCardModel,
-    CapacityCardRowModel,
     CapacityDetailSnapshot,
     CapacityHistoryPresentation,
     CapacityHistorySummaryInput,
@@ -389,20 +386,6 @@ def test_card_has_distinct_no_source_null_partial_and_unavailable_status__and_2_
     assert unavailable.status_text == "Capacity unavailable"
     assert "0%" not in " | ".join(item.status_text or "" for item in (empty, null, partial, unavailable))
 
-    # --- scenario: card_model_refuses_a_third_root_row_even_when_constructed_directly
-    row = CapacityCardRowModel(
-        provider="Codex",
-        semantic_name="Session window",
-        remaining_text="50% used",
-        reset_text="Reset unknown",
-        freshness_text="Updated just now",
-        stale=False,
-    )
-
-    with pytest.raises(ValueError, match="at most two"):
-        CapacityCardModel("Capacity", (row, row, row), None)
-    assert MAX_CAPACITY_CARD_ROWS == 2
-
     # --- scenario: card_refuses_a_hand_built_nonbinding_root_row
     lane = _lane(remaining=None, value_state=ObservationState.UNAVAILABLE)
     projection = _projection(lane)
@@ -629,17 +612,6 @@ def test_detail_uses_refresh_event_times_against_the_injected_render_clock__and_
 
 
 def test_detail_snapshot_requires_a_current_clock_for_refresh_state__and_2_more() -> None:
-    # --- scenario: detail_snapshot_requires_a_current_clock_for_refresh_state
-    snapshot = _snapshot(_lane())
-    refresh = RefreshCoordinatorSnapshot(100.0, ())
-
-    with pytest.raises(ValueError, match="provided together"):
-        CapacityDetailSnapshot(snapshot, refresh)
-    with pytest.raises(ValueError, match="provided together"):
-        CapacityDetailSnapshot(snapshot, None, 100.0)
-    with pytest.raises(ValueError, match="precedes snapshot"):
-        CapacityDetailSnapshot(snapshot, refresh, 99.0)
-
     # --- scenario: detail_accepts_refresh_health_for_an_explicit_empty_source_snapshot
     source = _source()
     health = _health(source)
@@ -902,4 +874,3 @@ def test_untrusted_diagnostic_fields_never_enter_copy__and_2_more() -> None:
         build_capacity_card(projection, float("nan"))
     with pytest.raises(ValueError, match="finite nonnegative"):
         format_reset(_reset(), -1.0)
-

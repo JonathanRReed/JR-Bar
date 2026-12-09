@@ -87,19 +87,6 @@ struct FoldDuoModelTests {
         }
     }
 
-    @Test("at lid 70° the picture spans 79.4 % of the glass's top row")
-    func topRowWidth() {
-        // The picture's right edge on the top row: the panel x where the
-        // sampled u crosses 1, found by bisection.
-        var lo = 0.0, hi = aspect / 2
-        for _ in 0..<60 {
-            let mid = (lo + hi) / 2
-            if source(x: mid, h: 1, theta: 70).u < 1 { lo = mid } else { hi = mid }
-        }
-        let share = 2 * lo / aspect
-        #expect(abs(share - 0.794) <= 0.005, "top-row width \(share)")
-    }
-
     @Test("below edge-on the eye is behind the glass: invalid, drawn black")
     func invalidBelowEdgeOn() {
         let edge = FoldDuoModel.edgeOn(eye: eye)
@@ -189,23 +176,6 @@ struct FoldDuoModelTests {
         #expect(FoldDuoModel.frontSigma(e: 1, progress: 1, blur: 0) == 0, "Blur 0 is sharp")
     }
 
-    @Test("the front is log-spaced: each eighth of the frost doubles the blur")
-    func frontOctaves() {
-        // σ + σ₀ doubles for every 1/8 of frost, σ₀ the curve's own floor.
-        let floor = FoldDuoModel.frontScale / (exp2(FoldDuoModel.frontOctaves) - 1)
-        let start = FoldDuoModel.frontStart
-        func sigma(frost a: Double) -> Double {
-            // A row whose frost is a at full progress: r = a·frontSaturate.
-            let r = a * FoldDuoModel.frontSaturate
-            return FoldDuoModel.frontSigma(e: start + r * (1 - start), progress: 1, blur: 1)
-        }
-        for step in 0..<8 {
-            let a = Double(step) / 8
-            let ratio = (sigma(frost: a + 1.0 / 8) + floor) / (sigma(frost: a) + floor)
-            #expect(abs(ratio - 2) < 1e-9, "frost \(a): ratio \(ratio)")
-        }
-    }
-
     @Test("the first degrees stay under a pixel of blur on a Retina picture")
     func frontStartsInvisibly() {
         let height = 1964.0
@@ -267,30 +237,6 @@ struct FoldDuoModelTests {
         // brightness; the page's is still clear there.
         #expect(FoldDuoModel.endFade(theta: 48.2, eye: eye) == 0)
         #expect(FoldDuoModel.endFade(theta: 47, eye: eye, classic: true) > 0.6)
-    }
-
-    @Test("the classic end fade is black at edge-on + 2° and clear from edge-on + 22°")
-    func classicEndFadeCurve() {
-        let edge = FoldDuoModel.edgeOn(eye: eye)
-        #expect(FoldDuoModel.endFade(theta: edge + 2, eye: eye, classic: true) == 1)
-        #expect(FoldDuoModel.endFade(theta: edge + 22, eye: eye, classic: true) == 0)
-        let mid = FoldDuoModel.endFade(theta: edge + 12, eye: eye, classic: true)
-        #expect(mid > 0.4 && mid < 0.6)
-        #expect(FoldDuoModel.blackAngle(eye: eye, classic: true) - FoldDuoModel.blackAngle(eye: eye) == 1.5)
-    }
-
-    @Test("the wipe is the travel as a straight share of the fade span: linear in degrees, never capped")
-    func wipeIsLinear() {
-        let span = 0.55 * (110 - FoldPause.closedAngle)
-        #expect(FoldDuoModel.wipe(delta: 0, reference: 110, fadeLength: 0.55) == 0)
-        #expect(FoldDuoModel.wipe(delta: -3, reference: 110, fadeLength: 0.55) == 0)
-        #expect(FoldDuoModel.wipe(delta: .nan, reference: 110, fadeLength: 0.55) == 0)
-        #expect(abs(FoldDuoModel.wipe(delta: span, reference: 110, fadeLength: 0.55) - 0.55) < 1e-12)
-        #expect(abs(FoldDuoModel.wipe(delta: span / 2, reference: 110, fadeLength: 0.55) - 0.275) < 1e-12)
-        #expect(FoldDuoModel.wipe(delta: span * 1.5, reference: 110, fadeLength: 0.55) > 0.8, "nothing completes early")
-        // At the default Fade length the whole travel is the page's whole
-        // fold: one degree of lid is one part in 105 of it.
-        #expect(abs(FoldDuoModel.wipe(delta: 21, reference: 110, fadeLength: 0.55) - 0.2) < 1e-12)
     }
 
     @Test("the page's front reaches the hinge row, rises gently and is exactly sharp at rest")

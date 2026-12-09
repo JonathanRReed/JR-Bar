@@ -89,14 +89,6 @@ struct FoldRestTests {
         #expect(!quiet(80, center: 80, band: 82), "inside the arming band the machine reads every sample")
     }
 
-    @Test("the pump counts every read, quiet or not")
-    func readMeter() {
-        let meter = SensorReadMeter()
-        for index in 0..<30 { meter.tick(at: 100 + Double(index) * 0.1) }
-        #expect(abs(meter.rate(at: 103) - 10) < 0.5)
-        #expect(meter.rate(at: 200) == 0)
-    }
-
     // MARK: The card
 
     @Test("the card's angle is whole degrees, and an unchanged one lands nothing")

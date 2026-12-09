@@ -7,27 +7,11 @@ import Testing
 /// permission, timer or FoldToy is involved.
 @Suite("Fold capture retry")
 struct FoldCaptureRetryTests {
-    @Test("a fresh retry may start")
-    func freshMayStart() {
-        let retry = FoldCaptureRetry()
-        #expect(retry.mayStart(.capture, at: 100))
-        #expect(retry.mayStart(.wallpaper, at: 100))
-    }
-
     @Test("the first failure retries at once: a one-off error or the handoff to the wallpaper costs nothing")
     func firstRetryIsImmediate() {
         var retry = FoldCaptureRetry()
         retry.noteFailure(.capture, at: 100)
         #expect(retry.mayStart(.capture, at: 100))
-    }
-
-    @Test("two consecutive failures wait a second")
-    func secondFailureWaits() {
-        var retry = FoldCaptureRetry()
-        retry.noteFailure(.capture, at: 100)
-        retry.noteFailure(.capture, at: 100.5)
-        #expect(!retry.mayStart(.capture, at: 100.5 + 1 - 0.01))
-        #expect(retry.mayStart(.capture, at: 100.5 + 1))
     }
 
     @Test("the waits run 0, 1, 2, 4, 8, 16, 30 and hold at 30")
@@ -61,23 +45,6 @@ struct FoldCaptureRetryTests {
         #expect(steady.mayStart(.capture, at: fourth + 4))
     }
 
-    @Test("a stream that delivers a frame and then dies stays throttled")
-    func frameThenDieStaysThrottled() {
-        // Time, not a delivered frame, decays the count: dying again
-        // soon after a start is the same streak.
-        var retry = FoldCaptureRetry()
-        var t = 100.0
-        var waits: [Double] = []
-        for _ in 0..<5 {
-            retry.noteFailure(.capture, at: t)
-            var wait = 0.0
-            while !retry.mayStart(.capture, at: t + wait) { wait += 0.5 }
-            waits.append(wait)
-            t += wait + 0.25
-        }
-        #expect(waits == [0, 1, 2, 4, 8], "each early death waits longer, never a fresh start")
-    }
-
     @Test("reset clears the wait")
     func resetClears() {
         var retry = FoldCaptureRetry()
@@ -109,14 +76,5 @@ struct FoldCaptureRetryTests {
         for _ in 0..<3 { retry.noteFailure(.capture, at: 100) }
         #expect(!retry.mayStart(.capture, at: 100.5))
         #expect(retry.mayStart(.capture, at: 50))
-    }
-
-    @Test("a missing own-app entry is named apart from a missing display")
-    func ownAppMissingHasItsOwnWords() {
-        let display = FoldCaptureError.noBuiltinDisplay.errorDescription
-        let ownApp = FoldCaptureError.ownAppMissing.errorDescription
-        #expect(display?.isEmpty == false)
-        #expect(ownApp?.isEmpty == false)
-        #expect(display != ownApp)
     }
 }

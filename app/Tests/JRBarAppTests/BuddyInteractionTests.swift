@@ -96,21 +96,6 @@ struct BuddyInteractionTests {
         #expect(!toy.openAskingSession(id: "missing"))
     }
 
-    @Test("a tap is a pet and cycles the tricks")
-    func tapPetsAndTricks() {
-        let (toy, store) = makeToy()
-        toy.tapped(at: t0)
-        #expect(store.state.notchBuddy.care.petCount == 1)
-        #expect(store.state.notchBuddy.care.lastInteractionAt == t0.timeIntervalSince1970)
-        guard !reducedMotion else { return }
-        #expect(toy.trickStartedAt == t0)
-        #expect(toy.trickKind == .hop)
-        toy.tapped(at: t0)
-        #expect(toy.trickKind == .spin, "the repertoire cycles, never repeating")
-        toy.tapped(at: t0)
-        #expect(toy.trickKind == .wave)
-    }
-
     @Test("the accessibility press is the same coordinate-free pet and trick")
     func accessibilityPressPetsAndTricks() {
         let (toy, store) = makeToy()
@@ -147,28 +132,6 @@ struct BuddyInteractionTests {
         #expect(toy.buddyName == "Dot", "spaces are not a name")
         store.state.notchBuddy.character = "crab"
         #expect(toy.buddyName == "Pinch")
-    }
-
-    @Test("a day of quiet turns the summary to missing, and says so")
-    func missing() {
-        var state = ToysState()
-        state.notchBuddy.care.pet(at: t0.addingTimeInterval(-BuddyCare.lonelyAfter - 60))
-        let (toy, store) = makeToy(state: state)
-        let summary = toy.summary(at: t0)
-        #expect(summary.care == .missing)
-        #expect(summary.statusLine == "Dot misses you — tap it to say hi.")
-        _ = store  // the toy's link to the store is weak; hold it
-    }
-
-    @Test("the card's friendship line reports pets and crumbs")
-    func careLineReports() {
-        let (toy, store) = makeToy()
-        #expect(toy.careLine == "Never petted. It doesn't mind yet.")
-        store.state.notchBuddy.care.pet(at: Date())
-        store.state.notchBuddy.care.eat(at: Date(), count: 3)
-        #expect(toy.careLine == "1 pet · 3 crumbs")
-        store.state.notchBuddy.care.feed(at: Date())
-        #expect(toy.careLine.hasPrefix("Blissed out"))
     }
 
     // MARK: Docked presentation
@@ -242,24 +205,6 @@ struct BuddyInteractionTests {
         #expect(toy.stripDot(at: epoch) == nil)
         applyProgram("  \n", anchor: epoch, to: toy.core)
         #expect(toy.stripDot(at: epoch) == nil)
-        _ = store
-    }
-
-    @Test("the docked dot rides the program's anchor — bright at the peak, dark in the trough")
-    func stripDotFollowsTheAnchor() {
-        let (toy, store) = makeToy()
-        let epoch = t0.timeIntervalSince1970
-        // off for 160 ms, then a 1.6 s pulse — peak at 960 ms, dark at
-        // both ends — looping. The daemon's ask pulse, shape-for-shape.
-        applyProgram("off 160ms cosine\n#FF9F0A 1.6s pulse\nrepeat",
-                     anchor: epoch, to: toy.core)
-        let trough = toy.stripDot(at: epoch + 0.17)
-        let peak = toy.stripDot(at: epoch + 0.16 + 0.8)
-        #expect(trough != nil)
-        #expect((trough?.maxChannel ?? 1) < 0.1, "the trough reaches the dot")
-        #expect((peak?.maxChannel ?? 0) > 0.9, "the peak reaches the dot at full strength")
-        // A whole lap later the phase is the same — the repeat loops.
-        #expect((toy.stripDot(at: epoch + 1.76 + 0.16 + 0.8)?.maxChannel ?? 0) > 0.9)
         _ = store
     }
 

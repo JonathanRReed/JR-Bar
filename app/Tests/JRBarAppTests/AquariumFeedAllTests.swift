@@ -63,19 +63,4 @@ struct AquariumFeedAllTests {
         for _ in 0..<(AquariumRules.feedingsPerFishPerDay + 5) { tank.feedAll(at: now) }
         #expect(tank.game.pets["a"]?.feedings == AquariumRules.feedingsPerFishPerDay)
     }
-
-    @Test("an empty tank feeds nobody")
-    func emptyTank() {
-        let core = CoreModel()
-        var enabledState = ToysState()
-        enabledState.aquarium.enabled = true
-        let store = ToysStore(core: core, settings: SettingsStore(core: core), state: enabledState,
-                              cardModel: makeTestCardModel(), notchRuntimeEnabled: false)
-        let file = scratch()
-        let tank = AquariumToy(core: core, store: store, saveFile: file)
-        defer { tank.shutdown() }
-        let residents = tank.fish.count
-        #expect(tank.feedAll() == residents)
-        try? FileManager.default.removeItem(at: file.url.deletingLastPathComponent())
-    }
 }

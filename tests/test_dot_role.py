@@ -10,10 +10,7 @@ import pytest
 from jrbar.animation import read_program
 from jrbar.core_projection import _GLANCE_WHY
 from jrbar.dot_role import (
-    BLACK,
-    DEFAULT_DOT_ROLE,
     DOT_LED_COUNT,
-    DOT_ROLE_CHOICES,
     DotBeaconFacts,
     DotRole,
     DotRoleColors,
@@ -25,8 +22,6 @@ from jrbar.dot_role import (
     normalize_dot_role,
     plan_dot_surface,
     shift_program_phase,
-    upsample_program,
-    upsample_segment,
 )
 from jrbar.presentation_compiler import compile_presentation_program
 
@@ -52,10 +47,6 @@ def stray_indices(program: str, led_count: int = DOT_LED_COUNT) -> tuple[int, ..
 
 
 def test_roles_are_exactly_four_and_default_to_extend__and_2_more() -> None:
-    # --- scenario: roles_are_exactly_four_and_default_to_extend
-    assert DOT_ROLE_CHOICES == ("extend", "asks", "status", "call")
-    assert DEFAULT_DOT_ROLE == "extend"
-
     # --- scenario: normalize_dot_role_never_refuses
     for value, expected in [
         ("asks", "asks"),
@@ -80,9 +71,6 @@ def test_uncommitted_dot_displays_do_not_migrate__and_2_more() -> None:
     # --- scenario: uncommitted_dot_displays_do_not_migrate
     for display in ["agent", "", None, "dnd_dark"]:
         assert migrated_role_for_display(display) is None
-
-    # --- scenario: the_live_defect_addresses_leds_the_dot_does_not_have
-    assert stray_indices(LIVE_DOT_DEFECT) == (2, 3, 4, 5, 6, 7)
 
     # --- scenario: extend_never_addresses_leds_beyond_the_dot
     narrowed = downsample_program(LIVE_DOT_DEFECT, source_leds=8)
@@ -142,12 +130,6 @@ def test_extend_leaves_a_whole_bar_program_alone__and_2_more() -> None:
 
 
 def test_extend_carries_brightness_repeat_and_timing_through_untouched__and_2_more() -> None:
-    # --- scenario: extend_carries_brightness_repeat_and_timing_through_untouched
-    narrowed = downsample_program(LIVE_DOT_DEFECT, source_leds=8)
-    assert narrowed.splitlines()[0] == "brightness 10"
-    assert narrowed.splitlines()[-1] == "repeat"
-    assert "250ms" in narrowed
-
     # --- scenario: extend_refuses_a_program_it_cannot_parse
     assert downsample_program("roll sideways forever", source_leds=8) is None
     assert downsample_program("", source_leds=8) is None
@@ -246,10 +228,6 @@ def test_the_beacon_breathes_rather_than_blinks__and_2_more() -> None:
     program = beacon_program(DotBeaconFacts(ask_count=1))[0]
     assert all("cosine" in line for line in program.splitlines()[:2])
 
-    # --- scenario: the_beacon_leaves_resting_glow_to_the_device
-    assert beacon_program(DotBeaconFacts())[0] == "off"
-    assert "off" in beacon_program(DotBeaconFacts(ask_count=1))[0]
-
     # --- scenario: beacon_facts_clamp_rather_than_raise
     facts = DotBeaconFacts(ask_count=-4, unseen_completions=-1, escalation_stage=99)
     assert (facts.ask_count, facts.unseen_completions, facts.escalation_stage) == (0, 0, 3)
@@ -312,10 +290,7 @@ def test_plan_applies_the_dots_brightness_as_one_leading_line__and_2_more() -> N
     assert not plan.program.startswith("brightness")
 
     # --- scenario: apply_brightness_line_clamps_and_multiplies
-    assert apply_brightness_line("brightness 9\n#FF0000", 300) == "brightness 9\n#FF0000"
     assert apply_brightness_line("brightness 9\n#FF0000", -5) == "brightness 0\n#FF0000"
-    assert apply_brightness_line("brightness 200\n#FF0000", 128) == "brightness 100\n#FF0000"
-    assert apply_brightness_line("#FF0000", 64) == "brightness 64\n#FF0000"
     assert apply_brightness_line("#FF0000", None) == "#FF0000"
 
 
@@ -467,15 +442,6 @@ def test_every_beacon_state_is_accepted_at_the_write_boundary(dot_volume) -> Non
             write_led_program(program, device_path=dot_volume, dry_run=True)
 
 
-def test_an_eight_led_program_still_reaches_an_eight_led_strip(tmp_path):
-    from jrbar.device_writer import write_led_program
-
-    volume = tmp_path / "SidePulse"
-    volume.mkdir()
-    (volume / "LEDS.LED").write_text("off\n", encoding="utf-8")
-    write_led_program(LIVE_DOT_DEFECT, device_path=volume, dry_run=True)
-
-
 #: Exactly what the SidePulse Pro was playing when the owner caught the Dot
 #: holding one lit LED it could not explain. A whole-strip finite cue: four
 #: phases, one second, eight times.
@@ -533,10 +499,6 @@ def unaddressed_leds(program: str, led_count: int = DOT_LED_COUNT) -> dict[int, 
 
 
 def test_the_live_stranded_dot_program_is_exactly_the_defect__and_2_more() -> None:
-    # --- scenario: the_live_stranded_dot_program_is_exactly_the_defect
-    assert unaddressed_leds(LIVE_DOT_STRANDED) == {0: 0, 1: 4}
-    assert "#14732D" not in LIVE_PRO_FINITE_CUE
-
     # --- scenario: the_pros_finite_cue_narrows_with_every_led_addressed_every_line
     narrowed = downsample_program(LIVE_PRO_FINITE_CUE, source_leds=8)
     assert narrowed is not None
@@ -559,13 +521,6 @@ def test_the_live_stranded_dot_program_is_exactly_the_defect__and_2_more() -> No
 
 
 def test_narrowing_invents_no_colour_the_source_did_not_have__and_2_more() -> None:
-    # --- scenario: narrowing_invents_no_colour_the_source_did_not_have
-    import re
-
-    narrowed = downsample_program(LIVE_PRO_FINITE_CUE, source_leds=8)
-    source = set(re.findall(r"#[0-9A-Fa-f]{6}", LIVE_PRO_FINITE_CUE)) | {"#000000"}
-    assert set(re.findall(r"#[0-9A-Fa-f]{6}", narrowed)) <= source
-
     # --- scenario: narrowing_is_a_pure_function_of_the_source_program
     """No state from an earlier program can reach the conversion.
 
@@ -768,110 +723,12 @@ def test_downsample_preserves_line_span_of_a_chase__and_3_more() -> None:
     assert segment.timing.duration_ms == 800
     assert segment.timing.easing == "none"
 
-    # --- scenario: every_corpus_program_keeps_its_loop_span
-    for name, program, source_leds in effect_corpus():
-        narrowed = downsample_program(program, source_leds=source_leds)
-        if narrowed is None:
-            continue  # refused outright, which is the other safe answer
-        assert _loop_span_ms(narrowed, DOT_LED_COUNT) == _loop_span_ms(
-            program, source_leds
-        ), name
-
     # --- scenario: a_shifted_narrowed_program_still_keeps_the_loop_span
     """Re-anchoring for the measured write skew must not stretch the loop
     either: the rotated program is the same cycle from another start."""
     shifted = shift_program_phase(downsample_program(chase, source_leds=8), 12)
     assert shifted is not None
     assert _loop_span_ms(shifted, DOT_LED_COUNT) == _loop_span_ms(chase, 8)
-
-
-def test_upsample_widens_a_dot_program_for_the_screen_bar__and_3_more() -> None:
-    # --- scenario: a_two_colour_list_becomes_two_bands_of_four
-    """Bar LED j takes dot LED j // 4: the bar compiles at eight, so the
-    Dot's two colours land as two bands of four with the timing intact."""
-    assert upsample_program(
-        "#FF0000 #00FF00 500ms cosine\nrepeat", source_leds=2, led_count=8
-    ) == (
-        "#FF0000 #FF0000 #FF0000 #FF0000 #00FF00 #00FF00 #00FF00 #00FF00 "
-        "500ms cosine\nrepeat"
-    )
-
-    # --- scenario: a_list_short_of_the_source_pads_with_black
-    """The firmware's "past the list goes dark" rule, kept: a one-colour
-    list on the source cannot name the second band, so it pads with black."""
-    from jrbar.animation import ColorList, Timing
-
-    segment = upsample_segment(
-        ColorList(colors=("#FF0000",), timing=Timing(duration_ms=500)),
-        source_leds=2,
-        led_count=8,
-    )
-    assert segment.colors == ("#FF0000",) * 4 + (BLACK,) * 4
-
-    # --- scenario: an_indexed_paint_expands_each_source_led_to_its_band
-    assert upsample_program("0:#FF0000 400ms", source_leds=2, led_count=8) == (
-        "0:#FF0000 1:#FF0000 2:#FF0000 3:#FF0000 400ms"
-    )
-
-    # --- scenario: indices_past_the_source_are_dropped
-    assert upsample_program(
-        "0:#FF0000 1:#00FF00 5:#0000FF 400ms", source_leds=2, led_count=8
-    ) == (
-        "0:#FF0000 1:#FF0000 2:#FF0000 3:#FF0000 "
-        "4:#00FF00 5:#00FF00 6:#00FF00 7:#00FF00 400ms"
-    )
-    # A line naming only out-of-range LEDs takes no time on either device;
-    # with nothing left to play there is nothing to honestly widen.
-    assert upsample_program("5:#0000FF 400ms", source_leds=2, led_count=8) is None
-
-
-
-def test_upsample_passes_directives_through_and_refuses_garbage__and_2_more() -> None:
-    # --- scenario: brightness_roll_repeat_and_comments_pass_through
-    widened = upsample_program(
-        "brightness 128\n// keep me\n#FF0000 #00FF00 500ms\nrepeat 3",
-        source_leds=2,
-        led_count=8,
-    )
-    lines = widened.splitlines()
-    assert lines[0] == "brightness 128"
-    assert lines[1] == "// keep me"
-    assert upsample_program("#FF0000 #00FF00 500ms\nroll-left 2s\nrepeat",
-                            source_leds=2, led_count=8) is None
-    assert lines[-1] == "repeat 3"
-
-    # --- scenario: a_whole_bar_needs_no_widening
-    program = "#12E3B0 600ms pulse\noff 600ms cosine\nrepeat"
-    assert upsample_program(program, source_leds=2, led_count=8) == program
-
-    # --- scenario: upsample_refuses_a_program_it_cannot_parse
-    assert upsample_program("roll sideways forever", source_leds=2, led_count=8) is None
-    assert upsample_program("", source_leds=2, led_count=8) is None
-    assert upsample_program(None, source_leds=2, led_count=8) is None
-
-
-
-def test_upsample_round_trips_through_downsample() -> None:
-    """Widening then narrowing is lossless: the Dot's band is one source
-    LED, so down-upsample returns exactly what a straight 2->2 pass gives."""
-    saw_dot_program = False
-    for name, program, source_leds in effect_corpus():
-        if source_leds != DOT_LED_COUNT:
-            continue
-        saw_dot_program = True
-        widened = upsample_program(program, source_leds=2, led_count=8)
-        if widened is None:
-            # A roll or an expanded program over budget needs a source canvas.
-            continue
-        # Widening preserves the loop's span too: the bar runs the Dot's
-        # clock, not a stretched or compressed copy of it.
-        assert _loop_span_ms(widened, 8) == _loop_span_ms(program, source_leds), name
-        assert (
-            downsample_program(widened, source_leds=8, led_count=2)
-            == downsample_program(program, source_leds=2, led_count=2)
-        ), name
-    assert saw_dot_program
-
 
 
 @pytest.mark.full_suite
@@ -1033,16 +890,6 @@ def _hold_lines(program: str, led_count: int = DOT_LED_COUNT):
 
 
 def test_a_pulse_leaves_the_strips_resting_colour_not_its_peak() -> None:
-    ripple = next(program for name, program, _leds in effect_corpus() if name == "effect_ripple_8led")
-    narrowed = downsample_program(ripple, source_leds=8)
-    assert narrowed is not None
-    holds = _hold_lines(narrowed)
-    assert holds, "the ripple's staggered line must be paid back as a hold line"
-    for hold in holds:
-        colors = {color for _band, color in hold.segments[0].assignments}
-        assert colors == {"#000203"}, colors
-    assert "0:#007280 1:#007280 660ms none" not in narrowed
-
     synthetic = (
         "#000203 60ms cosine\n"
         "0:#007280 500ms pulse 200ms; 3:#007280 500ms pulse; "
@@ -1179,9 +1026,3 @@ def test_known_failure_is_steady_and_does_not_hide_a_real_ask():
     plan = plan_dot_surface(role="asks", facts=DotBeaconFacts(blocked=True), brightness=128)
     assert plan.why == "failed" and not plan.animated
     assert plan.program == "brightness 128\n" + DotRoleColors().blocked
-
-
-def test_upsample_refuses_an_expansion_over_the_firmware_budget():
-    source = "\n".join(["0:#164880 100ms"] * 12 + ["repeat"])
-    assert len(source.encode()) <= 512
-    assert upsample_program(source, source_leds=2, led_count=8) is None

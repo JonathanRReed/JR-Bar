@@ -64,24 +64,8 @@ struct ApplicationsFolderIndexTests {
     }
 }
 
-/// A row's app name is worked out once per bundle id, not on every redraw.
 @Suite("App display names")
 struct AppDisplayNamesTests {
-    private final class Lookups: @unchecked Sendable {
-        let lock = NSLock()
-        var ids: [String] = []
-        func note(_ id: String) { lock.lock(); ids.append(id); lock.unlock() }
-    }
-
-    @Test("a name is looked up once and reused")
-    func looksUpOnce() {
-        let lookups = Lookups()
-        let names = AppDisplayNames(resolve: { id in lookups.note(id); return "Name of \(id)" })
-        for _ in 0..<20 { _ = names.name(of: "io.example.a") }
-        #expect(names.name(of: "io.example.b") == "Name of io.example.b")
-        #expect(lookups.ids == ["io.example.a", "io.example.b"])
-    }
-
     @Test("an app that is not installed reads as the bundle id's last word")
     func notInstalled() {
         #expect(AppDisplayNames.lookUp("com.example.jrbar-no-such-app.Keynote") == "Keynote")

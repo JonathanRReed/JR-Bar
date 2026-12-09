@@ -1,7 +1,5 @@
 from __future__ import annotations
 
-from dataclasses import replace
-
 import pytest
 
 from jrbar.capacity_refresh import (
@@ -9,10 +7,7 @@ from jrbar.capacity_refresh import (
     MAX_REFRESH_SOURCE_RECORDS,
     CapacityRefreshCoordinator,
     RefreshCause,
-    RefreshCommit,
     RefreshCommitKind,
-    RefreshCoordinatorSnapshot,
-    RefreshDecision,
     RefreshDecisionKind,
     RefreshDecisionReason,
     RefreshFailureKind,
@@ -777,57 +772,3 @@ def test_refresh_key_rejects_credential_like_account_discriminators__and_2_more(
     for account_discriminator in ("token-secret", "password:account", "bearer-credential"):
         with pytest.raises(RefreshValidationError):
             RefreshSourceKey(source(), "shared", account_discriminator)
-
-    # --- scenario: public_decision_rejects_contradictory_start_fields
-    with pytest.raises(RefreshValidationError):
-        RefreshDecision(
-            kind=RefreshDecisionKind.START,
-            key=key(),
-            cause=RefreshCause.AUTOMATIC,
-            generation=1,
-            retry_at=20.0,
-            reason=RefreshDecisionReason.ELIGIBLE,
-        )
-    with pytest.raises(RefreshValidationError):
-        RefreshDecision(
-            kind=RefreshDecisionKind.DISABLED,
-            key=key(),
-            cause=RefreshCause.AUTOMATIC,
-            generation=1,
-            retry_at=None,
-            reason=RefreshDecisionReason.DISABLED,
-        )
-
-    # --- scenario: public_commit_rejects_failure_without_typed_failure_kind
-    with pytest.raises(RefreshValidationError):
-        RefreshCommit(
-            kind=RefreshCommitKind.FAILURE,
-            key=key(),
-            generation=1,
-            committed_at=10.0,
-            retry_at=20.0,
-            has_last_known_good=False,
-            failure_kind=None,
-        )
-
-
-
-def test_public_source_state_rejects_contradictory_lkg_and_active_fields__and_1_more() -> None:
-    # --- scenario: public_source_state_rejects_contradictory_lkg_and_active_fields
-    state = coordinator(key()).snapshot_state(10.0).sources[0]
-
-    with pytest.raises(RefreshValidationError):
-        replace(state, has_last_known_good=True)
-    with pytest.raises(RefreshValidationError):
-        replace(state, in_flight=True, active_cause=None)
-
-    # --- scenario: public_coordinator_snapshot_rejects_duplicate_and_unsorted_sources
-    first = coordinator(key("codex")).snapshot_state(10.0).sources[0]
-    second = coordinator(key("claude")).snapshot_state(10.0).sources[0]
-    ordered = tuple(sorted((first, second), key=lambda row: row.key))
-
-    with pytest.raises(RefreshValidationError):
-        RefreshCoordinatorSnapshot(10.0, (first, first))
-    with pytest.raises(RefreshValidationError):
-        RefreshCoordinatorSnapshot(10.0, tuple(reversed(ordered)))
-

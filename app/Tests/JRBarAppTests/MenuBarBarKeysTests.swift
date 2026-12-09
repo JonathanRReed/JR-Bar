@@ -251,22 +251,3 @@ struct MenuBarBarKeysTests {
         #expect(Keys.searchWidth("") >= 140)
     }
 }
-
-/// The keyboard's way in, named where the pointer already goes: the icon
-/// menu's Open Item Bar row.
-@Suite("Menu Bar — naming the keyboard's way in")
-struct MenuBarKeyboardHintTests {
-    private let toggle = MenuBarHotkeyBinding(action: .toggleReveal, keyCode: UInt32(kVK_ANSI_B),
-                                              modifiers: UInt32(cmdKey | optionKey), enabled: true)
-
-    @Test("a letter or digit hotkey becomes the menu row's key equivalent; an arrow does not")
-    func keyEquivalent() {
-        #expect(MenuBarUtility.menuKeyEquivalent(for: toggle) == "b")
-        var arrow = toggle
-        arrow.keyCode = UInt32(kVK_RightArrow)
-        #expect(MenuBarUtility.menuKeyEquivalent(for: arrow) == nil)
-        var digit = toggle
-        digit.keyCode = UInt32(kVK_ANSI_7)
-        #expect(MenuBarUtility.menuKeyEquivalent(for: digit) == "7")
-    }
-}

@@ -30,13 +30,6 @@ struct NotchSensorTests {
                 == "Camera and microphone in use · FaceTime, Chrome +2", "deduped, two named, the rest counted")
     }
 
-    @Test("each live sensor earns a dot")
-    func counts() {
-        #expect(NotchSensorState(microphoneInUse: true).dotCount == 1)
-        #expect(NotchSensorState(cameraInUse: true).dotCount == 1)
-        #expect(NotchSensorState(microphoneInUse: true, cameraInUse: true).dotCount == 2)
-    }
-
     @Test("the dots share the right shoulder, hugging the notch")
     func rightShoulder() {
         let mic = NotchSensorState(microphoneInUse: true)

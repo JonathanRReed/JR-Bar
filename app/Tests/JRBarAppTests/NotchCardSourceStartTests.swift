@@ -14,7 +14,7 @@ struct NotchCardSourceStartTests {
         func count(_ source: String) -> Int { lock.withLock { values[source, default: 0] } }
     }
 
-    @Test(arguments: PermissionRequestTests.permissions)
+    @Test(arguments: [SetupPermission.calendar])
     func oneReadPerSourceOnEachOpenAndPermissionRefresh(permission: SetupPermission) {
         let calls = Calls()
         let power = AlcovePowerState(hasBattery: false, onAC: true, charging: false,

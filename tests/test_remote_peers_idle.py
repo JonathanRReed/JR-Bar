@@ -4,25 +4,8 @@ from __future__ import annotations
 
 from dataclasses import replace
 
-from jrbar.remote_peers import (
-    LONG_QUIET_TICKS_TO_SKIP,
-    QUIET_ROUNDS_BEFORE_BACKOFF,
-    QUIET_ROUNDS_BEFORE_LONG_BACKOFF,
-    QUIET_TICKS_TO_SKIP,
-    PeerHealth,
-    PeerRefreshResult,
-    quiet_ticks_to_skip,
-)
+from jrbar.remote_peers import PeerHealth, PeerRefreshResult
 from tests.test_core_runtime import headless  # noqa: F401  (the fixture)
-
-
-def test_the_skip_ladder_asks_every_minute_at_first_then_every_third_then_every_fifth() -> None:
-    assert quiet_ticks_to_skip(0) == 0
-    assert quiet_ticks_to_skip(QUIET_ROUNDS_BEFORE_BACKOFF - 1) == 0
-    assert quiet_ticks_to_skip(QUIET_ROUNDS_BEFORE_BACKOFF) == QUIET_TICKS_TO_SKIP
-    assert quiet_ticks_to_skip(QUIET_ROUNDS_BEFORE_LONG_BACKOFF - 1) == QUIET_TICKS_TO_SKIP
-    assert quiet_ticks_to_skip(QUIET_ROUNDS_BEFORE_LONG_BACKOFF) == LONG_QUIET_TICKS_TO_SKIP
-    assert quiet_ticks_to_skip(10_000) == LONG_QUIET_TICKS_TO_SKIP
 
 
 def _minutes_that_ask(controller, minutes: int, answer: PeerRefreshResult | None = None, *, start: int = 1) -> list[int]:

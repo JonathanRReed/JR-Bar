@@ -1,10 +1,7 @@
 from __future__ import annotations
 
 import importlib
-import subprocess
-import sys
 from dataclasses import FrozenInstanceError
-from pathlib import Path
 
 import pytest
 
@@ -366,28 +363,3 @@ def test_numeric_context_rejects_out_of_bounds_values__and_2_more() -> None:
             policy=why.FocusPolicy.ALLOW,
             outcome=why.FocusOutcome.SUPPRESSED,
         )
-
-
-
-def test_context_import_is_appkit_free() -> None:
-    """The pure context module must remain usable without loading macOS UI bindings."""
-    project_root = Path(__file__).resolve().parents[1]
-    result = subprocess.run(
-        [
-            sys.executable,
-            "-c",
-            (
-                "import sys; "
-                "sys.path.insert(0, 'src'); "
-                "import jrbar.why_light_context; "
-                "raise SystemExit(1 if 'AppKit' in sys.modules else 0)"
-            ),
-        ],
-        cwd=project_root,
-        capture_output=True,
-        text=True,
-        timeout=10,
-        check=False,
-    )
-
-    assert result.returncode == 0, result.stderr

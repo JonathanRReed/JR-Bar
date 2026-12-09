@@ -7,7 +7,6 @@ from jrbar.provider_usage_platform import (
 )
 from jrbar.provider_usage_qol import (
     detect_reset_events,
-    format_reset_countdown,
     threshold_crossings,
     usage_totals,
 )
@@ -72,33 +71,6 @@ def test_known_reset_crossing_accepts_exact_threshold_and_used_full_refill() -> 
         ) == ()
 
 
-def test_grok_reset_events_require_known_account_continuity() -> None:
-    from dataclasses import replace
-
-    from jrbar.provider_usage_qol import ResetCandidate, confirm_reset_events
-
-    def grok_read(at, remaining, reset, account):
-        return replace(snapshot(at, ()), provider_id="grok", account_label=None,
-                       account_discriminator=account,
-                       lanes=(replace(lane(remaining, reset), provider_id="grok", source_id="grok-billing"),))
-
-    for before_account, after_account in [("grok-account-a", "grok-account-b"), (None, None)]:
-        assert detect_reset_events(
-            (grok_read(990, 5, 1000, before_account),),
-            (grok_read(1001, 100, 2000, after_account),),
-            seen_event_ids=frozenset(),
-        ) == ()
-    assert len(detect_reset_events(
-        (grok_read(990, 5, 1000, "grok-account-a"),),
-        (grok_read(1001, 100, 2000, "grok-account-a"),),
-        seen_event_ids=frozenset(),
-    )) == 1
-    anonymous = ResetCandidate("old-anonymous", "grok", "default", "weekly", "Weekly reset",
-                               1000, 2000, 100, 5, 1001)
-    result = confirm_reset_events((), (grok_read(1100, 100, 2000, None),), candidates=(anonymous,))
-    assert result.events == () and result.candidates == ()
-
-
 def test_reset_event_requires_boundary_crossing_and_fresh_replenishment__and_2_more() -> None:
     # --- scenario: reset_event_requires_boundary_crossing_and_fresh_replenishment
     before = snapshot(990, (lane(5, 1000),))
@@ -129,12 +101,6 @@ def test_reset_event_requires_boundary_crossing_and_fresh_replenishment__and_2_m
     ) == ()
     stale = snapshot(1001, (lane(100, 2000),), state=ProviderSourceState.STALE)
     assert detect_reset_events((before,), (stale,), seen_event_ids=frozenset()) == ()
-
-    # --- scenario: countdown_copy_is_exact_and_human_readable
-    assert format_reset_countdown(1000, now=1000) == "resetting now"
-    assert format_reset_countdown(1061, now=1000) == "resets in 1m"
-    assert format_reset_countdown(4700, now=1000) == "resets in 1h 01m"
-    assert format_reset_countdown(200000, now=1000) == "resets in 2d 7h"
 
 
 

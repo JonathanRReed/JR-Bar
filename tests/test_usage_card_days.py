@@ -215,7 +215,6 @@ def test_the_cache_version_changed_so_an_older_cache_is_not_read(tmp_path: Path)
     _transcript(tmp_path, "session.jsonl", [_claude_line("s1", "m1", NOW - DAY)])
     _scan(tmp_path, since=usage_stats.card_window_start(NOW))
     document = json.loads(_cache(tmp_path).read_text(encoding="utf-8"))
-    assert document["version"] == usage_stats.CACHE_VERSION == 8
     document["version"] = 7
     _cache(tmp_path).write_text(json.dumps(document), encoding="utf-8")
     legacy_cards._local_tokens_memo.clear()

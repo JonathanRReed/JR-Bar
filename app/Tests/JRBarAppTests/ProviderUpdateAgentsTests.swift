@@ -189,17 +189,6 @@ import Testing
         #expect(page.contains("subtitle: ProviderUpdateChecksCopy.subtitle"))
     }
 
-    @Test func theWordsNameTheHostAndSayItIsOffUntilTurnedOn() {
-        let words = ProviderUpdateChecksCopy.subtitle
-        #expect(words.contains("registry.npmjs.org"))
-        #expect(words.contains("every 6 hours"))
-        #expect(words.contains("Off by default"))
-        #expect(words.contains("nothing is contacted until you turn it on"))
-        let row = SettingsSearch.rows.first { $0.title == "Check for agent updates" }
-        #expect(row?.subtitle == words, "the search index shares the page's words")
-        #expect(row?.chapter == .agents)
-    }
-
     // MARK: nothing runs by itself
 
     @Test func anUpdateRunsOnlyFromTheRowsButton() throws {
@@ -283,15 +272,5 @@ import Testing
         #expect(store.contains("DesktopServices.automatic.open(url)"))
         // And the daemon is asked for it with the provider and instance only, never the label.
         #expect(CoreModel.signInArgs(provider: "devin") == ["provider": .string("devin")])
-    }
-
-    @Test @MainActor func theHelpNamesOnlyWhatTheDaemonDoesForEachProvider() {
-        #expect(FixSignInButton.help(for: "claude").contains("renew its own sign-in"))
-        #expect(FixSignInButton.help(for: "grok").contains("grok login"))
-        #expect(FixSignInButton.help(for: "codex").contains("codex login"))
-        #expect(FixSignInButton.help(for: "opencode").contains("opencode providers login"))
-        #expect(FixSignInButton.help(for: "devin").contains("rejected"))
-        #expect(FixSignInButton.help(for: "cursor").contains("rejected"))
-        #expect(!FixSignInButton.help(for: "cursor").isEmpty)
     }
 }

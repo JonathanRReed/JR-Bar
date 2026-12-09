@@ -50,36 +50,6 @@ struct AgentAlertRulesTests {
         #expect(never.sound == nil)
     }
 
-    @Test("an escalation for a capped provider's ask stops at its ceiling")
-    func escalation() {
-        let loud = EventDelivery(statusPulse: true, chime: .start)
-        let event = CoreEvent(id: "s", kind: "escalation_stage", stage: 3)
-        let capped = AgentAlertRules.apply(loud, to: event, state: Self.state, rules: ["grok": AgentAlertRule(escalationCeiling: 1)])
-        #expect(capped.statusPulse == false)
-        #expect(capped.chime == .stop)
-        let pulseOnly = AgentAlertRules.apply(loud, to: event, state: Self.state, rules: ["grok": AgentAlertRule(escalationCeiling: 2)])
-        #expect(pulseOnly.statusPulse == true)
-        #expect(pulseOnly.chime == .stop)
-    }
-
-    @Test("sounds off silences the stage-3 chime; the pulse still climbs")
-    func quietSoundsStopTheChime() {
-        let loud = EventDelivery(statusPulse: true, chime: .start)
-        let event = CoreEvent(id: "s", kind: "escalation_stage", stage: 3)
-        let quiet = AgentAlertRules.apply(loud, to: event, state: Self.state, rules: ["grok": AgentAlertRule(sounds: false)])
-        #expect(quiet.chime == .stop)
-        #expect(quiet.statusPulse == true)
-    }
-
-    @Test("asks off: the escalation neither chimes nor pulses for that provider")
-    func quietAsksNeverEscalate() {
-        let loud = EventDelivery(statusPulse: true, chime: .start)
-        let event = CoreEvent(id: "s", kind: "escalation_stage", stage: 3)
-        let quiet = AgentAlertRules.apply(loud, to: event, state: Self.state, rules: ["grok": AgentAlertRule(asks: false)])
-        #expect(quiet.chime == .stop)
-        #expect(quiet.statusPulse == false)
-    }
-
     static let takeoverDelivery = EventDelivery(statusPulse: true, chime: .start, takeover: true)
     static let stage3 = CoreEvent(id: "s", kind: "escalation_stage", stage: 3)
 

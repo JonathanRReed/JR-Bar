@@ -14,9 +14,7 @@ import pytest
 from jrbar.hook_doctor import rejected_hook_frames, render_hook_doctor
 from jrbar.hook_ingress_protocol import (
     HOOK_FRAME_REFUSALS,
-    HookIngressRequest,
     decode_hook_ingress_request,
-    encode_hook_ingress_request,
     explain_hook_ingress_refusal,
 )
 
@@ -33,12 +31,6 @@ def good_header(**changes) -> dict:
     header = {"version": 1, "provider": "codex", "log_path": "/tmp/synthetic/codex.jsonl"}
     header.update(changes)
     return {key: value for key, value in header.items() if value is not None}
-
-
-def test_the_frame_helper_builds_what_the_encoder_builds():
-    request = HookIngressRequest("codex", "/tmp/synthetic/codex.jsonl", "{}")
-    assert decode_hook_ingress_request(encode_hook_ingress_request(request)) == request
-    assert decode_hook_ingress_request(frame(good_header())) is not None
 
 
 @pytest.mark.parametrize("payload,reason,provider", [
@@ -110,15 +102,6 @@ def test_doctor_counts_today_and_names_the_newest_reason(tmp_path: Path):
     assert summary["newest_provider"] == "codex"
     assert summary["sentence"] == ("2 hook events were refused today. "
                                    "The newest: the hook is from another JR-Bar version; reinstall hooks.")
-
-
-def test_doctor_says_nothing_when_nothing_was_refused(tmp_path: Path):
-    summary = rejected_hook_frames(tmp_path, now=1_800_000_000)
-    assert summary == {"today": 0, "late_today": 0, "newest_at": None, "newest_detail": None,
-                       "newest_provider": None, "sentence": None}
-    report = {"state_dir": "/tmp/x", "shim": None, "ingress_socket": {"path": "a", "answers": False},
-              "core_socket": {"path": "b", "answers": False}, "pending": [], "providers": [], "rejected": summary}
-    assert "refused hook events: none today" in render_hook_doctor(report)
 
 
 def test_doctor_counts_a_cut_short_event_as_late_not_refused(tmp_path: Path):

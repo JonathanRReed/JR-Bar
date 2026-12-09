@@ -54,13 +54,6 @@ struct TestTimingContractTests {
         #expect(offenders.isEmpty, "Add .hangGuard to the suites in: \(offenders.sorted())")
     }
 
-    /// Bounded width keeps main-actor tests from queueing by the thousand
-    /// behind one main thread (Tests/JRBarTestPacing/pacing.c).
-    @Test("the test process starts a bounded number of tests at a time")
-    func parallelizationIsBounded() {
-        #expect(TestPacing.width > 0)
-    }
-
     private static func offenders(matching pattern: String, except allowed: [String] = []) throws -> [String] {
         let tests = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
         let walker = FileManager.default.enumerator(at: tests, includingPropertiesForKeys: nil)

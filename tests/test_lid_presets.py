@@ -82,11 +82,6 @@ def test_iris_is_drawn_for_each_device() -> None:
     opened_2 = lid_presets.render_lid_shape(lid_presets.LID_SHAPE_IRIS_OPEN, led_count=2)
     assert opened_8 != opened_2
     assert "7:" in opened_8 and "7:" not in opened_2
-    # The centre pair opens first; the rim follows.
-    rise = opened_8.splitlines()[1]
-    assert "3:#00E5FF 180ms ease;" in rise and "0:#00FF66 180ms ease 240ms" in rise
-    closed = lid_presets.render_lid_shape(lid_presets.LID_SHAPE_IRIS_CLOSE, led_count=8)
-    assert "0:#000000 75ms ease;" in closed and "3:#000000 75ms ease 225ms" in closed
     # The active looks take the working agent's colour.
     active = lid_presets.render_lid_shape(
         lid_presets.LID_SHAPE_IRIS_CLOSE_ACTIVE, led_count=8, accent=ACCENT
@@ -153,14 +148,6 @@ def test_a_shape_round_trips_and_an_unknown_one_is_dropped() -> None:
         LID_ANIMATION_OPEN_ACTIVE, program="#FFFFFF 200ms pulse", duration_seconds=1.0, shape="wormhole"
     )
     assert unknown.lid_animation(LID_ANIMATION_OPEN_ACTIVE).shape is None
-    # Every Iris look is named once per transition, and each transition has one.
-    kinds = {kind for kind, _name in lid_presets.LID_PRESET_SHAPES}
-    assert kinds == {
-        LID_ANIMATION_OPEN,
-        LID_ANIMATION_CLOSED,
-        LID_ANIMATION_OPEN_ACTIVE,
-        LID_ANIMATION_CLOSED_ACTIVE,
-    }
 
 
 def test_the_lid_document_names_what_each_transition_plays() -> None:

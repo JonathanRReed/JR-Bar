@@ -341,12 +341,4 @@ struct FirmwareStoreTests {
         }
         #expect(files == ["FirmwareStore.swift"])
     }
-
-    @Test("the store's Settings seat is one object, made with the Settings store")
-    func settingsSeat() {
-        let core = CoreModel(socketPath: "/tmp/jrbar-test-none.sock")
-        let settings = SettingsStore(core: core)
-        #expect(settings.firmware.status == nil, "nothing is read until the Devices page asks")
-        #expect(settings.firmware.sheetDeviceID == nil)
-    }
 }

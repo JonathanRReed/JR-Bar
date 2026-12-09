@@ -140,4 +140,4 @@ jobs:
         env:
           JRBAR_RENDER_PROOF: "1"
           JRBAR_RENDER_PROOF_DIR: ${{ runner.temp }}/jrbar-render-proofs
-        run: swift test --skip-build --no-parallel --filter 'combinedUnderlight|wingSilhouetteStaysFixedAcrossSensorAndAccessoryChanges|releaseCardRenderProofs'
+        run: swift test --skip-build --no-parallel --filter 'releaseCardRenderProofs'

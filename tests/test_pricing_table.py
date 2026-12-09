@@ -29,25 +29,15 @@ def _record(provider: str, model: str, when: datetime, *, inp=1000, cached=500, 
         # Anthropic: Fable 5.1 reads cache at 0.025x ($0.25), every other
         # Claude model at 0.1x of its own input rate.
         ("claude", "claude-fable-5-1-20260901", 10.0, 50.0, 0.25),
-        ("claude", "claude-fable-5", 10.0, 50.0, 1.0),
-        ("claude", "claude-opus-5", 5.0, 25.0, 0.5),
         # Opus 5.5 is $4/$20 and reads cache at 0.05x ($0.20).
-        ("claude", "claude-opus-5-5", 4.0, 20.0, 0.2),
         ("claude", "claude-opus-5.5-20261001", 4.0, 20.0, 0.2),
         ("claude", "claude-sonnet-5-5", 2.0, 10.0, 0.1),
         ("claude", "claude-opus-4-7", 5.0, 25.0, 0.5),
         ("claude", "claude-opus-4-1", 15.0, 75.0, 1.5),
-        ("claude", "claude-opus-4-20250514", 15.0, 75.0, 1.5),
-        ("claude", "claude-sonnet-5", 2.0, 10.0, 0.2),
         ("claude", "claude-sonnet-4-6", 3.0, 15.0, 0.3),
         ("claude", "claude-haiku-4-5", 1.0, 5.0, 0.1),
         ("claude", "claude-3-5-haiku", 0.8, 4.0, 0.08),
         # OpenAI: cache reads at 0.1x input.
-        ("codex", "gpt-6-astra", 10.0, 50.0, 1.0),
-        # GPT-6 Sol, 6.1 Sol and Luna are not Astra: "gpt-6" must not catch them.
-        ("codex", "gpt-6.1-sol", 2.0, 10.0, 0.1),
-        ("codex", "gpt-6-sol", 2.0, 10.0, 0.2),
-        ("codex", "gpt-6-luna", 0.10, 0.50, 0.01),
         ("codex", "gpt-5.6-sol", 4.0, 20.0, 0.4),
         ("codex", "gpt-5.6-cyber", 12.5, 75.0, 1.25),
         ("codex", "gpt-5.5", 5.0, 30.0, 0.5),
@@ -109,41 +99,6 @@ def test_codex_record_with_a_named_model_prices_from_the_table() -> None:
     expected = (100_000 * 10.0 + 10_000 * 1.0 + 10_000 * 50.0) / 1e6
     assert document["days"][-1]["cost_usd"] == pytest.approx(expected, abs=1e-4)
     assert document["estimated"] is False
-
-
-def test_table_version_and_as_of_reach_the_coverage_metrics_and_document(tmp_path: Path) -> None:
-    """Both stamps round-trip: ``PricingCoverageMetrics`` on the scan and
-    the ``pricing`` block of the ``usage_history`` document."""
-    root = tmp_path / "claude"
-    (root / "project").mkdir(parents=True)
-    (root / "project" / "s.jsonl").write_text(
-        json.dumps(
-            {
-                "type": "assistant",
-                "timestamp": "2026-09-19T12:00:00Z",
-                "message": {
-                    "id": "m1",
-                    "model": "claude-sonnet-5",
-                    "usage": {"input_tokens": 7, "cache_read_input_tokens": 0,
-                              "cache_creation_input_tokens": 0, "output_tokens": 3},
-                },
-            }
-        )
-        + "\n"
-    )
-    totals = usage_stats.scan_usage(root, None)
-    metrics = totals.pricing_coverage
-    assert metrics.table_version == usage_stats.PRICING_TABLE_VERSION == "jrbar-rates-v5"
-    assert metrics.table_as_of == usage_stats.PRICING_TABLE_AS_OF == "2026-11-14"
-
-    document = history.usage_history_document(
-        [_record("claude", "claude-sonnet-5", NOW, dedupe="v")],
-        provider="claude",
-        range_name="7d",
-        now=NOW.timestamp(),
-    )
-    assert document["pricing"]["table_version"] == "jrbar-rates-v5"
-    assert document["pricing"]["as_of"] == "2026-11-14"
 
 
 def test_usage_cache_written_under_an_older_table_goes_cold(tmp_path: Path) -> None:

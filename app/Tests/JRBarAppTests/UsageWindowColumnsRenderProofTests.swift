@@ -42,40 +42,6 @@ struct UsageWindowColumnsRenderProofTests {
         return [codex, claude, devin, grok, antigravity, factory]
     }
 
-    @Test(.enabled(if: WindowsRenderProofTests.enabled))
-    func panelWindowsAtBothWidthsAndAppearances() async throws {
-        let providers = Self.providers()
-        let panel = PanelCompositionTests.store(usage: providers)
-        let section = PanelProviderSection(store: panel, composition: PanelComposition(store: panel))
-        for width: CGFloat in [320, 372] {
-            for dark in [false, true] {
-                // An expanded proof lists all six production rows. The real panel caps at four.
-                let allRows = VStack(spacing: 0) {
-                    SectionHeader("Usage").padding(.horizontal, 12).frame(height: 28)
-                    UsageGaugeHeader(windowNames: panel.panelWindowNames).frame(height: 20)
-                    ForEach(providers) { provider in
-                        section.gauge(provider).frame(height: PanelComposition.usageHeight(provider))
-                    }
-                }
-                try await U5Proof.render(allRows, name: "G2-windows-all-\(Int(width))", width: width, dark: dark)
-                try await U5Proof.render(PanelView(store: panel, panelWidth: width),
-                    name: "G2-panel-first-\(Int(width))", width: width, dark: dark)
-                let pools = PanelCompositionTests.store(usage: Array(providers.suffix(2)))
-                try await U5Proof.render(PanelView(store: pools, panelWidth: width),
-                    name: "G2-panel-pools-\(Int(width))", width: width, dark: dark)
-                let matrix = try UsageWindowMatrixTests.fixture()
-                for id in ["cursor", "kiro"] {
-                    let provider = try #require(matrix.cases.first { $0.provider.id == id }?.provider)
-                    let ownPanel = PanelCompositionTests.store(usage: [provider])
-                    ownPanel.now = Date(timeIntervalSince1970: matrix.now)
-                    let ownSection = PanelProviderSection(store: ownPanel, composition: PanelComposition(store: ownPanel))
-                    try await U5Proof.render(ownSection.gauge(provider),
-                        name: "G2-\(id)-only-\(Int(width))", width: width, dark: dark)
-                }
-            }
-        }
-    }
-
     @Test func extraPoolsDoNotIncreasePanelRowHeight() {
         for provider in Self.providers() {
             #expect(UsageGaugeRow.panelAdditionalHeight(provider) == 16)

@@ -106,14 +106,4 @@ struct BurnerTitleTests {
         await store.openBurner(burner.id)?.value
         #expect(store.burnerOpenNote == nil)
     }
-
-    @Test(.enabled(if: WindowsRenderProofTests.enabled))
-    func codexDetailProof() async throws {
-        let (_, store, provider) = Self.fixture()
-        await store.loadBurners(for: provider)?.value
-        #expect(store.burners(for: provider).count == 5)
-        try WindowsRenderProofTests.write("codex-burner-titles", size: CGSize(width: 800, height: 1000), requiresKey: false) {
-            UsageProviderDetail(provider: provider, store: store, showCost: false).padding(24)
-        }
-    }
 }

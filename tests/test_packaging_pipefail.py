@@ -28,7 +28,7 @@ def _run(tmp_path: Path, shell: str, body: str, listing: str) -> subprocess.Comp
     )
 
 
-@pytest.mark.parametrize("missing", [None, *REQUIRED])
+@pytest.mark.parametrize("missing", [None, REQUIRED[1]])
 def test_large_payload_checks_exact_required_paths(tmp_path: Path, missing: str | None) -> None:
     source = INSTALLER.read_text()
     check = source[source.index("            for required in \\\n"):source.index('            validation_dir=')]

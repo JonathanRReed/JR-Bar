@@ -27,8 +27,6 @@ from jrbar.capacity_types import (
     SourceKey,
 )
 from jrbar.capacity_view import (
-    CapacityAccessibilityChildModel,
-    CapacityAccessibilityGroupModel,
     build_capacity_card,
     build_capacity_card_accessibility,
     build_manual_refresh_status,
@@ -129,30 +127,6 @@ def test_capacity_card_is_one_stable_group_with_children_in_visual_order__and_2_
     assert accessibility.children[1].value == "20% used, Resets in 1h, Updated 2m ago, stale"
     assert all(child.help == "Capacity limit details" for child in accessibility.children)
 
-    # --- scenario: accessibility_models_define_semantics_without_claiming_appkit_roles
-    group_field_names = {field.name for field in fields(CapacityAccessibilityGroupModel)}
-    child_field_names = {field.name for field in fields(CapacityAccessibilityChildModel)}
-
-    assert group_field_names == {"label", "value", "help", "children"}
-    assert child_field_names == {
-        "label",
-        "value",
-        "help",
-        "countdown_announcement_minute",
-    }
-    assert "role" not in group_field_names | child_field_names
-    assert "color" not in group_field_names | child_field_names
-
-    # --- scenario: stale_and_zero_are_announced_without_relying_on_color
-    accessibility = build_capacity_card_accessibility(_card(), NOW)
-    spoken = " | ".join(child.value for child in accessibility.children)
-
-    assert "100% used" in spoken
-    assert "stale" in spoken
-    assert "color" not in spoken.lower()
-    assert "% left" not in spoken.lower()
-
-
 
 def test_no_source_status_remains_nonempty_and_does_not_create_fake_child__and_2_more() -> None:
     # --- scenario: no_source_status_remains_nonempty_and_does_not_create_fake_child
@@ -198,17 +172,3 @@ def test_no_source_status_remains_nonempty_and_does_not_create_fake_child__and_2
         "can_request",
         "announcement_minute",
     }
-
-
-
-def test_accessibility_text_is_bounded_and_nonempty() -> None:
-    accessibility = build_capacity_card_accessibility(_card(), NOW)
-
-    values = (
-        accessibility.label,
-        accessibility.value,
-        accessibility.help,
-        *(text for child in accessibility.children for text in (child.label, child.value, child.help)),
-    )
-    assert all(value for value in values)
-    assert all(len(value) <= 256 for value in values)

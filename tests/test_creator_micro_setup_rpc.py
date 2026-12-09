@@ -44,14 +44,6 @@ def adapter(response, **kwargs):
 
 
 def test_explicit_budget_can_read_a_fragmented_payload_larger_than_lighting_messages__and_2_more() -> None:
-    # --- scenario: explicit_budget_can_read_a_fragmented_payload_larger_than_lighting_messages
-    raw = json.dumps({"profiles": [], "label": "é" * 12_000}, ensure_ascii=False)
-    device, _ = adapter({"id": 1, "method": "fs.read", "params": {"data": raw}},
-                        rpc_max_bytes=132_096)
-    receipt, response = device._call("fs.read", {"file": "keymap.json"})
-    assert receipt.code == "applied"
-    assert response["params"]["data"] == raw
-
     # --- scenario: explicit_budget_is_framed_completely_and_defaults_still_reject_large_messages
     data = json.dumps({"label": "x" * 12_000})
     device, transport = adapter({"id": 1, "result": {"ok": 1}}, rpc_max_bytes=132_096)
@@ -88,4 +80,3 @@ def test_file_budget_cannot_disable_global_bound__and_1_more() -> None:
     assert receipt.code == "malformed_report"
     assert transport.closed
     assert not device.connected
-

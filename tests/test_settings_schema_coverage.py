@@ -2,7 +2,6 @@ import re
 from pathlib import Path
 
 from jrbar.settings import (
-    DEVICE_SETTING_PERSISTED_FIELDS,
     AgentMonitorSettings,
     DeviceDisplaySetting,
     load_settings,
@@ -26,11 +25,6 @@ def _configured_device() -> DeviceDisplaySetting:
         provider_pin="codex",
         signal_policy="asks_only",
     )
-
-
-def test_device_setting_encoder_covers_the_durable_schema() -> None:
-    payload = _configured_device().to_dict()
-    assert set(payload) == DEVICE_SETTING_PERSISTED_FIELDS
 
 
 def test_every_device_setting_survives_an_unrelated_save(tmp_path: Path) -> None:

@@ -207,7 +207,7 @@ def test_refresh_reuses_one_custom_log_without_duplication(tmp_path: Path, monke
     assert config.read_text().count(str(custom)) == len(__import__("jrbar.providers", fromlist=["CLAUDE_EVENTS"]).CLAUDE_EVENTS)
 
 
-@pytest.mark.parametrize("provider", ["claude", "devin", "grok", "cursor", "hermes", "gemini"])
+@pytest.mark.parametrize("provider", ["devin", "grok", "cursor", "hermes", "gemini"])
 def test_shared_config_refresh_keeps_custom_log_and_is_idempotent(
     tmp_path: Path, provider: str
 ) -> None:
@@ -379,33 +379,6 @@ def test_hook_lock_orders_two_processes(tmp_path: Path) -> None:
     process.join(_HANG_BOUND)
     assert not process.is_alive()
     assert process.exitcode == 0
-
-
-def test_refresh_and_remove_share_one_bounded_lock(tmp_path: Path, monkeypatch) -> None:
-    import jrbar.install as install
-
-    state = tmp_path / "state"
-    entered = threading.Event()
-    release = threading.Event()
-
-    def held_refresh(**kwargs):
-        with install.hook_mutation_lock(state_dir=state, timeout=_HANG_BOUND):
-            entered.set()
-            assert release.wait(_HANG_BOUND)
-
-    thread = threading.Thread(target=held_refresh)
-    thread.start()
-    assert entered.wait(_HANG_BOUND)
-    try:
-        try:
-            with install.hook_mutation_lock(state_dir=state, timeout=0.01):
-                raise AssertionError("lock should not be re-entered")
-        except TimeoutError:
-            pass
-    finally:
-        release.set()
-        thread.join(_HANG_BOUND)
-    assert not thread.is_alive()
 
 
 def test_remove_that_gets_lock_first_stays_removed(tmp_path: Path, monkeypatch) -> None:

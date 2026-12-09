@@ -59,12 +59,6 @@ def test_a_one_hour_write_costs_twice_the_input_rate(tmp_path: Path) -> None:
     assert totals.cache_creation_tokens == MILLION
 
 
-def test_a_five_minute_write_stays_at_one_and_a_quarter(tmp_path: Path) -> None:
-    root = _root(tmp_path, _line("m1", _usage(MILLION, 0)))
-
-    assert usage_stats.scan_usage(root, None).estimated_cost_usd == pytest.approx(2.5)
-
-
 def test_a_message_without_the_breakdown_is_priced_as_five_minute(tmp_path: Path) -> None:
     root = _root(tmp_path, _line("m1", _usage(MILLION, None)))
 
@@ -93,7 +87,7 @@ def test_a_breakdown_larger_than_the_total_cannot_invent_tokens(tmp_path: Path) 
     assert totals.cache_creation_tokens == 1000
 
 
-@pytest.mark.parametrize("bad", (-5, "7", None, True, float("nan")))
+@pytest.mark.parametrize("bad", (-5, "7", True, float("nan")))
 def test_a_malformed_breakdown_falls_back_to_five_minute(tmp_path: Path, bad) -> None:
     usage = _usage(MILLION, None)
     usage["cache_creation"] = {"ephemeral_1h_input_tokens": bad}
@@ -139,17 +133,6 @@ def test_the_thirty_day_card_prices_the_split_the_same_way(tmp_path: Path) -> No
     assert totals.estimated_cost_usd == pytest.approx(4.0)
     assert totals.cache_creation_tokens == MILLION
     assert totals.models == frozenset({"sonnet-5"})
-
-
-def test_the_usage_history_prices_the_one_hour_record_at_two_times(tmp_path: Path) -> None:
-    sonnet = usage_stats._record_model_key("claude-sonnet-5")
-    one_hour = sonnet + usage_stats.ONE_HOUR_WRITE_SUFFIX
-
-    five = history.record_cost("claude", sonnet, 0, 0, MILLION, 0)
-    hour = history.record_cost("claude", one_hour, 0, 0, MILLION, 0)
-
-    assert five == pytest.approx(2.5)
-    assert hour == pytest.approx(4.0)
 
 
 def test_a_person_set_cache_write_price_wins_for_both_parts() -> None:

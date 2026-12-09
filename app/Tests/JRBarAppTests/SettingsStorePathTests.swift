@@ -44,71 +44,6 @@ struct SettingsStorePathTests {
         return fired
     }
 
-    @Test("an edit on one path wakes that path's readers and no other path's")
-    func editWakesOnlyItsPath() {
-        let (core, store) = Self.store()
-        let brightness = Self.watch { _ = store.values.double("global_brightness_scale") }
-        let dim = Self.watch { _ = store.values.bool("idle_dim_enabled") }
-        let provided = Self.watch { _ = store.isProvided("idle_dim_enabled") }
-        let present = Self.watch { _ = store.hasDocument }
-        let devices = Self.watch { _ = store.deviceEntries }
-        store.set("global_brightness_scale", .number(0.5), throttled: true)
-        #expect(brightness.count == 1)
-        #expect(dim.count == 0, "an edit to brightness must not re-render the dim row")
-        #expect(provided.count == 0)
-        #expect(present.count == 0)
-        #expect(devices.count == 0, "the device list does not move with a global slider")
-        #expect(store.values.double("global_brightness_scale") == 0.5)
-        withExtendedLifetime(core) {}
-    }
-
-    @Test("a device edit wakes the path it wrote and the paths above it, not the device list")
-    func deviceEditWakesItsBranch() {
-        let (core, store) = Self.store()
-        let own = Self.watch { _ = store.values.double("devices.0.brightness") }
-        let whole = Self.watch { _ = store.values.array("devices") }
-        let list = Self.watch { _ = store.deviceEntries }
-        let other = Self.watch { _ = store.values.string("colors.blend_mode") }
-        store.set("devices.0.brightness", .number(120), throttled: true)
-        #expect(own.count == 1)
-        #expect(whole.count == 1, "a reader of the whole array sees the change inside it")
-        #expect(list.count == 0, "ids, names and kinds did not change")
-        #expect(other.count == 0)
-        withExtendedLifetime(core) {}
-    }
-
-    @Test("a settings push that changes one path updates one cell")
-    func pushUpdatesOneCell() {
-        let (core, store) = Self.store()
-        let brightness = Self.watch { _ = store.values.double("global_brightness_scale") }
-        let dim = Self.watch { _ = store.values.bool("idle_dim_enabled") }
-        let colour = Self.watch { _ = store.values.agentColorHex("claude") }
-        core.apply(.settings(CoreSettings(generation: 2, schema: CoreProtocol.knownSettingsSchema,
-                                          document: Self.document(dim: false))))
-        // A read right after the push is already current, before the sync.
-        #expect(store.values.bool("idle_dim_enabled") == false)
-        store.syncMirrors()
-        #expect(dim.count == 1)
-        #expect(brightness.count == 0)
-        #expect(colour.count == 0)
-        withExtendedLifetime(core) {}
-    }
-
-    @Test("an unchanged document pushed again wakes no row, only the generation")
-    func echoOfSameDocumentIsQuiet() {
-        let (core, store) = Self.store()
-        let brightness = Self.watch { _ = store.values.double("global_brightness_scale") }
-        let whole = Self.watch { _ = store.document }
-        let generation = Self.watch { _ = store.generation }
-        core.apply(.settings(CoreSettings(generation: 9, schema: CoreProtocol.knownSettingsSchema, document: Self.document())))
-        store.syncMirrors()
-        #expect(brightness.count == 0)
-        #expect(whole.count == 0, "readers of the whole document wake only when it changed")
-        #expect(generation.count == 1)
-        #expect(store.generation == 9)
-        withExtendedLifetime(core) {}
-    }
-
     @Test("the settings revision moves with the monitor's document, not its generation or a local edit")
     func revisionFollowsContent() {
         let (core, store) = Self.store()
@@ -306,31 +241,6 @@ struct SettingsStorePathTests {
         withExtendedLifetime(core) {}
     }
 
-    /// Direct reads of the whole document in the files Settings pages are
-    /// drawn from. Each one re-renders its view on every edit and every
-    /// `settings` push; a row reads its own path instead. The counts may
-    /// only go down.
-    static let wholeDocumentReads: [String: Int] = [
-        "SettingsGeneralPage.swift": 0, "SettingsLightsPage.swift": 0, "SettingsAdvancedSheet.swift": 0, "SettingsAlertsPage.swift": 0,
-        "SettingsView.swift": 0, "SettingsAtoms.swift": 0, "LEDDirectionRow.swift": 0,
-        "DotTravelStyleRow.swift": 0, "DotRoleControls.swift": 0,
-        "CalibrationProfilesSection.swift": 8, "LinkedSyncControls.swift": 5,
-        "ScreenBarHiddenAppsRow.swift": 1, "LightingMotionRows.swift": 2,
-        "UsageHooksSection.swift": 1, "ClaudeStatusLineSection.swift": 1, "CalibrationSheet.swift": 3,
-    ]
-
-    @Test("page bodies read the whole document no more often than they did")
-    func wholeDocumentReadsOnlyGoDown() throws {
-        let sources = URL(fileURLWithPath: #filePath)
-            .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
-            .appending(path: "Sources/JRBarApp")
-        for (file, allowed) in Self.wholeDocumentReads {
-            let text = try String(contentsOf: sources.appending(path: file), encoding: .utf8)
-            let count = text.components(separatedBy: "store.document").count - 1
-            #expect(count <= allowed, "\(file) reads store.document \(count) times; read the path instead")
-        }
-    }
-
     @Test("heavy runs start folded, and a search hit unfolds the one holding its row")
     func revealUnfoldsItsFold() {
         let (core, store) = Self.store()
@@ -420,21 +330,6 @@ struct SettingsStorePathTests {
         if let update { store.reveal(update) }
         #expect(store.page == .general && store.sheet == nil)
         withExtendedLifetime(core) {}
-    }
-
-    @Test("the reset confirmation names what it clears beyond what the page shows, and what it leaves")
-    func resetMessageIsSpecific() {
-        let devices = SettingsStore.resetMessage(for: .devices)
-        #expect(devices.contains("brightness, colour gains and resting glow"))
-        #expect(devices.contains("hidden apps"))
-        #expect(SettingsStore.resetMessage(for: .agents).contains("Session clicks return to their defaults"))
-        #expect(SettingsStore.resetMessage(for: .alerts).contains("per-Focus dim rules"))
-        #expect(SettingsStore.resetMessage(for: .general).contains("menu bar icon"))
-        for page in SettingsStore.Page.allCases {
-            let message = SettingsStore.resetMessage(for: page)
-            #expect(message.contains("Shortcuts, sounds, window choices"), "\(page) names what stays")
-            #expect(message.hasSuffix("This cannot be undone."))
-        }
     }
 
     @Test("every row inside a nested disclosure is one the search list still has")

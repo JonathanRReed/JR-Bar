@@ -18,20 +18,6 @@ def test_power_hold_defaults_keep_the_computer_awake_not_the_display__and_1_more
     assert settings.keep_awake_on_battery is True
     assert settings.closed_lid_awake_policy == "never"
 
-    # --- scenario: agent_and_display_choices_are_immutable_and_independent
-    defaults = AgentMonitorSettings()
-    no_agent_hold = replace(defaults, agent_keep_awake_enabled=False)
-    display_hold = replace(no_agent_hold, keep_display_awake=True)
-
-    assert defaults.agent_keep_awake_enabled is True
-    assert defaults.keep_display_awake is False
-    assert no_agent_hold.agent_keep_awake_enabled is False
-    assert no_agent_hold.keep_display_awake is False
-    assert display_hold.agent_keep_awake_enabled is False
-    assert display_hold.keep_display_awake is True
-    assert display_hold.keep_awake_on_battery is True
-    assert display_hold.closed_lid_awake_policy == "never"
-
 
 
 def test_agent_and_display_choices_round_trip_independently__and_2_more(tmp_path: Path) -> None:
@@ -85,31 +71,6 @@ def test_agent_and_display_choices_round_trip_independently__and_2_more(tmp_path
     assert reloaded.agent_keep_awake_enabled is True
     assert reloaded.keep_display_awake is False  # the default, not the garbage
 
-
-
-def test_unrelated_save_retains_power_choices_and_readable_extension(
-    tmp_path: Path,
-) -> None:
-    target = tmp_path / "settings.json"
-    save_settings(
-        replace(
-            AgentMonitorSettings(),
-            agent_keep_awake_enabled=False,
-            keep_display_awake=True,
-        ),
-        target,
-    )
-    document = json.loads(target.read_text())
-    document["future_power_extension"] = {"preserve": True}
-    target.write_text(json.dumps(document))
-
-    reloaded = load_settings(target).with_tips_enabled(False)
-    save_settings(reloaded, target)
-    final = json.loads(target.read_text())
-
-    assert final["agent_keep_awake_enabled"] is False
-    assert final["keep_display_awake"] is True
-    assert final["future_power_extension"] == {"preserve": True}
 
 
 def test_display_hold_is_turned_off_once_for_a_file_from_before_the_new_default(

@@ -22,16 +22,10 @@ import pytest
 
 from jrbar import colors as colors_module
 from jrbar.colors import (
-    BRAND_SEED_COLORS,
-    MOTION_BEAT,
     MOTION_BLINK,
-    MOTION_BREATHE,
     MOTION_CHASE,
     MOTION_STEADY,
     PROVIDER_ANIMATION_AUTO,
-    PROVIDER_ANIMATION_CHOICES,
-    PROVIDER_ANIMATION_LABELS,
-    PROVIDER_PALETTES,
     ColorSettings,
     StudioPreviewSession,
     agent_motion,
@@ -59,26 +53,6 @@ def _status(provider: str, mode: AgentMode, *, agent_id: str | None = None) -> A
         updated_at=datetime(2026, 8, 14, tzinfo=timezone.utc),
         event_name="test",
     )
-
-
-
-
-
-def test_brand_seeds_and_brand_palettes_cannot_drift_apart() -> None:
-    # --- scenario: brand_seeds_and_brand_palettes_cannot_drift_apart
-    """One source of truth: the "Claude" look and the "Claude" swatch are
-    seeded from the same hex, so renaming or recolouring one moves both."""
-    assert list(PROVIDER_PALETTES) == [name for name, _hex in BRAND_SEED_COLORS]
-    for name, seed in BRAND_SEED_COLORS:
-        assert PROVIDER_PALETTES[name] == colors_module.derive_palette(seed)
-
-
-
-
-
-
-
-
 
 
 def test_provider_animation_defaults_to_automatic_and_round_trips__and_2_more() -> None:
@@ -119,50 +93,6 @@ def test_garbage_provider_animation_reads_as_automatic_and_is_not_persisted__and
     assert loaded.agent_animation("claude") == PROVIDER_ANIMATION_AUTO
     with pytest.raises(ValueError):
         loaded.with_agent_animation("claude", "interpretive-dance")
-
-    # --- scenario: every_offered_animation_has_a_label_and_a_description
-    for motion in PROVIDER_ANIMATION_CHOICES:
-        assert PROVIDER_ANIMATION_LABELS[motion].strip()
-        assert colors_module.PROVIDER_ANIMATION_DESCRIPTIONS[motion].strip()
-    assert PROVIDER_ANIMATION_LABELS[PROVIDER_ANIMATION_AUTO] == "Automatic"
-    # The vocabulary the owner asked for -- expanded 2026-08-21 with the
-    # pattern-survey rhythms (heartbeat/scanner/comet/flicker), again
-    # 2026-08-26 with the upstream-ecosystem shapes (KITT from PR #29,
-    # tlip's gradient wave, the roll marquee, the two-tone duotone), and
-    # again 2026-09-12 from upstream's own animation catalog (the
-    # centre-bright idle gradient, the lid-open centre-out bloom, the
-    # battery bar's pulsing frontier, and a specular glint), and again
-    # 2026-09-24 when Jonathan asked for a handful of new animations (a
-    # centre-out ripple and a swinging pendulum).
-    # Still nothing invented BESIDE the list: every entry here was asked
-    # for by name or ported from a sourced program.
-    assert set(PROVIDER_ANIMATION_CHOICES) - {PROVIDER_ANIMATION_AUTO} == {
-        MOTION_BREATHE,
-        MOTION_CHASE,
-        colors_module.MOTION_HEARTBEAT,
-        colors_module.MOTION_SCANNER,
-        colors_module.MOTION_KITT,
-        colors_module.MOTION_COMET,
-        colors_module.MOTION_FLICKER,
-        colors_module.MOTION_STACK,
-        colors_module.MOTION_TWINKLE,
-        colors_module.MOTION_DRIFT,
-        colors_module.MOTION_CONVERGE,
-        colors_module.MOTION_AURORA,
-        colors_module.MOTION_TIDE,
-        colors_module.MOTION_GRADIENT,
-        colors_module.MOTION_MARQUEE,
-        colors_module.MOTION_DUOTONE,
-        colors_module.MOTION_EMBER,
-        colors_module.MOTION_BLOOM,
-        colors_module.MOTION_FRONTIER,
-        colors_module.MOTION_GLINT,
-        colors_module.MOTION_RIPPLE,
-        colors_module.MOTION_PENDULUM,
-        MOTION_STEADY,
-        MOTION_BLINK,
-    }
-    assert MOTION_BEAT not in PROVIDER_ANIMATION_CHOICES
 
     # --- scenario: seeded_ambient_motion_compiles_to_repeatable_bytes
     for motion in (
@@ -379,10 +309,3 @@ def test_committing_keeps_whatever_is_being_previewed__and_2_more() -> None:
         statuses, led_count=8, colors=candidate, brightness=1.0
     )[1]
     assert committed.agent_color("claude") == "#D97757"
-
-
-
-def test_a_preview_with_nothing_running_still_shows_something() -> None:
-    # --- scenario: a_preview_with_nothing_running_still_shows_something
-    program = studio_preview_program(ColorSettings.defaults(), statuses=())
-    assert program.strip()

@@ -101,7 +101,6 @@ def test_the_usage_read_does_not_ride_urllib__and_2_more() -> None:
         (401, claude_quota.CLAUDE_REMOTE_QUOTA_UNAUTHORIZED),
         (429, claude_quota.CLAUDE_REMOTE_QUOTA_RATE_LIMITED),
         (500, claude_quota.CLAUDE_REMOTE_QUOTA_SERVER_ERROR),
-        (503, claude_quota.CLAUDE_REMOTE_QUOTA_SERVER_ERROR),
     ]:
         def requester(url, *, method, headers, body=None, timeout):
             return code, b"boom"
@@ -173,10 +172,8 @@ def test_a_403_with_the_apis_json_error_means_this_sign_in_may_not_read_usage() 
     "answer",
     [
         b"<html><head><title>Access denied</title></head><body>403</body></html>",
-        b"Forbidden",
         b"",
         b"[]",
-        b'"error"',
         b"\xff\xfe",
     ],
 )

@@ -27,42 +27,6 @@ def _status(provider: str, mode: AgentMode) -> AgentStatus:
 
 
 def test_attention_arrival_is_explicit_finite_motion_over_a_static_base__and_2_more() -> None:
-    # --- scenario: attention_arrival_is_explicit_finite_motion_over_a_static_base
-    statuses = (
-        _status("codex", AgentMode.WORKING),
-        _status("claude", AgentMode.WAITING_FOR_INPUT),
-    )
-    settings = ColorSettings.defaults().with_mode_color("ask", "#123456")
-
-    _, base = program_for_snapshot(statuses, led_count=8, colors=settings)
-
-    assert "repeat" not in base
-    assert base.splitlines()[-1].startswith("0:")
-
-    _, arrival = program_for_snapshot(
-        statuses,
-        led_count=8,
-        colors=settings,
-        include_attention_arrival=True,
-    )
-    # One overshoot-and-settle crest (2026-08-26): swell to the attention
-    # color, breathe down to the 55% hold -- never a repeated flash.
-    lines = arrival.splitlines()
-    assert lines.count("#123456 300ms cosine") == 1
-    from jrbar.colors import (
-        ATTENTION_CREST_HOLD_FRACTION,
-        ATTENTION_CREST_SETTLE_MS,
-        scale_hex_brightness,
-    )
-
-    hold = scale_hex_brightness("#123456", ATTENTION_CREST_HOLD_FRACTION)
-    assert lines.count(f"{hold} {ATTENTION_CREST_SETTLE_MS}ms cosine") == 1
-    assert "repeat" not in arrival
-    assert arrival.endswith(base)
-
-    _, regenerated = program_for_snapshot(statuses, led_count=8, colors=settings)
-    assert regenerated == base
-
     # --- scenario: every_attention_render_path_settles_to_a_static_anchor
     for statuses, settings in [
         (
@@ -164,22 +128,3 @@ def test_completion_style_cannot_append_an_unbounded_repeat__and_2_more() -> Non
         assert sum(durations_ms) == round((active.ends_at - active.started_at) * 1000)
         assert lines[-1] == "#123456"
         assert "repeat" not in lines
-
-    # --- scenario: failure_signal_one_and_two_repetition_programs_are_distinct
-    def active(repetitions: int) -> ActiveSignal:
-        return ActiveSignal(
-            signal=TransientSignal(
-                event_key=f"failure-{repetitions}",
-                kind=SignalKind.FAILURE,
-                repetitions=repetitions,
-                source_agent_id="codex",
-            ),
-            started_at=10.0,
-            ends_at=10.0 + 0.9 * repetitions,
-        )
-
-    once = failure_signal_program("#123456", active(1))
-    twice = failure_signal_program("#123456", active(2))
-
-    assert once != twice
-

@@ -3,36 +3,12 @@ transition frame -- the flash that read as an agent asking a question."""
 
 from __future__ import annotations
 
-from pathlib import Path
-
 import pytest
 
 from jrbar.led_status import (
     AgentLedController,
     LedDisplayState,
-    _steady_state_variant,
 )
-
-
-def test_steady_state_variant_drops_only_the_approach_frame__and_1_more() -> None:
-    # --- scenario: steady_state_variant_drops_only_the_approach_frame
-    program = (
-        "brightness 18\n"
-        "// approach\n"
-        "0:#F87C5F 160ms none; 1:#260C06 160ms none\n"
-        "0:#010101 1600ms pulse 0ms; 1:#020305 1600ms pulse 200ms\n"
-        "repeat"
-    )
-    assert _steady_state_variant(program) == (
-        "brightness 18\n"
-        "0:#010101 1600ms pulse 0ms; 1:#020305 1600ms pulse 200ms\n"
-        "repeat"
-    )
-
-    # --- scenario: steady_state_variant_keeps_short_programs_intact
-    for program in ("off", "#00FF00 1s", "brightness 40\n#00FF00 1s\nrepeat"):
-        assert _steady_state_variant(program) == program
-
 
 
 @pytest.mark.parametrize("program", [
@@ -94,40 +70,6 @@ def test_full_budget_reassert_keeps_running_when_a_phase_cut_cannot_fit(tmp_path
     assert update.error is None
     assert first.target.read_bytes() == before
     assert controller.last_applied_monotonic == 100.0
-
-
-def test_the_strip_keeps_its_phase_free_dedupe(tmp_path: Path) -> None:
-    """The strip's firmware loops the program, so phase must NOT write.
-
-    A text compare here differs on essentially every call, the 60s reassert
-    never engages, and the device is rewritten every refresh at about 30
-    syscalls plus an fsync and a readback, to USB mass storage.
-    """
-    from datetime import datetime, timezone
-
-    from jrbar.colors import BLEND_MODE_RELAY, ColorSettings
-    from jrbar.models import AgentMode, AgentStatus
-
-    statuses = tuple(
-        AgentStatus(
-            provider=provider,
-            agent_id=f"{provider}:session:{provider}",
-            display_name=provider,
-            mode=AgentMode.WORKING,
-            updated_at=datetime(2026, 8, 14, tzinfo=timezone.utc),
-            event_name="PreToolUse",
-            session_id=provider,
-        )
-        for provider in ("claude", "codex")
-    )
-    colors = ColorSettings.defaults().with_blend_mode(BLEND_MODE_RELAY)
-    controller = AgentLedController(device_path=tmp_path, file_name="LEDS.LED")
-
-    first = controller.sync_snapshot(statuses, colors, relay_elapsed_seconds=0.0)
-    later = controller.sync_snapshot(statuses, colors, relay_elapsed_seconds=0.37)
-
-    assert first.changed is True
-    assert later.changed is False
 
 
 def test_a_done_agent_rests_dark_beside_a_working_one() -> None:

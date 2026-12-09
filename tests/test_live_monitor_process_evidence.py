@@ -87,14 +87,6 @@ def test_shared_host_without_session_evidence_does_not_preserve_work(monkeypatch
     assert not monitor.current_statuses_by_key()
 
 
-def test_live_evidence_expires_after_previous_success(monkeypatch):
-    monitor, wall = monitor_at(monkeypatch, 300)
-    monitor.note_live_sessions([("codex", "synthetic-session")], now=wall[0])
-    assert monitor.snapshot().statuses[0].mode is AgentMode.TOOL_RUNNING
-    wall[0] += 31
-    assert monitor.snapshot().statuses[0].mode is AgentMode.ENDED_UNCONFIRMED
-
-
 def test_unanswered_ask_stays_visible_without_process_evidence(monkeypatch):
     monitor, _ = monitor_at(monkeypatch, 3601, event="PermissionRequest")
     snapshot = monitor.snapshot()

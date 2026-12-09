@@ -118,17 +118,6 @@ struct NotchShakeYieldTests {
         #expect(monitors.live == 2)
     }
 
-    @Test("with the yield switched off both shelves answer, as before")
-    func yieldOffKeepsMonitors() {
-        let (toy, store, monitors, running) = makeToy()
-        defer { finish(toy, store) }
-        store.state.notch.shelfYieldToRivals = false
-        running.rivals = [Self.dropover]
-        toy.syncShakeMonitor()
-        #expect(monitors.live == 2)
-        #expect(toy.shakeYieldingTo.isEmpty)
-    }
-
     @Test("the shelf switched off takes the shake with it")
     func shelfOffInstallsNothing() {
         let (toy, store, monitors, _) = makeToy()

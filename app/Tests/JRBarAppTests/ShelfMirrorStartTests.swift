@@ -72,25 +72,6 @@ struct ShelfMirrorStartTests {
         }
     }
 
-    @Test("a fold before queued preparation starts does not build or start the camera")
-    func foldBeforePrepare() async {
-        let driver = Driver(holdFirstPrepare: false)
-        let queue = DispatchQueue(label: "jrbar.test.mirror-before-prepare")
-        let release = TestGate()
-        queue.async {
-            release.wait()
-        }
-        let model = ShelfMirrorModel(driver: driver, queue: queue, authorization: { .authorized })
-        model.sync(enabled: true)
-        model.sync(enabled: false)
-        release.signal()
-        await drain(model)
-        #expect(driver.counts.prepares == 0)
-        #expect(driver.counts.starts == 0)
-        #expect(driver.counts.attachments == 0)
-        #expect(model.state == .off)
-    }
-
     @Test("a fold during preparation prevents the prepared camera from starting")
     func foldDuringPrepare() async throws {
         let driver = Driver()

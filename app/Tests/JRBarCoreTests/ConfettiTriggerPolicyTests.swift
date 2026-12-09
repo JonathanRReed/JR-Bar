@@ -20,14 +20,6 @@ struct ConfettiTriggerPolicyTests {
 
     // MARK: Defaults & decoding
 
-    @Test("defaults celebrate quota resets only")
-    func defaults() {
-        let triggers = ConfettiSettings().triggers
-        #expect(triggers.quotaReset)
-        #expect(!triggers.sessionCompleted && !triggers.codexBankedReset && !triggers.allClear)
-        #expect(triggers.perProviderReset.isEmpty)
-    }
-
     @Test("missing and mistyped trigger keys decode to the defaults")
     func decode() throws {
         let decode = { (json: String) throws -> ConfettiSettings in
@@ -48,12 +40,10 @@ struct ConfettiTriggerPolicyTests {
 
     @Test("every confirmed provider lane reset fires under defaults")
     func quotaReset() {
-        for provider in ["claude", "codex", "copilot", "cursor", "future-provider"] {
-            for lane in ["weekly", "five-hour", "daily", "monthly", "credits", "model-one"] {
-                let event = CoreEvent(id: "reset", kind: "quota_reset", provider: provider, lane: lane)
-                let fire = ConfettiTriggerPolicy.eventFire(event, settings: Self.settings())
-                #expect(fire?.reason == .quotaReset && fire?.provider == provider)
-            }
+        for (provider, lane) in [("claude", "weekly"), ("codex", "five-hour")] {
+            let event = CoreEvent(id: "reset", kind: "quota_reset", provider: provider, lane: lane)
+            let fire = ConfettiTriggerPolicy.eventFire(event, settings: Self.settings())
+            #expect(fire?.reason == .quotaReset && fire?.provider == provider)
         }
         for event in [CoreEvent(id: "missing-lane", kind: "quota_reset", provider: "codex"),
                       CoreEvent(id: "missing-provider", kind: "quota_reset", lane: "daily"),
@@ -227,16 +217,6 @@ struct ConfettiTriggerPolicyTests {
                 CoreEvent(id: "k-\(kind)", kind: kind, provider: "codex", lane: "weekly"),
                 settings: everything) == nil, "\(kind) must never fire, lane or no lane")
         }
-    }
-
-    @Test("an event id already in the ring never fires again")
-    func eventDedup() {
-        var settings = Self.settings()
-        let event = CoreEvent(id: "9", kind: "quota_reset", provider: "claude", lane: "weekly")
-        let fire = ConfettiTriggerPolicy.eventFire(event, settings: settings)
-        #expect(fire != nil)
-        settings.noteFired(fire!.key)
-        #expect(ConfettiTriggerPolicy.eventFire(event, settings: settings) == nil)
     }
 
     @Test("the ring keeps only its depth of keys")

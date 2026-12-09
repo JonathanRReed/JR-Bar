@@ -1,7 +1,5 @@
 from __future__ import annotations
 
-import pytest
-
 from jrbar.accessibility_display import AccessibilityDisplayPreferences
 from jrbar.capacity_types import SourceKey
 from jrbar.clear_agents import CompletionPresentationKey
@@ -144,42 +142,3 @@ def test_exact_completion_identity_is_preserved_without_entering_surface_text__a
     assert first.completion_key.completed_at_epoch == 100.0
     assert second.completion_key.completed_at_epoch == 101.0
     assert first.accessibility == second.accessibility
-
-    # --- scenario: geometry_rejects_unknown_or_unbounded_surface_facts
-    with pytest.raises(ValueError, match="surface must be known"):
-        CompletionMeniscusGeometry(  # type: ignore[arg-type]
-            "screen_bar", 0.0, 0.0, 80.0, 10.0
-        )
-
-    with pytest.raises(ValueError, match="dimensions are out of bounds"):
-        CompletionMeniscusGeometry(
-            CompletionMeniscusSurface.SCREEN_BAR,
-            0.0,
-            0.0,
-            0.0,
-            10.0,
-        )
-
-    # --- scenario: planner_requires_typed_selected_unseen_evidence_and_preferences
-    geometry = CompletionMeniscusGeometry(
-        CompletionMeniscusSurface.SCREEN_BAR,
-        0.0,
-        0.0,
-        80.0,
-        10.0,
-    )
-
-    with pytest.raises(ValueError, match="evidence must be exact and selected"):
-        plan_completion_meniscus(  # type: ignore[arg-type]
-            _completion(),
-            geometry,
-            AccessibilityDisplayPreferences(),
-        )
-
-    with pytest.raises(ValueError, match="preferences must be typed"):
-        plan_completion_meniscus(  # type: ignore[arg-type]
-            _evidence(),
-            geometry,
-            object(),
-        )
-

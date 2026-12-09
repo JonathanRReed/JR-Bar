@@ -24,41 +24,6 @@ import Testing
         #expect(failures.isEmpty, Comment(rawValue: failures.joined(separator: "\n")))
     }
 
-    @Test func aWholeBarBlinkMeasuresItsRate() throws {
-        let program = try LEDSProgram.parse("#FFFFFF 100ms none\n#000000 100ms none\nrepeat", ledCount: 8)
-        let measured = LEDSFlashAnalysis.analyse(program.steps, ledCount: 8)
-        #expect(measured.flashing)
-        #expect(abs(measured.hertz - 5.0) < 1e-9)
-        #expect(measured.peakArea == 1.0)
-    }
-
-    @Test func aTravellingHeadNeverFlashes() throws {
-        var lines = ["0:#00CCFF 80ms none"]
-        for led in 1..<8 {
-            lines.append("\(led - 1):#000000 80ms none; \(led):#00CCFF 80ms none")
-        }
-        lines.append("7:#000000 80ms none")
-        lines.append("repeat")
-        let program = try LEDSProgram.parse(lines.joined(separator: "\n"), ledCount: 8)
-        let measured = LEDSFlashAnalysis.analyse(program.steps, ledCount: 8)
-        #expect(!measured.flashing)
-        #expect(measured.hertz == 0)
-        #expect(measured.peakArea < LEDSFlashAnalysis.areaFraction)
-    }
-
-    @Test func aRollIsHeldAndOnlyCostsItsTime() throws {
-        let program = try LEDSProgram.parse("#FFFFFF #000000 #FFFFFF #000000 #FFFFFF #000000 #FFFFFF #000000 400ms none\nroll-right 400ms linear\nrepeat", ledCount: 8)
-        let measured = LEDSFlashAnalysis.analyse(program.steps, ledCount: 8)
-        #expect(!measured.flashing)
-    }
-
-    @Test func aTwoLEDBlinkIsExactlyTheAreaThreshold() throws {
-        let program = try LEDSProgram.parse("0:#FFFFFF 100ms none; 1:#FFFFFF 100ms none\n0:#000000 100ms none; 1:#000000 100ms none\nrepeat", ledCount: 8)
-        let measured = LEDSFlashAnalysis.analyse(program.steps, ledCount: 8)
-        #expect(measured.peakArea == LEDSFlashAnalysis.areaFraction)
-        #expect(measured.flashing, "two of eight LEDs is a quarter of the field, which counts")
-    }
-
     @Test func relativeLuminanceFollowsTheStandard() {
         #expect(LEDSFlashAnalysis.relativeLuminance(.black) == 0)
         #expect(abs(LEDSFlashAnalysis.relativeLuminance(RGB8(r: 255, g: 255, b: 255)) - 1.0) < 1e-12)

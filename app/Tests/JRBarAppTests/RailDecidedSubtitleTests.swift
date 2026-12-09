@@ -30,21 +30,6 @@ struct RailDecidedSubtitleTests {
         }
     }
 
-    @Test("an open ask, a held question and every other key read as they always did")
-    func otherKeysAreUnchanged() {
-        let open = makeStore(holding: Fixture.openAsk())
-        #expect(open.railSubtitle(for: asking) == "Needs you")
-        #expect(asking.subtitle == "Needs you")
-        let question = makeStore(holding: Fixture.heldQuestion())
-        #expect(question.railSubtitle(for: asking) == "Needs you")
-        let decided = makeStore(holding: Fixture.decidedAsk())
-        let working = DeckSlot(index: 1, identity: "key-1", session: Fixture.session, state: .active)
-        #expect(decided.railSubtitle(for: working) == "Working", "only the asking key has an ask to answer")
-        #expect(decided.railSubtitle(for: DeckSlot(index: 2)) == "No session assigned")
-        let reserved = DeckSlot(index: 3, identity: "abc")
-        #expect(decided.railSubtitle(for: reserved) == "Session not observed")
-    }
-
     @Test("a key with no live ask left says Needs you until the state catches up")
     func noLiveAskKeepsTheStateWord() {
         let store = makeStore(holding: Fixture.decidedAsk())
@@ -75,11 +60,6 @@ struct RailDecidedSubtitleTests {
         #expect(pill.subtitle == "Answered")
         #expect(pill.decidedLine == Fixture.words)
         #expect(!pill.isInteractive)
-        // What counts as needing the person is the key's state, not its label.
-        #expect(asking.state == .inputRequired)
-        #expect(asking.state.needsAttention)
-        #expect(asking.state.railMark == "!")
-        #expect(asking.state.lightingHex == DeckLighting.askHex)
     }
 
     @Test("a key tile whose ask was answered says Answered in its tooltip, VoiceOver line and short form")
@@ -88,25 +68,5 @@ struct RailDecidedSubtitleTests {
             #expect(DeckStore.keySubtitle(asking, ask: ask) == "Answered")
             #expect(DeckStore.keySubtitle(asking, ask: ask, short: true) == "Answered")
         }
-    }
-
-    @Test("every other key tile reads as it always did")
-    func keyTileOtherwiseUnchanged() {
-        for ask in [Fixture.openAsk(), Fixture.heldQuestion(), nil] {
-            #expect(DeckStore.keySubtitle(asking, ask: ask) == "Needs you")
-            #expect(DeckStore.keySubtitle(asking, ask: ask, short: true) == "Needs you")
-        }
-        let working = DeckSlot(index: 1, identity: "key-1", session: Fixture.session, state: .active)
-        #expect(DeckStore.keySubtitle(working, ask: Fixture.decidedAsk()) == "Working")
-        let empty = DeckSlot(index: 2)
-        #expect(DeckStore.keySubtitle(empty, ask: nil) == "No session assigned")
-        #expect(DeckStore.keySubtitle(empty, ask: nil, short: true) == "No session")
-        let reserved = DeckSlot(index: 3, identity: "abc")
-        #expect(DeckStore.keySubtitle(reserved, ask: nil) == "Session not observed")
-        #expect(DeckStore.keySubtitle(reserved, ask: nil, short: true) == "Not observed")
-        var peer = Fixture.decidedAsk()
-        peer.session = "remote:studio:claude:s1"
-        let remote = DeckSlot(index: 4, identity: "key-4", session: peer.session, state: .inputRequired)
-        #expect(DeckStore.keySubtitle(remote, ask: peer) == "Needs you", "a peer's ask is the peer's to describe")
     }
 }

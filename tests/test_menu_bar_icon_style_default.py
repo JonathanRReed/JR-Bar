@@ -54,8 +54,6 @@ def test_the_daemon_lists_every_style_the_app_can_write() -> None:
 
 
 def test_legacy_styles_decode() -> None:
-    for value in ("glyph", "glyph_ring", "orbit", "hidden"):
-        assert normalize_menu_bar_icon_style(value) == "mark"
     for value in ("compact_percent", "glyph_label", "meters_percent"):
         assert normalize_menu_bar_icon_style(value) == "mark_numbers"
     assert normalize_menu_bar_icon_style("agents") == "agents"

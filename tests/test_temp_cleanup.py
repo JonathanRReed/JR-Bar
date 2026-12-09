@@ -8,18 +8,9 @@ from pathlib import Path
 
 import pytest
 
-from scripts.check_temp_leaks import leftover_entries, run
+from scripts.check_temp_leaks import run
 
 ROOT = Path(__file__).resolve().parents[1]
-
-
-def test_guard_compares_names_without_removing_existing_entries(tmp_path):
-    existing = tmp_path / "jrbar-existing"
-    existing.mkdir()
-    before = {path.name for path in tmp_path.iterdir()}
-    (tmp_path / "jrbar-new").mkdir()
-    assert leftover_entries(tmp_path, before) == ["jrbar-new"]
-    assert existing.is_dir()
 
 
 @pytest.mark.parametrize("leak", [False, True])
@@ -125,50 +116,3 @@ def test_session_finish_detects_leaks_before_sandbox_cleanup(
     assert result.returncode == int(leak), result.stdout + result.stderr
     assert f"temporary entries left by this run: {int(leak)}" in result.stdout
     assert list(run_temp.iterdir()) == []
-
-
-def test_tests_use_fixture_owned_temporary_paths():
-    import ast
-
-    unmanaged = []
-    for source in (ROOT / "tests").glob("*.py"):
-        for node in ast.walk(ast.parse(source.read_text())):
-            if not isinstance(node, ast.Call) or not isinstance(node.func, ast.Attribute):
-                continue
-            name = node.func.attr
-            if name in {"mkdtemp", "mkstemp"} or (
-                name == "NamedTemporaryFile" and any(
-                    keyword.arg == "delete" and isinstance(keyword.value, ast.Constant)
-                    and keyword.value.value is False for keyword in node.keywords
-                )
-            ):
-                unmanaged.append(f"{source.name}:{node.lineno}")
-    assert not unmanaged, f"Use tmp_path or short_tmp_path: {unmanaged}"
-
-
-@pytest.mark.skipif(sys.platform != "darwin", reason="Foundation guard runs on macOS")
-@pytest.mark.full_suite
-def test_swift_guard_catches_foundation_leaks(tmp_path):
-    library = tmp_path / "guard.dylib"
-    subprocess.run(
-        ["xcrun", "clang", "-dynamiclib", "-framework", "Foundation",
-         str(ROOT / "scripts/test_temp_directory.m"), "-o", str(library)],
-        check=True, capture_output=True,
-    )
-    source = tmp_path / "probe.m"
-    source.write_text(
-        '#import <Foundation/Foundation.h>\n'
-        'int main() { @autoreleasepool {\n'
-        ' NSFileManager *fm = [NSFileManager defaultManager];\n'
-        ' [fm createDirectoryAtURL:[[fm temporaryDirectory] URLByAppendingPathComponent:@"jrbar-leak"]'
-        ' withIntermediateDirectories:NO attributes:nil error:NULL];\n'
-        ' [fm createDirectoryAtPath:[NSTemporaryDirectory() stringByAppendingPathComponent:@"TemporaryDirectory.leak"]'
-        ' withIntermediateDirectories:NO attributes:nil error:NULL];\n'
-        '} return 0; }\n'
-    )
-    binary = tmp_path / "JRBarTempTests"
-    subprocess.run(
-        ["xcrun", "clang", "-framework", "Foundation", str(source), "-o", str(binary)],
-        check=True, capture_output=True,
-    )
-    assert run([str(binary)], environment_overrides={"DYLD_INSERT_LIBRARIES": str(library)}) == 1

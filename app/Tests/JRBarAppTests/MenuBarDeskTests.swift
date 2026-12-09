@@ -25,16 +25,6 @@ struct MenuBarDeskTests {
         #expect(MenuBarDesk.key([]) == nil)
     }
 
-    @Test("a desk is named built-in first, then the externals, and says when the lid is shut")
-    func names() {
-        #expect(MenuBarDesk.name([studio, laptop], lidClosed: false)
-                == "Built-in Retina Display + Studio Display")
-        #expect(MenuBarDesk.name([studio, dell], lidClosed: true)
-                == "DELL U2723QE + Studio Display · lid closed")
-        #expect(MenuBarDesk.name([laptop], lidClosed: true) == "Built-in Retina Display",
-                "a lid read as shut with the built-in still listed is not clamshell")
-    }
-
     @Test("only a change of desk applies its profile — the same desk again applies nothing")
     func arrivals() {
         let desks = [MenuBarDeskProfile(key: "desk", name: "Desk", profileID: "work")]

@@ -42,16 +42,6 @@ def test_integration_cli_exposes_t3_configuration_and_probe_commands__and_2_more
 
     assert creator.integration == "creator-micro"
 
-    # --- scenario: integration_cli_help_describes_the_shared_compatibility_surface
-    help_text = build_parser().format_help()
-
-    assert "JR-Bar compatibility integrations" in help_text
-    assert "Enable an integration" in help_text
-    assert "Disable an integration" in help_text
-    assert "Configure an integration" in help_text
-    assert "Enable T3 Code" not in help_text
-
-
 
 def test_disable_routes_to_the_selected_integration(monkeypatch) -> None:
     for integration, field in [

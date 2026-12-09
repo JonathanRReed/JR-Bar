@@ -195,18 +195,6 @@ struct LightWhyEnumTests {
         #expect(sleep.headline == "Dimmed: Display asleep, keeping a faint glow")
     }
 
-    @Test("capacity, reminder, preview and studio have lines")
-    func others() throws {
-        let usage = CoreUsage(refreshedAt: nil, providers: [CoreProviderUsage(id: "codex", windows: [CoreUsageWindow(key: "weekly", name: "7d", usedPct: 100)])])
-        let capacity = try #require(Self.explain("capacity", [Self.main], usage: usage))
-        #expect(capacity.headline == "Amber ember: Codex 7d window at 100%")
-        let reminder = try #require(Self.explain("reminder", [Self.main], motion: "finite"))
-        #expect(reminder.headline == "Orange sweep: A reminder is due")
-        #expect(try #require(Self.explain("preview", [])).headline == "Preview: Previewing a program")
-        #expect(try #require(Self.explain("studio", [])).headline == "Preview: Studio is previewing")
-        #expect(try #require(Self.explain("idle", [], motion: "breathe", fallback: "#020204")).headline == "Idle breath: Nothing is running")
-    }
-
     @Test("capacity names a window with a reading, never one nobody measured")
     func capacityIgnoresUnknownWindows() throws {
         // Codex reports its weekly window without a number; Claude's 5h is

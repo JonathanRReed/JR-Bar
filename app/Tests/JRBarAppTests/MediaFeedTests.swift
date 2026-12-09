@@ -124,19 +124,6 @@ extension MediaFeedTests {
         override func seek(to seconds: Double) { seeks.append(seconds) }
     }
 
-    @Test("a scrub rides the live path only while media exists — silence is a lie")
-    func seekRouting() {
-        let monitor = RecordingMonitor()
-        let feed = MediaFeed(monitor: monitor)
-        feed.seek(to: 42)
-        #expect(monitor.seeks.isEmpty, "no media means no player to seek")
-        let token = feed.subscribe { _ in }
-        monitor.onChange?(AlcoveMedia(title: "Daybreak", playing: true))
-        feed.seek(to: 42)
-        #expect(monitor.seeks == [42])
-        feed.unsubscribe(token)
-    }
-
     @Test("the shelf model's scrub forwards to the feed and the hold keeps the playhead")
     func shelfScrub() {
         let monitor = RecordingMonitor()

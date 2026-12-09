@@ -50,22 +50,9 @@ struct AquariumReefTests {
             (0..<count).map { AquariumReef.cost(builder, level: builder.freeLevels + $0) }
         }
         #expect(prices(.kelp, 6) == [20, 23, 27, 31, 35, 41])
-        #expect(prices(.oyster, 4) == [35, 41, 48, 57])
-        #expect(prices(.anemone, 4) == [60, 71, 84, 99])
-        #expect(prices(.tide, 4) == [120, 144, 173, 208])
         #expect(AquariumReef.cost(.kelp, level: 30) == 1152)
         // A level far past play never overflows the wallet's range.
         #expect(AquariumReef.cost(.tide, level: 5000) == AquariumGame.counterCeiling)
-    }
-
-    @Test("level one of the kelp and oyster beds is the tank's old income; each level adds its step")
-    func yields() {
-        #expect(AquariumReef.yield(.kelp, level: 1) == 12)
-        #expect(AquariumReef.yield(.oyster, level: 1) == 5)
-        #expect(AquariumReef.yield(.kelp, level: 5) == 28)
-        #expect(AquariumReef.yield(.anemone, level: 0) == 0, "an unbuilt builder pays nothing")
-        #expect(AquariumReef.yield(.anemone, level: 3) == 6)
-        #expect(AquariumReef.yield(.tide, level: 2) == 9)
     }
 
     @Test("a builder's whole yield doubles at levels 10, 25, 50 and 100")

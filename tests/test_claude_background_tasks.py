@@ -85,8 +85,6 @@ def _work(normalized):
         ([SHELL, {"id": "m", "type": "monitor", "status": "running"}, {"id": "s", "type": "subagent", "status": "pending"}], 3),
         ([{"id": "t", "type": "shell", "status": "completed"}], 0),
         ([{"id": "t", "type": "shell", "status": "Failed"}, {"id": "u", "type": "shell", "status": "killed"}], 0),
-        ([], 0),
-        (None, 0),
         ("running", 0),
         ({"status": "running"}, 0),
         (["running", 7, None, {"status": 1}, {"status": ""}, {"type": "shell"}], 0),

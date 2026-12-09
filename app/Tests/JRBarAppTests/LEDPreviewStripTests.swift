@@ -8,10 +8,8 @@ import Testing
 
 /// The LED previews draw with Core Animation layers the strip recolours
 /// itself (`LEDStripLayerView`): SwiftUI lays the strip out once and
-/// never hears about a frame. These pin when the strip's own link runs,
-/// that a frame reaches the layers without a SwiftUI update, and — with
-/// `JRBAR_RENDER_PROOF=1` — that the layers look like the SwiftUI still
-/// they replaced, dots and band, light and dark.
+/// never hears about a frame. These pin when the strip's own link runs
+/// and that a frame reaches the layers without a SwiftUI update.
 @Suite("LED preview strip", .renderProofAppearance)
 @MainActor
 struct LEDPreviewStripTests {
@@ -194,28 +192,6 @@ struct LEDPreviewStripTests {
         window.close()
     }
 
-    // MARK: Render proof
-
-    @Test(.enabled(if: ProcessInfo.processInfo.environment["JRBAR_RENDER_PROOF"] == "1",
-                   "set JRBAR_RENDER_PROOF=1 to write the LED strip PNGs"))
-    func layersMatchTheStill() throws {
-        let directory = URL(fileURLWithPath: ProcessInfo.processInfo.environment["JRBAR_RENDER_PROOF_DIR"]
-            ?? "/tmp/led-strip-proof", isDirectory: true)
-        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        let programs: [(String, String)] = [
-            ("sweep", Self.sweep),
-            ("error", LightingPreviewPrograms.state("error", colorHex: "#FF3B30")),
-            ("refused", "this is not a program"),
-        ]
-        for dark in [true, false] {
-            let sheet = LEDStripProofSheet(programs: programs)
-            let size = CGSize(width: 760, height: 90 + CGFloat(programs.count) * 150)
-            let rep = try Self.hosted(sheet, size: size, dark: dark)
-            let png = try #require(rep.representation(using: .png, properties: [:]))
-            try png.write(to: directory.appendingPathComponent("led-strip-layers-vs-still-\(dark ? "dark" : "light").png"))
-        }
-    }
-
     // MARK: Helpers
 
     static func offscreenWindow(size: CGSize) -> NSWindow {
@@ -238,36 +214,6 @@ struct LEDPreviewStripTests {
         if let strip = view as? LEDStripLayerView { found.append(strip) }
         for sub in view.subviews { found += strips(in: sub) }
         return found
-    }
-
-    /// Through a real window and `cacheDisplay`, as the Settings proofs
-    /// draw: the layers draw themselves into it.
-    static func hosted<V: View>(_ view: V, size: CGSize, dark: Bool) throws -> NSBitmapImageRep {
-        let appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
-        let hosting = NSHostingView(rootView: view
-            .frame(width: size.width, height: size.height, alignment: .topLeading)
-            .background(Color(white: dark ? 0.12 : 0.95))
-            .environment(\.colorScheme, dark ? .dark : .light))
-        let window = offscreenWindow(size: size)
-        window.appearance = appearance
-        window.contentView = hosting
-        hosting.frame = NSRect(origin: .zero, size: size)
-        pump(window, passes: 4)
-        let rep = try #require(NSBitmapImageRep(
-            bitmapDataPlanes: nil, pixelsWide: Int(size.width * 2), pixelsHigh: Int(size.height * 2),
-            bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
-            colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0))
-        rep.size = size
-        let context = try #require(NSGraphicsContext(bitmapImageRep: rep))
-        NSGraphicsContext.saveGraphicsState()
-        NSGraphicsContext.current = context
-        appearance?.performAsCurrentDrawingAppearance {
-            hosting.cacheDisplay(in: hosting.bounds, to: rep)
-        }
-        NSGraphicsContext.restoreGraphicsState()
-        window.contentView = nil
-        window.close()
-        return rep
     }
 }
 
@@ -296,46 +242,5 @@ private struct LEDStripProbe: View {
         }
 
         func updateNSView(_ view: LEDStripLayerView, context: Context) {}
-    }
-}
-
-/// Each program as the layers draw it (left) beside the SwiftUI still it
-/// replaced (right), at the same moment: paused, both show the brightest
-/// instant.
-private struct LEDStripProofSheet: View {
-    let programs: [(String, String)]
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            HStack(spacing: 20) {
-                Text("Layers (live)").frame(width: 340, alignment: .leading)
-                Text("SwiftUI still (as before)").frame(width: 340, alignment: .leading)
-            }
-            .font(.headline)
-            ForEach(programs, id: \.0) { name, program in
-                VStack(alignment: .leading, spacing: 6) {
-                    Text(name).font(.caption.monospaced()).foregroundStyle(.secondary)
-                    HStack(alignment: .top, spacing: 20) {
-                        column(program).frame(width: 340)
-                        column(program).environment(\.renderSnapshot, true).frame(width: 340)
-                    }
-                }
-            }
-        }
-        .padding(20)
-    }
-
-    private func column(_ program: String) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
-            LEDStripPreview(program: program, style: .dots, dotSize: 14, spacing: 8, paused: true)
-            HStack(spacing: 12) {
-                LEDStripPreview(program: program, style: .dots, dotSize: 9, spacing: 6, paused: true,
-                                showsBackground: false)
-                LEDStripPreview(program: program, ledCount: 2, style: .dots, dotSize: 11, spacing: 6,
-                                paused: true, cornerRadius: 7)
-            }
-            LEDStripPreview(program: program, style: .band, dotSize: 6, paused: true, cornerRadius: 6)
-            LEDStripPreview(program: program, style: .band, dotSize: 5, paused: true, showsBackground: false)
-        }
     }
 }

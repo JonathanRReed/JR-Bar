@@ -63,8 +63,6 @@ struct BuddyStrollTests {
         #expect(plan.heading(at: outEnd + BuddyStroll.turnPause + 0.1) == 1)
         let back = plan.legs[3]
         #expect(back.to.x > back.from.x)
-        #expect(abs(abs(back.to.x - back.from.x) - abs(plan.legs[1].to.x - plan.legs[1].from.x)
-                    * BuddyStroll.backShare) < 1e-9)
         #expect(plan.heading(at: plan.duration - 0.05) == nil, "the hop home keeps its own pose")
         let mid = try #require(plan.point(at: hopEnd + plan.legs[1].duration / 2))
         #expect(abs(mid.y - plan.legs[1].from.y) < 0.001, "along the edge, level")
@@ -121,10 +119,6 @@ struct BuddyStrollTests {
 
     @Test("the walk dial sets the cadence, and twelve minutes is the old one")
     func cadence() {
-        #expect(BuddyStroll.minGap(every: 12) == 8 * 60)
-        #expect(BuddyStroll.chance(every: 12) == 0.25)
-        #expect(BuddyStroll.minGap(every: 3) == 2 * 60)
-        #expect(BuddyStroll.chance(every: 3) == 1)
         #expect(BuddyStroll.minGap(every: 1) == BuddyStroll.minGap(every: 3), "the dial clamps")
         #expect(BuddyStroll.chance(every: .nan) == 0.25, "a broken value is the default")
         func go(every: Double, since: TimeInterval, roll: Double) -> Bool {

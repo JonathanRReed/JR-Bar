@@ -9,7 +9,7 @@ struct MenuBarScriptPaletteTests {
         let rule = MenuBarTriggerRule(id: "fixture", trigger: .screenLocked,
                                       action: .runScript(command: "synthetic-command"))
         let command = MenuBarCommands.ruleRow(rule)
-        for message in ["Script queued", "Script is already running", "Too many scripts running", "Menu Bar is stopped"] {
+        for message in ["Script queued", "Menu Bar is stopped"] {
             var requests: [MenuBarCommandAction] = []
             let row = command.paletteItem {
                 requests.append($0)

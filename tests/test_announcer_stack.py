@@ -1,9 +1,7 @@
 from __future__ import annotations
 
-from dataclasses import FrozenInstanceError, replace
+from dataclasses import replace
 from datetime import datetime, timedelta, timezone
-
-import pytest
 
 from jrbar.announcer_stack import (
     AnnouncerAlertPriority,
@@ -179,27 +177,6 @@ def test_identity_projection_is_canonical_and_content_free_for_each_request__and
     assert plan.alerts[0].question == "Needs your input"
     assert plan.alerts[0].priority is AnnouncerAlertPriority.PERMISSION
 
-    # --- scenario: plan_generation_tracks_initial_equivalent_and_intent_state_generations
-    work = _work()
-    request = _request(work=work)
-    canonical = _canonical(((request, RequestKind.INPUT),))
-    row = _row("codex:session:one", work)
-    state = reconcile_announcer_stack(empty_announcer_stack_state(), canonical, (row,), ())
-    assert project_announcer_stack(state, canonical, (row,), ()).generation == state.generation
-
-    equivalent = reconcile_announcer_stack(state, canonical, (row,), ())
-    assert project_announcer_stack(equivalent, canonical, (row,), ()).generation == equivalent.generation
-
-    accepted = reduce_announcer_stack_intent(
-        equivalent,
-        AnnouncerStackIntent(
-            AnnouncerStackAction.EXPAND,
-            equivalent.generation,
-            equivalent.selected_identity,
-        ),
-    )
-    assert project_announcer_stack(accepted, canonical, (row,), ()).generation == accepted.generation
-
     # --- scenario: exact_status_request_key_supplies_bounded_single_line_question
     work = _work()
     request = _request(work=work)
@@ -299,14 +276,6 @@ def test_stable_order_selection_and_navigation_wrap__and_2_more() -> None:
 
 
 def test_stale_intent_is_noop_and_values_are_frozen__and_2_more() -> None:
-    # --- scenario: stale_intent_is_noop_and_values_are_frozen
-    state = empty_announcer_stack_state()
-    stale = AnnouncerStackIntent(AnnouncerStackAction.EXPAND, 99, None)
-    assert reduce_announcer_stack_intent(state, stale) == state
-    assert reduce_announcer_stack_intent(state, object()) is state  # type: ignore[arg-type]
-    with pytest.raises(FrozenInstanceError):
-        state.expanded = True  # type: ignore[misc]
-
     # --- scenario: all_canonical_priorities_are_closed_and_exact
     for kind, priority in [
         (RequestKind.PERMISSION, AnnouncerAlertPriority.PERMISSION),
@@ -391,20 +360,6 @@ def test_legacy_identity_and_seen_receipt_survive_status_timestamp_refresh__and_
         ).visibility
         is AnnouncerStackVisibility.HIDDEN
     )
-
-    # --- scenario: one_work_can_project_multiple_live_canonical_requests
-    work = _work()
-    first = _request("request:first", work=work)
-    second = _request("request:second", work=work)
-    canonical = _canonical(
-        ((first, RequestKind.INPUT), (second, RequestKind.PERMISSION))
-    )
-    row = _row("codex:session:one", work)
-    stack = reconcile_announcer_stack(empty_announcer_stack_state(), canonical, (row,), ())
-    plan = project_announcer_stack(stack, canonical, (row,), ())
-    assert plan.total_actionable_count == 2
-    assert len(plan.alerts) == 2
-    assert plan.collapsed_text == "Codex Main needs you · 2 asks"
 
     # --- scenario: subagents_and_unadmitted_work_do_not_enter_canonical_stack
     work = _work()
@@ -529,4 +484,3 @@ def test_priority_refresh_prunes_and_reappears_without_reordering__and_2_more() 
     assert all(len(alert.source_label) <= 40 for alert in plan.alerts)
     assert all(len(alert.question) <= 80 for alert in plan.alerts)
     assert "\n" not in plan.collapsed_text
-

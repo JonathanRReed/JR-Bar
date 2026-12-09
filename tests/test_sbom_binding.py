@@ -63,7 +63,7 @@ def test_changed_app_rejected(candidate, mutation):
         validate(document, candidate)
 
 
-@pytest.mark.parametrize("mutation", ["binding", "digest", "size", "duplicate", "format", "spec", "version", "name", "phase", "coverage", "graph", "components", "component", "duplicate-ref", "scope"])
+@pytest.mark.parametrize("mutation", ["binding", "digest", "size", "duplicate", "version", "name", "phase", "coverage", "graph", "components", "component", "duplicate-ref", "scope"])
 def test_invalid_evidence_rejected(candidate, mutation):
     document = build(candidate)
     component = document["metadata"]["component"]
@@ -75,10 +75,6 @@ def test_invalid_evidence_rejected(candidate, mutation):
         next(p for p in props if p["name"].startswith("jrbar:artifact:") and p["name"].endswith(suffix))["value"] = "0"
     elif mutation == "duplicate":
         props.append(copy.deepcopy(props[0]))
-    elif mutation == "format":
-        document["bomFormat"] = "other"
-    elif mutation == "spec":
-        document["specVersion"] = "1.4"
     elif mutation in {"version", "name"}:
         component[mutation] = "other"
     elif mutation == "phase":

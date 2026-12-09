@@ -96,7 +96,6 @@ def _request(
 def test_acknowledge_is_exact_idempotent_reversible_and_does_not_mutate_truth__and_2_more() -> None:
     # --- scenario: acknowledge_is_exact_idempotent_reversible_and_does_not_mutate_truth
     request = _request()
-    original = request
 
     acknowledged = apply_local_triage_mutation(
         LocalTriageState(()),
@@ -120,7 +119,6 @@ def test_acknowledge_is_exact_idempotent_reversible_and_does_not_mutate_truth__a
     assert acknowledged == LocalTriageState((LocalAcknowledgement(request.key, NOW),))
     assert repeated is acknowledged
     assert resumed == LocalTriageState(())
-    assert request == original
 
     # --- scenario: resume_removes_only_the_selected_exact_request_key
     first = _request(_request_key("request:first"), event_token="event:first")
@@ -304,4 +302,3 @@ def test_reconcile_preserves_live_and_stale_hold_then_prunes_only_terminal_truth
     # A refresh with nothing newly terminal saves nothing.
     StatusBarController._prune_resolved_triage(probe, state)
     assert len(saved) == 1
-

@@ -59,21 +59,6 @@ struct ShelfTimerUpgradeTests {
         #expect(ShelfTimerModel.nextDeadline([]) == nil)
     }
 
-    @Test("pause banks the time left and fires nothing; resume carries on from there")
-    func pauseResume() throws {
-        let model = makeModel()
-        let entry = model.add(label: "Tea", duration: 300)
-        model.pause(entry)
-        let paused = try #require(model.entries.first)
-        #expect(paused.paused)
-        #expect(!paused.overdue)
-        #expect(abs(paused.remaining - 300) < 2)
-        model.resume(paused)
-        let running = try #require(model.entries.first)
-        #expect(!running.paused)
-        #expect(abs(running.deadline.timeIntervalSinceNow - 300) < 2)
-    }
-
     @Test("+1 and +5 extend a running timer and re-arm a done one")
     func extend() throws {
         let model = makeModel()

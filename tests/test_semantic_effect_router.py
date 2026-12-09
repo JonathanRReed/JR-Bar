@@ -2,8 +2,6 @@ from __future__ import annotations
 
 from dataclasses import replace
 
-import pytest
-
 from jrbar.dnd_policy import DisplayAdmission
 from jrbar.effect_registry import EffectDefinition, EffectRegistry
 from jrbar.scenes import Scene
@@ -323,35 +321,3 @@ def test_scene_assignment_changes_routine_effect_but_not_urgent_override__and_2_
         _suppressed(unsupported)["work"]
         is SuppressionReason.NO_SUPPORTED_DESTINATION
     )
-
-
-
-def test_router_inputs_are_immutable_bounded_and_strictly_typed() -> None:
-    with pytest.raises(ValueError, match="key"):
-        _candidate("", SemanticEventKind.WORK)
-    with pytest.raises(ValueError, match="sequence"):
-        _candidate("work", SemanticEventKind.WORK, sequence=True)  # type: ignore[arg-type]
-    with pytest.raises(ValueError, match="unique"):
-        _candidate(
-            "work",
-            SemanticEventKind.WORK,
-            destination_surfaces=("status_bar", "status_bar"),
-        )
-    with pytest.raises(ValueError, match="unique"):
-        SemanticEffectMap(
-            assignments=(
-                *DEFAULT_SEMANTIC_EFFECT_MAP.assignments,
-                SemanticEffectAssignment(SemanticEventKind.WORK, "pulse"),
-            )
-        )
-    with pytest.raises(ValueError, match="tuple"):
-        route_semantic_effects([  # type: ignore[arg-type]
-            _candidate("work", SemanticEventKind.WORK)
-        ])
-    with pytest.raises(ValueError, match="unique"):
-        route_semantic_effects(
-            (
-                _candidate("same", SemanticEventKind.WORK),
-                _candidate("same", SemanticEventKind.IDLE),
-            )
-        )

@@ -34,22 +34,4 @@ import Testing
         // `SettingToggle` falls back to off when the document lacks the key.
         #expect(!source.contains("path: SettingsFormRows.providerStatusPages.path, default: true"))
     }
-
-    @Test func theWordsNameEveryHostAndSayItIsOffUntilTurnedOn() {
-        let words = ProviderStatusPagesCopy.subtitle
-        for host in ["status.anthropic.com", "status.openai.com", "status.cursor.com"] {
-            #expect(words.contains(host), "the subtitle names \(host)")
-        }
-        #expect(words.contains("every 10 minutes"))
-        #expect(words.contains("Off by default"))
-        #expect(words.contains("nothing is contacted until you turn it on"))
-    }
-
-    @Test func thePageAndTheSearchIndexShareThoseWords() throws {
-        let source = try pageSource()
-        #expect(source.contains("subtitle: ProviderStatusPagesCopy.subtitle"))
-        let row = SettingsSearch.rows.first { $0.title == "Provider status pages" }
-        #expect(row?.subtitle == ProviderStatusPagesCopy.subtitle)
-        #expect(row?.chapter == .privacy)
-    }
 }

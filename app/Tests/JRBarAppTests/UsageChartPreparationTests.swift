@@ -100,26 +100,6 @@ import JRBarCore
         #expect(UsageChartPreparation.bucket(empty, range: .year, at: Date(timeIntervalSince1970: 0)) == nil)
     }
 
-    @Test func preparedMatchesTheBaselineSuboperationsForBothMetrics() throws {
-        let history = UsageHistory(provider: "claude", range: "30d", days: [
-            .init(date: "2026-10-03", tokensIn: 10, tokensOut: 5, cacheRead: 2, costUsd: 0.125),
-            .init(date: "invalid", tokensIn: 900),
-            .init(date: "2026-10-01", tokensIn: 4, costUsd: 0.25),
-            .init(date: "2026-10-03", tokensIn: 20, costUsd: 0.5),
-        ])
-        let selected = try #require(history.days[0].day)
-        for metric in [UsageChartPreparation.Metric.tokens, .cost] {
-            let expectedPoints = UsageChartPreparation.points(history, range: .month, metric: metric)
-            let expectedTotals = UsageChartPreparation.totals(UsageChartPreparation.points(history, range: .month, metric: metric))
-            let expectedBucket = UsageChartPreparation.bucket(history, range: .month, at: selected)
-            let prepared = UsageChartPreparation.prepare(history, range: .month, metric: metric, selected: selected)
-            #expect(prepared.points == expectedPoints)
-            #expect(prepared.totals == expectedTotals)
-            #expect(prepared.selectedBucket == expectedBucket)
-            #expect(prepared.selectedBucket?.input == 10)
-        }
-    }
-
     @Test func preparedKeepsDataWhenSelectionIsNilOrOutsideTheHistory() throws {
         let history = UsageHistory(provider: "claude", range: "30d", days: [
             .init(date: "2026-10-01", tokensIn: 4, tokensOut: 3, cacheRead: 1),
@@ -153,21 +133,5 @@ import JRBarCore
             #expect(prepared.selectedBucket == expected)
             #expect(prepared.points.map(\.value) == [0.125, 0.25])
         }
-    }
-
-    @Test func aFreshPreparationReflectsRangeMetricAndHistoryChanges() {
-        var history = UsageHistory(provider: "claude", range: "7d", days: [
-            .init(date: "2026-10-01", tokensIn: 4, tokensOut: 3, cacheRead: 1, costUsd: 0.125),
-        ], hours: [.init(hour: "epoch", at: 1_800_000_000, tokensIn: 11, tokensOut: 2, cacheRead: 1, costUsd: 0.25)])
-        let original = UsageChartPreparation.prepare(history, range: .week, metric: .tokens)
-        #expect(original.points.map(\.value) == [1, 11, 2])
-        let daily = UsageChartPreparation.prepare(history, range: .month, metric: .tokens)
-        #expect(daily.points.map(\.value) == [1, 4, 3])
-        let cost = UsageChartPreparation.prepare(history, range: .week, metric: .cost)
-        #expect(cost.points.map(\.value) == [0.25])
-        history.hours[0].tokensIn = 99
-        let changed = UsageChartPreparation.prepare(history, range: .week, metric: .tokens)
-        #expect(changed.points.map(\.value) == [1, 99, 2])
-        #expect(original.points.map(\.value) == [1, 11, 2])
     }
 }

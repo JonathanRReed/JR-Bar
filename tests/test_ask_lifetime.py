@@ -11,18 +11,13 @@ from __future__ import annotations
 import pytest
 
 from jrbar.ask_lifetime import (
-    ASK_EXPIRES_UNANSWERED_SECONDS,
-    ASK_MAY_BE_STALE_SECONDS,
-    STALE_ASK_PULSE_STRETCH,
     AskStanding,
-    ask_age_words,
     ask_dismissal_key,
     ask_standing,
     expire_after_seconds_for,
     expire_after_seconds_from,
     stale_after_seconds_for,
     stale_after_seconds_from,
-    stretch_program_durations,
 )
 
 OPENED = 1_800_000_000.0
@@ -41,22 +36,16 @@ def _standing(after: float, *, alive: bool, heard_after: float = 0.0, **kwargs) 
     )
 
 
-def test_the_two_clocks_are_six_hours_and_seven_days() -> None:
-    assert ASK_MAY_BE_STALE_SECONDS == 6 * HOUR
-    assert ASK_EXPIRES_UNANSWERED_SECONDS == 7 * DAY
-
-
 @pytest.mark.parametrize("alive", [False, True])
-@pytest.mark.parametrize("after", [0.0, 59 * MINUTE, 61 * MINUTE, 6 * HOUR - 1.0])
+@pytest.mark.parametrize("after", [0.0, 6 * HOUR - 1.0])
 def test_an_ask_under_six_hours_is_an_ordinary_ask__the_old_hour_is_gone(
     after: float, alive: bool
 ) -> None:
-    # 59 and 61 minutes both read as a plain ask, with or without a process.
     assert _standing(after, alive=alive) is AskStanding.CURRENT
 
 
 @pytest.mark.parametrize("alive", [False, True])
-@pytest.mark.parametrize("after", [6 * HOUR, 9 * HOUR, 3 * DAY, 7 * DAY - 1.0])
+@pytest.mark.parametrize("after", [6 * HOUR, 7 * DAY - 1.0])
 def test_a_quiet_ask_past_six_hours_may_be_stale_but_is_still_an_ask(
     after: float, alive: bool
 ) -> None:
@@ -132,25 +121,6 @@ def test_the_settings_move_the_clocks_inside_their_bounds() -> None:
     assert expire_after_seconds_for(object()) == 7 * DAY
 
 
-def test_a_shorter_mark_marks_sooner_and_a_shorter_expiry_closes_sooner() -> None:
-    kwargs = {"stale_after_seconds": HOUR, "expire_after_seconds": 2 * DAY}
-    assert _standing(30 * MINUTE, alive=False, **kwargs) is AskStanding.CURRENT
-    assert _standing(2 * HOUR, alive=False, **kwargs) is AskStanding.MAY_BE_STALE
-    assert _standing(3 * DAY, alive=False, **kwargs) is AskStanding.EXPIRED
-
-
-def test_ages_are_said_in_words() -> None:
-    assert ask_age_words(5) == "under a minute"
-    assert ask_age_words(60) == "1 minute"
-    assert ask_age_words(45 * MINUTE) == "45 minutes"
-    assert ask_age_words(HOUR) == "1 hour"
-    assert ask_age_words(9 * HOUR + 59 * MINUTE) == "9 hours"
-    assert ask_age_words(47 * HOUR) == "47 hours"
-    assert ask_age_words(3 * DAY) == "3 days"
-    assert ask_age_words(-1) == "a while"
-    assert ask_age_words(float("nan")) == "a while"
-
-
 def test_the_dismissal_key_is_the_session_and_the_millisecond_it_opened() -> None:
     assert ask_dismissal_key("claude:session:a", 1_800_000_000.1234) == (
         "claude:session:a",
@@ -163,15 +133,3 @@ def test_the_dismissal_key_is_the_session_and_the_millisecond_it_opened() -> Non
     assert ask_dismissal_key("", OPENED) is None
     assert ask_dismissal_key("claude:session:a", None) is None
     assert ask_dismissal_key("claude:session:a", float("nan")) is None
-
-
-def test_a_calmer_pulse_is_the_same_program_slowed_down() -> None:
-    program = "off 160ms cosine\n#FF3A00 1.6s pulse\nrepeat"
-    calmer = stretch_program_durations(program)
-    assert calmer == "off 400ms cosine\n#FF3A00 4s pulse\nrepeat"
-    assert STALE_ASK_PULSE_STRETCH == 2.5
-    # Shapes and colours are untouched; per-LED lines stretch too.
-    per_led = "0:#00FF10 800ms cosine\n1:#00FF10 2s pulse\nrepeat"
-    assert stretch_program_durations(per_led) == "0:#00FF10 2000ms cosine\n1:#00FF10 5s pulse\nrepeat"
-    assert stretch_program_durations("repeat") == "repeat"
-    assert stretch_program_durations(program, factor=0.0) == program

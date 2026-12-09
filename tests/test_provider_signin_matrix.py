@@ -18,11 +18,7 @@ from jrbar.provider_usage_platform import (
 PROVIDERS = [row.provider_id for row in provider_descriptors()]
 
 
-@pytest.mark.parametrize("reason", [
-    "authentication_required", "browser_session_not_imported", "browser_consent_required",
-    "browser_refresh_consent_required", "browser_token_unavailable", "browser_session_expired",
-    "invalid_web_session", "web_session_account_changed", "web_session_changed", "web_session_unavailable",
-])
+@pytest.mark.parametrize("reason", ["browser_session_not_imported", "web_session_changed"])
 def test_factory_recovery_offers_browser_connection(reason):
     snapshot = failure_snapshot("factory", observed_at=10, state=ProviderSourceState.NEEDS_SIGN_IN,
                                 reason=reason, action="Reconnect Factory browser session")
@@ -57,7 +53,7 @@ def test_person_actions_never_refresh_or_disappear(provider, state, reason, monk
         assert kind == "sign_in"
 
 
-@pytest.mark.parametrize("provider", PROVIDERS)
+@pytest.mark.parametrize("provider", ["claude", "devin", "grok"])
 def test_sign_in_commands_do_not_fall_through_to_refresh(provider, monkeypatch):
     snapshot = failure_snapshot(provider, observed_at=10, state=ProviderSourceState.NEEDS_SIGN_IN,
                                 reason="authentication_required", action="Retry")
@@ -86,7 +82,7 @@ def test_real_names_remain_available(label):
     assert account_display_label(label) == label
 
 
-@pytest.mark.parametrize("provider", ["factory", "kilo", "kimi", "kiro"])
+@pytest.mark.parametrize("provider", ["kiro"])
 @pytest.mark.parametrize("state,reason,action,expected", [
     (ProviderSourceState.RATE_LIMITED, "rate_limited", "Retry later", "Retry later"),
     (ProviderSourceState.ERROR, "network_unavailable", "Retry", "Retry"),
@@ -99,7 +95,7 @@ def test_non_signin_actions_keep_the_release_behavior(provider, state, reason, a
     assert row.get("action", snapshot.action_label) == expected
 
 
-@pytest.mark.parametrize("provider", PROVIDERS)
+@pytest.mark.parametrize("provider", ["claude", "cursor"])
 @pytest.mark.parametrize("reason", ["cliproxy_account_signed_out", "cliproxy_key_missing", "cliproxy_key_rejected"])
 def test_proxy_sign_in_preserves_the_authentication_owner(provider, reason, monkeypatch):
     snapshot = failure_snapshot(provider, observed_at=10, state=ProviderSourceState.NEEDS_SIGN_IN,

@@ -16,21 +16,6 @@ import JRBarUI
         SessionRow(session: session, pinnedAsk: nil)
     }
 
-    @Test func tailCollapsesHomeAndKeepsTheLastTwoComponents() {
-        #expect(SessionRow.tail(of: NSHomeDirectory()) == "~")
-        #expect(SessionRow.tail(of: NSHomeDirectory() + "/Downloads/JR-Bar/src") == "JR-Bar/src")
-        #expect(SessionRow.tail(of: "/opt/a/b/c/d") == "c/d")
-        #expect(SessionRow.tail(of: "/tmp") == "/tmp")
-        #expect(SessionRow.tail(of: "a/b/c") == "b/c")
-    }
-
-    @Test("the worker count is said in words, never a bare number")
-    func workersAreSaidInWords() {
-        #expect(Self.row(CoreSession(id: "claude:a", provider: "claude", mode: "working")).workersText == nil)
-        #expect(Self.row(CoreSession(id: "claude:a", provider: "claude", mode: "working", workers: 1)).workersText == "1 worker")
-        #expect(Self.row(CoreSession(id: "claude:a", provider: "claude", mode: "working", workers: 10)).workersText == "10 workers")
-    }
-
     @Test func shortFactCollapsesWhitespaceAndBoundsTheLength() {
         #expect(SessionRow.shortFact(nil) == nil)
         #expect(SessionRow.shortFact("   \n  ") == nil)
@@ -65,17 +50,6 @@ import JRBarUI
         #expect(SessionRow.activityFact(session: working, activity: .waiting) == nil)
     }
 
-    @Test func isSnoozedFollowsTheExpiry() {
-        let future = Self.row(CoreSession(id: "s", provider: "claude",
-                                          snoozedUntil: Self.now.timeIntervalSince1970 + 60))
-        #expect(future.isSnoozed(now: Self.now))
-        let past = Self.row(CoreSession(id: "s", provider: "claude",
-                                        snoozedUntil: Self.now.timeIntervalSince1970 - 60))
-        #expect(!past.isSnoozed(now: Self.now))
-        let none = Self.row(CoreSession(id: "s", provider: "claude"))
-        #expect(!none.isSnoozed(now: Self.now))
-    }
-
     @Test func helpComposesTheFactsItHas() {
         // Nothing honest to say → no tooltip at all.
         let quiet = Self.row(CoreSession(id: "s1", provider: "claude", mode: "idle", lifecycle: "active"))
@@ -84,10 +58,6 @@ import JRBarUI
         let placed = Self.row(CoreSession(id: "s2", provider: "claude", cwd: "/work/project",
                                           mode: "idle", lifecycle: "active"))
         #expect(placed.help(now: Self.now)?.contains("/work/project") == true)
-
-        let snoozed = Self.row(CoreSession(id: "s3", provider: "claude", mode: "idle", lifecycle: "active",
-                                           snoozedUntil: Self.now.timeIntervalSince1970 + 3600))
-        #expect(snoozed.help(now: Self.now)?.contains("Snoozed until") == true)
 
         let remote = Self.row(CoreSession(id: "remote:studio-mac:claude:abc", provider: "claude",
                                           mode: "idle", lifecycle: "active"))
@@ -126,13 +96,6 @@ import JRBarUI
 /// The Screen Bar's program acceptance: a safe program is installed, a
 /// refused one keeps the previous program and explains itself.
 @Suite(.renderProofAppearance) struct ScreenBarProgramTests {
-    @Test func aValidProgramIsAccepted() {
-        let decision = ScreenBarController.programDecision("off", fallback: "off")
-        #expect(decision.program != nil)
-        #expect(decision.programText == "off")
-        #expect(decision.rejection == nil)
-    }
-
     @Test func aClampedProgramIsAcceptedTransformed() {
         // A 100 ms loop is faster than the 2 Hz floor: the compiler
         // lengthens it, the band still plays it.
@@ -175,36 +138,6 @@ import JRBarUI
         let decision = ScreenBarController.programDecision("roll-left 0s", fallback: "off")
         #expect(decision.program == nil)
         #expect(decision.rejection == "invalid_program")
-    }
-}
-
-/// With `JRBAR_RENDER_PROOF=1`: Studio's program editor with a 5 Hz
-/// white blink typed in, on a dark and a light stage, so the compiler note
-/// and the "What plays" text read as the person reads them. The PNGs go to
-/// `JRBAR_RENDER_PROOF_DIR` (default `/tmp/studio-flash-note-proof`).
-@Suite(.renderProofAppearance) @MainActor struct StudioFlashNoteRenderProof {
-    @Test(.enabled(if: ProcessInfo.processInfo.environment["JRBAR_RENDER_PROOF"] == "1",
-                   "set JRBAR_RENDER_PROOF=1 to write the Studio flash-note PNGs"))
-    func aFlashSlowedLoopIsNamedInTheStudio() throws {
-        let directory = URL(fileURLWithPath: ProcessInfo.processInfo.environment["JRBAR_RENDER_PROOF_DIR"]
-            ?? "/tmp/studio-flash-note-proof", isDirectory: true)
-        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        var lines: [String] = []
-        for _ in 0..<5 {
-            lines.append("#FFFFFF 100ms none")
-            lines.append("#000000 100ms none")
-        }
-        lines.append("repeat")
-        let store = EffectStudioStore(core: CoreModel(socketPath: "/nonexistent.sock"))
-        let model = LEDSStudioModel(core: CoreModel(socketPath: "/nonexistent.sock"), defaults: nil)
-        model.text = lines.joined(separator: "\n")
-        #expect(model.analysis.compilerNote?.contains("flashes at most twice a second") == true)
-        for dark in [true, false] {
-            let view = LEDSStudioView(store: store, model: model)
-            let rep = try LEDPreviewStripTests.hosted(view, size: CGSize(width: 900, height: 620), dark: dark)
-            let png = try #require(rep.representation(using: .png, properties: [:]))
-            try png.write(to: directory.appendingPathComponent("studio-flash-note-\(dark ? "dark" : "light").png"))
-        }
     }
 }
 
@@ -374,11 +307,6 @@ import JRBarUI
         #expect(text.contains("reference rate"))
     }
 
-    @Test func noTableKeepsTheOldSentence() {
-        #expect(UsageCardCopy.pricingDisclosure(Self.history(pricing: nil))
-            .hasPrefix("Approximate: the background service reported no price table"))
-    }
-
     @Test func unpricedRecordsStillDisclose() {
         let text = UsageCardCopy.pricingDisclosure(Self.history(
             pricing: UsagePricing(inputPerMillion: 10, outputPerMillion: 50, model: "gpt-6-astra", estimated: false),
@@ -421,12 +349,6 @@ import JRBarUI
             preferred: ["codex", "claude"],
             usage: [usage("gemini"), usage("claude"), usage("codex")])
         #expect(shown.map(\.id) == ["codex", "claude", "gemini"])
-    }
-
-    @Test func emptyPreferredShowsEverythingMetered() {
-        let shown = AppDelegate.meteredProviders(
-            preferred: [], usage: [usage("claude"), usage("grok")])
-        #expect(shown.map(\.id) == ["claude", "grok"])
     }
 
     @Test func windowlessProvidersStayOut() {

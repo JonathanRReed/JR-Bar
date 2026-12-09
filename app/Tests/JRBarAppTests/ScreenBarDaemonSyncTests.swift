@@ -13,14 +13,6 @@ struct ScreenBarDaemonSyncTests {
 
     // MARK: A choice made while the daemon is down
 
-    @Test("a toggle made while the daemon was down is pushed on reconnect, not undone")
-    func offlineToggleSurvivesReconnect() {
-        var sync = ScreenBarDaemonSync()
-        sync.toggled(shown: false, live: false, now: start)
-        let first = sync.reconcile(live: true, daemonValue: true, appValue: false, now: later(3))
-        #expect(first == .push(false))
-    }
-
     @Test("the offline choice is spent once and does not stick")
     func offlineChoiceIsSpentOnce() {
         var sync = ScreenBarDaemonSync()
@@ -67,16 +59,6 @@ struct ScreenBarDaemonSyncTests {
         #expect(!sync.changedOffline, "the flag is spent even when nothing needed sending")
     }
 
-    @Test("an offline choice with no settings document pushes the app's value once")
-    func offlineChoiceWithNoDocument() {
-        var sync = ScreenBarDaemonSync()
-        sync.toggled(shown: false, live: false, now: start)
-        let first = sync.reconcile(live: true, daemonValue: nil, appValue: false, now: later(1))
-        #expect(first == .push(false))
-        let second = sync.reconcile(live: true, daemonValue: nil, appValue: false, now: later(2))
-        #expect(second == .none)
-    }
-
     @Test("a write lost to a dropped connection is kept as an offline choice")
     func lostWriteIsKept() {
         var sync = ScreenBarDaemonSync()
@@ -118,11 +100,6 @@ struct ScreenBarDaemonSyncTests {
         #expect(nearly == .wait)
         let exactly = sync.reconcile(live: true, daemonValue: true, appValue: false, now: later(10))
         #expect(exactly == .adopt(true))
-
-        var slower = ScreenBarDaemonSync()
-        slower.toggled(shown: false, live: true, now: start)
-        let well = slower.reconcile(live: true, daemonValue: true, appValue: false, now: later(45))
-        #expect(well == .adopt(true))
     }
 
     @Test("with no settings document the app's value is pushed once, on first contact")

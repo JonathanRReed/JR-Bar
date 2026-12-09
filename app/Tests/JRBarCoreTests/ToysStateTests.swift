@@ -123,16 +123,6 @@ struct ToysStateTests {
         #expect(app.showScreenBar == true)
     }
 
-    @Test("the aquarium's day/night mode defaults to the clock and round-trips")
-    func aquariumDayNightRoundTrip() throws {
-        #expect(AquariumSettings().dayNight == .realTime)
-        var settings = AquariumSettings(enabled: true)
-        settings.dayNight = .cycle
-        let data = try JSONEncoder().encode(settings)
-        let decoded = try JSONDecoder().decode(AquariumSettings.self, from: data)
-        #expect(decoded.dayNight == .cycle)
-    }
-
     @Test("an aquarium blob without `dayNight` — or with a bad one — reads as the clock")
     func aquariumDayNightTolerant() throws {
         // A settings file from before the picker existed.

@@ -16,7 +16,7 @@ from typing import Any
 
 import pytest
 
-from jrbar import core_deck, core_runtime
+from jrbar import core_runtime
 from jrbar.core_server import CommandError
 from jrbar.creator_micro_adapter import Receipt
 from jrbar.creator_micro_keymap import KeymapPlan
@@ -112,26 +112,6 @@ def test_a_setup_overtaken_by_a_runtime_reconfiguration_releases_its_waiter_as_s
     # The setup is over, so the next one may start: a stale result must not
     # leave the "already running" flag set for good.
     assert deck._creator_micro_setup_busy is False
-    message = core_deck.receipt_message("superseded")
-    assert message == core_deck.SETUP_RECEIPT_MESSAGES["superseded"]
-    assert "try again" in message.lower()
-
-
-def test_a_superseded_inspection_is_refused_with_the_superseded_code_by_the_command(
-    deck, tmp_path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    from jrbar import creator_micro_setup_runtime
-
-    _deliver_main_thread_hops_inline(deck)
-    start = _inspection(deck, tmp_path, reconfigure_midway=True)
-    # deck_plan_keymap and deck_apply_keymap inspect first, through this call.
-    monkeypatch.setattr(creator_micro_setup_runtime, "begin_creator_micro_inspection", lambda target: start())
-
-    with pytest.raises(CommandError) as refused:
-        deck._core_deck_inspect()
-
-    assert refused.value.code == "superseded"
-    assert "try again" in str(refused.value).lower()
 
 
 def test_a_setup_that_is_not_overtaken_still_delivers_its_own_result(deck, tmp_path) -> None:

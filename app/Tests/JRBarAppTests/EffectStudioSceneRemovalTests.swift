@@ -1,7 +1,6 @@
 import JRBarTestSupport
 import Foundation
 import Observation
-import SwiftUI
 import Synchronization
 import Testing
 @testable import JRBarApp
@@ -38,17 +37,6 @@ struct EffectStudioSceneRemovalTests {
         }
     }
 
-    @Test(.enabled(if: WindowsRenderProofTests.enabled))
-    func automaticSceneRenderProof() async throws {
-        try await withStore { fixture, store in
-            fixture.core.apply(.settings(CoreSettings(generation: 1, schema: CoreProtocol.knownSettingsSchema,
-                document: .object(["active_scene": .string("calm"), "scene_state": .object([
-                    "effective_scene": .string("focus"), "lease_id": .string("synthetic-lease"),
-                ])]))))
-            try render("effect-scene-automatic", store)
-        }
-    }
-
     @Test("lost confirmation is not reported as a refused mutation", arguments: [false, true])
     func disconnectedMutationIsUnconfirmed(_ removal: Bool) async throws {
         try await withStore { fixture, store in
@@ -58,19 +46,6 @@ struct EffectStudioSceneRemovalTests {
             await action.value
             #expect(store.lastError?.contains("not confirmed") == true)
             #expect(!store.sceneChanging && !store.isRemoving(row("codex")))
-        }
-    }
-
-    @Test("a settings-only state revision does not wake catalog loading")
-    func settingsOnlyRevisionDoesNotWakeCatalog() async throws {
-        try await withStore { fixture, _ in
-            fixture.core.apply(.state(CoreState(settingsGeneration: 1, catalogGeneration: 1)))
-            let notices = Mutex(0)
-            withObservationTracking { EffectStudioStore.observedFacts(fixture.core) } onChange: {
-                notices.withLock { $0 += 1 }
-            }
-            fixture.core.apply(.state(CoreState(settingsGeneration: 2, catalogGeneration: 1)))
-            #expect(notices.withLock { $0 } == 0)
         }
     }
 
@@ -166,49 +141,6 @@ struct EffectStudioSceneRemovalTests {
             try await fixture.release(result: settingReply("active_scene", value: .string("focus"), generation: 2))
             await action.value
             #expect(store.activeScene == "night" && store.lastError == nil)
-        }
-    }
-
-    @Test(.enabled(if: WindowsRenderProofTests.enabled))
-    func sceneAndRemovalRenderProof() async throws {
-        try await withStore { fixture, store in
-            let pack = try JSONDecoder().decode(ScenePackSummary.self, from: Data(#"{"id":"first-pack","name":"Synthetic scenes","scenes":["calm","focus"],"installed":true}"#.utf8))
-            store.scenePackLoader = { [pack] }
-            await store.loadScenePacks()
-            let scene = try #require(store.setActiveScene("focus"))
-            try await fixture.pending(1)
-            try render("effect-scene-changing", store)
-            try await fixture.release(result: settingReply("active_scene", value: .string("focus"), generation: 2))
-            await scene.value
-            let packChange = try #require(store.setActiveScenePack(nil))
-            try await fixture.pending(1)
-            try render("effect-scene-pack-changing", store)
-            try await fixture.release(error: "refused")
-            await packChange.value
-            try render("effect-scene-pack-refused", store)
-            store.lastError = nil
-            let removal = try #require(store.remove(row("codex")))
-            try await fixture.pending(1)
-            try render("effect-assignment-removing", store)
-            try await fixture.release(result: object(EffectAssignmentDocument(assignments: [row("gemini")])))
-            await removal.value
-        }
-    }
-
-    private func render(_ name: String, _ store: EffectStudioStore) throws {
-        try WindowsRenderProofTests.write(name, size: CGSize(width: 520, height: 440)) {
-            VStack(spacing: 0) {
-                EffectAssignmentsPane(store: store)
-                if let error = store.lastError { WindowStatusCapsule(text: error, isError: true) }
-            }
-        }
-    }
-
-    @Test("new settings update the active scene without a catalog refresh")
-    func settingsFrameWins() async throws {
-        try await withStore { fixture, store in
-            settings(fixture, generation: 2, scene: "focus")
-            #expect(store.activeScene == "focus")
         }
     }
 

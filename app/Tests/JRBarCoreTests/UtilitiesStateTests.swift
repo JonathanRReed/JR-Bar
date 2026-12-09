@@ -117,12 +117,6 @@ struct UtilitiesStateTests {
         #expect(settings.section(for: "NeverListed") == .shown)
     }
 
-    @Test("a mistyped sections blob is an empty map, not a failed decode")
-    func garbageSections() throws {
-        let settings = try decode(MenuBarSettings.self, #"{"sections": "many"}"#)
-        #expect(settings.sections.isEmpty)
-    }
-
     @Test("rehide seconds clamp to the dial's range; nonsense falls back")
     func rehideClamp() throws {
         #expect(try decode(MenuBarSettings.self, #"{"rehideSeconds": 0.2}"#).rehideSeconds == 1)

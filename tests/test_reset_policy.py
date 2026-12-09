@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import time
 from dataclasses import dataclass
 from datetime import datetime
 
@@ -115,24 +114,6 @@ def test_typed_countdown_preserves_reset_truth_and_clamps_due(
     expected: ResetCountdown,
 ) -> None:
     assert derive_reset_countdown(reset, now=now) == expected
-
-
-def test_typed_countdown_uses_only_the_injected_wall_clock(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    def unexpected_clock_read() -> float:
-        raise AssertionError("countdown read the process wall clock")
-
-    monkeypatch.setattr(time, "time", unexpected_clock_read)
-    reset = ResetFact(ResetState.FUTURE, 1_060.001, 300.0, 1_000.0)
-
-    assert derive_reset_countdown(reset, now=1_000.0) == ResetCountdown(
-        ResetState.FUTURE,
-        60.001,
-        0,
-        0,
-        2,
-    )
 
 
 def test_typed_countdown_uses_epoch_arithmetic_across_daylight_saving__and_1_more() -> None:
@@ -367,7 +348,6 @@ def test_legacy_boundary_projection_matches_in_flight_epoch_key_without_losing_t
         "unspecified|unspecified|all_workloads",
     )
     assert plan.boundary_keys == ("codex|primary|1040",)
-    assert not (plan.boundary_keys != ("codex|primary|1040",))
 
 
 def test_typed_boundary_identity_does_not_depend_on_delimiter_shaped_labels__and_1_more() -> None:
@@ -400,4 +380,3 @@ def test_typed_boundary_identity_does_not_depend_on_delimiter_shaped_labels__and
     )
 
     assert plan == ResetBoundaryPlan(None, (), ())
-

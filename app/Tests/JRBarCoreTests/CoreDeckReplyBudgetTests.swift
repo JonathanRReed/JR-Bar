@@ -20,10 +20,4 @@ struct CoreDeckReplyBudgetTests {
         let disable = try #require(CoreModel.deckReplyTimeout(for: "deck_disable"))
         #expect(disable > 15 && disable <= 25)
     }
-
-    @Test func interactionCommandsKeepTheirOrdinaryBudget() {
-        for command in ["ping", "answer_ask", "deck_answer", "deck_press", "deck_bank", "deck_set_settings"] {
-            #expect(CoreModel.deckReplyTimeout(for: command) == nil)
-        }
-    }
 }

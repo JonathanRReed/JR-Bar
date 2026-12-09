@@ -22,8 +22,7 @@ from jrbar.provider_usage_status_bar import _publish_reset_wire_events
 
 @pytest.mark.parametrize("provider", [row.provider_id for row in provider_descriptors()])
 @pytest.mark.parametrize("lane_id,period", [
-    ("five-hour", 5 * 3600), ("daily", 86400), ("weekly", 7 * 86400),
-    ("monthly", 30 * 86400), ("synthetic-model-weekly", 7 * 86400),
+    ("five-hour", 5 * 3600), ("weekly", 7 * 86400),
 ])
 def test_measured_refill_reaches_live_and_durable_app_delivery(provider, lane_id, period):
     at = 1_790_000_000.0

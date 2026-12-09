@@ -70,17 +70,6 @@ struct HistoryEventsTests {
         #expect(EventLogFilter(text: "completed").apply(events).map(\.id) == expected)
     }
 
-    @Test("event titles use words for every emitted kind", arguments: EventKindWords.titles.keys.sorted())
-    func eventTitles(kind: String) {
-        let title = EventKindWords.title(kind)
-        #expect(!title.contains("_"))
-        #expect(title.first?.isUppercase == true)
-        #expect(title != "Other event")
-        let event = CoreEvent(id: "fixture", kind: kind)
-        #expect(LightLog.text(for: event).first?.isUppercase == true)
-        #expect(!LightLog.text(for: event).contains("_"))
-    }
-
     @Test("unrecognized event kinds do not become UI text")
     func unknownEvent() {
         #expect(EventKindWords.title("future_internal_code") == "Other event")

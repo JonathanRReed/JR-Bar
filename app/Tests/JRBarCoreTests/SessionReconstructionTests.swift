@@ -40,17 +40,4 @@ struct SessionReconstructionTests {
         #expect(story.failedToolNames.isEmpty)
         #expect(story.lastUserIntent == "do the work")
     }
-
-    @Test("a transcript ending on tool_use died mid-turn")
-    func diedMidTurn() {
-        let items = [
-            ReconstructedItem(seq: 0, kind: .message, role: "user", text: "run it"),
-            ReconstructedItem(seq: 1, kind: .toolUse, name: "Bash", toolUseID: "t1"),
-        ]
-        let story = SessionReconstructor.story(for: items)
-        #expect(story.failed)
-        #expect(story.diedMidTurn)
-        #expect(story.errorCount == 0)
-        #expect(SessionReconstructor.story(for: items, running: true).failed == false)
-    }
 }

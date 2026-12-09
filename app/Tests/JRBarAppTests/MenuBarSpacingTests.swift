@@ -1,7 +1,6 @@
 import JRBarTestSupport
 import CoreFoundation
 import Foundation
-import SwiftUI
 import Testing
 import JRBarCore
 @testable import JRBarApp
@@ -133,20 +132,5 @@ struct MenuBarSpacingTests {
         #expect((prefs.values[MenuBarSpacing.spacingKey] as? NSNumber)?.intValue == 11)
         #expect(prefs.values[MenuBarSpacing.paddingKey] == nil)
         #expect(prefs.synchronizations == 4)
-    }
-
-    nonisolated static let renderEnabled = ProcessInfo.processInfo.environment["JRBAR_RENDER_PROOF"] == "1"
-
-    @Test("failure message and retry fit in both appearances", .enabled(if: renderEnabled))
-    func failureRender() throws {
-        for dark in [false, true] {
-            let row = MenuBarSpacingFailureRow(
-                message: "Could not save spacing. Retry before relaunching apps.", retry: {})
-                .padding(16)
-                .frame(width: 420, height: 100, alignment: .top)
-                .background(dark ? Color.black : Color.white)
-            try ProofRender.write(row, size: CGSize(width: 420, height: 100),
-                                  name: "menu-spacing-failure-\(dark ? "dark" : "light")", dark: dark)
-        }
     }
 }

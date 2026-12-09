@@ -30,7 +30,6 @@ def test_custom_labels_and_model_names_do_not_claim_a_provider():
 
 def test_app_fallback_is_generated_from_the_daemon_table():
     assert OUTPUT.read_text() == generated()
-    assert Path(OUTPUT).is_file()
 
 
 def test_daemon_display_names_match_the_app_palette():

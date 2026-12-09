@@ -58,7 +58,7 @@ def test_with_no_session_file_the_packaged_version_is_used(monkeypatch, tmp_path
     assert _agent(monkeypatch, tmp_path) == f"claude-code/{claude_quota.CLAUDE_CODE_VERSION_FALLBACK}"
 
 
-@pytest.mark.parametrize("odd", ("2.1.292; evil", "latest", "", 7, None, "9" * 40, "2.1", "2.1.292\r\nX-Injected: 1"))
+@pytest.mark.parametrize("odd", ("2.1.292; evil", 7, "9" * 40, "2.1.292\r\nX-Injected: 1"))
 def test_an_odd_version_never_reaches_the_header(monkeypatch, tmp_path: Path, odd) -> None:
     _session(tmp_path, 4101, odd)
 

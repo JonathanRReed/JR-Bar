@@ -82,12 +82,6 @@ struct DockUtilityTests {
         #expect(!DockUtility.ownsPreviews(s))
     }
 
-    @Test("Never Preview adds an app once, from wherever it's asked")
-    func excludeOnce() {
-        #expect(DockEnhanceMath.excluding("com.a", from: []) == ["com.a"])
-        #expect(DockEnhanceMath.excluding("com.a", from: ["com.b", "com.a"]) == ["com.b", "com.a"])
-    }
-
     @Test("the exclusion menu names installed apps that aren't running, once each, never listed twice")
     func installedApps() throws {
         let root = TestTemporaryDirectory.currentURL

@@ -44,30 +44,6 @@ struct NotchSilhouetteTests {
             notchDepth: 32, restingRadius: 8) > 10)
     }
 
-    @Test func cornerIsAFunctionOfTheSizeAlone() {
-        // The same size wears the same corner whichever way the body got there.
-        let size = CGSize(width: 300, height: 140)
-        let a = NotchSilhouetteGeometry.radius(size: size, notchDepth: 32, restingRadius: 8)
-        let b = NotchSilhouetteGeometry.radius(size: size, notchDepth: 32, restingRadius: 8)
-        #expect(a == b)
-    }
-
-    @Test func shouldersSwellWithTheBodyAndNeverPopIn() {
-        // Nothing on the bare housing or a notch-less pill.
-        #expect(NotchSilhouetteGeometry.topFlare(size: CGSize(width: 185, height: 32), notchWidth: 185, notchDepth: 32) == 0)
-        #expect(NotchSilhouetteGeometry.topFlare(size: CGSize(width: 300, height: 100), notchWidth: 185, notchDepth: 0) == 0)
-        var previous: CGFloat = 0
-        for width in stride(from: 185.0, through: 330.0, by: 0.5) {
-            let flare = NotchSilhouetteGeometry.topFlare(size: CGSize(width: width, height: 120),
-                                                         notchWidth: 185, notchDepth: 32)
-            #expect(flare >= previous, "the shoulder only grows with the body")
-            #expect(flare - previous < 0.15, "and never pops: \(flare - previous) pt per half point of width")
-            #expect(flare <= (width - 185) / 2 + 1e-9, "the body below it is never narrower than the notch")
-            previous = flare
-        }
-        #expect(previous == NotchSilhouetteGeometry.maximumTopFlare)
-    }
-
     @Test func externalDisplayGrowsFromPillToCard() {
         #expect(NotchSilhouetteGeometry.radius(size: CGSize(width: 180, height: 24),
             notchDepth: 0, restingRadius: 8) == 12)

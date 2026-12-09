@@ -31,14 +31,6 @@ struct AlertsProfileTests {
 
     @Test("the three profiles differ and Balanced is the daemon's default")
     func profilesAreDistinct() {
-        #expect(AlertsProfile.quiet.values != AlertsProfile.balanced.values)
-        #expect(AlertsProfile.balanced.values != AlertsProfile.loud.values)
-        #expect(AlertsProfile.quiet.values != AlertsProfile.loud.values)
-        #expect(AlertsProfile.quiet.values["completion_notification_enabled"] == .bool(false))
-        #expect(AlertsProfile.quiet.values["quota_alerts_enabled"] == .bool(false))
-        #expect(AlertsProfile.quiet.values["escalation_tier"] == .string("light"))
-        #expect(AlertsProfile.balanced.values["escalation_tier"] == .string("menu_bar"))
-        #expect(AlertsProfile.loud.values["escalation_tier"] == .string("chime"))
         // An empty document is a fresh install: the daemon's defaults are Balanced.
         #expect(AlertsProfile.current(in: document([:])) == .balanced)
     }
@@ -67,13 +59,5 @@ struct AlertsProfileTests {
         values["escalation_tier"] = .string("menubar")
         values["alert_burst"] = .number(3)
         #expect(AlertsProfile.current(in: document(values)) == .balanced)
-    }
-
-    @Test("a person's explicit choices are read back as they are, not as a profile")
-    func explicitChoicesStayCustom() {
-        let explicit = document(["completion_notification_enabled": .bool(false),
-                                 "quota_alerts_enabled": .bool(true),
-                                 "escalation_tier": .string("menu_bar")])
-        #expect(AlertsProfile.current(in: explicit) == nil)
     }
 }

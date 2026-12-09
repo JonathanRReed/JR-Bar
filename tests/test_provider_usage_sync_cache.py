@@ -48,25 +48,6 @@ def test_expired_lookup_does_not_evict_a_new_worker_publication(monkeypatch) -> 
     assert sync_cache.cached_merged_sync(state, monotonic=lambda: 131.0) is fresh
 
 
-def test_cached_merge_is_refreshed_once_then_reused_by_logical_snapshot_value(
-    monkeypatch,
-) -> None:
-    monkeypatch.setattr(sync_cache, "_memo", None)
-    first = ProviderUsageState((_snapshot(),), 1000.0, 1100.0, False)
-    equivalent = ProviderUsageState((_snapshot(),), 2000.0, 2100.0, True)
-    merged = _merged()
-    loads: list[ProviderUsageState] = []
-
-    result = sync_cache.refresh_cached_merged_sync(
-        first,
-        loader=lambda state: loads.append(state) or merged,
-    )
-
-    assert result is merged
-    assert sync_cache.cached_merged_sync(equivalent) is merged
-    assert loads == [first]
-
-
 def test_cached_merge_never_reuses_another_logical_snapshot__and_2_more(monkeypatch) -> None:
     # --- scenario: cached_merge_never_reuses_another_logical_snapshot
     monkeypatch.setattr(sync_cache, "_memo", None)

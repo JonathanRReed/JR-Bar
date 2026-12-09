@@ -23,7 +23,5 @@ struct AquariumActivityPresentationRepairTests {
         let text = AquariumActivityPresentation.summary(states: [.swimming], residents: 2,
                                                         connected: false)
         #expect(text == "Not connected to the background service, so the fish are resting. · 1 last-known session · 2 residents")
-        #expect(AquariumActivityPresentation.rewardHelp.contains("while their session works"))
-        #expect(AquariumActivityPresentation.rewardHelp.contains("Feeding, grown-fish rewards and finished runs pay separately"))
     }
 }

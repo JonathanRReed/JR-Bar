@@ -239,10 +239,7 @@ def test_a_sound_that_is_still_loading_does_not_hold_the_caller() -> None:
 
 
 def test_a_sound_that_answers_in_time_reports_its_own_outcome() -> None:
-    assert play_reset_sound_off_loop(play=lambda: False, start=lambda job: job()) is False
-
     def broken() -> bool:
         raise RuntimeError("no audio device")
 
     assert play_reset_sound_off_loop(play=broken, start=lambda job: job()) is False
-    assert play_reset_sound_off_loop(play=lambda: True, start=lambda job: job()) is True

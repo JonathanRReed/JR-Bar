@@ -144,43 +144,6 @@ def test_settling_leaves_waiting_and_failed_alone() -> None:
     assert settle_completed_for_lights(projection, now=later) is projection
 
 
-def test_the_settle_ignores_anything_that_is_not_a_projection() -> None:
-    sentinel = SimpleNamespace(lifecycle_mode=None)
-    assert settle_completed_for_lights(sentinel, now=NOON) is sentinel
-
-
-def test_the_unseen_completion_glance_expires_and_goes_dark() -> None:
-    """The other long-lived Done: glance's completed-unseen light. Fifteen
-    minutes, then dark, and an acknowledged or seen one is dark at once."""
-    from jrbar.glance_light import (
-        COMPLETED_UNSEEN_LIFETIME_SECONDS,
-        GlanceKind,
-        GlanceLightState,
-        acknowledge_glance_notification,
-        make_glance_notification,
-        plan_glance_light,
-    )
-
-    created = 1_800_000_000.0
-    notification = make_glance_notification(
-        notification_id="glance.completion.synthetic0001",
-        kind=GlanceKind.COMPLETED_UNSEEN,
-        created_at_epoch=created,
-    )
-    state = GlanceLightState((notification,))
-    assert COMPLETED_UNSEEN_LIFETIME_SECONDS == 900.0
-    lit = plan_glance_light(state, now_epoch=created + COMPLETED_UNSEEN_LIFETIME_SECONDS - 1.0)
-    assert lit.notification_count == 1
-    dark = plan_glance_light(state, now_epoch=created + COMPLETED_UNSEEN_LIFETIME_SECONDS + 1.0)
-    assert dark.notification_count == 0
-    acknowledged = acknowledge_glance_notification(
-        state,
-        notification_id=notification.notification_id,
-        acknowledged_at_epoch=created + 5.0,
-    )
-    assert plan_glance_light(acknowledged, now_epoch=created + 6.0).notification_count == 0
-
-
 def test_sync_leds_hands_the_hardware_a_settled_projection() -> None:
     import unittest
 

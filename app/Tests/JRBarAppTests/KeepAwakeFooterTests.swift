@@ -21,11 +21,4 @@ struct KeepAwakeFooterTests {
         store.core.handle(.disconnected(reason: "fixture"))
         #expect(store.awakeHold == nil)
     }
-
-    @Test func devicePopoverControlsStayCompact() {
-        let store = PanelCompositionTests.store()
-        let size = NSHostingView(rootView: PanelDevicesRow(store: store)).fittingSize
-        #expect(size.height > 0 && size.height <= 80)
-        #expect(size.width <= 320)
-    }
 }

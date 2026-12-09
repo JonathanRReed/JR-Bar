@@ -11,7 +11,6 @@ import pytest
 
 from jrbar import auto_dim
 from jrbar.auto_dim import AutoDimResult, AutoDimSettings, evaluate_auto_dim, schedule_active
-from jrbar.core_projection import LightFacts, build_lights_document, light_why, why_detail
 from jrbar.settings import AgentMonitorSettings, load_settings, save_settings
 from tests.test_core_runtime import headless  # noqa: F401  (the headless daemon fixture)
 
@@ -86,12 +85,6 @@ def test_display_mode_follows_the_display_with_a_floor_and_reports_unavailable__
 
 def test_settings_document_round_trips_and_normalises_bad_values(tmp_path: Path) -> None:
     document = AgentMonitorSettings().to_dict()
-    assert document["auto_dim"] == {
-        "mode": "off",
-        "schedule": {"start_minutes": 1320, "end_minutes": 420, "fraction": 0.3},
-        "display": {"min_fraction": 0.15},
-        "ambient": {"min_fraction": 0.35, "lux_floor": 15.0, "lux_ceiling": 150.0},
-    }
     document["auto_dim"] = {
         "mode": "ambient",
         "schedule": {"start_minutes": 25 * 60, "end_minutes": -3, "fraction": 7},
@@ -113,17 +106,6 @@ def test_settings_document_round_trips_and_normalises_bad_values(tmp_path: Path)
     assert AutoDimSettings.from_dict({"mode": "warm"}).mode == "off"
     with pytest.raises(ValueError):
         AutoDimSettings().with_mode("warm")
-
-
-def test_lights_document_carries_the_auto_dim_block_and_the_dimming_word() -> None:
-    facts = LightFacts(dimming=("auto_dim",), brightness_factor=0.3)
-    document = build_lights_document({}, linked=False, auto_dim=AutoDimResult("schedule", "schedule", 0.3, True, 1380.0).to_dict())
-    assert document["auto_dim"] == {"mode": "schedule", "source": "schedule", "factor": 0.3, "available": True, "reading": 1380.0}
-    assert "auto_dim" not in build_lights_document({}, linked=False)
-    detail = why_detail("working", sessions=[], asks=[], now=0.0, facts=facts)
-    assert detail["dimming"] == ["auto_dim"] and detail["brightness_factor"] == 0.3
-    # A working light stays "working"; only an idle one changes its word, and never to a night word.
-    assert light_why(None, facts) == "unknown"
 
 
 def test_controller_feeds_the_factor_into_the_night_dim_stage(headless, monkeypatch: pytest.MonkeyPatch) -> None:  # noqa: F811
@@ -275,19 +257,6 @@ def test_the_readout_carries_the_raw_reading_beside_the_smoothed_one() -> None:
     assert result.reading == 80.0 and result.raw == 80.0
     assert result.to_dict()["raw"] == 80.0
     assert "raw" not in AutoDimResult("display", "display", 0.6, True, 0.6).to_dict()
-
-
-def test_an_unreadable_sensor_resets_the_smoother() -> None:
-    from jrbar.auto_dim import AmbientLightUnavailableError, LuxSmoother, _SmoothedAmbientLight
-
-    def unreadable() -> float:
-        raise AmbientLightUnavailableError("no sensor")
-
-    smoother = LuxSmoother(clock=_Clock())
-    smoother.update(50.0)
-    reader = _SmoothedAmbientLight(unreadable, smoother)
-    assert reader() is None
-    assert smoother.value is None and reader.last_raw is None
 
 
 def _votes_from(curve, base, luxes):

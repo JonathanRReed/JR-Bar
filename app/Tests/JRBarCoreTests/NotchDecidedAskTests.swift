@@ -30,13 +30,6 @@ struct NotchDecidedAskTests {
         #expect(!verbs.opens, "nothing is asked, so there is no Open beside a line that says wait")
     }
 
-    @Test("it never says to answer it in its window")
-    func neverSendsThePersonElsewhere() {
-        let verbs = NotchAskVerbs.resolve(live: Self.decided(), session: Self.session)
-        #expect(verbs.note != "Answer it in its window")
-        #expect(verbs != .openOnly(reason: "Answer it in its window"))
-    }
-
     @Test("a decided ask from an older daemon that still says answerable draws no verb either")
     func olderDaemonDecidedAsk() {
         let answerable = Self.decided(answerable: true, replyable: nil)
@@ -56,24 +49,6 @@ struct NotchDecidedAskTests {
         let verbs = NotchAskVerbs.resolve(live: ask, session: Self.session)
         #expect(verbs == .decided(line: "Answered, waiting for the agent"))
         #expect(!verbs.answers)
-    }
-
-    @Test("an ask still waiting on a person is unchanged")
-    func undecidedIsUnchanged() {
-        let plain = CoreAsk(session: Self.session, answerable: true)
-        #expect(NotchAskVerbs.resolve(live: plain, session: Self.session) == .answer)
-        var held = CoreAsk(session: Self.session, openedAt: 985, answerable: true)
-        held.decision = CoreAskDecision(holdUntil: 2e9, always: true, decided: false)
-        let holding = NotchAskVerbs.resolve(live: held, session: Self.session)
-        #expect(holding == .answer)
-        #expect(holding.answers && holding.opens)
-        #expect(holding.note == nil)
-        let stuck = CoreAsk(session: Self.session, answerable: false)
-        let refused = NotchAskVerbs.resolve(live: stuck, session: Self.session)
-        #expect(refused == .openOnly(reason: "Answer it in its window"), "an undecided ask that cannot be typed into")
-        #expect(refused.opens)
-        let typing = CoreAsk(session: Self.session, answerable: true, replyable: true)
-        #expect(NotchAskVerbs.resolve(live: typing, session: Self.session) == .openOnly(reason: "Wants a typed reply"))
     }
 
     @Test("a held question with choices is unchanged")

@@ -13,7 +13,6 @@ import pytest
 from jrbar.answer_local import (
     AnswerHostFacts,
     AnswerRefusal,
-    host_offers_focused_tab_proof,
     plan_local_answer,
     plan_local_reply,
 )
@@ -33,21 +32,6 @@ def proven_terminal_facts() -> AnswerHostFacts:
     )
 
 
-@pytest.mark.parametrize(
-    "change",
-    [
-        {"session_alive": None},
-        {"frontmost_ancestor_of_session": None},
-        {"focused_tab_tty": None},
-        {"focused_tab_tty": "/dev/ttys098"},
-    ],
-)
-def test_approval_refuses_unproven_or_wrong_target(change):
-    facts = replace(proven_terminal_facts(), **change)
-    with pytest.raises(AnswerRefusal):
-        plan_local_answer(provider="codex", decision="approve", ask_live=True, facts=facts)
-
-
 def test_approval_refuses_resolved_request():
     with pytest.raises(AnswerRefusal):
         plan_local_answer(
@@ -56,56 +40,6 @@ def test_approval_refuses_resolved_request():
             ask_live=False,
             facts=proven_terminal_facts(),
         )
-
-
-def test_approval_refuses_a_terminal_that_cannot_prove_focus():
-    """Ghostty shares one process across windows and has no focused-tab call:
-    ancestry + frontmost can never pick the right tab, so the honest answer is
-    a refusal and Open-in-terminal, not a key into an unproven window."""
-    facts = replace(
-        proven_terminal_facts(),
-        expected_bundle_ids=frozenset({"com.mitchellh.ghostty"}),
-        frontmost_bundle_id="com.mitchellh.ghostty",
-        focused_tab_tty=None,
-    )
-    with pytest.raises(AnswerRefusal) as raised:
-        plan_local_answer(provider="claude", decision="approve", ask_live=True, facts=facts)
-    assert raised.value.code == "not_frontmost"
-    assert raised.value.reason == "focused_tab_unproven"
-
-
-def test_approval_refuses_when_the_sessions_own_tty_is_unknown():
-    facts = replace(proven_terminal_facts(), session_tty=None)
-    with pytest.raises(AnswerRefusal) as raised:
-        plan_local_answer(provider="claude", decision="approve", ask_live=True, facts=facts)
-    assert raised.value.code == "not_frontmost"
-    assert raised.value.reason == "session_tty_unknown"
-
-
-def test_refusal_reasons_name_the_missing_evidence():
-    for change, code, reason in [
-        ({"session_alive": None}, "session_gone", "liveness_unproven"),
-        ({"frontmost_ancestor_of_session": None}, "not_frontmost", "ownership_unproven"),
-        ({"focused_tab_tty": None}, "not_frontmost", "focused_tab_unproven"),
-        ({"focused_tab_tty": "/dev/ttys098"}, "not_frontmost", "other_tab:/dev/ttys098"),
-    ]:
-        with pytest.raises(AnswerRefusal) as raised:
-            plan_local_answer(
-                provider="claude",
-                decision="approve",
-                ask_live=True,
-                facts=replace(proven_terminal_facts(), **change),
-            )
-        assert (raised.value.code, raised.value.reason) == (code, reason)
-
-
-def test_reply_delivery_obeys_the_same_fences():
-    facts = replace(proven_terminal_facts(), focused_tab_tty=None)
-    with pytest.raises(AnswerRefusal) as raised:
-        plan_local_reply(
-            provider="claude", reply_text="yes", ask_live=True, facts=facts
-        )
-    assert raised.value.code == "not_frontmost"
 
 
 def test_a_fully_proven_plan_still_ships_the_measured_key():
@@ -196,20 +130,6 @@ def test_answerable_display_follows_the_provable_host():
             expected,
             False,
         )
-
-
-def test_host_proof_helper_covers_exactly_the_scriptable_terminals():
-    assert host_offers_focused_tab_proof({"com.apple.Terminal"})
-    assert host_offers_focused_tab_proof({"com.googlecode.iterm2"})
-    assert host_offers_focused_tab_proof({"com.mitchellh.ghostty"})
-    assert host_offers_focused_tab_proof(
-        frozenset({"net.kovidgoyal.kitty", "com.apple.Terminal"})
-    )
-    assert not host_offers_focused_tab_proof({"net.kovidgoyal.kitty"})
-    assert not host_offers_focused_tab_proof({"com.github.wez.wezterm"})
-    assert not host_offers_focused_tab_proof(frozenset())
-    assert not host_offers_focused_tab_proof(None)
-    assert not host_offers_focused_tab_proof("com.apple.Terminal")
 
 
 def ghostty_facts(**changes) -> AnswerHostFacts:

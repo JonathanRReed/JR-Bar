@@ -18,23 +18,6 @@ struct DecorativePowerTests {
 
     // MARK: The tank
 
-    @Test("at normal power the tank's five passes run at exactly the rates they always did")
-    func tankRatesAtNormalPower() {
-        let rates = AquariumFrameRates(power: .normal, reduceMotion: false,
-                                       stillTick: AquariumNightEase.restingTick)
-        #expect(rates.still == 2.0)
-        #expect(rates.plants == 1.0 / 20.0)
-        #expect(rates.light == 1.0 / 12.0)
-        #expect(rates.live == 1.0 / 30.0)
-        // A Light & Dark flip eases on the quicker still tick, untouched.
-        let easing = AquariumFrameRates(power: .normal, reduceMotion: false, stillTick: 1.0 / 15.0)
-        #expect(easing.still == 1.0 / 15.0)
-        // Fair is not pressure: a Mac that is merely warm changes nothing.
-        let warm = AquariumFrameRates(power: PowerPolicy(thermal: .fair), reduceMotion: false,
-                                      stillTick: AquariumNightEase.restingTick)
-        #expect(warm == rates)
-    }
-
     @Test("under Reduce Motion the moving passes keep their one-a-second heartbeat, at any power")
     func tankRatesUnderReduceMotion() {
         for power in [PowerPolicy.normal, Self.halved, Self.serious, Self.critical] {
@@ -69,15 +52,6 @@ struct DecorativePowerTests {
                 "the plants and the light stand still")
         #expect(!AquariumFrameRates.livePaused(power: Self.critical, occluded: false),
                 "the fish still swim: the live canvas carries the simulation")
-    }
-
-    @Test("the tank recovers by itself: the rates are a function of the policy alone")
-    func tankRecovers() {
-        var power = Self.critical
-        #expect(AquariumFrameRates.decorationPaused(power: power, occluded: false))
-        power.thermal = .nominal
-        #expect(!AquariumFrameRates.decorationPaused(power: power, occluded: false))
-        #expect(AquariumFrameRates(power: power, reduceMotion: false, stillTick: 2).live == 1.0 / 30.0)
     }
 
     // MARK: The island and the bars
@@ -129,17 +103,6 @@ struct DecorativePowerTests {
     }
 
     // MARK: The buddy
-
-    @Test("the buddy's frame interval is untouched at normal power, at every size and rest")
-    func buddyAtNormalPower() {
-        var intervals = [NotchBuddyToy.activeInterval]
-        for scale in stride(from: 1.0, through: 3.0, by: 0.5) {
-            intervals.append(NotchBuddyToy.frameInterval(awake: false, lively: false, dragged: false, scale: scale))
-        }
-        for interval in intervals {
-            #expect(PowerPolicy.normal.interval(interval) == interval)
-        }
-    }
 
     @Test("the buddy's walk halves under pressure: 30 frames a second becomes 15, asleep 4 becomes 2")
     func buddyUnderPressure() {

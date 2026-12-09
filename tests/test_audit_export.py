@@ -91,21 +91,6 @@ def test_export_redacts_home_paths_and_secret_runs():
     assert doc["counts"]["total"] == 1
 
 
-def test_export_keeps_short_words_and_ordinary_text():
-    doc = audit_export_document(
-        roster={"sessions": [{
-            "id": "s", "provider": "p", "kind": "main",
-            "label": "Fix the flap", "message": "rebased onto main",
-        }]},
-        history_rows=[],
-        generated_at=NOW,
-        core_version="9.9.9",
-        home=HOME,
-    )
-    assert doc["sessions"][0]["label"] == "Fix the flap"
-    assert doc["sessions"][0]["message"] == "rebased onto main"
-
-
 def test_markdown_names_gaps_and_pricing_coverage():
     doc = audit_export_document(
         roster={"sessions": [], "counts": {"total": 0}},

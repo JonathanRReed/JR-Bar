@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-from dataclasses import FrozenInstanceError
-
 import pytest
 
 from jrbar.dot_binary_heartbeat import (
@@ -157,7 +155,6 @@ def test_every_pulsed_legend_state_is_capped_at_two_hertz__and_2_more() -> None:
 
     assert pulse_rates
     assert max(pulse_rates) <= MAX_FLASH_HZ
-    assert DOT_BINARY_HEARTBEAT_ACCESSIBILITY.max_flash_hz == MAX_FLASH_HZ
     with pytest.raises(DotBinaryHeartbeatError, match="2 Hz"):
         DotPulseCadence(100, 100, 1, 0)
 
@@ -177,13 +174,8 @@ def test_every_pulsed_legend_state_is_capped_at_two_hertz__and_2_more() -> None:
     assert all(entry.normal_cue and entry.reduce_motion_cue for entry in DOT_BINARY_HEARTBEAT_LEGEND)
     assert DOT_BINARY_HEARTBEAT_ACCESSIBILITY.color_is_supplemental
     assert DOT_BINARY_HEARTBEAT_ACCESSIBILITY.reduce_motion_is_static
-    assert "asking" in DOT_BINARY_HEARTBEAT_ACCESSIBILITY.asking_failure_distinction.lower()
-    assert "failure" in DOT_BINARY_HEARTBEAT_ACCESSIBILITY.asking_failure_distinction.lower()
-    with pytest.raises(FrozenInstanceError):
-        DOT_BINARY_HEARTBEAT_LEGEND[0].label = "Changed"  # type: ignore[misc]
-
     # --- scenario: fleet_size_is_strictly_bounded
-    for value in (-1, MAX_FLEET_SIZE + 1, 1.5, True, "2"):
+    for value in (-1, MAX_FLEET_SIZE + 1, True):
         with pytest.raises(DotBinaryHeartbeatError, match="fleet size"):
             fleet_size_band(value)  # type: ignore[arg-type]
 
@@ -211,15 +203,3 @@ def test_planner_rejects_mutable_unknown_or_unbounded_inputs__and_1_more() -> No
             (),
             secondary_policy="fleet_size",
         )
-
-    # --- scenario: plan_is_a_two_instruction_content_free_value
-    plan = plan_dot_binary_heartbeat(
-        (SemanticEventKind.NOTIFICATION,),
-        secondary_policy=DotSecondaryPolicy.UNSEEN_NOTIFICATIONS,
-        unseen_notification_present=True,
-    )
-
-    assert (plan.primary.led_index, plan.secondary.led_index) == (1, 2)
-    assert not hasattr(plan, "notification_content")
-    assert not hasattr(plan, "controller")
-

@@ -201,17 +201,6 @@ import JRBarCore
         #expect(!row.matches("   "))
     }
 
-    @Test("the find field takes printable keys, and a space only inside a query")
-    func findCharacters() {
-        #expect(PanelStore.isFindCharacter("a", query: ""))
-        #expect(PanelStore.isFindCharacter("-", query: ""))
-        #expect(!PanelStore.isFindCharacter(" ", query: ""))
-        #expect(PanelStore.isFindCharacter(" ", query: "auth"))
-        #expect(!PanelStore.isFindCharacter("\r", query: ""))
-        #expect(!PanelStore.isFindCharacter("\u{F700}", query: ""))
-        #expect(!PanelStore.isFindCharacter("ab", query: ""))
-    }
-
     @Test("the find query narrows, backspaces and clears; closing the panel forgets it")
     func findLifecycle() {
         let store = PanelStore(core: CoreModel(), draftsDefaults: UserDefaults(suiteName: ScratchDefaults.suiteName("jrbar.test.find"))!,

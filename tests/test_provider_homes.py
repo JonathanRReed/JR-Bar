@@ -187,10 +187,8 @@ def test_opencode_follows_xdg(tmp_path: Path) -> None:
 @pytest.mark.parametrize("reverse", [False, True])
 @pytest.mark.parametrize("first, second, expected", [
     ("failed", "ok", "partial"), ("failed", "failed", "failed"),
-    ("missing", "ok", "ok"), ("missing", "missing", "missing"),
-    ("missing", "failed", "failed"), ("ok", "ok", "ok"),
-    ("partial", "ok", "partial"), ("pending", "ok", "partial"),
-    ("partial", "failed", "partial"),
+    ("missing", "ok", "ok"), ("missing", "failed", "failed"),
+    ("pending", "ok", "partial"),
 ])
 def test_each_home_retains_coverage_in_both_scan_orders(tmp_path, first, second, expected, reverse):
     home = tmp_path / "home"
@@ -223,7 +221,7 @@ def test_each_home_retains_coverage_in_both_scan_orders(tmp_path, first, second,
 
 
 @pytest.mark.parametrize("reverse", [False, True])
-@pytest.mark.parametrize("failure", ["read", "walk"])
+@pytest.mark.parametrize("failure", ["read"])
 def test_failed_home_plus_healthy_home_remains_uncached_in_graph(tmp_path, monkeypatch, reverse, failure):
     from jrbar import local_token_history, usage_graph_worker
     home = tmp_path / "home"

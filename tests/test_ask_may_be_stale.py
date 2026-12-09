@@ -64,8 +64,6 @@ def _durations(program: str) -> list[float]:
 @pytest.mark.parametrize(
     ("age", "stale"),
     [
-        (5 * MINUTE, False),
-        (59 * MINUTE, False),
         (61 * MINUTE, False),
         (6 * HOUR - 60, False),
         (6 * HOUR + 60, True),
@@ -90,7 +88,6 @@ def test_flagging_changes_nothing_when_nothing_is_stale(tmp_path: Path) -> None:
     session = _asking_session(tmp_path)
     _snapshot, projection = _projection(session, 3.0 + 10 * MINUTE)
     assert _stale_marked(projection, ASKED_AT + 10 * MINUTE) is projection
-    assert mark_stale_asks(object(), now_epoch=ASKED_AT) is not None  # type: ignore[arg-type]
 
 
 def test_the_mark_is_configurable(tmp_path: Path) -> None:

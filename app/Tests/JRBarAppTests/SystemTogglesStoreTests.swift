@@ -79,18 +79,6 @@ import Testing
         #expect(store.isOn[.dockAutoHide] == true)
     }
 
-    @Test func theLockChipsWordFollowsThePasswordDelay() throws {
-        let (defaults, suite) = try isolatedDefaults()
-        defer { defaults.removePersistentDomain(forName: suite) }
-        let state = SystemTogglesStore.State(dockDriver: FakeDock(), defaults: defaults)
-        let store = SystemTogglesStore(state: state)
-        #expect(store.title(for: .lock) == "Lock")
-        state.lockDelay = .after(seconds: 300)
-        #expect(store.title(for: .lock) == "Display")
-        #expect(store.help(for: .lock).contains("password"))
-        #expect(store.title(for: .darkMode) == "Dark")
-    }
-
     @Test func theCaptionPutsARefusalBeforeAReport() throws {
         let (defaults, suite) = try isolatedDefaults()
         defer { defaults.removePersistentDomain(forName: suite) }

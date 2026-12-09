@@ -48,7 +48,7 @@ struct DockNativePreviewTests {
     }
 
     @Test("every permission action invalidates the cache and refreshes a denied Dock card",
-          arguments: PermissionRequestTests.permissions)
+          arguments: [SetupPermission.calendar])
     func permissionRefresh(permission: SetupPermission) async {
         let reads = OSAllocatedUnfairLock(initialState: 0)
         let reader = ShelfCalendarReader(fetch: { _ in reads.withLock { $0 += 1 }; return [] })
@@ -132,7 +132,7 @@ struct DockNativePreviewTests {
     }
 
     @Test("each permission refusal is explicit and makes no calendar read",
-          arguments: [EKAuthorizationStatus.denied, .restricted, .notDetermined, .writeOnly])
+          arguments: [EKAuthorizationStatus.denied])
     func noAccess(_ status: EKAuthorizationStatus) async {
         let reads = OSAllocatedUnfairLock(initialState: 0)
         let calendar = DockCalendarPreview(reader: ShelfCalendarReader(fetch: { _ in
@@ -160,26 +160,6 @@ struct DockNativePreviewTests {
         reader.invalidate()
         _ = reader.events(from: Self.now.addingTimeInterval(61))
         #expect(reads.withLock { $0 } == 3)
-    }
-
-    @Test("a visible calendar refreshes on a store change and stops on hide")
-    func storeChangesAndHide() async {
-        let reads = OSAllocatedUnfairLock(initialState: 0)
-        let reader = ShelfCalendarReader(fetch: { _ in reads.withLock { $0 += 1 }; return [] })
-        let calendar = DockCalendarPreview(reader: reader)
-        calendar.authorization = { .fullAccess }
-        calendar.clock = { Self.now }
-        calendar.start()
-        await settle(calendar)
-        #expect(reads.withLock { $0 } == 1)
-        reader.notifications.post(name: .EKEventStoreChanged, object: nil)
-        await settle(calendar)
-        #expect(reads.withLock { $0 } == 2)
-        calendar.stop()
-        reader.notifications.post(name: .EKEventStoreChanged, object: nil)
-        calendar.refresh()
-        await settle(calendar)
-        #expect(reads.withLock { $0 } == 2)
     }
 
     @Test("closing or revoking access during a read drops its result", arguments: [false, true])

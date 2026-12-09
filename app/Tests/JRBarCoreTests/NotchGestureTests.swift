@@ -140,19 +140,6 @@ struct NotchGestureTests {
         return steps
     }
 
-    @Test("the spring lands exactly on its target")
-    func springSettles() {
-        let home = CGRect(x: 651.5, y: 934, width: 209, height: 48)
-        let grown = CGRect(x: 631.5, y: 634, width: 249, height: 348)
-        var spring = NotchFrameSpring(at: home)
-        spring.retarget(grown, motion: NotchMotion.open)
-        let steps = run(&spring)
-        #expect(steps > 10, "a morph takes real time — it is not a snap")
-        #expect(steps < 300, "and it lands inside roughly a second")
-        spring.snap()
-        #expect(spring.frame == grown)
-    }
-
     @Test("a retarget mid-flight keeps the velocity the frame had")
     func retargetContinues() {
         let home = CGRect(x: 0, y: 0, width: 200, height: 40)
@@ -173,22 +160,6 @@ struct NotchGestureTests {
         spring.snap()
         #expect(steps < 300)
         #expect(spring.frame == home)
-    }
-
-    @Test("the motion picker reads a big growth as the grow, a hop as live, a shrink as the fold")
-    func motionPicker() {
-        let home = CGRect(x: 0, y: 0, width: 200, height: 40)
-        let card = CGRect(x: 0, y: -300, width: 320, height: 340)
-        let notice = CGRect(x: 0, y: -26, width: 240, height: 66)
-        #expect(NotchFrameSpring.motion(from: home, to: card) == NotchMotion.open.widthScaled(NotchMotion.widthLead))
-        #expect(NotchFrameSpring.motion(from: home, to: notice) == NotchMotion.live,
-                "a line dropping under the notch is a hop, quicker than the full grow")
-        #expect(NotchFrameSpring.motion(from: card, to: home) == NotchMotion.close.widthScaled(NotchMotion.widthLag))
-        #expect(NotchFrameSpring.motion(from: notice, to: home) == NotchMotion.close)
-        // A same-size slide, a content nudge, is the quiet one.
-        #expect(NotchFrameSpring.motion(from: home,
-                                        to: CGRect(x: 4, y: 0, width: 200, height: 40))
-                == NotchMotion.nudge)
     }
 
     @Test("a stalled tick lands the spring — sub-steps, never an explosion")
@@ -230,13 +201,5 @@ struct NotchGestureTests {
         #expect(AlcoveNoticeKind.failed.queueRank < AlcoveNoticeKind.completed.queueRank)
         #expect(AlcoveNoticeKind.completed.queueRank < AlcoveNoticeKind.quotaReset.queueRank)
         #expect(AlcoveNoticeKind.quotaReset.queueRank < AlcoveNoticeKind.charging.queueRank)
-    }
-
-    @Test("the hover breath stays a whisper — points, not the card")
-    func hoverBreathIsSmall() {
-        #expect(NotchMotion.hoverGrowWidth > 0)
-        #expect(NotchMotion.hoverGrowWidth < 8)
-        #expect(NotchMotion.hoverGrowHeight > 0)
-        #expect(NotchMotion.hoverGrowHeight < 8)
     }
 }

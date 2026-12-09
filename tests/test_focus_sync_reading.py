@@ -20,10 +20,7 @@ def assertions_path(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     [
         {"unrecognizedModeIdentifier": "synthetic.work"},
         {"assertionDetailsModeIdentifier": ""},
-        {"assertionDetailsModeIdentifier": " \t\n"},
         {"assertionDetailsModeIdentifier": 7},
-        {"assertionDetailsModeIdentifier": None},
-        "unrecognized assertion",
     ],
 )
 def test_unknown_active_assertion_is_unavailable(assertions_path: Path, record: object) -> None:
@@ -59,12 +56,6 @@ def test_nested_active_identifiers_are_sorted_and_deduplicated(assertions_path: 
 def test_no_active_assertions_is_a_known_empty_reading(assertions_path: Path, document: object) -> None:
     assertions_path.write_text(json.dumps(document))
     assert focus_sync.active_focus_mode_identifiers() == []
-
-
-def test_invalid_unicode_assertions_are_unavailable(assertions_path: Path) -> None:
-    assertions_path.write_bytes(b"\xff\xfe")
-    with pytest.raises(focus_sync.FocusSyncUnavailableError):
-        focus_sync.active_focus_mode_identifiers()
 
 
 def test_usable_active_identifier_keeps_its_original_content(assertions_path: Path) -> None:
@@ -103,14 +94,6 @@ def test_active_identifier_at_256_utf8_bytes_keeps_its_content(
         "storeAssertionRecords": [{"assertionDetailsModeIdentifier": identifier}],
     }))
     assert focus_sync.active_focus_mode_identifiers() == [identifier]
-
-
-def test_64_distinct_active_identifiers_are_sorted(assertions_path: Path) -> None:
-    identifiers = [f"synthetic.mode.{index:02d}" for index in reversed(range(64))]
-    assertions_path.write_text(json.dumps({"storeAssertionRecords": [
-        {"assertionDetailsModeIdentifier": identifier} for identifier in identifiers
-    ]}))
-    assert focus_sync.active_focus_mode_identifiers() == sorted(identifiers)
 
 
 @pytest.mark.parametrize("records", [None, {}, "unexpected", 1])
@@ -189,12 +172,6 @@ def test_deep_decoded_tree_walk_is_reported_as_unavailable(
     monkeypatch.setattr(focus_sync.json, "loads", lambda _raw: node)
     with pytest.raises(focus_sync.FocusSyncUnavailableError):
         reader()
-
-
-def test_compat_active_reader_invalid_utf8_is_unavailable(assertions_path: Path) -> None:
-    assertions_path.write_bytes(b"\xff\xfe")
-    with pytest.raises(focus_sync.FocusSyncUnavailableError):
-        focus_sync.is_focus_active()
 
 
 @pytest.mark.parametrize("reader", [

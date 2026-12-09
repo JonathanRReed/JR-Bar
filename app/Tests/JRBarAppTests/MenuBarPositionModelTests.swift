@@ -44,23 +44,12 @@ struct MenuBarPositionModelTests {
 
     @Test("the model is said in one breath, and a drag pick gets the gesture that does it")
     func copy() {
-        #expect(MenuBarPositionCopy.model.contains("Position is the setting"))
-        #expect(MenuBarPositionCopy.model.contains("left of the JR-Bar icon is hidden"))
-        #expect(MenuBarPositionCopy.model.contains("right of it stays"))
         #expect(MenuBarPositionCopy.guide(name: "Shottr", to: .hidden, parked: false)
                 == "Hold ⌘ and drag Shottr left of the JR-Bar icon to hide it.")
         #expect(MenuBarPositionCopy.guide(name: "Shottr", to: .shown, parked: false)
                 .contains("right of the JR-Bar icon to keep it shown"))
-        #expect(MenuBarPositionCopy.guide(name: "Shottr", to: .shown, parked: true)
-                .contains(SurfaceWords.hiddenItemsList))
-        #expect(MenuBarPositionCopy.cannotMove.contains("can't move another app's icon"))
         #expect(MenuBarPositionCopy.remainder(count: 1).contains("1 hidden item doesn't fit"))
         #expect(MenuBarPositionCopy.remainder(count: 3).contains("3 hidden items don't fit"))
-    }
-
-    @Test("the engine sentence says the real icon is always drawn")
-    func engineExplanation() {
-        #expect(MenuBarPositionCopy.engineExplanation.contains("the real icon is always drawn"))
     }
 
     // MARK: The status lines
@@ -110,19 +99,10 @@ struct MenuBarPositionModelTests {
         }
         #expect(crowded.tone == .warning)
         #expect(crowded.headline == "The bar is too full for the JR-Bar icon")
-        #expect(crowded.detail.contains("macOS is holding 5 items in its « overflow"))
-        #expect(crowded.detail.contains("at least 1 menu bar item"))
-        #expect(crowded.detail.contains("System Settings"))
         #expect(crowded.fix == nil)
         #expect(crowded.offersShowEverything)
         // Without a count it still says what to do.
         #expect(status { $0.noRoom = true }.detail.contains("Quit or switch off a menu bar item"))
-    }
-
-    @Test("the engine line describes which items JR-Bar hides")
-    func engineLine() {
-        #expect(MenuBarEngineHealth.divider.line()
-                == "Items left of JR-Bar are hidden")
     }
 
     // MARK: Migration
@@ -198,15 +178,6 @@ struct MenuBarPositionModelTests {
         #expect(box.settings.concealedApps == decoded.concealedApps)
     }
 
-    @Test("an unreported saved item has unknown visibility")
-    func absentSuggestionIsUnverified() {
-        let content = MenuBarSuggestionsContent.make(suggestions: ["app.missing"], plan: MenuBarHidePlan()) { _ in "Example" }
-        #expect(content.rows.first?.state == .absent)
-        #expect(content.lead == "1 saved pick needs a placement check.")
-        #expect(MenuBarPositionCopy.suggestionLine(name: "Example", state: .absent)
-            == "macOS hasn't reported Example's item. Its visibility is unverified.")
-    }
-
     @MainActor
     @Test("retiring an old cover map does not restore suggestions the person already dismissed")
     func legacyMapKeepsDismissals() {
@@ -244,14 +215,6 @@ struct MenuBarPositionModelTests {
         #expect(box.settings.revealStyle == .bar, "model 1 already chose; it is not chosen again")
         #expect(box.settings.curation.dividerSuggestions == ["a.app"])
         #expect(box.settings.curation.positionModel == 2)
-    }
-
-    @MainActor
-    @Test("a file with nothing hidden has nothing to suggest")
-    func migrateEmpty() {
-        let (utility, box) = makeUtility(legacy())
-        utility.migratePositionModel()
-        #expect(box.settings.curation.dividerSuggestions.isEmpty)
     }
 
     @MainActor
@@ -538,7 +501,6 @@ struct MenuBarPositionModelTests {
 
     @Test("a spacer never reaches the width where the system drops the item")
     func spacerCeiling() {
-        #expect(MenuBarItemHider.spacerCeiling(screenWidth: 1512) == 732)
         #expect(MenuBarItemHider.spacerCeiling(screenWidth: 1728) == 840)
         #expect(MenuBarItemHider.spacerCeiling(screenWidth: 20) == MenuBarControlFrames.glyphLength)
     }

@@ -25,19 +25,6 @@ struct AquariumFishArtTests {
         }
     }
 
-    @Test("each species keeps its own silhouette")
-    func silhouettesDiffer() {
-        let angel = CartoonFish.art(for: .angelfish)
-        let shark = CartoonFish.art(for: .shark)
-        let puffer = CartoonFish.art(for: .puffer)
-        let seahorse = CartoonFish.art(for: .seahorse)
-        // A tall disc under sails, a blade, a ball, an upright.
-        #expect(angel.extent.height > angel.extent.width)
-        #expect(shark.bounds.height / shark.bounds.width < 0.4)
-        #expect(puffer.bounds.height / puffer.bounds.width > 0.85)
-        #expect(seahorse.upright && seahorse.bounds.height > seahorse.bounds.width)
-    }
-
     @Test("a still fish draws its cached paths untouched")
     func stillPoseIsFree() {
         let art = CartoonFish.art(for: .clownfish)

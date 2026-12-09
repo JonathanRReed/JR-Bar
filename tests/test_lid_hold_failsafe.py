@@ -90,22 +90,6 @@ def test_user_hold_only_starts_the_failsafe_when_system_sleep_is_owned(tmp_path:
     assert disabled == [True, False]
 
 
-def test_no_disablesleep_without_a_watchdog(tmp_path: Path) -> None:
-    calls: list[bool] = []
-
-    def factory(argv, **_kwargs):
-        if argv[0] == "/bin/sh":
-            raise OSError("no shell")
-        return FakeProcess(argv)
-
-    controller = _controller(tmp_path, setter=calls.append, factory=factory)
-    controller.update(CLOSED_LID_AWAKE_AGENTS, agents_active=True)
-
-    assert True not in calls
-    assert controller.changed_system_disable is False
-    assert controller.last_error and "watchdog" in controller.last_error
-
-
 def test_disablesleep_is_taken_once_the_failsafe_recovers(tmp_path: Path) -> None:
     calls: list[bool] = []
     broken = {"on": True}

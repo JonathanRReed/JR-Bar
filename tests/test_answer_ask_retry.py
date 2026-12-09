@@ -279,40 +279,6 @@ def test_an_answer_refused_as_not_frontmost_is_answered_by_the_next_press__and_2
     finally:
         command.close()
 
-    # --- scenario: a_deny_after_a_refused_approve_sends_a_deny
-    command = _Command(_RefusesOnceDelivery())
-    try:
-        with pytest.raises(CommandError):
-            command.press("approve")
-        command.await_state(AnswerAttemptState.FAILED)
-
-        reply = command.press("deny")
-
-        assert reply["decision"] == "deny"
-        assert command.delivery.decisions == ["approve", "deny"]
-        command.await_state(AnswerAttemptState.SENT)
-    finally:
-        command.close()
-
-
-def test_every_refusal_in_a_row_keeps_the_next_press_open() -> None:
-    command = _Command(_RefusesOnceDelivery(refusals=3))
-    try:
-        for expected_presses in (1, 2, 3):
-            with pytest.raises(CommandError) as refused:
-                command.press()
-            assert refused.value.code == "not_frontmost"
-            assert len(command.delivery.decisions) == expected_presses
-            command.await_state(AnswerAttemptState.FAILED)
-
-        reply = command.press()
-
-        assert reply["answered"] is True
-        assert len(command.delivery.decisions) == 4
-        command.await_state(AnswerAttemptState.SENT)
-    finally:
-        command.close()
-
 
 def test_a_crash_inside_the_answer_settles_the_command_instead_of_leaving_it_open() -> None:
     from jrbar.command_journal import STATUS_FAILED

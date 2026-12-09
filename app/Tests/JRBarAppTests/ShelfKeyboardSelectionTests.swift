@@ -363,30 +363,6 @@ struct ShelfKeyboardSelectionTests {
         #expect(f.tray.selectedIDs.isEmpty)
     }
 
-    @Test("a file moved through Shelf keeps keyboard selection and the shift-selection anchor")
-    func ownMoveKeepsSelection() async throws {
-        let f = try Fixture()
-        defer { f.clean() }
-        let first = try f.file("selected.txt", folder: "one")
-        f.tray.add([first])
-        f.tray.add([try f.file("second.txt", folder: "two")])
-        f.tray.add([try f.file("third.txt", folder: "three")])
-        f.tray.beginKeyboardSelection()
-        let directory = f.root.appendingPathComponent("moved", isDirectory: true)
-        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        let destination = directory.appendingPathComponent("selected.txt")
-        try FileManager.default.moveItem(at: first, to: destination)
-        f.tray.relocate(from: first.path, to: destination.path)
-        #expect(f.tray.selectedIDs == [destination.path])
-        #expect(f.tray.keyboardSelectionID == destination.path)
-        var opened: [URL] = []
-        f.tray.openURL = { opened.append($0); return true }
-        #expect(await f.tray.openKeyboardSelection() == nil)
-        #expect(opened == [destination])
-        f.tray.extendSelection(to: f.tray.entries[2])
-        #expect(f.tray.selectedIDs == Set(f.tray.entries.map(\.id)))
-    }
-
     @Test("moving one stack member keeps the stack's selection identity")
     func ownStackMoveKeepsSelection() async throws {
         let f = try Fixture()

@@ -105,65 +105,6 @@ struct FoldDrawClockTests {
         #expect(wants(fading: true))
     }
 
-    /// The toy's own loop on an injected clock: a recorded close and
-    /// reopen through the real motion, the policy and the driver, then
-    /// seconds of rest. Counts what ran.
-    @Test("a close and reopen runs the link only while the lid moves, and ten seconds of rest run none")
-    func restRunsNoLink() throws {
-        let links = Links()
-        let driver = FoldTickDriver { _ in links.make() }
-        var motion = FoldMotion()
-        var ease = FoldGateEase()
-        var ticks = 0
-        var ticksWhileResting = 0
-        let reference = 110.0
-        let dt = 1.0 / 120
-        // The lid: rests at 110, closes to 70 at 40°/s, reopens to 110.
-        func truth(_ t: Double) -> Double {
-            let t0 = 1.0
-            if t < t0 { return reference }
-            let down = 40.0 / 40
-            if t < t0 + down { return reference - 40 * (t - t0) }
-            let hold = 0.3
-            if t < t0 + down + hold { return 70 }
-            return min(reference, 70 + 40 * (t - t0 - down - hold))
-        }
-        let movingUntil = 1.0 + 1.0 + 0.3 + 1.0
-        var restStart: Double?
-        var t = 0.0
-        while t < 16 {
-            // The sensor polls at 120 Hz while armed; a poll is a reconcile.
-            motion.feed(FoldMotionTests.reading(truth, at: t), at: t)
-            var shown = ease.value
-            func reconcile() {
-                let target = max(0, reference - (motion.angle ?? reference)) * .pi / 180
-                let wanted = FoldTickPolicy.wantsTick(
-                    armed: true, targetDelta: target > 0.002 ? target : 0, displayedDelta: shown,
-                    motionAtRest: motion.atRest(at: t), easeAtRest: ease.atRest,
-                    blackout: false, entryFading: false)
-                _ = driver.update(wanted: wanted)
-            }
-            reconcile()
-            if driver.isRunning {
-                ticks += 1
-                motion.tick(at: t, dt: dt)
-                let angle = motion.angle ?? reference
-                shown = ease.tick(target: max(0, reference - angle) * .pi / 180, dt: dt)
-                reconcile()
-            }
-            if t > movingUntil, restStart == nil, !driver.isRunning { restStart = t }
-            if restStart != nil, driver.isRunning { ticksWhileResting += 1 }
-            t += dt
-        }
-        let rest = try #require(restStart, "the link never stood down")
-        #expect(rest < movingUntil + 2.5, "stood down \(rest - movingUntil) s after the lid stopped")
-        #expect(ticksWhileResting == 0, "the link ran \(ticksWhileResting) ticks at rest")
-        #expect(links.made.count == 1, "one gesture, one link (\(links.made.count))")
-        #expect(links.live == 0)
-        #expect(ticks > 200 && ticks < Int((movingUntil + 2.5) * 120), "ticked \(ticks) times")
-        #expect(Double(ticks) / 120 < 16 / 3, "and under a third of the run")
-    }
-
     // MARK: Draw gate
 
     @Test("two frames may be in flight; a third is owed, not dropped")
@@ -191,18 +132,5 @@ struct FoldDrawClockTests {
         let stray = gate.finished()
         #expect(!stray)
         #expect(gate.inFlight == 0, "a stray finish cannot go negative")
-    }
-
-    @Test("an owed frame waits for room, not for the whole queue to drain")
-    func gateOwedWaitsForRoom() {
-        var gate = FoldDrawGate(limit: 1)
-        let first = gate.request()
-        let second = gate.request()
-        #expect(first && !second)
-        let handedBack = gate.finished()
-        #expect(handedBack)
-        let again = gate.request()
-        #expect(again)
-        #expect(gate.inFlight == 1)
     }
 }

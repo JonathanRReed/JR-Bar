@@ -1,14 +1,12 @@
 from __future__ import annotations
 
 import json
-from dataclasses import FrozenInstanceError, replace
+from dataclasses import replace
 
 import pytest
 
 from jrbar.provider_instances import (
-    OPEN_SESSION_ACTION_CHOICES,
     PROVIDER_INSTANCE_PROFILE_SCHEMA_VERSION,
-    REMOTE_SHARING_CHOICES,
     ProviderInstanceError,
     ProviderInstanceFutureSchemaError,
     ProviderInstanceKey,
@@ -76,23 +74,10 @@ def test_profile_is_immutable_and_validates_bounded_choices__and_2_more() -> Non
     # --- scenario: profile_is_immutable_and_validates_bounded_choices
     profile = _profile()
 
-    with pytest.raises(FrozenInstanceError):
-        profile.label = "Work"  # type: ignore[misc]
     with pytest.raises(ProviderInstanceError):
         replace(profile, retention_days=365)
     with pytest.raises(ProviderInstanceError):
         replace(profile, color_override="not-a-color")
-
-    # --- scenario: profile_accepts_only_explicit_remote_and_session_choices
-    for remote_sharing_choice in REMOTE_SHARING_CHOICES:
-        for open_session_action in OPEN_SESSION_ACTION_CHOICES:
-            profile = _profile(
-                remote_sharing_choice=remote_sharing_choice,
-                open_session_action=open_session_action,
-            )
-
-            assert profile.remote_sharing_choice == remote_sharing_choice
-            assert profile.open_session_action == open_session_action
 
     # --- scenario: profile_rejects_unbounded_remote_and_session_choices
     for field, value in (

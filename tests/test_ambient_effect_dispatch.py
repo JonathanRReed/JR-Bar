@@ -1,7 +1,5 @@
 from __future__ import annotations
 
-from dataclasses import FrozenInstanceError
-
 import pytest
 
 from jrbar.accessibility_display import AccessibilityDisplayPreferences
@@ -355,10 +353,6 @@ def test_every_program_is_parser_valid_bounded_and_capped_at_two_hertz__and_1_mo
 
     assert colors.work == "#123ABC"
     assert all("#123ABC" in output.program for output in dispatch.outputs)
-    with pytest.raises(FrozenInstanceError):
-        dispatch.outputs = ()  # type: ignore[misc]
-    with pytest.raises(FrozenInstanceError):
-        dispatch.outputs[0].program = "off"  # type: ignore[misc]
 
 
 

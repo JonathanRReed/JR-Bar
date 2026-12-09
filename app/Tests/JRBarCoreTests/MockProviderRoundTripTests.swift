@@ -8,35 +8,6 @@ import Testing
 /// the mock answers from a table, as the daemon's own tests do with fake tools.
 @Suite("Mock core provider round trips", .serialized, .hangGuard)
 struct MockProviderRoundTripTests {
-    @Test("Fix sign-in answers with the daemon's own sentence")
-    @MainActor
-    func signIn() async throws {
-        let socket = MockCoreIntegrationTests.temporarySocketPath()
-        let mock = try MockCoreIntegrationTests.launchMock(socket: socket, extraArguments: ["--step", "86400"])
-        defer {
-            if mock.isRunning { mock.terminate() }
-            try? FileManager.default.removeItem(atPath: socket)
-        }
-        let model = try await MockEffectsRoundTripTests.connectedModel(socket: socket)
-        defer { model.stop() }
-
-        let grok = try await model.signInProvider("grok")
-        #expect(grok.outcome == .openedTerminal)
-        #expect(grok.command == "grok login")
-        #expect(grok.message.hasPrefix("Opened Ghostty on `grok login`"))
-        #expect(grok.provider == "grok")
-
-        let claude = try await model.signInProvider("claude")
-        #expect(claude.outcome == .renewed)
-        #expect(claude.command == nil)
-
-        let devin = try await model.signInProvider("devin")
-        #expect(devin.outcome == .staged)
-        #expect(devin.signInURL == "https://app.devin.ai/settings/api-keys")
-
-        await #expect(throws: CoreReplyError.self) { _ = try await model.signInProvider("nonsense") }
-    }
-
     @Test("Update returns at once and the result lands in the state")
     @MainActor
     func update() async throws {

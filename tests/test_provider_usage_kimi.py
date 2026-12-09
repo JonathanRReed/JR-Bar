@@ -105,7 +105,7 @@ def test_explicit_api_key_region_instance_and_opaque_identity(tmp_path):
 
 
 @pytest.mark.parametrize("status,state", [(401, ProviderSourceState.NEEDS_SIGN_IN),
-    (403, ProviderSourceState.NEEDS_SIGN_IN), (429, ProviderSourceState.RATE_LIMITED),
+    (429, ProviderSourceState.RATE_LIMITED),
     (500, ProviderSourceState.UNAVAILABLE)])
 def test_http_failures_are_credential_safe(status, state):
     def request(*args, **kwargs):

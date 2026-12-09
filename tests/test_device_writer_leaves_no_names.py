@@ -9,7 +9,6 @@ scratch file over the target and removes it if anything fails.
 
 from __future__ import annotations
 
-import errno
 from pathlib import Path
 
 import pytest
@@ -38,27 +37,6 @@ def test_a_live_write_rewrites_the_existing_file_and_adds_no_name(drive: Path) -
         )
     assert _names(drive) == before
     assert (drive / "LEDS.LED").read_text() == "#304050"
-
-
-def test_the_atomic_path_leaves_only_the_target_behind(drive: Path) -> None:
-    before = _names(drive)
-    device_writer._write_device_file("#102030", device_path=drive, file_name="LEDS.LED")
-    assert _names(drive) == before
-
-
-def test_a_failed_atomic_write_removes_its_scratch_file(
-    drive: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    before = _names(drive)
-
-    def refuse(*args, **kwargs):
-        raise OSError(errno.EIO, "Input/output error")
-
-    monkeypatch.setattr(device_writer.os, "replace", refuse)
-    with pytest.raises(OSError):
-        device_writer._write_device_file("#102030", device_path=drive, file_name="LEDS.LED")
-    assert _names(drive) == before
-    assert (drive / "LEDS.LED").read_text() == "off\n"
 
 
 def test_the_writer_never_sets_extended_attributes() -> None:

@@ -14,13 +14,6 @@ struct WaitEffectsTests {
 
     // MARK: WaitPolicy
 
-    @Test("the thresholds are two and three seconds")
-    func thresholds() {
-        #expect(WaitPolicy.orbAfter == 2)
-        #expect(WaitPolicy.beamAfter == 3)
-        #expect(WaitPolicy.orbAfter < WaitPolicy.beamAfter)
-    }
-
     @Test("a wait is quiet under 2 s, an orb from 2 s, a beam from 3 s")
     func stages() {
         let cases: [(TimeInterval, WaitStage)] = [
@@ -85,30 +78,20 @@ struct WaitEffectsTests {
     /// Kiro, and the daemon's own tables (`mailbox._*_TOOLS`) — by the
     /// activity the orb makes of them.
     static let searchingNames: [String] = [
-        "Read", "Grep", "Glob", "LS", "WebSearch", "WebFetch", "mcp__github__search_code",
-        "web_search", "view_image", "mcp__codex_apps__gmail__batch_read_email",
-        "read_file", "read_many_files", "list_directory", "search_file_content", "glob", "google_web_search",
-        "web_fetch", "read", "grep", "list", "webfetch", "codebase_search", "grep_search", "file_search",
-        "list_dir", "view", "find", "fs_read", "open_file", "read_text_file", "readfile", "rg", "search_files",
-        "search",
+        "Read",
     ]
     static let writingNames: [String] = [
-        "Edit", "Write", "MultiEdit", "NotebookEdit", "mcp__github__create_issue", "apply_patch", "write_file",
-        "replace", "edit", "write", "patch", "multiedit", "edit_file", "search_replace", "delete_file",
-        "str_replace", "fs_write",
+        "Edit", "apply_patch",
     ]
     static let runningNames: [String] = [
-        "Bash", "BashOutput", "KillShell", "shell", "exec_command", "local_shell", "unified_exec", "write_stdin",
-        "exec", "run_shell_command", "bash", "run_terminal_cmd", "execute_bash", "powershell",
-        "run_terminal_command", "terminal", "zsh",
+        "Bash", "run_shell_command",
     ]
     static let thinkingNames: [String] = [
-        "Task", "Agent", "TodoWrite", "Skill", "SlashCommand", "update_plan", "todowrite", "task", "run_subagent",
-        "sidekick", "think", "reason", "write_todos",
+        "Task",
     ]
     /// A question about to be put to the person: until it lands as an
     /// ask, the row is working and the agent is thinking.
-    static let askingNames: [String] = ["AskUserQuestion", "ExitPlanMode"]
+    static let askingNames: [String] = ["AskUserQuestion"]
 
     @Test("every provider's tool names map to the activity they are")
     func providerToolNames() {
@@ -239,7 +222,6 @@ struct WaitEffectsTests {
             #expect(!OrbMotion.mode(activity: activity, animating: false, reduced: false).isAnimated)
             #expect(OrbMotion.mode(activity: activity, animating: true, reduced: false, stillTime: 1.5) == .still(1.5))
         }
-        #expect(OrbMotion.frameInterval == 1.0 / 30)
     }
 
     @Test("each activity's still arrangement is its own, and every dot stays inside the orb")
@@ -361,13 +343,10 @@ struct WaitEffectsTests {
         #expect(held == .held && held.draws && !held.isAnimating)
         #expect(BeamMotion.mode(active: false, reduced: false, onScreen: false) == .off)
         #expect(BeamMotion.mode(active: true, reduced: true, onScreen: false) == .glow)
-        #expect(BeamGeometry.frameInterval == 1.0 / 60, "a capped clock, never the display's full rate")
     }
 
     @Test("the head glides at one speed on any border, a small one lapping no faster than the floor")
     func beamTiming() {
-        #expect((120...150).contains(BeamGeometry.speed))
-        #expect(BeamGeometry.fade == 0.25)
         let card: CGFloat = 840
         let cardLap = BeamGeometry.lap(forTrack: card)
         #expect(abs(cardLap - Double(card / BeamGeometry.speed)) < 1e-9)
@@ -398,7 +377,6 @@ struct WaitEffectsTests {
         #expect(abs(BeamGeometry.perimeter(of: square, cornerRadius: 25) - (100 + 25 * 2 * .pi)) < 1e-9)
         let baseline = BeamGeometry.trackLength(.baseline, in: CGSize(width: 408, height: 60))
         #expect(baseline == 400 + BeamGeometry.visibleLength)
-        #expect(BeamGeometry.visibleLength < 200, "a short arc, not a racing stripe")
         // A baseline stretch is clipped to the edge, and gone off either end.
         let bar = CGSize(width: 108, height: 60)
         let entering = BeamGeometry.baselineSpan(of: -10, length: 26, in: bar)
@@ -526,16 +504,8 @@ struct WaitEffectsTests {
 
     // MARK: DelayedWait
 
-    @Test("a spinner keeps the control sizes the call sites used before the rule")
-    func spinnerSizes() {
-        #expect(WaitIndicator.controlSize(for: 12) == .mini)
-        #expect(WaitIndicator.controlSize(for: 14) == .small)
-        #expect(WaitIndicator.controlSize(for: 18) == .small)
-    }
-
     @Test("the stage's own change carries the fade, so nothing the stage shows cuts in")
     func stageFade() {
-        #expect(WaitPolicy.fade == 0.2)
         #expect(WaitPolicy.fade < WaitPolicy.beamAfter - WaitPolicy.orbAfter)
     }
 

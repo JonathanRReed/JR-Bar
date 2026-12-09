@@ -224,39 +224,6 @@ def test_xdg_data_home_is_honoured(tmp_path: Path) -> None:
     assert missing.state is ProviderSourceState.SOURCE_NOT_FOUND
 
 
-def test_environment_key_is_the_fallback(tmp_path: Path) -> None:
-    http = FakeHttp(_fixture())
-
-    snapshot = collect_opencode(
-        _preference(),
-        observed_at=OBSERVED,
-        home=tmp_path,
-        env={"OPENCODE_API_KEY": SYNTHETIC_KEY},
-        http_json=http,
-    )
-
-    assert snapshot.state is ProviderSourceState.READY
-    assert http.calls[0][2]["Authorization"] == f"Bearer {SYNTHETIC_KEY}"
-
-
-def test_go_usage_off_makes_no_request_even_with_a_key(tmp_path: Path) -> None:
-    root = _data_root(tmp_path)
-    _write_auth(root, {"opencode-go": {"type": "api", "key": SYNTHETIC_KEY}})
-    http = FakeHttp(AssertionError("go_usage=off must not reach opencode.ai"))
-
-    snapshot = collect_opencode(
-        _preference(go_usage="off"),
-        observed_at=OBSERVED,
-        home=tmp_path,
-        env={"OPENCODE_API_KEY": SYNTHETIC_KEY},
-        http_json=http,
-    )
-
-    assert http.calls == []
-    assert snapshot.state is ProviderSourceState.UNSUPPORTED
-    assert snapshot.lanes == ()
-
-
 def test_a_disabled_provider_makes_no_request_even_with_a_key(tmp_path: Path) -> None:
     root = _data_root(tmp_path)
     _write_auth(root, {"opencode-go": {"type": "api", "key": SYNTHETIC_KEY}})

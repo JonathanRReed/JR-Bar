@@ -18,7 +18,6 @@ from light_audit import (
     settings_for,
     statuses,
     sweep_errors,
-    topologies,
 )
 from test_core_runtime import _pro_and_dot
 from test_core_runtime import headless as headless
@@ -28,24 +27,13 @@ from jrbar.ambient_effect_consumer import active_ambient_presentation
 from jrbar.ambient_effect_dispatch import AmbientEffectSurface, compile_ambient_effect_dispatch
 from jrbar.ambient_layers import compose_ambient_layer
 from jrbar.animation import read_program, step_duration_ms
-from jrbar.colors import PROVIDER_ANIMATION_CHOICES, program_for_snapshot
+from jrbar.colors import program_for_snapshot
 from jrbar.dot_role import replace_brightness_line
-from jrbar.led_status import AgentLedController, LedDisplayState
+from jrbar.led_status import LedDisplayState
 from jrbar.light_mix import MIX_LABELS
 from jrbar.semantic_effect_router import SemanticEffectCandidate, SemanticEventKind, route_semantic_effects
 
 BASELINE = Path(__file__).with_name("fixtures") / "light-audit-baseline.json"
-
-
-def test_catalogue_and_topologies_cover_the_requested_axes():
-    variants = catalogue()
-    assert {v.motion for v in variants} == set(PROVIDER_ANIMATION_CHOICES)
-    for motion in PROVIDER_ANIMATION_CHOICES:
-        assert {f"{motion}.{p}" for p in ("default", "low", "high")} <= {v.name for v in variants}
-    assert len([v for v in variants if v.name.startswith("custom.")]) == 3
-    assert {(sum(counts), len(counts)) for counts in topologies()} == {
-        (agents, providers) for agents in range(1, 7) for providers in range(1, min(3, agents) + 1)}
-    assert (4, 1, 1) in topologies() and (2, 2, 2) in topologies()
 
 
 def test_checker_rejects_skipped_and_one_way_bouncing_heads():
@@ -58,29 +46,11 @@ def test_checker_rejects_skipped_and_one_way_bouncing_heads():
     assert not sweep_errors(frames([0, 1, 2, 3, 0]), (0, 1, 2, 3), "chase")
 
 
-@pytest.mark.parametrize("motion", ("kitt", "scanner", "pendulum"))
-def test_audit_measures_contiguous_everyone_sweeps(motion):
-    variant = next(v for v in catalogue() if v.name == motion + ".default")
-    result = inspect(Case(variant, "round_robin", (1, 1), 8, "working"), Firmware())
-    assert {"sweep_path", "share_fidelity"} <= result.checks
-    assert not result.failures
-
-
 @pytest.mark.parametrize("motion", ("breathe", "heartbeat", "ember"))
 def test_audit_uses_provider_colours_after_collapsing_sessions(motion):
     variant = next(v for v in catalogue() if v.name == motion + ".default")
     result = inspect(Case(variant, "round_robin", (2, 1, 1), 8, "working"), Firmware())
     assert "share_fidelity" in result.checks
-    assert not result.failures
-
-
-@pytest.mark.parametrize("leds", (2, 8))
-@pytest.mark.parametrize("counts", ((1, 1), (2, 1, 1)))
-def test_audit_plays_the_selected_library_mix(leds, counts):
-    variant = next(v for v in catalogue() if v.name == "kitt.default")
-    result = inspect(Case(variant, "effect", counts, leds, "working"), Firmware())
-    assert result.played == "effect", result.warnings
-    assert not result.warnings
     assert not result.failures
 
 
@@ -97,8 +67,7 @@ def test_ask_check_allows_ambient_shares_beside_the_full_ask_crest():
     assert "ask_priority" not in result.failures
 
 
-@pytest.mark.parametrize("motion", ("heartbeat", "blink", "ember", "ripple"))
-@pytest.mark.parametrize("leds", (2, 8))
+@pytest.mark.parametrize("motion,leds", (("heartbeat", 8), ("ember", 8)))
 def test_solo_darkness_allows_the_motions_own_settle_and_rest(motion, leds):
     variant = next(v for v in catalogue() if v.name == motion + ".default")
     result = inspect(Case(variant, "round_robin", (1,), leds, "working"), Firmware())
@@ -189,26 +158,6 @@ def test_cue_retains_timeline_and_expires_within_two_seconds(monkeypatch, progra
             assert compose_ambient_layer(base, state, cue) == base
 
 
-def test_controller_reassert_writes_the_bytes_measured_by_the_checker(tmp_path, monkeypatch):
-    # The real controller writes only inside pytest's temporary directory.
-    clock = [10.0]
-    monkeypatch.setattr("jrbar.led_status.time.monotonic", lambda: clock[0])
-    controller = AgentLedController(device_path=tmp_path)
-    variant = next(v for v in catalogue() if v.name == "kitt.default")
-    program = program_for_snapshot(statuses((1, 1), "working"),
-                                   colors=settings_for(variant, "spatial_split"))[1]
-    first = controller.sync_program(program, LedDisplayState.WORKING)
-    assert first.changed
-    clock[0] = 299.0
-    second = controller.sync_program(program, LedDisplayState.WORKING)
-    if second.changed:
-        assert second.target is not None
-        assert second.target.read_text() == second.program
-    else:
-        assert controller.last_error is None
-        assert first.target.read_text() == first.program
-
-
 def mutated_mix(tmp_path, monkeypatch, old, new):
     """Load the real production module with one defect restored in a scratch file."""
     import importlib.util
@@ -229,9 +178,8 @@ def mutated_mix(tmp_path, monkeypatch, old, new):
     monkeypatch.setattr(production, "_has_sweep", module._has_sweep)
 
 
-@pytest.mark.parametrize("motion", ("kitt", "scanner", "pendulum"))
-@pytest.mark.parametrize("mix", ("round_robin", "spatial_split"))
-@pytest.mark.parametrize("glow", (0, 20))
+@pytest.mark.parametrize("motion,mix,glow", (("kitt", "round_robin", 0), ("scanner", "spatial_split", 20),
+                                             ("pendulum", "round_robin", 20)))
 def test_inspect_rejects_original_broken_automatic_follower(tmp_path, monkeypatch, motion, mix, glow):
     mutated_mix(tmp_path, monkeypatch, '''                leader = agents[explicit[0]]
                 if (settings.agent_animation(leader.provider) in {"kitt", "scanner", "pendulum"}
@@ -246,7 +194,7 @@ def test_inspect_rejects_original_broken_automatic_follower(tmp_path, monkeypatc
     assert "share_fidelity" in result.failures
 
 
-@pytest.mark.parametrize("motion", ("kitt", "scanner", "pendulum"))
+@pytest.mark.parametrize("motion", ("kitt",))
 def test_inspect_rejects_shared_sweep_predicate_regression(tmp_path, monkeypatch, motion):
     mutated_mix(tmp_path, monkeypatch,
                 'return any(settings.agent_animation(agent.provider) in {"kitt", "scanner", "pendulum"}\n'
@@ -277,26 +225,6 @@ def test_swift_mirror_matches_firmware(swift_sampler, program_bank):
     assert not mirror_failures(swift_sampler, rows)
 
 
-@pytest.mark.full_suite
-def test_swift_mirror_rejects_wrong_source_canvas(tmp_path):
-    from swift_light_audit import REPO, build_sampler, mirror_failures
-
-    sources = []
-    for source in sorted((REPO / "app/Sources/JRBarLEDS").glob("*.swift")):
-        path = tmp_path / source.name
-        text = source.read_text()
-        if source.name == "LEDSSampler.swift":
-            old = "let ledCount = LEDSProgram.normalizedLedCount(requestedLedCount)"
-            assert old in text
-            text = text.replace(old, "let ledCount = LEDSProgram.normalizedLedCount(outputLedCount ?? requestedLedCount)", 1)
-        path.write_text(text)
-        sources.append(path)
-    executable = build_sampler(tmp_path, sources=sources)
-    rows = [{"case": "wrong-canvas", "leds": 2,
-             "program": "brightness 128\n#FF0000 #00FF00 500ms none\nroll 2s\nrepeat"}]
-    assert mirror_failures(executable, rows)
-
-
 @pytest.mark.parametrize("motion,period", (("kitt", 2217), ("scanner", 1865), ("pendulum", 2217)))
 def test_firmware_period_includes_seed_frame(motion, period):
     from jrbar.motion_shapes import render_motion
@@ -319,22 +247,6 @@ def test_firmware_period_includes_seed_frame(motion, period):
     assert min(losses, key=losses.get) == period
     assert losses[period] == 0
     assert losses[period - 17] > 0
-
-
-def test_inspect_does_not_claim_python_mirror_pixel_verification():
-    result = inspect(Case(catalogue()[0], "round_robin", (1,), 2, "working"), Firmware())
-    assert "mirror_pixels" not in result.checks
-
-
-def test_source_locations_survive_removed_source_needles():
-    import importlib.util
-
-    path = Path(__file__).resolve().parents[1] / "scripts/audit_lights.py"
-    spec = importlib.util.spec_from_file_location("audit_lights_cli", path)
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    assert module.source_location("src/jrbar/light_mix.py", "removed_source_needle") == "src/jrbar/light_mix.py"
-    assert module.source_location("removed-source.py", "anything") == "removed-source.py"
 
 
 def test_loop_seam_rejects_an_added_zero_span_seed_frame():

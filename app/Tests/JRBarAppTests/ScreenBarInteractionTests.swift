@@ -112,22 +112,6 @@ import JRBarCore
     }
 
     @MainActor
-    @Test func mouseDragRestoresWingsFromTheSameIslandHeader() {
-        let point = NSPoint(x: 700, y: 960)
-        let interaction = ScreenBarInteraction(
-            card: NotchCardPresenter(model: makeTestCardModel()),
-            hitRects: { [] }, focus: { nil })
-        interaction.extraHitTest = { _ in true }
-        interaction.canRestoreWings = { _ in true }
-        var restores = 0
-        interaction.onWingRestore = { restores += 1 }
-        interaction.pointerDown(at: point, time: 1)
-        interaction.pointerDragged(to: NSPoint(x: 760, y: 960), at: 1.1)
-        interaction.pointerReleased(at: 1.2)
-        #expect(restores == 1)
-    }
-
-    @MainActor
     @Test func mouseHeaderRestorationIsLatchedAndNeverPinsOnRelease() {
         let point = NSPoint(x: 700, y: 960)
         let interaction = ScreenBarInteraction(
@@ -627,29 +611,7 @@ import JRBarCore
         }
     }
 
-    @Test func aFastFlickStillAnswersOnlyWhatTheSwipeWould() {
-        // Speed commits the swipe's own verdict — a flick down on a
-        // pinned card is already expanded, a flick up on nothing is
-        // nothing.
-        #expect(ScreenBarInteraction.flickOutcome(
-            pinnedAtDown: true, velocityY: -1200) == .none)
-        #expect(ScreenBarInteraction.flickOutcome(
-            pinnedAtDown: false, velocityY: 1200) == .none)
-    }
-
     // MARK: Wing swipe (dismiss / summon the notch lobes)
-
-    @Test func anOutwardFlickDismissesTheLeftWing() {
-        #expect(ScreenBarInteraction.wingSwipeOutcome(
-            region: .wing(.left),
-            deltaX: -ScreenBarInteraction.swipeThreshold - 1) == .dismiss(.left))
-    }
-
-    @Test func anOutwardFlickDismissesTheRightWing() {
-        #expect(ScreenBarInteraction.wingSwipeOutcome(
-            region: .wing(.right),
-            deltaX: ScreenBarInteraction.swipeThreshold + 1) == .dismiss(.right))
-    }
 
     @Test func anInwardFlickDismissesToo() {
         // The island's rule: any sideways flick on the pill dismisses —

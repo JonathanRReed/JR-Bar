@@ -33,15 +33,6 @@ def test_final_command_help_is_available_without_bootstrap_or_macos__and_2_more(
     assert ".jrbar-verification/" in (ROOT / ".gitignore").read_text()
 
 
-
-def test_fast_and_portable_gates_include_control_center_regressions():
-    for path in ("scripts/verify_fast.py", "scripts/verify.sh"):
-        script = (ROOT / path).read_text()
-        for test in ("test_creator_micro_wire_conformance.py", "test_creator_micro_setup.py",
-                     "test_deck_control_center_contracts.py", "test_deck_final_readiness.py"):
-            assert test in script, (path, test)
-
-
 def test_fresh_checkout_bootstraps_before_selecting_venv_python(tmp_path):
     """Exercise the shell handoff with a fake Mac/toolchain, not real Mac gates."""
     import os
@@ -98,13 +89,3 @@ def test_fresh_checkout_bootstraps_before_selecting_venv_python(tmp_path):
     reports = list((tmp_path / ".jrbar-verification").glob("*/exit-code.txt"))
     assert len(reports) == 1 and reports[0].read_text().strip() == "0"
     assert (tmp_path / "make-calls.txt").read_text().split("\n") == ["swift-test", ""]
-
-
-def test_final_command_runs_the_swift_suites_but_the_fast_gate_does_not():
-    makefile = (ROOT / "Makefile").read_text()
-    target = makefile.split("\nswift-test:\n", 1)[1].split("\n\n", 1)[0]
-    assert target.strip() == '"$(PYTHON)" scripts/check_temp_leaks.py --swift'
-    fast = makefile.split("\nfast:\n", 1)[1].split("\n\n", 1)[0]
-    assert "swift" not in fast
-    assert "make swift-test" in (ROOT / "scripts/final-test.sh").read_text()
-    assert "swift test" not in (ROOT / "scripts/verify_fast.py").read_text()

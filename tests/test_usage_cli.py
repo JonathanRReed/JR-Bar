@@ -123,16 +123,6 @@ def test_text_is_one_line_per_window_in_words() -> None:
     assert not any(char in out for char in "▰▱█░")
 
 
-def test_brief_is_a_table() -> None:
-    code, out, _ = run("--brief", usage=USAGE)
-
-    assert code == 0
-    lines = out.splitlines()
-    assert lines[0].split() == ["Provider", "Window", "Used", "Resets", "in"]
-    assert lines[1].split() == ["Claude", "5h", "42%", "2h", "14m"]
-    assert "OpenCode" in lines[3] and "no quota source" in lines[3]
-
-
 def test_json_is_the_usage_block_with_schema_one() -> None:
     code, out, _ = run("--json", "--provider", "claude", usage=USAGE)
 

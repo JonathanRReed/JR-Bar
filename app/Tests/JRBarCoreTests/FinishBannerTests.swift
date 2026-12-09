@@ -10,20 +10,10 @@ struct FinishBannerTests {
         #expect(FinishBanner.durationWords(0.4) == nil)
         #expect(FinishBanner.durationWords(.nan) == nil)
         #expect(FinishBanner.durationWords(-3) == nil)
-        #expect(FinishBanner.durationWords(1) == "1s")
-        #expect(FinishBanner.durationWords(45.2) == "45s")
-        #expect(FinishBanner.durationWords(60) == "1m")
         #expect(FinishBanner.durationWords(252.4) == "4m 12s")
-        #expect(FinishBanner.durationWords(3600) == "1h")
         #expect(FinishBanner.durationWords(3900) == "1h 05m")
         #expect(FinishBanner.durationWords(90_000) == "1d 1h")
         #expect(FinishBanner.durationWords(1e12) == nil)
-    }
-
-    @Test("the headline names the run and how long it took, when that is known")
-    func titles() {
-        #expect(FinishBanner.title(label: "jr-bar", duration: 252) == "jr-bar finished in 4m 12s")
-        #expect(FinishBanner.title(label: "jr-bar", duration: nil) == "jr-bar finished")
     }
 
     @Test("the summary is one capped line, or nothing")

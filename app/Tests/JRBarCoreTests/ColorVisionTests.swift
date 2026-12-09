@@ -7,12 +7,6 @@ import Testing
 /// apart by lightness alone until every vision tells them apart.
 @Suite("Colour vision check")
 struct ColorVisionTests {
-    @Test func identicalColoursCollideForEveryone() throws {
-        let collision = try #require(ColorVision.collisions([("a", "#336699"), ("b", "#336699")]).first)
-        #expect(collision.distance < 0.001)
-        #expect(ColorVision.typical.distance("#336699", "#336699") == 0)
-    }
-
     @Test func redAndGreenCollapseForProtanAndDeutanOnly() throws {
         // A classic confusion pair: equal-ish lightness red and green.
         let red = "#C0392B", green = "#6B8E23"

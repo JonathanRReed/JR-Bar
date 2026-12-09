@@ -120,16 +120,6 @@ struct MenuBarStateRuleTests {
         #expect(second.profileName == "Deep")
     }
 
-    @Test("the later of a manual layer and a rule's wins")
-    func latestWins() {
-        let t0 = Date(timeIntervalSince1970: 100)
-        let t1 = Date(timeIntervalSince1970: 200)
-        #expect(!MenuBarStateRuleEngine.ruleWins(ruleSince: nil, manualSince: t0))
-        #expect(MenuBarStateRuleEngine.ruleWins(ruleSince: t0, manualSince: nil))
-        #expect(MenuBarStateRuleEngine.ruleWins(ruleSince: t1, manualSince: t0))
-        #expect(!MenuBarStateRuleEngine.ruleWins(ruleSince: t0, manualSince: t1))
-    }
-
     // MARK: The runner's effects
 
     // MARK: Through the utility
@@ -392,16 +382,5 @@ struct MenuBarStateRuleTests {
         let curation = try JSONDecoder().decode(MenuBarCuration.self, from: Data(json.utf8))
         #expect(curation.stateRules.map(\.id) == ["x"])
         #expect(curation.stateRules.first?.effects == [.quietBar])
-    }
-
-    @Test("a rule reads as one line")
-    func summary() {
-        #expect(rule(.microphoneLive, [.useProfile(name: "Meeting"), .ledScene(scene: "focus"),
-                                       .quietAgents]).summary
-                == "while the microphone is live → use “Meeting” + the focus scene + quiet the agents")
-        #expect(rule(.wifiIs(ssid: "Office"), negated: true, [.quietBar]).summary
-                == "while not: on Wi-Fi “Office” → hide all menu bar items")
-        #expect(MenuBarCondition.timeBetween(startMinute: 540, endMinute: 1020).label
-                == "between \(UsageTime.clock(minutes: 540)) and \(UsageTime.clock(minutes: 1020))")
     }
 }

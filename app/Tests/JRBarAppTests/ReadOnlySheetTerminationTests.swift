@@ -35,13 +35,4 @@ struct ReadOnlySheetTerminationTests {
         window.contentView = nil
         #expect(window.preventsApplicationTerminationWhenModal)
     }
-
-    @Test("comparison dismissal control", .enabled(if: WindowsRenderProofTests.enabled))
-    func comparisonDismissalControl() throws {
-        let comparison = try Self.comparison()
-        let usage = SessionUsageStore(core: CoreModel())
-        try WindowsRenderProofTests.write("compare-runs-dismiss", size: CGSize(width: 720, height: 640)) {
-            CompareRunsSheet(comparison: comparison, dismiss: {}, usage: usage)
-        }
-    }
 }

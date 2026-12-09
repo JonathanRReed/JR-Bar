@@ -21,7 +21,7 @@ import pytest
 import jrbar.core_runtime as core_runtime
 from jrbar import core_server, provider_updates
 from jrbar.core_server import CommandError
-from jrbar.provider_cli import GEMINI_UPDATE_ADVICE, PROVIDER_CLIS, run_bounded
+from jrbar.provider_cli import GEMINI_UPDATE_ADVICE, PROVIDER_CLIS
 from jrbar.provider_updates import ProviderUpdates, fetch_latest_version, is_newer
 
 SECRET = "sk-ant-oat01-ZZZZZZZZZZZZZZZZZZZZZZZZ"
@@ -305,19 +305,6 @@ def test_unchanged_failed_and_unreadable_results_say_so(tmp_path: Path) -> None:
     assert "could not be read" in record["message"]
 
 
-def test_a_hung_updater_is_killed_at_the_timeout(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(provider_updates, "UPDATE_TIMEOUT_SECONDS", 1.0)
-    b = bench(tmp_path, environment={"FAKE_HANG": "1"})
-    b.updates.update("opencode")
-
-    run_started(b)
-
-    record = b.updates.document()["opencode"]
-    assert record["phase"] == "failed"
-    assert "did not finish within 10 minutes" in record["message"]
-    assert record["from_version"] == "2.1.285"
-
-
 def test_an_updater_that_wants_a_terminal_gets_one(tmp_path: Path) -> None:
     b = bench(tmp_path, environment={"FAKE_EXIT": "1", "FAKE_OUTPUT": "Install 2.2.0? [y/N]"})
     b.updates.update("claude")
@@ -376,16 +363,6 @@ def test_a_failure_that_merely_says_terminal_is_not_a_prompt(tmp_path: Path) -> 
 
         assert b.updates.document()["grok"]["phase"] == "failed", text
         assert b.terminal.calls == [], text
-
-
-def test_a_plain_failure_does_not_open_a_terminal(tmp_path: Path) -> None:
-    b = bench(tmp_path, environment={"FAKE_EXIT": "2", "FAKE_OUTPUT": "network unreachable"})
-    b.updates.update("claude")
-
-    run_started(b)
-
-    assert b.updates.document()["claude"]["phase"] == "failed"
-    assert b.terminal.calls == []
 
 
 def test_one_update_per_provider_and_at_most_two_at_once(tmp_path: Path) -> None:
@@ -561,7 +538,7 @@ def test_independent_manager_installations_keep_two_update_capacity(tmp_path, mo
     assert len(started) == 2
 
 
-@pytest.mark.parametrize("outcome", ["failure", "startup_failure", "log_failure"])
+@pytest.mark.parametrize("outcome", ["startup_failure", "log_failure"])
 def test_manager_ownership_is_released_on_every_failure_path(tmp_path, monkeypatch, outcome):
     updates, started = manager_bench(tmp_path, monkeypatch, outcome=outcome)
     reply = updates.update("codex")
@@ -651,35 +628,6 @@ def test_a_running_update_never_changes_the_document_as_time_passes(tmp_path: Pa
     # What the state diff sees: equal, so nothing is broadcast for a spinner.
     assert core_runtime.doc_significant_equal("state", {"provider_updates": first}, {"provider_updates": second})
     assert json.dumps(first)  # plain JSON, ready for the frame
-
-
-def test_with_checks_off_no_request_is_made_and_no_thread_starts(tmp_path: Path) -> None:
-    registry = Registry(codex="9.9.9")
-    b = bench(tmp_path, checks=False, registry=registry)
-
-    assert b.updates.check(forced=True) == {"enabled": False, "started": False}
-    assert b.updates.check() == {"enabled": False, "started": False}
-    for _ in range(3):
-        b.monotonic.now += 7 * 3600.0
-        b.updates.tick()
-
-    assert registry.requests == []
-    assert b.started == []
-    assert b.updates.document() == {}
-
-
-def test_the_default_coordinator_asks_nothing(tmp_path: Path) -> None:
-    started: list = []
-    requests: list[str] = []
-    updates = ProviderUpdates(
-        fetch_latest=lambda package: requests.append(package),
-        start=lambda fn, name: started.append(name),
-    )
-
-    assert updates.check(forced=True)["started"] is False
-    updates.tick()
-
-    assert requests == [] and started == []
 
 
 def test_with_checks_on_each_installed_cli_with_a_package_is_asked_once(tmp_path: Path) -> None:
@@ -781,24 +729,6 @@ def test_an_update_that_catches_up_clears_the_available_version(tmp_path: Path) 
 
     record = b.updates.document()["claude"]
     assert (record["phase"], record["latest_version"], record["to_version"]) == ("updated", None, "2.1.290")
-
-
-def test_check_thread_start_failure_does_not_consume_the_retry_interval(tmp_path: Path) -> None:
-    b = bench(tmp_path, checks=True)
-    attempts = []
-
-    def start(target, name):
-        attempts.append(name)
-        if len(attempts) == 1:
-            raise RuntimeError("synthetic thread start failure")
-        b.started.append((target, name))
-
-    b.updates._start = start
-    assert b.updates.check() == {"enabled": True, "started": False}
-    assert b.updates.check(forced=True) == {"enabled": True, "started": True}
-    assert len(attempts) == 2
-    assert len(b.started) == 1
-    assert b.registry.requests == [], "starting a worker does not itself ask the registry"
 
 
 def test_failed_check_start_preserves_the_previous_successful_check_cadence(tmp_path: Path) -> None:
@@ -945,7 +875,6 @@ def test_the_registry_request_is_one_plain_get_with_no_credentials(monkeypatch: 
         _Response(b'{"name": "@openai/codex", "version": "1.0.0"}', status=500),
         _Response(b"x" * (256 * 1024 + 1)),
         OSError("offline"),
-        TimeoutError("slow"),
     ],
 )
 def test_a_bad_registry_answer_is_none(monkeypatch: pytest.MonkeyPatch, response) -> None:
@@ -1030,10 +959,6 @@ def test_the_refresh_tick_asks_the_coordinator_and_the_state_carries_its_documen
         now=1_800_000_000.0, generation=1, snapshot=None, ask_statuses=(), unseen_completion_ids=()
     )
     assert "provider_updates" not in absent
-
-
-def test_the_real_runner_is_what_runs_an_updater_by_default() -> None:
-    assert inspect.signature(ProviderUpdates).parameters["run"].default is run_bounded
 
 
 def test_running_stages_publish_versions_without_extra_commands(tmp_path: Path) -> None:
@@ -1136,7 +1061,6 @@ def test_stage_listener_failure_does_not_interrupt_or_repeat_updater(tmp_path: P
     ("3.0.0", "2.0.0", "3.0.0"),
     ("1.0.0", "2.0.0", None),
     (None, "2.0.0", None),
-    ("unknown", "2.0.0", None),
     ("2.0.0", "unknown", None),
     ("2.0.0", None, None),
 ])

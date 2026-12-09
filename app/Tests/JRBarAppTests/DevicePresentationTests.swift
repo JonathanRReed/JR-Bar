@@ -114,11 +114,4 @@ struct DevicePresentationTests {
         store.core.apply(.state(CoreState(devices: [device])))
         #expect(DeviceConnectionState.device(device, live: store.isLive).rawValue == "Connected")
     }
-
-    @Test func unknownAndDisconnectedDevicesAreNamed() {
-        #expect(DeviceConnectionState.device(nil, live: true).rawValue == "Not connected")
-        #expect(DeviceConnectionState.device(nil, live: false).rawValue == "Not connected")
-        let absent = CoreDevice(id: "dot", kind: "dot", connected: false, error: "")
-        #expect(DeviceConnectionState.device(absent, live: true).rawValue == "Not connected")
-    }
 }

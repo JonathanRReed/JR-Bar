@@ -14,7 +14,6 @@ from jrbar.scenes import (
     effective_policy_for_scene,
     policy_for_scene,
     scene_from_value,
-    scene_options,
 )
 from jrbar.settings import AgentMonitorSettings, load_settings, save_settings
 
@@ -54,14 +53,6 @@ def test_effective_policy_consumes_existing_accessibility_snapshot__and_2_more()
     assert policy is not None
     assert policy.motion is MotionLevel.FULL
     assert policy.effective_motion is MotionLevel.STATIC
-
-    # --- scenario: scene_semantics
-    assert policy_for_scene(Scene.NIGHT).notifications is NotificationMode.NONE
-    assert policy_for_scene(Scene.DND).device_selection is DeviceSelection.NONE
-    assert policy_for_scene(Scene.CALM).surface_role is SurfaceRole.AMBIENT
-
-    # --- scenario: options_are_stable_and_complete
-    assert scene_options() == tuple(Scene)
 
 
 

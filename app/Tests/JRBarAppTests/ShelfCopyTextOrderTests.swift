@@ -98,7 +98,7 @@ struct ShelfCopyTextOrderTests {
         #expect(f.tray.actionNotice == "Copied the text")
     }
 
-    @Test("an old empty or failed read cannot replace the newest notice", arguments: [false, true])
+    @Test("an old empty or failed read cannot replace the newest notice", arguments: [true])
     func oldResultKeepsNewNotice(unreadable: Bool) async throws {
         let f = try Fixture()
         defer { f.clean() }

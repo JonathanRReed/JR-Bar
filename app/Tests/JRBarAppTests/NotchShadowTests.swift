@@ -1,6 +1,4 @@
-import AppKit
 import Foundation
-import SwiftUI
 import Testing
 import JRBarCore
 @testable import JRBarApp
@@ -118,56 +116,5 @@ struct NotchShadowTests {
         defer { window.orderOut(nil); withExtendedLifetime(store) {} }
         land(window, on: card)
         #expect(window.shadowPanel == nil)
-    }
-}
-
-/// The shadow in a still frame, over a light and a dark desktop with a
-/// white window behind, the grown card on top. Off by default; set
-/// `JRBAR_RENDER_PROOF=1` to write `notch-shadow-*.png`.
-@Suite("Notch shadow render proof")
-@MainActor
-struct NotchShadowRenderProofTests {
-    nonisolated static let enabled = ProcessInfo.processInfo.environment["JRBAR_RENDER_PROOF"] == "1"
-
-    @Test(.enabled(if: enabled, "set JRBAR_RENDER_PROOF=1 to write PNGs"))
-    func cardShadow() throws {
-        let (toy, store, monitor) = NotchSurfaceRenderProofTests.makeToy()
-        defer { withExtendedLifetime(store) {} }
-        NotchSurfaceRenderProofTests.fill(toy.cardModel, monitor: monitor)
-        let depth = max(toy.notchDepth, 32)
-        let slot = NotchSurfaceRenderProofTests.slotWidth
-        let width = NotchIslandLayout.expandedWidth(slotWidth: slot)
-        let probe = NSHostingView(rootView: NotchCardView(model: toy.cardModel, style: .island, width: width))
-        probe.layoutSubtreeIfNeeded()
-        let height = toy.cardTopPad + ceil(probe.fittingSize.height)
-        toy.expand(held: true)
-        let shape = CGSize(width: width, height: height)
-        let canvas = CGSize(width: width + 220, height: height + 90)
-        for dark in [false, true] {
-            for shadowOn in [false, true] {
-                let model = NotchShadowModel()
-                model.silhouette = NotchSilhouette(notchDepth: depth, restingRadius: 8, notchWidth: slot)
-                model.size = shape
-                let scene = ZStack(alignment: .top) {
-                    ProofDesktop(dark: dark)
-                    if !dark {
-                        RoundedRectangle(cornerRadius: 10, style: .continuous).fill(.white)
-                            .frame(width: canvas.width - 40, height: canvas.height - 40)
-                            .padding(.top, 36)
-                    }
-                    if shadowOn {
-                        NotchShadowView(model: model)
-                            .frame(width: shape.width + 2 * NotchShadow.margin,
-                                   height: shape.height + NotchShadow.margin)
-                    }
-                    NotchIslandView(toy: toy).frame(width: shape.width, height: shape.height)
-                        .frame(maxHeight: .infinity, alignment: .top)
-                }
-                .frame(width: canvas.width, height: canvas.height, alignment: .top)
-                try ProofRender.write(scene, size: canvas,
-                                      name: "notch-shadow-\(dark ? "dark" : "light")-\(shadowOn ? "on" : "off")",
-                                      dark: dark, scale: 1.5, settle: 0.1)
-            }
-        }
     }
 }

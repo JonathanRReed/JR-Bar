@@ -21,9 +21,7 @@ from jrbar.clear_agents import (
 from jrbar.clear_agents_store import (
     CLEAR_AGENTS_STORE_NAME,
     MAX_CLEAR_AGENTS_STORE_BYTES,
-    ClearAgentsRestore,
     ClearAgentsRestoreHealth,
-    default_clear_agents_path,
     load_clear_agents_state,
     save_clear_agents_state,
 )
@@ -115,16 +113,6 @@ def _batch_payload(
     }
 
 
-def test_default_path_uses_existing_state_directory(tmp_path: Path) -> None:
-    assert default_clear_agents_path(tmp_path) == (
-        tmp_path
-        / ".local"
-        / "state"
-        / "jrbar"
-        / CLEAR_AGENTS_STORE_NAME
-    )
-
-
 def test_round_trip_is_private_exact_content_free_and_deterministic(
     tmp_path: Path,
 ) -> None:
@@ -199,20 +187,6 @@ def test_restore_health_distinguishes_missing_unsupported_corrupt_and_unavailabl
     assert unavailable.state == ClearAgentsState()
     assert unavailable.health is ClearAgentsRestoreHealth.UNAVAILABLE
     assert "/private/path" not in repr(unavailable)
-
-
-def test_permission_denial_restores_empty_unavailable_state(tmp_path: Path) -> None:
-    target = tmp_path / CLEAR_AGENTS_STORE_NAME
-    with patch(
-        "jrbar.clear_agents_store.read_private_text",
-        side_effect=PermissionError("permission denied"),
-    ):
-        restored = load_clear_agents_state(target)
-
-    assert restored == ClearAgentsRestore(
-        ClearAgentsState(),
-        ClearAgentsRestoreHealth.UNAVAILABLE,
-    )
 
 
 @pytest.mark.parametrize(

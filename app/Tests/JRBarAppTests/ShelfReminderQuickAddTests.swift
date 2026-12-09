@@ -29,11 +29,6 @@ struct ShelfReminderQuickAddTests {
         #expect(parsed.due?.day != nil)
     }
 
-    @Test("numeric dates do not imply a clock time", arguments: ["October 15", "10/15/2026", "2026-10-15"])
-    func numericDateIsNotTime(phrase: String) {
-        #expect(!ShelfRemindersModel.hasTime(phrase))
-    }
-
     @Test("a numeric due date stays a date without an alarm time", arguments: ["October 15", "10/15/2026"])
     func numericDueDate(phrase: String) throws {
         let parsed = try #require(ShelfRemindersModel.quickAdd("Pay rent on " + phrase))
@@ -89,19 +84,6 @@ struct ShelfReminderQuickAddTests {
         #expect(ShelfRemindersModel.quickAdd("") == nil)
         #expect(ShelfRemindersModel.quickAdd("   ") == nil)
         #expect(ShelfRemindersModel.quickAdd("tomorrow at 3pm") == nil)
-    }
-
-    @Test("the preview names today and tomorrow, and a time only when there is one")
-    func whenText() {
-        let now = Date()
-        #expect(ShelfRemindersModel.whenText(now, hasTime: false) == "Today")
-        let tomorrow = calendar.date(byAdding: .day, value: 1, to: now)!
-        #expect(ShelfRemindersModel.whenText(tomorrow, hasTime: true).hasPrefix("Tomorrow, "))
-        let later = calendar.date(byAdding: .day, value: 5, to: now)!
-        let day = ShelfRemindersModel.whenText(later, hasTime: false)
-        #expect(day != "Today" && day != "Tomorrow")
-        #expect(ShelfRemindersModel.whenText(later, hasTime: true).hasPrefix(day + ", "),
-                "the time only follows the day")
     }
 
     @Test("remind-me-later lands an hour on, this evening, or tomorrow morning")

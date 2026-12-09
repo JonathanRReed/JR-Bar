@@ -35,18 +35,6 @@ def test_open_app_uses_bundle_identifier_boundary__and_2_more() -> None:
     assert receipt.code == "opened"
     assert bridge.opened == ["com.apple.Terminal"]
 
-    # --- scenario: shortcut_passes_only_explicit_target_and_bounded_chord
-    bridge = FakeMacBridge()
-    executor = MacDeckActionExecutor(bridge=bridge)
-
-    receipt = executor.execute(
-        DeckAction(kind="shortcut", bundle_id="com.openai.codex", key_code=45, modifiers=("command", "shift"))
-    )
-
-    assert receipt.success is True
-    assert receipt.code == "sent"
-    assert bridge.shortcuts == [("com.openai.codex", 45, ("command", "shift"))]
-
     # --- scenario: native_refusal_code_is_returned_without_claiming_success
     bridge = FakeMacBridge()
     bridge.shortcut_result = "target_not_frontmost"

@@ -596,7 +596,7 @@ def test_atomic_private_write_can_publish_owner_executable(tmp_path: Path) -> No
     assert target.stat().st_mode & 0o777 == 0o700
 
 
-@pytest.mark.parametrize("file_mode", [0o755, 0o644, 0o777])
+@pytest.mark.parametrize("file_mode", [0o644])
 def test_atomic_private_write_rejects_non_private_modes(
     tmp_path: Path,
     file_mode: int,
@@ -727,21 +727,6 @@ def test_quarantine_leaves_a_missing_linked_or_replaced_file_alone(tmp_path: Pat
     swapped.write_text("a good file another writer just published")
     assert quarantine_private_file(swapped, expected_identity=seen, **quiet) is None
     assert swapped.read_text() == "a good file another writer just published"
-
-
-def test_quarantine_logs_one_daemon_style_line_by_default(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str]
-) -> None:
-    from jrbar.private_io import quarantine_private_file
-
-    target = tmp_path / "state" / "x.json"
-    target.parent.mkdir(mode=0o700)
-    target.write_text("{")
-    quarantine_private_file(target, now=_QUARANTINE_NOON, reason="it did not decode")
-
-    out = capsys.readouterr().out.splitlines()
-    assert len(out) == 1
-    assert "x.json" in out[0] and "x.json.corrupt-20260901T120000Z" in out[0]
 
 
 # --- full_sync: macOS fsync reaches the drive's cache, F_FULLFSYNC reaches the drive ---

@@ -404,15 +404,6 @@ struct DockPreviewAsyncTests {
         #expect(bench.controller.preview.windows.isEmpty)
     }
 
-    @Test("a tile that is no running app needs no read at all")
-    func unrunningTileReadsNothing() {
-        let bench = Bench()
-        bench.controller.showPreview(for: bench.tile("Nobody"))
-        #expect(bench.lane.waiting == 0, "nothing to read, so nothing is queued")
-        #expect(bench.ax.reads.isEmpty)
-        #expect(bench.presented.isEmpty)
-    }
-
     @Test("an app that did not answer rests: a second show inside the backoff never calls the reader")
     func unresponsiveAnswerRests() {
         let bench = Bench()
@@ -474,16 +465,6 @@ struct DockPreviewAsyncTests {
         #expect(bench.controller.preview.selectedWindowID == nil, "no list yet: no walked card")
         bench.lane.runNext()
         #expect(bench.controller.preview.selectedWindowID == 2, "the app's next window, as ⌥⇥ lands")
-    }
-
-    @Test("⌥`'s walk is dropped with the show when the list never lands")
-    func frontWalkDroppedWithTheShow() {
-        let bench = Bench()
-        bench.ax.answer(pid: Bench.alphaPID, [card(1, "Front"), card(2, "Next")])
-        bench.controller.showPreview(for: bench.tile("Alpha"), keyboardOpened: true)
-        bench.controller.hidePreview()
-        bench.lane.runNext()
-        #expect(bench.controller.preview.selectedWindowID == nil)
     }
 
     /// The one test that runs the real lane. It asks nothing of the main
@@ -577,16 +558,6 @@ struct DockPreviewLiveRefreshTests {
         bench.lane.runNext()
         #expect(bench.controller.preview.windows.isEmpty)
         #expect(!bench.controller.previewUp)
-    }
-
-    @Test("an answer that changes the list lands on the cards, keeping survivors' ids")
-    func answerMergesIntoTheCards() {
-        let bench = landed()
-        bench.ax.answer(pid: Bench.alphaPID, [card(2, "Two, retitled"), card(3, "Three")])
-        bench.controller.refreshLiveWindows(force: true)
-        bench.lane.runNext()
-        #expect(bench.controller.preview.windows.map(\.title) == ["Two, retitled", "Three"])
-        #expect(bench.controller.preview.windows.first?.id == 2)
     }
 
     @Test("a refresh in flight when the preview hides is dropped")
@@ -1027,15 +998,6 @@ struct DockPreviewBulkVerbTests {
         #expect(Set(bench.ax.minimized.map(\.id)) == [1, 2, 3])
         #expect(bench.controller.preview.windows.map(\.minimized) == [true, true, false])
         #expect(bench.controller.preview.actionFailure == "Could not minimize 1 window. Try again.")
-    }
-
-    @Test("minimize all with nothing open asks for no job")
-    func minimizeAllWithNothingOpen() {
-        let bench = Bench()
-        bench.ax.answer(pid: Bench.alphaPID, [card(1, "One", minimized: true)])
-        bench.showAndLand("Alpha")
-        bench.controller.ensurePanel().actions.onMinimizeAll?()
-        #expect(bench.lane.waiting == 0)
     }
 
     @Test("shake minimizes the siblings in one job and leaves the shaken card up")

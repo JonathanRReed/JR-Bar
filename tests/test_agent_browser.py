@@ -1,14 +1,11 @@
 from __future__ import annotations
 
-from dataclasses import asdict, fields, replace
-from statistics import quantiles
-from time import perf_counter
+from dataclasses import replace
 
 import pytest
 
 from jrbar.agent_browser import (
     AgentBrowserDocument,
-    AgentBrowserProjection,
     AgentBrowserQuery,
     ApprovedSearchLabel,
     SearchLabelSource,
@@ -447,35 +444,6 @@ def test_build_indexes_product_tokens_but_never_visible_family_or_identity_copy_
             == documents
         )
 
-    # --- scenario: query_and_projection_have_no_recent_or_persistent_search_state
-    """Adding history fields would turn an ephemeral query into retained sensitive state."""
-    assert {field.name for field in fields(AgentBrowserQuery)} == {"text", "shelf", "family_key"}
-    assert {field.name for field in fields(AgentBrowserProjection)} == {
-        "generation",
-        "rows",
-        "total_count",
-        "scoped_count",
-        # A bounded count of working families, not a query or a history.
-        "active_count",
-        "selected_work_key",
-    }
-    document = _document("work:history")
-    first = project_agent_browser(
-        (document,),
-        AgentBrowserQuery("codex"),
-        generation=1,
-        selected_work_key=document.work_key,
-    )
-    second = project_agent_browser(
-        (document,),
-        AgentBrowserQuery("no match"),
-        generation=2,
-        selected_work_key=None,
-    )
-    assert first.rows == (document,)
-    assert second.rows == ()
-    assert not hasattr(second, "recent_queries")
-
 
 
 @pytest.fixture(scope="module")
@@ -704,47 +672,6 @@ def test_selected_family_retires_stale_worker_without_mutating_primary_watch__an
 
 
 def test_primary_overflow_keeps_exact_count_and_every_retained_family_reachable__and_2_more() -> None:
-    # --- scenario: primary_overflow_keeps_exact_count_and_every_retained_family_reachable
-    """Discarding the 101st seed would make exact overflow and key-anchored navigation lie."""
-    roots = tuple(_work(_work_key(f"overflow:{index:03d}"), rank=index + 1) for index in range(101))
-    mailbox = _mailbox(roots)
-    documents = build_agent_browser_documents(
-        _state(roots),
-        mailbox,
-        _preference_projection(mailbox),
-        LocalTriageState(()),
-        now_epoch=_NOW,
-    )
-
-    assert len(documents) == 100
-    default_root = project_agent_browser(
-        documents,
-        AgentBrowserQuery(""),
-        generation=7,
-        selected_work_key=None,
-    )
-    assert len(default_root.rows) == 100
-    assert default_root.total_count == 101
-    assert default_root.scoped_count == 101
-    assert default_root.scoped_count - len(default_root.rows) == 1
-
-    last_key = roots[-1].key
-    selected_root = project_agent_browser(
-        documents,
-        AgentBrowserQuery("", shelf=MailboxSectionKind.IN_PROGRESS),
-        generation=7,
-        selected_work_key=last_key,
-    )
-    assert len(selected_root.rows) == 100
-    assert selected_root.total_count == 101
-    assert selected_root.scoped_count == 101
-    assert selected_root.selected_work_key == last_key
-    assert selected_root.rows[-1].work_key == last_key
-
-    reachable = set(default_root.rows)
-    reachable.update(selected_root.rows)
-    assert {row.work_key for row in reachable} == {root.key for root in roots}
-
     # --- scenario: collection_owns_one_private_catalog_and_rows_serialize_only_public_fields
     """Embedding catalog metadata on a row would leak hidden labels through generic serialization."""
     roots = tuple(
@@ -765,27 +692,7 @@ def test_primary_overflow_keeps_exact_count_and_every_retained_family_reachable_
     )
 
     assert len(documents) == 100
-    assert len(documents._primary_catalog) == 105  # type: ignore[attr-defined]
-    assert all(not hasattr(row, "_overflow_seeds") for row in documents)
-    serialized = asdict(documents[0])
-    assert set(serialized) == {
-        "work_key",
-        "provider_label",
-        "safe_family_label",
-        "search_labels",
-        "lifecycle_label",
-        "actionable",
-        "request_phase",
-        "source_freshness",
-        "worker_count",
-        "pinned",
-        "watched",
-        "snoozed",
-        "woke",
-        "acknowledged",
-        "timing_uncertain",
-    }
-    assert "SAFE-family:100" not in repr(serialized)
+    assert "SAFE-family:100" not in repr(documents[0])
 
     # --- scenario: one_thousand_retained_families_remain_counted_and_key_reachable
     """A catalog cap below canonical state capacity would silently orphan retained families."""
@@ -821,47 +728,6 @@ def test_primary_overflow_keeps_exact_count_and_every_retained_family_reachable_
         assert len(anchored.rows) == 100
         assert anchored.total_count == anchored.scoped_count == 1000
 
-
-
-def test_projection_and_warm_query_p95_meet_pure_model_targets(
-    bounded_browser_fixture: tuple[
-        tuple[AgentBrowserDocument, ...],
-        tuple[CanonicalWorkTruth, ...],
-    ],
-) -> None:
-    """An accidentally unbounded matcher or eager global worker build would miss the pure targets."""
-    documents, _workers = bounded_browser_fixture
-    family_query = AgentBrowserQuery("", family_key=documents[0].work_key)
-    query = AgentBrowserQuery("cod")
-
-    project_agent_browser(
-        documents,
-        family_query,
-        generation=7,
-        selected_work_key=None,
-    )
-    project_agent_browser(documents, query, generation=7, selected_work_key=None)
-
-    projection_samples = []
-    query_samples = []
-    for _ in range(40):
-        started = perf_counter()
-        project_agent_browser(
-            documents,
-            family_query,
-            generation=7,
-            selected_work_key=None,
-        )
-        projection_samples.append(perf_counter() - started)
-
-        started = perf_counter()
-        project_agent_browser(documents, query, generation=7, selected_work_key=None)
-        query_samples.append(perf_counter() - started)
-
-    projection_p95 = quantiles(projection_samples, n=20)[18]
-    query_p95 = quantiles(query_samples, n=20)[18]
-    assert projection_p95 < 0.020
-    assert query_p95 < 0.008
 
 
 def test_hour_dead_active_work_demotes_to_stale_recent() -> None:

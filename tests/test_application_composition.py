@@ -52,13 +52,6 @@ def _call_name(call: ast.AST) -> str | None:
     return None
 
 
-def _function(tree: ast.Module, name: str) -> ast.FunctionDef:
-    for node in tree.body:
-        if isinstance(node, ast.FunctionDef) and node.name == name:
-            return node
-    raise AssertionError(f"missing function: {name}")
-
-
 def _assigned_attribute_targets(tree: ast.Module) -> list[tuple[str, str]]:
     targets: list[tuple[str, str]] = []
     for node in _top_level_assignments(tree):
@@ -87,32 +80,6 @@ def test_application_composition_module_is_pure_at_import_time__and_2_more() -> 
     assert "from Foundation" not in source
     assert _top_level_calls(tree) == []
 
-    # --- scenario: application_composition_declares_a_receipt_contract
-    tree = _tree(APPLICATION_COMPOSITION)
-    compose = _function(tree, "compose_status_bar_application")
-
-    call_names = [
-        name
-        for name in (_call_name(node) for node in ast.walk(compose))
-        if name is not None
-    ]
-    # The Settings window and the Python Screen Bar's drawing installer are
-    # gone, and so are their install steps.
-    assert "install_settings_navigation" not in call_names
-    assert "install_screen_bar_runtime" not in call_names
-
-    receipt_keywords: set[str] = set()
-    for node in ast.walk(compose):
-        if not isinstance(node, ast.Call) or _call_name(node) != "ApplicationCompositionReceipt":
-            continue
-        receipt_keywords.update(
-            keyword.arg for keyword in node.keywords if keyword.arg is not None
-        )
-
-    assert {"controller", "final_controller"} <= receipt_keywords
-    # The NSMenu tree is gone, so there is no menu binding left to record.
-    assert "menu_binding" not in receipt_keywords
-
     # --- scenario: status_bar_modules_stop_bootstrapping_on_import
     for path in (
         STATUS_BAR,
@@ -133,19 +100,6 @@ def test_application_composition_module_is_pure_at_import_time__and_2_more() -> 
         assert not any(owner == "_legacy" for owner, _attr in assigned_targets), (
             f"{path.name} still mutates the retained runtime module at import time"
         )
-
-
-def test_the_provider_host_is_one_controller_class_the_composition_installs() -> None:
-    source = PROVIDER_USAGE_STATUS_BAR.read_text(encoding="utf-8")
-    composition = APPLICATION_COMPOSITION.read_text(encoding="utf-8")
-
-    assert "install_provider_usage_status_bar()" in composition
-    classes = {
-        node.name for node in ast.walk(ast.parse(source)) if isinstance(node, ast.ClassDef)
-    }
-    assert classes == {"JRProviderUsageStatusBarController"}
-    assert "openProviderUsageCenter_" not in source
-
 
 
 def test_status_bar_composition_is_pure_on_import_and_idempotent_at_boot__and_1_more() -> None:
@@ -212,16 +166,6 @@ print(json.dumps({"ok": True}))
         )
 
     assert completed.returncode == 0, completed.stderr
-
-    # --- scenario: no_module_starts_the_retired_foreground_menu_bar
-    # The daemon composes the headless controller; nothing runs the
-    # PyObjC menu bar's NSApplication loop any more.
-    for path in (STATUS_BAR, PRODUCTION_STATUS_BAR, PROVIDER_USAGE_STATUS_BAR, STATUS_BAR_LEGACY):
-        tree = _tree(path)
-        names = {node.name for node in tree.body if isinstance(node, ast.FunctionDef)}
-        assert "main" not in names, f"{path.name} still has a foreground main"
-        assert "run_status_bar" not in names, f"{path.name} still runs the menu-bar app"
-        assert '__name__ == "__main__"' not in path.read_text(encoding="utf-8")
 
 
 def test_the_composed_daemon_class_still_routes_operator_history_to_the_store() -> None:

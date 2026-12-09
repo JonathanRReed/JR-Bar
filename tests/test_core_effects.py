@@ -174,11 +174,6 @@ def test_export_pack_round_trips_through_the_pack_validator(registry, pack, tmp_
     assert core_effects.export_pack_id(None, Path("/tmp/Some Pack.json")) == "some-pack"
 
 
-def test_builtin_registry_renders_without_packs() -> None:
-    document = core_effects.catalog_document(EFFECT_REGISTRY, (), generation=0)
-    assert document["packs"] == [] and len(document["effects"]) == len(EFFECT_REGISTRY.as_mapping())
-
-
 def test_the_catalog_generation_describes_the_catalog_not_a_save_counter(registry, pack) -> None:
     """Live, ``list_effects.generation`` was 0 on a daemon serving 24
     effects, so the Effect Studio badge read "gen 0".

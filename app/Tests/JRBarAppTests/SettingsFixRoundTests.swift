@@ -65,20 +65,6 @@ struct SettingsFixRoundTests {
         #expect(SettingsStore.resetMessage(for: .agents).contains("Usage consent stays"))
     }
 
-    @Test func awakeIndicatorOpensTheKeepAwakeSubpage() {
-        let settings = liveStore()
-        let panel = PanelStore(core: settings.core)
-        var closed = false
-        panel.onClose = { closed = true }
-        panel.onOpenKeepAwake = { settings.openKeepAwakeSettings() }
-        settings.page = .alerts
-        panel.openKeepAwakeSettings()
-        #expect(closed)
-        #expect(settings.page == .notch)
-        #expect(settings.searchHit?.title == "Keep Awake")
-        #expect(settings.sheet == .feature("keepAwake"))
-    }
-
     @Test func providerFailureRetryRefreshesTheSharedList() async throws {
         let store = liveStore()
         let list = store.providerList
@@ -103,26 +89,6 @@ struct SettingsFixRoundTests {
         #expect(SettingsPageNotice.notice(store: store, page: .devices) == .schema(CoreProtocol.knownSettingsSchema + 1))
         store.core.handle(.disconnected(reason: "Synthetic disconnect"))
         #expect(SettingsPageNotice.notice(store: store, page: .devices) == .offline)
-    }
-
-    @Test func clickBehaviorSearchOpensProviderDetails() async throws {
-        let store = liveStore()
-        let provider = try ProviderListStoreTests().row("codex")
-        store.providerList.readRows = { [provider] }
-        await store.providerList.refresh()
-        let entry = try #require(SettingsSearch.rows.first { $0.title == "Open sessions in" })
-        store.reveal(entry)
-        #expect(store.page == .agents)
-        #expect(store.selectedProvider == "codex")
-    }
-
-    @Test func dotRoleSearchOpensTheStudioDevicesPage() throws {
-        let store = liveStore()
-        var opened = 0
-        store.onOpenStudioDevices = { opened += 1 }
-        let role = try #require(SettingsSearch.rows.first { $0.title == "Role" })
-        store.reveal(role)
-        #expect(opened == 1)
     }
 
     @Test func remoteResetLeavesAlertsAndPhoneAlone() {

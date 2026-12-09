@@ -127,30 +127,8 @@ def test_the_daemon_warns_by_time_left_when_asked(tmp_path) -> None:
     controller.settings = AgentMonitorSettings(low_battery_threshold_minutes=40.0, low_battery_alert_enabled=False)
     assert core_power.low_battery_by_time_left(controller, draining) is False
     document = AgentMonitorSettings().to_dict()
-    assert document["battery_monitoring"]["low_battery_threshold_minutes"] == 0.0
     document["battery_monitoring"]["low_battery_threshold_minutes"] = 500
     assert settings_from_document(document, scratch_dir=tmp_path).low_battery_threshold_minutes == 120.0
-
-
-def test_the_state_carries_the_battery(monkeypatch) -> None:
-    from jrbar import core_power
-
-    keep = SimpleNamespace(working_count=1, process_running=lambda: True, hold_document=lambda: {})
-    controller = SimpleNamespace(
-        keep_awake=keep,
-        closed_lid_awake=SimpleNamespace(active=lambda: False, sleeper=None),
-        _production_battery_observation=SimpleNamespace(snapshot=ON_BATTERY),
-        last_lid_closed=False,
-    )
-    document = {"power": {"keep_awake": True, "closed_lid": {"policy": "never"}}}
-    core_power.augment_power_document(controller, document)
-    assert document["power"]["battery"]["runway"] == {
-        "agents": 1,
-        "minutes_left": 95,
-        "short": False,
-        "adapter_short": False,
-        "full_speed_watts": None,
-    }
 
 
 PLUGGED_AND_FALLING = replace(

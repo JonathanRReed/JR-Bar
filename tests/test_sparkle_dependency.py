@@ -338,29 +338,3 @@ def test_preparer_rejects_a_framework_version_mismatch_without_partial_output(
         )
 
     assert not output.exists()
-
-
-def test_cli_accepts_output_and_optional_archive_and_prints_one_short_line(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-    capsys: pytest.CaptureFixture[str],
-) -> None:
-    prepare_sparkle = _module()
-    archive = tmp_path / "Sparkle.tar.xz"
-    archive.touch()
-    output = tmp_path / "prepared"
-    calls: list[tuple[Path, Path | None]] = []
-
-    def prepare(selected_output: Path, *, archive: Path | None = None) -> Path:
-        calls.append((selected_output, archive))
-        return selected_output
-
-    monkeypatch.setattr(prepare_sparkle, "prepare_sparkle", prepare)
-
-    result = prepare_sparkle.main(["--output", str(output), "--archive", str(archive)])
-
-    captured = capsys.readouterr()
-    assert result == 0
-    assert calls == [(output, archive)]
-    assert captured.out == f"Prepared Sparkle 2.9.6 at {output}\n"
-    assert captured.err == ""

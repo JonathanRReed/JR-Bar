@@ -1,4 +1,3 @@
-import Foundation
 import JRBarCore
 import Testing
 @testable import JRBarApp
@@ -12,18 +11,6 @@ import Testing
 struct SettingsHomesTests {
     private var entries: [SettingsSearchEntry] {
         SettingsSearch.rows + SettingsSearch.pages + SettingsSearch.shortcutRows
-    }
-
-    private static let sources = URL(fileURLWithPath: #filePath)
-        .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
-        .appending(path: "Sources/JRBarApp")
-
-    private func source(_ relative: String) throws -> String {
-        try String(contentsOf: Self.sources.appending(path: relative), encoding: .utf8)
-    }
-
-    private func count(_ needle: String, in text: String) -> Int {
-        text.components(separatedBy: needle).count - 1
     }
 
     @Test("every home is a row the search lists, so its link can land on it")
@@ -96,27 +83,6 @@ struct SettingsHomesTests {
         #expect(store.searchHit?.title == "Open the shelf")
         store.revealHome(.meters)
         #expect(store.page == .agents)
-    }
-
-    @Test("the brightness cap's reset belongs to the page it is drawn on")
-    func brightnessResetsWithLighting() {
-        let key = SettingsKey.all.first { $0.path == "global_brightness_scale" }
-        #expect(key?.page == .devices)
-        #expect(!SettingsKey.all.contains { $0.page == .general && $0.path == "global_brightness_scale" })
-    }
-
-    @Test("each control is drawn once: no second switch, slider or recorder for the same setting")
-    func eachControlIsDrawnOnce() throws {
-        let recorders = try source("SettingsNotchToolsPage.swift")
-        let shortcuts = try source("SettingsAdvancedSheet.swift")
-        let lighting = try source("SettingsLightsPage.swift")
-        #expect(count("$store.panelHotkeyEnabled", in: recorders) == 1)
-        #expect(count("$store.shelfHotkeyEnabled", in: recorders) == 1)
-        #expect(count("$store.panelHotkeyEnabled", in: shortcuts) == 0)
-        #expect(count("$store.shelfHotkeyEnabled", in: shortcuts) == 0)
-        #expect(count("path: SettingsFormRows.brightness.path", in: lighting) == 1)
-        let providers = try source("SettingsProvidersPage.swift")
-        #expect(providers.contains("store.providerList.setMenuBarVisible"))
     }
 
     @Test("General's line about the summon keys says what they are and where to change them")

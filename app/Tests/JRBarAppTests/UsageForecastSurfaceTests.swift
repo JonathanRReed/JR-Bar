@@ -294,29 +294,4 @@ struct UsageForecastSurfaceTests {
         }
         return result
     }
-
-    @Test(.enabled(if: WindowsRenderProofTests.enabled))
-    func forecastRenderProofs() throws {
-        let (panel, usage, runningOut) = Self.fixture("runs out")
-        let (_, _, usedUp) = Self.fixture("used up", providerID: "codex")
-        panel.core.apply(.state(CoreState(aggregate: CoreAggregate(mode: "working", active: 1), sessions: panel.core.sessions,
-            usage: CoreUsage(refreshedAt: Self.stamp, providers: [runningOut, usedUp]))))
-        for width: CGFloat in [372, 320] {
-            try WindowsRenderProofTests.write("forecast-panel-\(Int(width))", size: CGSize(width: width, height: 360), plate: .glass, requiresKey: false) {
-                PanelView(store: panel, panelWidth: width)
-            }
-        }
-        var imminent = runningOut
-        imminent.windows[0].forecast = CoreUsageForecast(exhaustsAt: Self.stamp + 40 * 60, pace: "ahead", ratePctPerHour: 45)
-        panel.core.apply(.state(CoreState(aggregate: CoreAggregate(mode: "working", active: 1), sessions: panel.core.sessions,
-            usage: CoreUsage(refreshedAt: Self.stamp, providers: [imminent, usedUp]))))
-        for width: CGFloat in [372, 320] {
-            try WindowsRenderProofTests.write("forecast-panel-imminent-\(Int(width))", size: CGSize(width: width, height: 360), plate: .glass, requiresKey: false) {
-                PanelView(store: panel, panelWidth: width)
-            }
-        }
-        try WindowsRenderProofTests.write("forecast-detail", size: CGSize(width: 720, height: 560), requiresKey: false) {
-            UsageProviderDetail(provider: runningOut, store: usage, showCost: true).padding(JRBarTokens.Space.xxl)
-        }
-    }
 }

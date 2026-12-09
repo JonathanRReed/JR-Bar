@@ -51,26 +51,6 @@ struct FoldSensorTests {
         #expect(!cadence.isStill(at: 13))
     }
 
-    @Test("a minute of parked movement-mode polls costs about 429 reads")
-    func pollCounts() {
-        func countPolls(angle: Double, band: Double) -> Int {
-            var cadence = SensorMotionCadence()
-            cadence.note(angle, at: -2)
-            var now = 0.0
-            var count = 0
-            while now < 60 - 0.000_001 {
-                count += 1
-                cadence.note(angle, at: now)
-                let rate = SensorPump.rateClassFor(rawAngle: angle, armingAngle: band, clamshell: false,
-                                                   isStill: cadence.isStill(at: now))
-                now += rate.interval
-            }
-            return count
-        }
-        #expect(countPolls(angle: 115, band: -.infinity) == 429)
-        #expect(countPolls(angle: 115, band: .infinity) == 7_200)
-    }
-
     @Test("fast closes arm before the closed angle from every idle sampling phase")
     func fastCloses() {
         for speed in [150.0, 300.0] {

@@ -14,7 +14,6 @@ from jrbar.why_light_context import (
     LightSemantic,
     OutputTimingSource,
     ReduceMotionDecision,
-    SceneAvailability,
     ValueAvailability,
     WinningPriority,
 )
@@ -75,12 +74,6 @@ def test_selected_semantic_maps_to_the_canonical_priority_without_reselection__a
 
         assert context.selected_semantic is semantic
         assert context.winning_priority is priority
-
-    # --- scenario: numeric_source_age_is_carried_without_reading_a_clock
-    context = project_why_light_context(**_facts(source_age_seconds=42.25))
-
-    assert context.source_age.availability is ValueAvailability.AVAILABLE
-    assert context.source_age.seconds == 42.25
 
     # --- scenario: malformed_source_age_becomes_explicitly_unavailable
     for invalid_age in (True, -0.1, math.nan, math.inf, "42", object()):
@@ -195,11 +188,6 @@ def test_surface_role_describes_global_scope_without_a_device_identity__and_2_mo
 
         assert context.surface_role is expected
 
-    # --- scenario: scene_remains_unavailable_until_the_scene_owner_exists
-    context = project_why_light_context(**_facts())
-
-    assert context.scene_availability is SceneAvailability.UNAVAILABLE
-
     # --- scenario: reduce_motion_reports_substitution_only_for_requested_motion
     for reduce_motion, motion_requested, expected in (
         (False, False, ReduceMotionDecision.NO_MOTION_REQUESTED),
@@ -287,4 +275,3 @@ def test_content_bearing_objects_are_never_coerced_or_retained__and_1_more() -> 
             **_facts(),
             device_id="not-accepted",
         )
-

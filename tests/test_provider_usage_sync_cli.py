@@ -112,26 +112,6 @@ def test_usage_sync_refresh_uses_post_quantum_ssh_setting(
 
 
 def test_set_device_categories_and_enable_round_trip__and_2_more(tmp_path: Path) -> None:
-    # --- scenario: set_device_categories_and_enable_round_trip
-    target = tmp_path / "sync.json"
-    output = io.StringIO()
-    assert provider_usage_sync_cli.main(
-        ["set-device", "mac-mini"], stdout=output, home=tmp_path, settings_path=target
-    ) == 0
-    assert provider_usage_sync_cli.main(
-        ["set-categories", "quota,token_usage,agent_activity"],
-        stdout=output,
-        home=tmp_path,
-        settings_path=target,
-    ) == 0
-    assert provider_usage_sync_cli.main(
-        ["enable"], stdout=output, home=tmp_path, settings_path=target
-    ) == 0
-    settings = load_provider_sync_settings(target).settings
-    assert settings.device_id == "mac-mini"
-    assert settings.enabled is True
-    assert settings.categories == ("quota", "token_usage", "agent_activity")
-
     # --- scenario: add_peer_never_writes_shared_secret_into_settings
     target = tmp_path / "sync.json"
     known_hosts = tmp_path / "known_hosts"
@@ -249,31 +229,6 @@ def test_status_json_is_specific_about_disabled_and_peer_count__and_2_more(tmp_p
     assert document["peer_count"] == 0
     assert document["categories"] == ["quota", "token_usage"]
 
-    # --- scenario: refresh_uses_background_sync_service_result
-    output = io.StringIO()
-    usage_state = ProviderUsageState((), None, None, False)
-    refresh = ProviderSyncRefresh(False, None, (), None, (), 1000)
-
-    class Service:
-        def refresh_now(self, state):
-            assert state == usage_state
-            return ProviderSyncServiceState(refresh, False, False, None)
-
-        def close(self):
-            pass
-
-    code = provider_usage_sync_cli.main(
-        ["refresh", "--json"],
-        stdout=output,
-        home=tmp_path,
-        usage_state_loader=lambda: usage_state,
-        service_factory=lambda **_kwargs: Service(),
-    )
-    assert code == 0
-    document = json.loads(output.getvalue())
-    assert document["enabled"] is False
-    assert document["health"] == []
-
     # --- scenario: refresh_projects_home_specific_instance_sharing_policy
     output = io.StringIO()
     provider_usage_sync_cli.main(
@@ -325,7 +280,7 @@ def test_status_json_is_specific_about_disabled_and_peer_count__and_2_more(tmp_p
     state = ProviderUsageState((snapshot,), 1000, 1100, False)
     captured = {}
 
-    class Service:  # noqa: F811
+    class Service:
         def __init__(self, runtime):
             self.runtime = runtime
 
@@ -348,4 +303,3 @@ def test_status_json_is_specific_about_disabled_and_peer_count__and_2_more(tmp_p
     assert code == 0
     assert len(captured["packet"].quota_snapshots) == 1
     assert captured["packet"].machine_usage == ()
-

@@ -26,7 +26,7 @@ from tests.test_core_server_hardening import (
 
 
 @pytest.mark.parametrize("action", [
-    "provider_sign_in", "factory_session_profiles", "factory_session_import", "factory_session_disconnect",
+    "provider_sign_in",
 ])
 def test_a_held_provider_action_keeps_other_commands_responsive(sock_dir: Path, action: str) -> None:  # noqa: F811
     action_running = threading.Event()

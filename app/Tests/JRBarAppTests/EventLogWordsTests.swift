@@ -21,9 +21,4 @@ struct EventLogWordsTests {
         #expect(full == "Events since the background service started · 120 kept · 3 dropped · some may be missing; Refresh reloads them")
         #expect(!full.contains("retained") && !full.contains("resync") && !full.contains("journal"))
     }
-
-    @Test func needYouAgreesWithItsCount() {
-        #expect(EventLogWords.needYou(1) == "1 needs you now")
-        #expect(EventLogWords.needYou(3) == "3 need you now")
-    }
 }

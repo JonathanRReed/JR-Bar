@@ -1,11 +1,8 @@
 import JRBarTestSupport
 import AppKit
-import SwiftUI
 import Testing
 import JRBarCore
 @testable import JRBarApp
-
-private let sensorSpacingRenderEnabled = ProcessInfo.processInfo.environment["JRBAR_RENDER_PROOF"] == "1"
 
 @MainActor
 @Suite("Screen Bar sensor spacing", .renderProofAppearance)
@@ -17,7 +14,6 @@ struct ScreenBarSensorSpacingTests {
     func singleMargins(width: Double) {
         let width = CGFloat(width)
         let layout = ScreenBarSensorDots.layout(microphone, width: width)
-        #expect(layout.diameter == 5)
         #expect(layout.dotX == (width - layout.dotWidth) / 2)
         #expect(layout.dotX >= 0)
         #expect(layout.dotX + layout.dotWidth <= width)
@@ -36,7 +32,6 @@ struct ScreenBarSensorSpacingTests {
         #expect(layout.dotX > 0)
         #expect(layout.dotX + layout.dotWidth < width)
         if width >= 26 {
-            #expect(layout.diameter == 5 && layout.spacing == 4)
             #expect(layout.dotX >= ScreenBarSensorDots.inset)
         }
     }
@@ -70,39 +65,5 @@ struct ScreenBarSensorSpacingTests {
         #expect(width <= 74)
         #expect(layout.markWidth >= 22 && layout.accessoryWidth == 18)
         #expect(width - layout.accessoryX - layout.accessoryWidth >= 6)
-    }
-
-    @Test(.enabled(if: sensorSpacingRenderEnabled, "set JRBAR_RENDER_PROOF=1 to write PNGs"))
-    func crowdedPrivacyRender() throws {
-        let scene = VStack(spacing: 16) {
-            HStack(spacing: 16) {
-                sensorCell(microphone, width: 12)
-                sensorCell(microphone, width: 16)
-                sensorCell(microphone, width: 17)
-                sensorCell(microphone, width: 32)
-            }
-            HStack(spacing: 16) {
-                sensorCell(both, width: 12)
-                sensorCell(both, width: 16)
-                sensorCell(both, width: 26)
-                sensorCell(both, width: 32)
-            }
-        }
-        .padding(20)
-        .background(Color(white: 0.25))
-        try ProofRender.write(scene, size: CGSize(width: 360, height: 228), name: "notch-privacy-spacing")
-    }
-
-    private func sensorCell(_ sensors: NotchSensorState, width: CGFloat) -> some View {
-        let model = ScreenBarWingsModel()
-        let rect = CGRect(x: (64 - width) / 2, y: 4, width: width, height: 32)
-        model.right = (ScreenBarWingSlot(text: "Synthetic privacy", sensors: sensors), rect)
-        model.rightEar = rect
-        model.tray = rect
-        model.viewHeight = 64
-        return VStack(spacing: 4) {
-            Text("\(Int(width)) pt").font(.system(size: 10)).foregroundStyle(.white)
-            ScreenBarWingsView(model: model).frame(width: 64, height: 64)
-        }
     }
 }

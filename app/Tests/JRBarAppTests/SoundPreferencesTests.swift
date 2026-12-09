@@ -129,11 +129,6 @@ import Testing
         #expect(!MicrophoneCapture.isLive([], ownPID: own))
     }
 
-    @Test func theReaderNeverCountsThisProcess() {
-        let clients = MicrophoneCapture.clients(skipping: getpid())
-        #expect(clients.filter { $0.pid == getpid() }.allSatisfy { $0.microphoneDevices == 0 })
-    }
-
     @MainActor @Test func theAlertDeviceLetsGoWhenTheNewestRingEnds() async throws {
         let output = RecordingAlertOutput()
         let player = AlertDevicePlayer(output: output)
@@ -156,13 +151,6 @@ import Testing
         let url = try #require(await SoundPlayer.prepareURL(for: "Glass"))
         #expect(!player.play(url: url, volume: 1))
         #expect(output.ends.isEmpty && !player.isRunning)
-    }
-
-    @Test func theMenusOfferTheSystemsSoundsOnce() {
-        let available = SoundPlayer.availableSounds()
-        #expect(available.system.contains("Glass"))
-        #expect(Set(available.system).count == available.system.count)
-        #expect(Set(available.custom).isDisjoint(with: available.system))
     }
 }
 

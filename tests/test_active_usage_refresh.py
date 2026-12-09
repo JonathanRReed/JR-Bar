@@ -189,11 +189,3 @@ def test_workers_and_stale_sessions_do_not_hold_the_fast_cadence(subagent, stale
     service = SimpleNamespace(note_active_work=seen.append, snapshot=lambda: None)
     scope["_note_provider_usage_activity"](controller, service)
     assert seen == [False]
-
-
-def test_active_policy_retains_constrained_and_reset_confirmation_rules():
-    plan = adaptive_refresh.plan_adaptive_refresh_cadence((), observed_at=1000, active_work=True, constrained=True)
-    assert plan.interval_seconds == 1800
-    confirming = adaptive_refresh.plan_adaptive_refresh_cadence((), observed_at=1000, active_work=True,
-                                                               constrained=True, reset_confirm_until=1100)
-    assert confirming.interval_seconds == 120

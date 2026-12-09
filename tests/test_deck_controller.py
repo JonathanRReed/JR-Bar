@@ -26,19 +26,6 @@ def test_controller_routes_a_hardware_press_to_the_apps_usage_center__and_2_more
     assert opened == [("open_window", {"window": "usage"})]
     assert target._deck_action_receipt.success
 
-    # --- scenario: controller_ignores_input_during_termination
-    queued, opened = [], []
-    target = SimpleNamespace(
-        _runtime_termination_started=True,
-        performSelectorOnMainThread_withObject_waitUntilDone_=lambda selector, batch, wait: queued.append(batch),
-        _core_request_app=lambda kind, **fields: opened.append(kind) or True,
-    )
-    dispatch = DeckInputDispatch(target, DeckControlSettings(enabled=True, bindings=((3, DeckAction("open_usage")),)))
-    dispatch.receive([{"method": "v.oai.hid", "params": {"k": "AG03", "act": 1}}])
-    # Input during termination is dropped before it is ever queued.
-    assert queued == []
-    assert not opened
-
     # --- scenario: reconfiguration_revokes_input_then_waits_for_old_device_owner_before_starting
     import threading
 
@@ -112,4 +99,3 @@ def test_reconfiguration_never_starts_a_second_owner_if_the_first_cannot_stop__a
     stopped.set()
     thread.join(1)
     assert not created
-

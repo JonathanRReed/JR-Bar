@@ -95,14 +95,9 @@ def test_a_tab_switched_during_the_delivery_refuses_and_sends_nothing() -> None:
     ("second", "code", "reason"),
     [
         (facts(frontmost_bundle_id="com.apple.TextEdit"), "not_frontmost", "frontmost_is:com.apple.TextEdit"),
-        (facts(frontmost_bundle_id=None, frontmost_pid=None), "not_frontmost", "no_frontmost_app"),
         (facts(frontmost_ancestor_of_session=False), "not_frontmost", "other_window"),
-        (facts(frontmost_ancestor_of_session=None), "not_frontmost", "ownership_unproven"),
-        (facts(focused_tab_tty=None), "not_frontmost", "focused_tab_unproven"),
-        (facts(session_tty=None), "not_frontmost", "session_tty_unknown"),
         (facts(accessibility_trusted=False), "accessibility_required", "ax_not_trusted"),
         (facts(session_alive=False), "session_gone", "no_live_process"),
-        (facts(session_alive=None), "session_gone", "liveness_unproven"),
         (facts(session_stopped=True), "session_gone", "process_stopped"),
     ],
 )

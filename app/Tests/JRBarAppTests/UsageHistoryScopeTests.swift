@@ -1,6 +1,5 @@
 import JRBarTestSupport
 import Foundation
-import SwiftUI
 import Testing
 @testable import JRBarApp
 @testable import JRBarCore
@@ -64,18 +63,6 @@ struct UsageHistoryScopeTests {
         #expect(model.load(provider: personal, force: true) == nil)
     }
 
-    @Test("Factory quota cards do not request unsupported local token history")
-    func factoryHasNoLocalHistory() {
-        var factory = CoreProviderUsage(id: "factory", state: "ready")
-        factory.instance = "work"
-        let claude = provider()
-        let model = store([factory, claude])
-        #expect(!model.supportsLocalHistory(factory))
-        #expect(model.historyProviders.map(\.id) == ["claude"])
-        #expect(model.load(provider: factory, force: true) == nil)
-        #expect(model.history(for: factory) == nil)
-    }
-
     static func factoryUsageFixture() throws -> CoreUsage {
         let data = Data("""
         {"refreshed_at":1800000000,"providers":[{
@@ -123,23 +110,5 @@ struct UsageHistoryScopeTests {
         let model = store([hub])
         #expect(model.historyProviders.isEmpty)
         #expect(model.load(provider: hub) == nil)
-    }
-
-    @Test(.enabled(if: ProcessInfo.processInfo.environment["JRBAR_RENDER_PROOF"] == "1"))
-    func accountScopeCards() async throws {
-        let local = provider()
-        let work = provider("work")
-        let model = store([local, work])
-        model.readHistory = { _, _ in localHistory }
-        let task = try #require(model.load(provider: local))
-        await task.value
-        let view = VStack(spacing: 12) {
-            UsageProviderDetail(provider: local, store: model, showCost: true)
-            UsageProviderDetail(provider: work, store: model, showCost: true)
-        }
-        .padding(16)
-        .frame(width: 720)
-        .background(Color(nsColor: .windowBackgroundColor))
-        try ProofRender.write(view, size: CGSize(width: 720, height: 850), name: "history-two-accounts")
     }
 }

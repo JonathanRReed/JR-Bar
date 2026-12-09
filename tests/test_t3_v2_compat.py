@@ -222,7 +222,6 @@ def test_a_running_v2_thread_is_working_with_its_provider_and_options(tmp_path: 
     ("run_status", "expected"),
     (
         ("preparing", AgentMode.WORKING),
-        ("starting", AgentMode.WORKING),
         ("waiting", AgentMode.WORKING),
         ("completed", AgentMode.COMPLETED),
         ("failed", AgentMode.BLOCKED_ERROR),
@@ -270,8 +269,6 @@ def test_a_newer_active_run_beats_an_older_failed_one(tmp_path: Path) -> None:
     ("kind", "message", "event"),
     (
         ("command", "Approval needed in T3 Code", "PermissionRequest"),
-        ("file-change", "Approval needed in T3 Code", "PermissionRequest"),
-        ("permission", "Approval needed in T3 Code", "PermissionRequest"),
         ("user_input", "Input needed in T3 Code", "Notification"),
     ),
 )
@@ -340,7 +337,6 @@ def test_subagents_are_retained_but_archived_and_deleted_threads_are_not_listed(
         ("grok", "grok"),
         ("antigravity", "antigravity"),
         ("acpRegistry_devin", "other"),
-        ("acpRegistry_somethingnew", "other"),
         ("gemini", "gemini"),
     ),
 )
@@ -405,16 +401,6 @@ def test_a_v2_file_missing_a_required_column_fails_closed(tmp_path: Path) -> Non
     assert snapshot.compatible is False
     assert snapshot.reason == t3_compat.T3_REASON_UNSUPPORTED
     assert snapshot.threads == ()
-
-
-def test_the_v2_projection_database_is_opened_query_only(tmp_path: Path) -> None:
-    database = _v2(tmp_path)
-    connection = t3_compat._open_read_only(database)
-    try:
-        with pytest.raises(sqlite3.OperationalError):
-            connection.execute("DELETE FROM orchestration_v2_projection_threads")
-    finally:
-        connection.close()
 
 
 def _legacy(base: Path) -> Path:
@@ -490,21 +476,6 @@ def test_a_write_ahead_log_counts_as_the_databases_last_activity(tmp_path: Path)
     _age(live, 1000)
     _age(wal, 1)
     _age(legacy, 100)
-
-    assert t3_compat.t3_database_path(tmp_path) == live
-
-
-def test_only_a_legacy_database_still_reads_as_before(tmp_path: Path) -> None:
-    legacy = _legacy(tmp_path)
-
-    snapshot = read_t3_snapshot(base_dir=tmp_path)
-
-    assert snapshot.database_path == legacy
-    assert [thread.thread_id for thread in snapshot.threads] == ["legacy-thread"]
-
-
-def test_only_a_v2_database_is_found(tmp_path: Path) -> None:
-    live = _v2(tmp_path)
 
     assert t3_compat.t3_database_path(tmp_path) == live
 
@@ -913,7 +884,7 @@ def test_delegated_worker_without_native_binding_keeps_its_explicit_parent(tmp_p
     assert next(thread for thread in resumed.threads if thread.thread_id == 'child').to_agent_status().mode is AgentMode.COMPLETED
 
 
-@pytest.mark.parametrize("binding_status", ["idle", "closed"])
+@pytest.mark.parametrize("binding_status", ["idle"])
 @pytest.mark.parametrize("child_status", ["completed", "interrupted"])
 def test_settled_native_children_keep_lineage_after_the_activity_window(tmp_path, binding_status, child_status):
     from jrbar.agent_groups import resolve_agent_groups

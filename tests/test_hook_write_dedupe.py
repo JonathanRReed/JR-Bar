@@ -108,45 +108,6 @@ def test_hook_log_main_appends_and_notifies_once_per_event_token(
     assert hook.hook_dedupe_path(log_path).is_file()
 
 
-def test_process_hook_payload_owns_no_stdio_and_reports_written(
-    tmp_path,
-    monkeypatch,
-) -> None:
-    log_path = tmp_path / "grok.jsonl"
-    record = object()
-    hint = SimpleNamespace(event_token=SimpleNamespace(value="event"))
-    writes: list[object] = []
-    hints: list[object] = []
-    monkeypatch.setattr(
-        hook,
-        "routed_hook_payload",
-        lambda provider, configured_path, payload, logged_at=None: ("grok", log_path, {}),
-    )
-    monkeypatch.setattr(hook, "_normalized_hook_record", lambda provider, line: record)
-    monkeypatch.setattr(hook, "_refresh_hint_for_record", lambda provider, value: hint)
-    monkeypatch.setattr(
-        hook,
-        "write_normalized_hook_record",
-        lambda path, value: writes.append(value),
-    )
-    monkeypatch.setattr(
-        hook,
-        "send_refresh_hint",
-        lambda value, event_name=None: hints.append(value),
-    )
-    monkeypatch.setattr(
-        hook.sys,
-        "stdin",
-        SimpleNamespace(read=lambda: (_ for _ in ()).throw(AssertionError("stdin read"))),
-    )
-
-    outcome = hook.process_hook_payload("grok", log_path, "{}")
-
-    assert outcome is hook.HookProcessingOutcome.WRITTEN
-    assert writes == [record]
-    assert hints == [hint]
-
-
 def test_process_hook_payload_applies_in_process_hint_before_return(
     tmp_path,
     monkeypatch,

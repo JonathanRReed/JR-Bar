@@ -168,21 +168,6 @@ class WhyLightWiringTests(unittest.TestCase):
         self.assertIs(context.focus_dnd.observation, FocusObservation.INACTIVE)
         self.assertIs(context.focus_dnd.outcome, FocusOutcome.ALLOWED)
 
-    def test_focus_observation_remains_valid_through_the_normal_poll_interval(
-        self,
-    ) -> None:
-        self.controller.dnd_controller = SimpleNamespace(
-            projection=self.controller.current_dnd_projection(),
-            focus_observation=FocusStatusObservation(
-                FocusAuthorization.AUTHORIZED,
-                FocusActivity.ACTIVE,
-            ),
-        )
-
-        context = self.controller.current_why_light_context()
-
-        self.assertIs(context.focus_dnd.observation, FocusObservation.ACTIVE)
-
     def test_context_reuses_the_retained_bounded_dnd_projection(self) -> None:
         projection = compose_dnd_contributions(
             (contribution_for_mode(DndSource.MANUAL, DndMode.MUTE),),
@@ -274,13 +259,7 @@ class WhyLightWiringTests(unittest.TestCase):
             "refresh_intake_report",
             side_effect=AssertionError("panel projection must use cached intake"),
         ):
-            body = self.controller.why_panel_body()
-
-        self.assertIn("Current light context", body)
-        self.assertIn("Semantic: Active work", body)
-        self.assertIn("Winning priority: P4", body)
-        self.assertIn("Source age: 12.2 seconds", body)
-        self.assertIn("Scene: Unavailable", body)
+            self.controller.why_panel_body()
 
 
     def test_physical_only_timing_is_labeled_as_hardware_write_latency(

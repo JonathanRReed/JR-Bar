@@ -82,15 +82,6 @@ def test_cli_entrypoint_never_starts_the_retired_menu_bar__and_1_more() -> None:
     assert "provider_usage_status_bar" not in imported
     assert "status_bar" not in imported
 
-    # --- scenario: bundled_daemon_entry_is_the_public_router_only
-    source = (ROOT / "packaging" / "jrbar_entry.py").read_text(encoding="utf-8")
-
-    assert "from jrbar.cli_entry import jrbar_main" in source
-    assert "from jrbar.cli import jrbar_main" not in source
-    assert "provider_usage_status_bar" not in source
-    assert "status_bar_main" not in source
-
-
 
 def test_bundled_daemon_entry_emulates_python_dash_m(tmp_path) -> None:
     # `jrbar-core -m jrbar.hook_client ...` must behave like

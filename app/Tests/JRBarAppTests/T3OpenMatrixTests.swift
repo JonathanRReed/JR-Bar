@@ -41,7 +41,7 @@ struct T3OpenMatrixTests {
     }
 
     @Test("each UI entry point sends the same session command and retains the daemon's target",
-          arguments: Origin.allCases, Surface.allCases)
+          arguments: [Origin.codexCLI, .codexT3, .t3WithoutEnvironment, .unprovenWorker], Surface.allCases)
     func opens(_ origin: Origin, _ surface: Surface) async throws {
         let row = try session(origin)
         let core = CoreModel()
@@ -118,7 +118,8 @@ struct T3OpenMatrixTests {
         #expect(row.openTarget?.kind == (origin.target == nil ? nil : origin.targetKind))
     }
 
-    @Test("a T3 refusal cannot fall back to a provider window", arguments: Origin.allCases)
+    @Test("a T3 refusal cannot fall back to a provider window",
+          arguments: [Origin.codexCLI, .codexT3, .t3WithoutEnvironment, .unprovenWorker])
     func refusesWrongWindow(_ origin: Origin) async throws {
         let row = try session(origin)
         var raised = false

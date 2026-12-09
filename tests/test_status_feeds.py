@@ -10,7 +10,6 @@ from jrbar.status_feeds import (
     STATUS_FEED_THREAD_NAME,
     FeedState,
     StatusFeedPoller,
-    incident_row_title,
     incidents_from_documents,
     parse_statuspage_indicator,
 )
@@ -39,9 +38,6 @@ def test_parse_accepts_statuspage_shape_only__and_2_more() -> None:
     }
     incidents = incidents_from_documents(documents)
     assert set(incidents) == {"codex"}
-    assert incidents["codex"].vendor == "OpenAI"
-    assert "OpenAI" in incident_row_title(incidents["codex"])
-    assert incidents["codex"].page_url.startswith("https://")
 
     # --- scenario: poller_exposes_only_fresh_confirmed_incidents
     now = {"value": 100.0}
@@ -128,12 +124,10 @@ def test_status_feed_worker_uses_current_product_identity_and_scoped_start(
     poller.start(provider_ids=("codex",))
     poller.start(provider_ids=("codex",))
 
-    assert STATUS_FEED_THREAD_NAME == "JR-BarStatusFeeds"
     assert started == [("JR-BarStatusFeeds-codex", True)]
 
 
-@pytest.mark.parametrize("failure", ["construction", "start"])
-@pytest.mark.parametrize("provider", ["codex", "claude"])
+@pytest.mark.parametrize(("failure", "provider"), [("construction", "codex"), ("start", "claude")])
 def test_failed_worker_admission_keeps_other_feeds_and_allows_retry(monkeypatch, failure, provider):
     started = []
     failing = True

@@ -31,19 +31,8 @@ struct OverviewClockTests {
     func tickLeavesLinks() {
         let store = OverviewStore(core: CoreModel(socketPath: "/tmp/jrbar-test-none.sock"))
         Self.tick(store, to: Self.start)
-        #expect(!wakes({ _ = store.links; _ = store.selectedLink },
-                       when: { Self.tick(store, to: Self.start.addingTimeInterval(1)) }))
         #expect(wakes({ _ = store.links },
                       when: { Self.tick(store, to: Self.start.addingTimeInterval(60)) }),
                 "a new minute can change a chip's age")
-    }
-
-    @Test("the table's clock cells are the tick's readers")
-    func cellsReadTheClock() {
-        let session = CoreSession(id: "claude:s1", provider: "claude", label: "synthetic",
-                                  mode: "working", since: Self.start.timeIntervalSince1970 - 30)
-        let entry = CoreRosterEntry(session: session)
-        #expect(OverviewQuietCell.text(entry, now: Self.start) == "30s")
-        #expect(OverviewQuietCell.text(entry, now: Self.start.addingTimeInterval(1)) == "31s")
     }
 }

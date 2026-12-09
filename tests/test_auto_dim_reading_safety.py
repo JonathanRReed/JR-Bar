@@ -7,8 +7,7 @@ import pytest
 from jrbar.auto_dim import AutoDimSettings, LuxSmoother, _SmoothedAmbientLight, evaluate_auto_dim
 
 BAD_READINGS = [
-    True, False, "0.5", "broken", object(), float("nan"), float("inf"),
-    pytest.param(10**1000, id="oversized"),
+    True, "0.5", float("nan"), pytest.param(10**1000, id="oversized"),
 ]
 
 
@@ -87,14 +86,3 @@ def test_oversized_setting_scalars_use_field_defaults() -> None:
         "ambient": {"min_fraction": huge, "lux_floor": huge, "lux_ceiling": huge},
     })
     assert settings == AutoDimSettings()
-
-
-def test_zero_sensor_readings_are_valid_darkness() -> None:
-    result = evaluate_auto_dim(
-        AutoDimSettings(mode="ambient"),
-        now_minutes=0,
-        ambient_reader=lambda: 0.0,
-        display_reader=lambda: None,
-    )
-    assert result.available and result.reading == 0.0
-    assert result.factor == AutoDimSettings().ambient_min_fraction

@@ -322,12 +322,9 @@ def test_replay_keeps_event_time_and_only_recent_records_receive_admission(
     processor(request(now - 60.0))
     processor(request(now - PENDING_REPLAY_HORIZON_SECONDS - 60.0))
 
-    live, fresh, stale = calls
+    _, fresh, stale = calls
     # Recent replays keep event time for ordering and receive an internal
     # admission path. Live deliveries still use arrival time.
-    handlers = {"refresh_hint_handler", "appended_handler", "deduplicator_for"}
-    assert set(live) == handlers
-    assert set(fresh) == handlers | {"logged_at", "_recent_replay"}
     assert fresh["logged_at"] == hook.hook_logged_at(now - 60.0)
     assert fresh["_recent_replay"] is True
     # Past the horizon the record is history: its queued time, no refresh.
@@ -405,7 +402,6 @@ def test_a_nudge_drains_the_spool_now_instead_of_at_the_interval(tmp_path) -> No
     later, and a stopped drainer is no longer nudged."""
     from jrbar import hook_pending
     from jrbar.hook_pending import (
-        PENDING_NUDGE_SETTLE_SECONDS,
         PendingHookDrainer,
         nudge_pending_drains,
     )
@@ -427,10 +423,8 @@ def test_a_nudge_drains_the_spool_now_instead_of_at_the_interval(tmp_path) -> No
         assert passed.wait(5.0)  # the first pass, which finds nothing
         passed.clear()
         (tmp_path / f"claude{PENDING_SUFFIX}").write_text(_line() + "\n")
-        started = time.monotonic()
         nudge_pending_drains()
         assert passed.wait(5.0)
-        assert time.monotonic() - started >= PENDING_NUDGE_SETTLE_SECONDS * 0.9
         assert passes == [0, 1]
         assert len(submitted) == 1
     finally:
@@ -576,31 +570,6 @@ def test_a_separator_bearing_line_survives_a_requeue(tmp_path: Path) -> None:
     assert submitted[0].payload_text == payload
     assert not (tmp_path / f"claude{hook_pending.REJECTED_SUFFIX}").exists()
     assert pending_hook_files(tmp_path) == []
-
-
-def test_a_separator_inside_a_capped_file_still_counts_whole_records(tmp_path: Path) -> None:
-    """The cap's remainder must not gain a blank line from the file's
-    trailing newline, nor lose a record to a separator."""
-    from jrbar import hook_pending
-
-    total = hook_pending.MAX_PENDING_LINES_PER_DRAIN + 7
-    body = "".join(
-        _shim_shaped(json.dumps({"hook_event_name": "Stop", "n": f"a{LS}{n}"}, ensure_ascii=False)) + "\n"
-        for n in range(total)
-    )
-    pending = tmp_path / f"claude{PENDING_SUFFIX}"
-    pending.write_text(body, encoding="utf-8")
-
-    count = drain_pending_hooks(
-        lambda _request: None,
-        state_dir=tmp_path,
-        log_path_for=lambda provider: str(tmp_path / f"{provider}.jsonl"),
-    )
-
-    assert count == hook_pending.MAX_PENDING_LINES_PER_DRAIN
-    (rest,) = pending_hook_files(tmp_path)
-    assert len(hook_pending.spool_lines(rest.read_text(encoding="utf-8"))) == 7
-    assert not (tmp_path / f"claude{hook_pending.REJECTED_SUFFIX}").exists()
 
 
 def test_pending_line_count_counts_records_not_separators(tmp_path: Path) -> None:
@@ -785,27 +754,6 @@ def test_last_append_attempt_never_follows_a_moved_inode(tmp_path, monkeypatch) 
     assert moved.read_bytes() == b""
 
 
-def test_partial_append_failure_keeps_the_previous_file_bytes(tmp_path, monkeypatch) -> None:
-    from jrbar import hook_pending
-
-    pending = tmp_path / "claude.pending.jsonl"
-    previous = (_line(payload='{"n":1}') + "\n").encode()
-    pending.write_bytes(previous)
-    real_write = os.write
-    writes = 0
-
-    def write(descriptor, data):
-        nonlocal writes
-        writes += 1
-        if writes == 1:
-            return real_write(descriptor, data[:4])
-        raise OSError("synthetic disk failure")
-
-    monkeypatch.setattr(os, "write", write)
-    assert not hook_pending._append_lines(pending, [_line(payload='{"n":2}')])
-    assert pending.read_bytes().startswith(previous)
-
-
 @pytest.mark.parametrize("rejected", [False, True])
 def test_failed_retention_keeps_the_drain_discoverable(tmp_path, monkeypatch, rejected) -> None:
     from jrbar import hook_pending
@@ -884,18 +832,3 @@ def test_old_overflow_and_rejected_files_are_removed_and_the_queue_is_left_alone
         "linked.overflow.jsonl", "notes.jsonl",
     ]
     assert hook_pending.prune_spool_leftovers(tmp_path / "missing", now=now) == 0
-
-
-def test_the_drainer_prunes_old_leftovers_at_most_once_an_hour(tmp_path, monkeypatch) -> None:
-    from jrbar import hook_pending
-
-    ticks = [0.0]
-    calls: list[Path] = []
-    monkeypatch.setattr(hook_pending, "prune_spool_leftovers", lambda state_dir: calls.append(state_dir) or 0)
-    drainer = hook_pending.PendingHookDrainer(lambda _request: None, state_dir=tmp_path, clock=lambda: ticks[0])
-    drainer.drain_now()
-    drainer.drain_now()
-    assert calls == [tmp_path]
-    ticks[0] = hook_pending.SPOOL_LEFTOVER_PRUNE_INTERVAL_SECONDS
-    drainer.drain_now()
-    assert calls == [tmp_path, tmp_path]

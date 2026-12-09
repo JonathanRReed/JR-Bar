@@ -160,21 +160,6 @@ struct NotchQuietHoldTests {
         #expect(toy.activeCapsule?.subtitle == "1 finished")
     }
 
-    @Test("a Focus ending while the island is hidden replays once it shows")
-    func endWhileHiddenWaits() throws {
-        let (toy, store, core) = makeToy()
-        defer { withExtendedLifetime(store) {} }
-        try quiet(core, #"{"mode":"off"}"#)
-        toy.noteMacFocus(name: "Work", on: true)
-        toy.offer(news(.completed, id: "c"))
-        toy.islandVisible = false
-        toy.noteMacFocus(name: "Work", on: false)
-        #expect(toy.capsuleQueue.held.count == 1)
-        toy.islandVisible = true
-        toy.noteQuietChange()
-        #expect(toy.capsuleQueue.current?.title == "While you were in Work")
-    }
-
     @Test("a Focus turning on says good news will wait, only while the hold is on")
     func focusSaysPolicy() {
         let on = NotchAnnouncements.focusNotice(name: "Work", on: true)

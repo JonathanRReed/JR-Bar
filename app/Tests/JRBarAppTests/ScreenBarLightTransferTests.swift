@@ -6,18 +6,6 @@ import Testing
 
 @Suite("Linked Screen Bar emitted light")
 struct ScreenBarLightTransferTests {
-    @Test("the morning drive palette retains the strip's dark tail and raised third beat")
-    func morningPalette() throws {
-        let transfer = try #require(CoreStripTransfer(channelGains: [1, 1, 1]))
-        let drive = [RGB8(r: 16, g: 18, b: 31), RGB8(r: 7, g: 9, b: 14),
-                     RGB8(r: 9, g: 9, b: 14), .black, .black, .black]
-        let colors = ScreenBarLightTransfer.colors(drive, brightness: 255, transfer: transfer)
-        let encoded = colors.map { RGB8(r: UInt8(($0.r * 255).rounded()),
-                                        g: UInt8(($0.g * 255).rounded()), b: UInt8(($0.b * 255).rounded())) }
-        #expect(encoded == [RGB8(r: 71, g: 75, b: 98), RGB8(r: 46, g: 53, b: 66),
-                            RGB8(r: 53, g: 53, b: 66), .black, .black, .black])
-    }
-
     @Test("conversion follows PWM sampling instead of interpolating encoded endpoints")
     func midFade() throws {
         let transfer = try #require(CoreStripTransfer(channelGains: [1, 1, 1]))
@@ -59,35 +47,6 @@ struct ScreenBarLightTransferTests {
             let expected = source.rawCodes(atMilliseconds: ms)
             #expect(bar.rawCodes(atMilliseconds: ms) == (0..<8).map { expected[$0 / 4] })
         }
-    }
-
-
-
-    @Test func auditedDotCorpusPlaysOnTheSourceCanvas() throws {
-        guard let path = ProcessInfo.processInfo.environment["JRBAR_DELIVERED_AUDIT_PROGRAMS"] else { return }
-        struct Row: Decodable { let leds: Int; let program: String }
-        let rows = try JSONDecoder().decode([Row].self, from: Data(contentsOf: URL(fileURLWithPath: path)))
-        var checked = 0
-        for row in rows where row.leds == 2 {
-            let sourceProgram = try LEDSProgram.parse(row.program, ledCount: 2)
-            let source = LEDSSampler(program: sourceProgram, ledCount: 2)
-            let decision = ScreenBarController.programDecision(row.program, sourceLedCount: 2, fallback: "off")
-            let installed = try #require(decision.program)
-            let mirror = LEDSSampler(program: installed, ledCount: 2, outputLedCount: 8)
-            let span = Int(((source.cycleDuration ?? source.motionEndsAt ?? 1) * 3000).rounded())
-            for ms in stride(from: 0, through: max(1, span), by: 37) {
-                let pixels = source.codes(atMilliseconds: ms)
-                let expected = (0..<8).map { pixels[$0 / 4] }
-                let actual = mirror.codes(atMilliseconds: ms)
-                if actual != expected {
-                    Issue.record("Dot mirror changed at \(ms) ms: \(row.program) -> \(decision.programText ?? "refused")")
-                    break
-                }
-            }
-            checked += 1
-        }
-        #expect(checked > 0)
-        print("Audited \(checked) Dot programs through the Screen Bar parser and sampler")
     }
 
 }

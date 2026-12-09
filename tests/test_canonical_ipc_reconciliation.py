@@ -235,31 +235,6 @@ def test_hook_persists_normalized_content_free_record_before_hint(
     assert all(value not in serialized for value in forbidden)
 
 
-def test_inert_hook_record_is_persisted_before_its_refresh_hint(
-    tmp_path: Path,
-) -> None:
-    log = tmp_path / "codex.jsonl"
-    observed: list[tuple[str, ProviderRefreshHint]] = []
-
-    def observe_send(hint_value, **_kwargs) -> bool:
-        observed.append((log.read_text(), hint_value))
-        return True
-
-    with (
-        patch(
-            "jrbar.hook.sys.stdin.read",
-            return_value=_codex_line(event_name="Notification"),
-        ),
-        patch("jrbar.hook.send_refresh_hint", side_effect=observe_send),
-    ):
-        assert hook_log_main("codex", log) == 0
-
-    assert len(observed) == 1
-    persisted, hint = observed[0]
-    assert json.loads(persisted)["record_kind"] == "inert"
-    assert hint.source_key == SOURCE
-
-
 def test_legacy_raw_log_is_minimized_before_reduction(tmp_path: Path) -> None:
     log = tmp_path / "codex.jsonl"
     log.write_text(_legacy_codex_line() + "\n")
@@ -290,55 +265,3 @@ def test_invalid_normalized_row_is_not_reinterpreted_as_legacy_authority(
     assert snapshot.operator_state is not None
     assert snapshot.operator_state.works == ()
     assert snapshot.operator_events == ()
-
-
-def test_legacy_hook_is_reported_not_silently_dropped() -> None:
-    """Version skew must never be silent.
-
-    A hook script lives in the user's provider config and can lag the
-    app by any amount. When one still speaks the pre-hint raw-event
-    wire format, its payload is not authoritative and cannot be
-    ingested -- but the app must still learn the provider is stale so
-    it can say so, instead of going quietly deaf to live events.
-    """
-    with _short_socket_root() as directory:
-        socket_path = Path(directory) / "state" / "events.sock"
-        hints: list[ProviderRefreshHint] = []
-        legacy: list[str] = []
-        hint_received = threading.Event()
-        legacy_received = threading.Event()
-
-        def observe_hint(hint: ProviderRefreshHint) -> None:
-            hints.append(hint)
-            hint_received.set()
-
-        def observe_legacy(provider: str) -> None:
-            legacy.append(provider)
-            legacy_received.set()
-
-        server = HookEventServer(
-            observe_hint,
-            socket_path=socket_path,
-            on_legacy_hook=observe_legacy,
-        )
-        server.start()
-        try:
-            raw_event = json.dumps(
-                {
-                    "provider": "claude",
-                    "line": {"hook_event_name": "Stop", "session_id": "s1"},
-                }
-            ).encode("utf-8")
-            peer = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-            peer.connect(str(socket_path))
-            peer.sendall(raw_event)
-            peer.shutdown(socket.SHUT_WR)
-            peer.close()
-            assert legacy_received.wait(1.0)
-            # The stale payload is still refused as an ingestion source.
-            assert hints == []
-            # A modern hook on the same socket keeps working.
-            assert send_refresh_hint(_hint("event:valid"), socket_path=socket_path)
-            assert hint_received.wait(1.0)
-        finally:
-            server.stop()

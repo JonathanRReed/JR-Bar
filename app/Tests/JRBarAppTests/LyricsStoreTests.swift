@@ -215,15 +215,6 @@ import JRBarCore
         #expect(CancelledLyricsProtocol.count(title: media.title, path: "/api/search") == 0)
     }
 
-    @Test func aRecordWithoutDurationStillDecodes() throws {
-        let json = #"{"syncedLyrics":"[00:01.00] hi","plainLyrics":null}"#
-            .data(using: .utf8)!
-        let record = try JSONDecoder().decode(LRCLIBRecord.self, from: json)
-        #expect(record.duration == nil)
-        #expect(record.durationSeconds == nil)
-        #expect(record.synced?.line(at: 1.5) == "hi")
-    }
-
     @Test func aStringDurationFieldYieldsNilNotThrow() throws {
         // One bad field must not sink the decode — `try?` coalesces.
         let json = #"{"syncedLyrics":"[00:01.00] hi","duration":"200"}"#

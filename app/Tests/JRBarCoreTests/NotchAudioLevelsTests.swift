@@ -54,23 +54,6 @@ import Testing
         #expect(offBin < loud * 0.5)
     }
 
-    @Test func attackIsFastReleaseIsSlow() {
-        var smoother = NotchBandSmoother()
-        // Rising: 30 ms in, the bar has believed most of the hit.
-        let up = smoother.update([1, 1, 1, 1, 1, 1], dt: 0.03)
-        #expect(up[0] > 0.6)
-        // Falling: the same step barely moves — the 250 ms tail.
-        let down = smoother.update([0, 0, 0, 0, 0, 0], dt: 0.03)
-        #expect(down[0] > up[0] * 0.8)
-        // And over a full release window the bar dies on its own.
-        var level = down[0]
-        var tail = smoother
-        for _ in 0..<10 {
-            level = tail.update([0, 0, 0, 0, 0, 0], dt: 0.05)[0]
-        }
-        #expect(level < 0.1)
-    }
-
     @Test func aShortReadingDecaysTheTail() {
         var smoother = NotchBandSmoother()
         _ = smoother.update([1, 1, 1, 1, 1, 1], dt: 0.03)

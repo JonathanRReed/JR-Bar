@@ -38,40 +38,6 @@ struct CalibrationLayoutTests {
                 "White reference patch crosses the right content margin")
     }
 
-    @Test(.enabled(if: WindowsRenderProofTests.enabled),
-          arguments: [CGSize(width: 380, height: 460), CGSize(width: 540, height: 640)])
-    func expandedSheetRender(size: CGSize) throws {
-        for dark in [false, true] {
-            let rig = Self.host(size: size, dark: dark)
-            defer { rig.window.contentView = nil; rig.window.close() }
-            let rep = try Self.bitmap(rig.host)
-            let png = try #require(rep.representation(using: .png, properties: [:]))
-            let directory = WindowsRenderProofTests.directory
-            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-            let name = "calibration-expanded-\(Int(size.width))x\(Int(size.height))-\(dark ? "dark" : "light").png"
-            try png.write(to: directory.appendingPathComponent(name))
-
-            let scroller = try #require(Self.scrollView(in: rig.host))
-            let document = try #require(scroller.documentView)
-            let bottom = max(0, document.bounds.height - scroller.contentView.bounds.height)
-            scroller.contentView.scroll(to: CGPoint(x: 0, y: document.isFlipped ? bottom : 0))
-            scroller.reflectScrolledClipView(scroller.contentView)
-            rig.host.layoutSubtreeIfNeeded()
-            rig.window.displayIfNeeded()
-            let bottomBitmap = try Self.bitmap(rig.host)
-            let bottomPNG = try #require(bottomBitmap.representation(using: .png, properties: [:]))
-            try bottomPNG.write(to: directory.appendingPathComponent(name.replacingOccurrences(of: ".png", with: "-bottom.png")))
-        }
-    }
-
-    private static func scrollView(in view: NSView) -> NSScrollView? {
-        if let scroller = view as? NSScrollView { return scroller }
-        for child in view.subviews {
-            if let scroller = scrollView(in: child) { return scroller }
-        }
-        return nil
-    }
-
     private static func bitmap(_ host: NSView) throws -> NSBitmapImageRep {
         let rep = try #require(host.bitmapImageRepForCachingDisplay(in: host.bounds))
         host.cacheDisplay(in: host.bounds, to: rep)

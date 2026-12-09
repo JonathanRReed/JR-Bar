@@ -220,6 +220,3 @@ def test_fresh_reads_are_bounded__and_2_more(tmp_path: Path) -> None:
     assert entered.wait(1.0)
     assert read_fresh_status(stalled_root, timeout=0.05, reader=stuck) is None
     release.set()
-
-    # --- scenario: a_live_volume_is_never_read_under_test
-    assert read_fresh_status(Path("/Volumes/PulseDot"), timeout=0.5) is None

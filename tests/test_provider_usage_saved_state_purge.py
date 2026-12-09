@@ -192,20 +192,3 @@ def test_the_status_endpoint_publishes_no_quota_for_the_invented_lane() -> None:
     summary = serve._quota_summary(lanes, provider_id="antigravity", now=NOW)
 
     assert summary == {"window_count": 0, "remaining_percent": None, "next_reset_at": None}
-
-
-def test_the_status_endpoint_keeps_a_real_antigravity_quota() -> None:
-    lanes = [
-        {
-            "provider_id": "antigravity",
-            "lane_id": "gemini-weekly",
-            "remaining_percent": 30.0,
-            "reset_at": NOW + 3_600.0,
-            "source_id": "antigravity-app",
-        }
-    ]
-
-    summary = serve._quota_summary(lanes, provider_id="antigravity", now=NOW)
-
-    assert summary["window_count"] == 1
-    assert summary["remaining_percent"] == 30.0

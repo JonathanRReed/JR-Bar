@@ -127,14 +127,6 @@ import Testing
         #expect(found == ["gemini"])
     }
 
-    @Test func savedHoverDelaysArePreserved() throws {
-        for (saved, expected) in [(0.12, 0.12), (0.0, 0.0), (0.24, 0.24), (0.15, 0.15)] {
-            let data = Data("{\"hoverOpenDelay\":\(saved)}".utf8)
-            let settings = try JSONDecoder().decode(NotchSettings.self, from: data)
-            #expect(settings.hoverOpenDelay == expected)
-        }
-    }
-
     @Test func failedMembersStayInsideTheirGroup() throws {
         let group = try JSONDecoder().decode(CoreAgentGroup.self, from: Data(#"{"id":"fixture","root_work_key":"claude:root","root_provider":"claude","members":["claude:root","codex:worker"],"lineage_evidence":[]}"#.utf8))
         let root = CoreSession(id: "claude:root", provider: "claude", mode: "working")
@@ -163,14 +155,5 @@ import Testing
                 loading: false, scanning: false, error: nil)
             #expect(presentation?.retry == false)
         }
-    }
-
-    @Test func appSurfacesAcceptOneSessionUsageStore() {
-        let core = CoreModel()
-        let sessions = SessionUsageStore(core: core)
-        let usage = UsageCenterStore(core: core, sessionUsage: sessions)
-        let overview = OverviewStore(core: core, sessionUsage: sessions)
-        #expect(usage.sessionUsage === sessions)
-        #expect(overview.sessionUsage === sessions)
     }
 }

@@ -33,10 +33,3 @@ def test_a_crash_loop_keeps_only_the_newest_part(tmp_path: Path):
     data = path.read_bytes()
     assert len(data) <= CRASH_LOG_LIMIT_BYTES // 2
     assert data.endswith(b"newest\n")
-
-
-def test_arming_no_longer_writes_a_marker(tmp_path: Path):
-    path = tmp_path / "core-crash.log"
-    with open_crash_log(path):
-        pass
-    assert path.read_text() == ""

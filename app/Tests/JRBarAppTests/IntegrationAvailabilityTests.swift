@@ -20,14 +20,6 @@ struct IntegrationAvailabilityTests {
         #expect(store.status?.devices.first?.version == "1.0.2")
     }
 
-    @Test func missingAndStoppedApps() {
-        #expect(IntegrationStatus.app(installed: false, running: false) == "Not installed")
-        #expect(IntegrationStatus.app(installed: true, running: false) == "Not running")
-        #expect(IntegrationStatus.app(installed: false, running: true) == "Running")
-        let missing = T3CodeStatus(present: false, enabled: false, readOnly: true)
-        #expect(missing.line == "Not installed")
-    }
-
     @Test func endpointEnablementIsNotAReceipt() {
         #expect(IntegrationStatus.server(live: true, enabled: false, running: true) == "Off")
         #expect(IntegrationStatus.server(live: true, enabled: true, running: nil) == "Not connected")

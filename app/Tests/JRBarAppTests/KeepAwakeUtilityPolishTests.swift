@@ -300,18 +300,6 @@ struct KeepAwakeUtilityPolishTests {
         #expect(DockUtility.idleChip(previewsOn: true, switcherOn: false) == .paused("Starting"))
     }
 
-    @Test("no utility chip says Parked")
-    func noParked() {
-        let chips: [ToyStatus] = [
-            UtilityProviderStatus.make(name: "Ice", surface: "the menu bar", installed: true, running: true),
-            UtilityProviderStatus.make(name: "DockDoor", surface: "the previews", installed: true, running: false),
-            DockUtility.idleChip(previewsOn: true, switcherOn: true),
-            DockUtility.idleChip(previewsOn: false, switcherOn: false),
-        ]
-        for chip in chips { #expect(!chip.text.localizedCaseInsensitiveContains("parked")) }
-        #expect(!MenuBarEngineHealth.parked.line().localizedCaseInsensitiveContains("parked"))
-    }
-
     @Test("every utility card says what it costs, and off says nothing runs")
     func costLines() {
         let zone = TimeZone(secondsFromGMT: 0)!

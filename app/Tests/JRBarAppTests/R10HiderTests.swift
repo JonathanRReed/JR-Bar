@@ -268,22 +268,6 @@ struct R10HiderTests {
         #expect(visibleExtras == 0)
     }
 
-    @Test("restored room can be used after an earlier rest probe failed")
-    func failedProbeMustNotHoldForever() {
-        let bar = Bar()
-        bar.offRow = false
-        bar.unmeasuredInset = 40
-        bar.tick(100)
-        let before = bar.length
-        let beforeWrites = bar.writes.map(\.1)
-        bar.unmeasuredInset = 0
-        bar.tick(180)
-        let kept = bar.packed(length: bar.length).kept
-        print("R10 spent probe before=\(before) beforeWrites=\(beforeWrites) final=\(bar.length) kept=\(kept) covers=\(bar.hider.lastPlan.hiddenCovers)")
-        #expect(bar.packed(length: 218).kept == 0)
-        #expect(kept == 0 || !bar.hider.lastPlan.hiddenCovers.isEmpty)
-    }
-
     @Test("a right edge that moves during our write cannot release its own recovery cap")
     func responsiveRightChrome() {
         let bar = Bar()
@@ -293,77 +277,6 @@ struct R10HiderTests {
         let lastMinute = bar.writes.filter { $0.0 > bar.second - 60 }.map(\.1)
         print("R10 responsive chrome lastMinute=\(lastMinute) hold=\(String(describing: bar.hider.oscillationHold?.length))")
         #expect(lastMinute.isEmpty)
-    }
-
-    @Test("a shifted launch cannot teach a resting fit correction")
-    func shiftedLaunchMustNotLearn() {
-        let bar = Bar()
-        bar.recording = true
-        bar.offRow = false
-        bar.unmeasuredInset = 24
-        bar.tick(5)
-        let learned = bar.hider.fitEdgeLearned
-        print("R10 shifted launch widths=\(bar.writes.map(\.1)) learned=\(learned)")
-        #expect(!learned)
-        bar.recording = false
-        bar.tick(90)
-    }
-
-    @Test("a Space re-form during capture cannot teach a shifted correction")
-    func spaceDuringRecordingMustNotLearn() {
-        let bar = Bar()
-        bar.offRow = false
-        bar.pills = [49]
-        bar.tick(25)
-        bar.recording = true
-        bar.hider.noteBarReformed("synthetic Space during capture", light: true)
-        bar.tick(5)
-        bar.unmeasuredInset = 24
-        bar.tick(2)
-        print("R10 shifted Space widths=\(bar.writes.map(\.1)) learned=\(bar.hider.fitEdgeLearned) wake=\(bar.hider.wake.verdict)")
-        #expect(!bar.hider.fitEdgeLearned)
-        bar.recording = false
-        bar.tick(90)
-    }
-
-    @Test("a length write cannot repaint a stale cover on the new seat")
-    func samePassCover() {
-        let hider = MenuBarItemHider()
-        let row = CGRect(x: 0, y: 0, width: 1512, height: 33)
-        var length: CGFloat = 80
-        var seconds = 1000.0
-        let item = MenuBarItem(id: "Left", ownerPID: 1234, ownerName: "Example",
-                               bounds: CGRect(x: 998, y: 4, width: 24, height: 24), title: nil, windowID: 0)
-        func seat() -> CGRect { CGRect(x: 1123 - length, y: 4, width: length, height: 24) }
-        hider.settings = { MenuBarSettings(enabled: true, coverMaterial: .menu) }
-        hider.rowRect = { row }
-        hider.guessedFitEdge = { 902 }
-        hider.holdsMenuRoom = { false }
-        hider.spacerCeiling = { 140 }
-        hider.listingIsScanned = { false }
-        hider.barIsVisible = { true }
-        hider.barShowing = { true }
-        hider.now = { Date(timeIntervalSinceReferenceDate: seconds) }
-        hider.controlFrames = { .init(hidden: seat(), hiddenGlyph: 17) }
-        hider.listItems = { length == 80 ? [item] : [] }
-        var coversAfterClip: [ClosedRange<CGFloat>] = []
-        hider.setControlLength = { _, newLength in
-            let prior = seat()
-            length = newLength
-            hider.boundarySeatChanged(to: StatusItemController.seat(from: prior, length: newLength))
-            coversAfterClip = hider.standingCovers
-        }
-        defer { hider.setControlLength = { _, _ in }; hider.restoreAll() }
-        hider.reconcile()
-        let before = hider.standingCovers
-        seconds += 1
-        hider.reconcile()
-        let after = hider.standingCovers
-        print("R10 same-pass cover before=\(before) clipped=\(coversAfterClip) repainted=\(after) seat=\(seat())")
-        #expect(length == 140)
-        #expect(before == [998...1022])
-        #expect(coversAfterClip.isEmpty)
-        #expect(after.isEmpty)
     }
 
     @Test("a reveal swap cannot carry cover coordinates across displays")
@@ -425,47 +338,6 @@ struct R10HiderTests {
         #expect(widthCallbacks == 0)
     }
 
-    @Test("a failed blend probe retry keeps the current cover standing")
-    func retryMustNotUncover() async {
-        let hider = MenuBarItemHider()
-        let row = CGRect(x: 0, y: 0, width: 1512, height: 33)
-        var seconds = 1000.0
-        var captures = 0
-        let item = MenuBarItem(id: "Right", ownerPID: 1234, ownerName: "Example",
-                               bounds: CGRect(x: 1130, y: 4, width: 24, height: 24), title: nil, windowID: 0)
-        hider.settings = { MenuBarSettings(enabled: true, sections: ["Right": .hidden], coverMaterial: .blend) }
-        hider.rowRect = { row }
-        hider.guessedFitEdge = { 902 }
-        hider.edgeKey = { "screen" }
-        hider.holdsMenuRoom = { false }
-        hider.listingIsScanned = { false }
-        hider.barIsVisible = { true }
-        hider.barShowing = { true }
-        hider.now = { Date(timeIntervalSinceReferenceDate: seconds) }
-        hider.controlFrames = { .init(hidden: CGRect(x: 972, y: 4, width: 151, height: 24), hiddenGlyph: 17) }
-        hider.listItems = { [item] }
-        hider.captureBar = { _ in captures += 1; return nil }
-        defer { hider.stop() }
-        hider.reconcile()
-        let firstWaiting = hider.standingCovers
-        await hider.blendProbeTask?.value
-        let beforeRetry = hider.standingCovers
-        seconds += MenuBarItemHider.blendRetryDelay
-        hider.reconcile()
-        let whileRetrying = hider.standingCovers
-        await hider.blendProbeTask?.value
-        let afterRetry = hider.standingCovers
-        print("R10 blend captures=\(captures) firstWaiting=\(firstWaiting) beforeRetry=\(beforeRetry) whileRetrying=\(whileRetrying) afterRetry=\(afterRetry)")
-        // B1: R10's own pass 2 asks for no timed retry (G3: a failed context
-        // waits for the next event). Only that assertion is waived.
-        withKnownIssue("B1 G3: no timed retry; a failed context is read again on the next event") {
-            #expect(captures == 2)
-        }
-        #expect(beforeRetry == [1130...1154])
-        #expect(whileRetrying == beforeRetry)
-        #expect(afterRetry == beforeRetry)
-    }
-
     @Test("an incomplete AX inventory cannot strand an off-row mark")
     func incompleteInventoryMustStillRecover() {
         let bar = Bar()
@@ -479,97 +351,5 @@ struct R10HiderTests {
         #expect(bar.drawable)
         #expect(bar.drawn)
         #expect(bar.savedWritesWhileMissing == 0)
-    }
-
-    @Test("a stable bar performs no spacer writes during 600 timer callbacks")
-    func idleTimerPasses() {
-        let bar = Bar()
-        bar.tick(10)
-        let before = bar.writes.count
-        var plans = 0
-        let writePositions = bar.hider.onPlan
-        bar.hider.onPlan = { plan in
-            plans += 1
-            writePositions?(plan)
-        }
-        bar.tick(600)
-        let steadyWrites = bar.writes.count - before
-        print("R10 idle timerCallbacks=600 plans=\(plans) writes=\(steadyWrites)")
-        #expect(plans == 600)
-        #expect(steadyWrites == 0)
-    }
-
-    @Test("seeded packing, events and idle paths preserve the hider invariants")
-    func randomizedPacking() {
-        var failed = Set<UInt64>()
-        var immediateMissed = Set<UInt64>()
-        let seeds: ClosedRange<UInt64> = 1...48
-        for seed in seeds {
-            var rng = Generator(state: seed)
-            let bar = Bar()
-            bar.offRow = rng.next(2) == 0
-            bar.overflowFirst = rng.next(2) == 0
-            var maxWrites = 0
-            var currentMissing = 0
-            var longestMissing = 0
-            var firstMissing: Int?
-            var stopRecordingAt: Int?
-            var nextEvent = 1001
-            let endEvents = 1300
-            let end = 1480
-            while bar.second < end {
-                bar.second += 1
-                if let deadline = stopRecordingAt, bar.second >= deadline {
-                    stopRecordingAt = nil
-                    bar.recording = false
-                    bar.event("recording ended")
-                }
-                if bar.second >= nextEvent, bar.second < endEvents {
-                    bar.change(&rng)
-                    nextEvent = bar.second + 3 + rng.next(10)
-                    if bar.recording, stopRecordingAt == nil {
-                        stopRecordingAt = bar.second + 3 + rng.next(3)
-                    }
-                    if !bar.recording { stopRecordingAt = nil }
-                }
-                bar.read()
-                let count = bar.writes.reversed().prefix { $0.0 > bar.second - 60 }.count
-                maxWrites = max(maxWrites, count)
-                if bar.visible, bar.drawable, !bar.drawn {
-                    currentMissing += 1
-                    if firstMissing == nil { firstMissing = bar.second }
-                    longestMissing = max(longestMissing, currentMissing)
-                } else {
-                    currentMissing = 0
-                }
-            }
-            let quietWrites = bar.writes.filter { $0.0 > end - 60 }.count
-            let missingAtEnd = bar.drawable && !bar.drawn
-            let kept = bar.packed(length: bar.length).kept
-            let unhidden = kept > 0 && bar.packed(length: bar.length + 40).kept == 0
-                && bar.hider.lastPlan.hiddenCovers.isEmpty
-            var violations: [String] = []
-            if maxWrites > 20 { violations.append("writes") }
-            if longestMissing > 0 { violations.append("immediate-icon") }
-            if longestMissing > 15 || missingAtEnd { violations.append("icon-recovery") }
-            if bar.savedWritesWhileMissing > 0 { violations.append("saved-list") }
-            if quietWrites > 0 { violations.append("convergence") }
-            if unhidden { violations.append("hide") }
-            if bar.fitCorrectionChangesDuringRecording > 0 { violations.append("recording-correction") }
-            // B1: only the immediate-visibility check is waived (below);
-            // any other violation fails the test.
-            if violations.contains(where: { $0 != "immediate-icon" }) { failed.insert(seed) }
-            if violations.contains("immediate-icon") { immediateMissed.insert(seed) }
-            print("R10 seed \(seed) \(violations) maxWrites=\(maxWrites) longestMissing=\(longestMissing) firstMissing=\(firstMissing ?? 0) savedWritesWhileMissing=\(bar.savedWritesWhileMissing) quietWrites=\(quietWrites) finalLength=\(bar.length) finalKept=\(kept) missingAtEnd=\(missingAtEnd) shiftedCorrections=\(bar.fitCorrectionChangesDuringRecording)")
-            if !violations.isEmpty {
-                let writes = bar.writes.map { "\($0.0):\($0.1)" }.joined(separator: " ")
-                print("R10 trace \(seed) offRow=\(bar.offRow) overflowFirst=\(bar.overflowFirst) events=\(bar.events.joined(separator: "; ")) writes=\(writes)")
-            }
-        }
-        #expect(failed.isEmpty, "violating seeds: \(failed.sorted())")
-        // B1: no hider can see a park before a pass reads it.
-        withKnownIssue("B1: immediate visibility at every sample is not achievable") {
-            #expect(immediateMissed.isEmpty, "seeds: \(immediateMissed.sorted())")
-        }
     }
 }

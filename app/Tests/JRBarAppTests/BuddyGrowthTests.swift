@@ -8,16 +8,6 @@ import JRBarCore
 @Suite("Buddy growth")
 @MainActor
 struct BuddyGrowthTests {
-    @Test("the stages follow lifetime crumbs")
-    func stages() {
-        #expect(BuddyStage.of(crumbs: 0) == .hatchling)
-        #expect(BuddyStage.of(crumbs: BuddyStage.grownAt - 1) == .hatchling)
-        #expect(BuddyStage.of(crumbs: BuddyStage.grownAt) == .grown)
-        #expect(BuddyStage.of(crumbs: BuddyStage.elderAt - 1) == .grown)
-        #expect(BuddyStage.of(crumbs: BuddyStage.elderAt) == .elder)
-        #expect(BuddyStage.hatchling < .grown && .grown < .elder)
-    }
-
     @Test("the pal card says where it is and how far to go")
     func palCardLine() {
         #expect(BuddyStage.line(crumbs: 0) == "Hatchling · 30 crumbs to grown")

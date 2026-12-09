@@ -1,11 +1,8 @@
 import JRBarTestSupport
-import AppKit
 import Foundation
 import JRBarLEDS
-import SwiftUI
-import Testing
-@testable import JRBarApp
 @testable import JRBarCore
+import Testing
 
 /// The daemon's motions, drawn by the app. `scripts/export_motion_fixtures.py`
 /// writes every motion (and the Iris lid looks and the Land and Ripple
@@ -14,11 +11,6 @@ import Testing
 ///
 /// Always: the Swift sampler must agree with the firmware on every one of
 /// them, so what Studio and Settings draw is what the strip plays.
-/// With `JRBAR_RENDER_PROOF=1`: a timeline for each (rows are time, columns
-/// are LEDs, so a sweep is a diagonal) beside the strip at a quarter, half
-/// and three quarters of its cycle, on a dark and a light stage, and the
-/// Moments room's Lid and Finish sections and the device rows, into
-/// `JRBAR_RENDER_PROOF_DIR` (default `/tmp/led-motion-proof`).
 @Suite("LED motion render proof", .renderProofAppearance)
 @MainActor
 struct LEDMotionRenderProofTests {
@@ -35,8 +27,6 @@ struct LEDMotionRenderProofTests {
         let samples: [Sample]
     }
 
-    nonisolated static let enabled = ProcessInfo.processInfo.environment["JRBAR_RENDER_PROOF"] == "1"
-
     nonisolated static var fixtureDirectory: URL {
         URL(fileURLWithPath: #filePath)
             .deletingLastPathComponent().deletingLastPathComponent()
@@ -48,11 +38,6 @@ struct LEDMotionRenderProofTests {
             .filter { $0.pathExtension == "json" }
             .sorted { $0.lastPathComponent < $1.lastPathComponent }
         return try files.map { try JSONDecoder().decode(MotionFixture.self, from: Data(contentsOf: $0)) }
-    }
-
-    private static var directory: URL {
-        URL(fileURLWithPath: ProcessInfo.processInfo.environment["JRBAR_RENDER_PROOF_DIR"] ?? "/tmp/led-motion-proof",
-            isDirectory: true)
     }
 
     // MARK: Always
@@ -88,118 +73,6 @@ struct LEDMotionRenderProofTests {
         }
     }
 
-    // MARK: Pictures
-
-    @Test(.enabled(if: LEDMotionRenderProofTests.enabled))
-    func motionTimelines() throws {
-        let directory = Self.directory
-        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        let exported = try Self.fixtures()
-        for fixture in exported {
-            let modes = fixture.variant == "default" ? [true, false] : [true]
-            for dark in modes {
-                let rep = try Self.snapshot(MotionSheet(fixture: fixture), dark: dark)
-                try Self.write(rep, named: "motion-\(fixture.name)-\(dark ? "dark" : "light").png")
-            }
-        }
-        for leds in [8, 2] {
-            let defaults = exported.filter { $0.variant == "default" && $0.led_count == leds }
-            let rep = try Self.snapshot(MotionOverview(fixtures: defaults, ledCount: leds), dark: true)
-            try Self.write(rep, named: "motions-overview-\(leds)led.png")
-        }
-    }
-
-    @Test(.enabled(if: LEDMotionRenderProofTests.enabled))
-    func momentsAndDeviceRows() throws {
-        try FileManager.default.createDirectory(at: Self.directory, withIntermediateDirectories: true)
-        let core = CoreModel(socketPath: NSTemporaryDirectory() + "jrbar-led-motion-proof.sock")
-        let store = EffectStudioStore(core: core)
-
-        // The daemon's own documents, with Jonathan's picks: Hello opens and
-        // Cool Down closes, Land finishes.
-        let picked = ["open": "Hello", "closed": "Cool Down"]
-        let transitions = try EffectStudioMomentsTests.lidDocument().kinds.map { transition in
-            LidTransition(kind: transition.kind, label: transition.label, path: transition.path,
-                          current: picked[transition.kind] ?? transition.current, shipped: false,
-                          presets: transition.presets)
-        }
-        let finishes = try EffectStudioMomentsTests.finishDocument()
-        let finish = FinishLookList(current: "land", enabled: true, looks: finishes.looks)
-        let moments = VStack(alignment: .leading, spacing: 14) {
-            LidMomentsSection(store: store, seed: transitions)
-            FinishMomentsSection(store: store, seed: finish)
-        }
-        .padding(20)
-        .frame(width: 780)
-
-        for dark in [true, false] {
-            let suffix = dark ? "dark" : "light"
-            try Self.write(try Self.hosted(moments, size: CGSize(width: 780, height: 960), dark: dark),
-                           named: "moments-lid-finish-\(suffix).png")
-        }
-        // The Dot drawing its own display (role Status), then linked in
-        // Extend and in Asks, where its rows wait and say what the Dot is
-        // doing instead. The Screen Bar has none.
-        let roles = [("status", "device-direction-travel"), ("extend", "device-direction-travel-linked"),
-                     ("asks", "device-direction-travel-asks")]
-        for (role, name) in roles {
-            let rowsCore = CoreModel(socketPath: NSTemporaryDirectory() + "jrbar-led-motion-rows.sock")
-            rowsCore.apply(.settings(CoreSettings(generation: 1, schema: CoreProtocol.knownSettingsSchema,
-                                                  document: Self.deviceDocument(role: role))))
-            let settings = SettingsStore(core: rowsCore)
-            let rows = VStack(alignment: .leading, spacing: 0) {
-                ForEach(settings.deviceEntries) { device in
-                    Text(device.name).font(.headline).padding(.top, 10)
-                    LEDDirectionRow(store: settings, device: device)
-                    DotTravelStyleRow(store: settings, device: device)
-                }
-            }
-            .padding(20)
-            .frame(width: 560)
-            for dark in [true, false] {
-                try Self.write(try Self.hosted(rows, size: CGSize(width: 560, height: 300), dark: dark),
-                               named: "\(name)-\(dark ? "dark" : "light").png")
-            }
-        }
-    }
-
-    /// Controls drawn by AppKit (buttons, pickers) through a real window,
-    /// as the Settings render proof does; the LED previews get a few
-    /// frames to move off their black start.
-    static func hosted<V: View>(_ view: V, size: CGSize, dark: Bool) throws -> NSBitmapImageRep {
-        let appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
-        let hosting = NSHostingView(rootView: view
-            .frame(width: size.width, height: size.height, alignment: .topLeading)
-            .background(Color(white: dark ? 0.12 : 0.95))
-            .environment(\.colorScheme, dark ? .dark : .light))
-        let window = NSWindow(contentRect: NSRect(origin: CGPoint(x: -20000, y: -20000), size: size),
-                              styleMask: [.borderless], backing: .buffered, defer: false)
-        window.appearance = appearance
-        window.isReleasedWhenClosed = false
-        window.contentView = hosting
-        hosting.frame = NSRect(origin: .zero, size: size)
-        for _ in 0..<8 {
-            hosting.layoutSubtreeIfNeeded()
-            window.displayIfNeeded()
-            RunLoop.main.run(until: Date().addingTimeInterval(0.06))
-        }
-        let rep = try #require(NSBitmapImageRep(
-            bitmapDataPlanes: nil, pixelsWide: Int(size.width * 2), pixelsHigh: Int(size.height * 2),
-            bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
-            colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0))
-        rep.size = size
-        let context = try #require(NSGraphicsContext(bitmapImageRep: rep))
-        NSGraphicsContext.saveGraphicsState()
-        NSGraphicsContext.current = context
-        appearance?.performAsCurrentDrawingAppearance {
-            hosting.cacheDisplay(in: hosting.bounds, to: rep)
-        }
-        NSGraphicsContext.restoreGraphicsState()
-        window.contentView = nil
-        window.close()
-        return rep
-    }
-
     /// A Pro mounted the right way round, a Dot reversed and wiping in
     /// `role`, and the Screen Bar, with every key the rows read.
     static func deviceDocument(role: String) -> JSONValue {
@@ -213,115 +86,5 @@ struct LEDMotionRenderProofTests {
             device("sidepulse:dot:1", "PulseDot", direction: "reversed"),
             device("status-bar", "Screen Bar", direction: "forward"),
         ])])
-    }
-
-    // MARK: Drawing
-
-    static func snapshot<V: View>(_ view: V, dark: Bool) throws -> NSBitmapImageRep {
-        // `ImageRenderer` draws no AppKit view, so the strips draw their
-        // SwiftUI still.
-        let backed = view
-            .background(Color(white: dark ? 0.12 : 0.95))
-            .environment(\.colorScheme, dark ? .dark : .light)
-            .environment(\.renderSnapshot, true)
-        let renderer = ImageRenderer(content: backed)
-        renderer.scale = 2
-        return NSBitmapImageRep(cgImage: try #require(renderer.cgImage))
-    }
-
-    static func write(_ rep: NSBitmapImageRep, named name: String) throws {
-        let png = try #require(rep.representation(using: .png, properties: [:]))
-        try png.write(to: directory.appendingPathComponent(name))
-    }
-}
-
-/// One motion: its timeline and the strip at four moments of its cycle.
-/// A loop is drawn from its second pass, which is what the strip plays
-/// for as long as the agent works: the first pass starts from black, and
-/// the seam where one pass hands over to the next is only visible here.
-private struct MotionSheet: View {
-    let fixture: LEDMotionRenderProofTests.MotionFixture
-
-    var body: some View {
-        let sampler = (try? LEDSProgram.parse(fixture.program, ledCount: fixture.led_count))
-            .map { LEDSSampler(program: $0, ledCount: fixture.led_count) }
-        let span = MotionTimeline.span(sampler)
-        let start = sampler?.cycleDuration ?? 0
-        let shown = start > 0 ? "%.2f s shown, second pass · %d bytes" : "%.2f s shown · %d bytes"
-        HStack(alignment: .top, spacing: 18) {
-            MotionTimeline(sampler: sampler, ledCount: fixture.led_count, span: span, start: start)
-            VStack(alignment: .leading, spacing: 10) {
-                Text(fixture.name).font(.headline.monospaced())
-                Text(String(format: shown, span, fixture.program.utf8.count))
-                    .font(.caption).foregroundStyle(.secondary)
-                ForEach([0.0, 0.25, 0.5, 0.75], id: \.self) { fraction in
-                    HStack(spacing: 8) {
-                        Text("\(Int(fraction * 100))%").font(.caption.monospaced()).frame(width: 34, alignment: .trailing)
-                        LEDStripPreview(program: fixture.program, ledCount: fixture.led_count, style: .dots,
-                                        dotSize: 12, spacing: 7, phase: start + span * fraction)
-                            .frame(width: fixture.led_count == 2 ? 80 : 190)
-                    }
-                }
-            }
-        }
-        .padding(18)
-    }
-}
-
-/// Every default motion's timeline side by side, labelled.
-private struct MotionOverview: View {
-    let fixtures: [LEDMotionRenderProofTests.MotionFixture]
-    let ledCount: Int
-
-    var body: some View {
-        let columns = [GridItem(.adaptive(minimum: ledCount == 2 ? 70 : 120), spacing: 14, alignment: .top)]
-        LazyVGrid(columns: columns, alignment: .leading, spacing: 14) {
-            ForEach(fixtures, id: \.name) { fixture in
-                let sampler = (try? LEDSProgram.parse(fixture.program, ledCount: fixture.led_count))
-                    .map { LEDSSampler(program: $0, ledCount: fixture.led_count) }
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(fixture.motion).font(.caption.monospaced())
-                    MotionTimeline(sampler: sampler, ledCount: fixture.led_count, span: 3.0, cell: 12, rowHeight: 1)
-                }
-            }
-        }
-        .padding(18)
-        .frame(width: ledCount == 2 ? 760 : 1180)
-    }
-}
-
-/// Rows are 60 Hz frames, columns are LEDs: the firmware's own picture of
-/// a motion, drawn from the Swift sampler.
-private struct MotionTimeline: View {
-    let sampler: LEDSSampler?
-    let ledCount: Int
-    let span: TimeInterval
-    /// Seconds into the program the first row shows.
-    var start: TimeInterval = 0
-    var cell: CGFloat = 22
-    var rowHeight: CGFloat = 2
-
-    static func span(_ sampler: LEDSSampler?) -> TimeInterval {
-        guard let sampler else { return 1 }
-        if let cycle = sampler.cycleDuration { return min(6, max(1, cycle)) }
-        return min(6, (sampler.motionEndsAt ?? 1) + 0.3)
-    }
-
-    var body: some View {
-        let frames = max(1, Int(span * 60))
-        Canvas { context, _ in
-            guard let sampler else { return }
-            for frame in 0..<frames {
-                let codes = sampler.codes(atMilliseconds: Int(start * 1000) + Int(Double(frame) * 1000 / 60))
-                for (index, code) in codes.enumerated() {
-                    let rect = CGRect(x: CGFloat(index) * (cell + 1), y: CGFloat(frame) * rowHeight,
-                                      width: cell, height: rowHeight)
-                    let color = Color(red: Double(code.r) / 255, green: Double(code.g) / 255, blue: Double(code.b) / 255)
-                    context.fill(Path(rect), with: .color(color))
-                }
-            }
-        }
-        .frame(width: CGFloat(ledCount) * (cell + 1), height: CGFloat(frames) * rowHeight)
-        .background(Color(white: 0.09))
     }
 }

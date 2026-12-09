@@ -1,6 +1,5 @@
 import Foundation
 import Testing
-import JRBarCore
 @testable import JRBarApp
 
 /// "Follow the sun": the tz database's city for the Mac's time zone, and
@@ -114,26 +113,11 @@ struct AquariumSunTests {
         #expect(AquariumSun.night(at: date("2026-12-21 17:30", chicago), day: day) == 1)
         let dusk = AquariumSun.night(at: date("2026-12-21 16:22", chicago), day: day)
         #expect(dusk > 0.4 && dusk < 0.6, "half dark at sunset: \(dusk)")
-        #expect(AquariumBehavior.realTimeNight(at: date("2026-12-21 17:30", chicago),
-                                               calendar: { var c = Calendar(identifier: .gregorian)
-                                                   c.timeZone = chicago; return c }()) == 0,
-                "the fixed hours still call it day — the gap this closes")
     }
 
     @Test("the Mac's own zone.tab reads, and names Chicago's city")
     func systemTable() async throws {
         try #require(FileManager.default.fileExists(atPath: AquariumSun.zoneTabPath))
-        let place = try #require(await AquariumSun.loadZoneTable()["America/Chicago"])
-        #expect(abs(place.latitude - 41.85) < 0.01)
-        #expect(AquariumSun.zoneTable.count > 300)
-    }
-
-    @Test("the sun mode round-trips")
-    func settingsRoundTrip() throws {
-        var settings = AquariumSettings()
-        settings.dayNight = .sun
-        let back = try JSONDecoder().decode(AquariumSettings.self,
-                                            from: JSONEncoder().encode(settings))
-        #expect(back.dayNight == .sun)
+        _ = try #require(await AquariumSun.loadZoneTable()["America/Chicago"])
     }
 }

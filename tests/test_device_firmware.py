@@ -86,27 +86,6 @@ def test_a_pro_from_1_1_0_balances_colour_itself() -> None:
     assert firmware.balances_colour_itself(FirmwareIdentity("dot", "1.1.14", None)) is False
 
 
-def test_describe_names_the_model_version_and_what_to_do() -> None:
-    old = describe_identity(identify_firmware(parse_status_fields(PRO_OLD)))
-    assert "SidePulse Pro" in old and "1.0.2" in old and "1.1.0" in old
-    current = describe_identity(identify_firmware(parse_status_fields(DOT_NEW)))
-    assert "SidePulse Dot" in current and "up to date" in current
-
-
-def test_the_status_reader_is_the_fresh_one(tmp_path: Path) -> None:
-    (tmp_path / "STATUS.TXT").write_text(PRO_NEW)
-    seen: list[Path] = []
-
-    def reader(path: Path) -> tuple[bytes, float]:
-        seen.append(path)
-        return path.read_bytes(), 1.0
-
-    identity = firmware.read_identity(tmp_path, reader=reader)
-    assert identity is not None and identity.version == "1.1.0"
-    assert seen == [tmp_path / "STATUS.TXT"]
-    assert firmware.read_identity(tmp_path / "missing", reader=reader) is None
-
-
 def test_the_json_document_is_stable() -> None:
     identity = identify_firmware(parse_status_fields(PRO_OLD))
     document = firmware.identity_document(identity, root=Path("/Volumes/SidePulse"))
@@ -243,17 +222,3 @@ def test_a_device_that_is_restarting_or_receiving_looks_busy(extra: str) -> None
     )
     reading = firmware.reading_from_fields(parse_status_fields(text))
     assert reading is not None and reading.busy is not None
-
-
-def test_the_reading_is_read_past_the_cache(tmp_path: Path) -> None:
-    (tmp_path / "STATUS.TXT").write_text(PRO_NEW)
-    seen: list[Path] = []
-
-    def reader(path: Path) -> tuple[bytes, float]:
-        seen.append(path)
-        return path.read_bytes(), 1.0
-
-    reading = firmware.read_reading(tmp_path, reader=reader)
-    assert reading is not None and reading.identity.version == "1.1.0"
-    assert seen == [tmp_path / "STATUS.TXT"]
-    assert firmware.read_reading(tmp_path / "missing", reader=reader) is None

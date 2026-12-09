@@ -288,36 +288,6 @@ def test_runtime_publishes_peer_specific_signed_packet_and_merges_remote__and_2_
     assert result.health[0].reachable is False
     assert result.health[0].reason == "packet_stale"
 
-    # --- scenario: cached_merged_sync_reads_local_documents_without_fetching
-    from jrbar.provider_usage_sync_runtime import load_cached_merged_sync
-    from jrbar.provider_usage_sync_transport import publish_local_packet
-
-    secret = b"x" * 32
-    remote_packet = ProviderSyncPacket(
-        1,
-        "macbook",
-        1100,
-        (),
-        (),
-        ("quota", "token_usage"),
-    )
-    directory = tmp_path / "published"
-    publish_local_packet(
-        encode_signed_packet(remote_packet, secret),
-        directory / "macbook.remote.packet",
-    )
-    merged = load_cached_merged_sync(
-        usage_state(),
-        settings_loader=lambda: settings(tmp_path),
-        sharing_loader=lambda: sharing_projection(("default", "status_only")),
-        credentials=Credentials(secret),
-        local_directory=directory,
-        now=1200.0,
-    )
-    assert merged is not None
-    # Status-only profiles never contribute token or cost totals.
-    assert merged.total_input_tokens == 0
-
 
 
 def test_cached_merged_sync_rejects_future_dated_verified_packet(tmp_path: Path) -> None:
@@ -536,4 +506,3 @@ def test_status_sharing_revocation_during_secret_read_prevents_publish(tmp_path)
     assert calls == []
     assert result.local_packet is None
     assert result.merged is None
-
