@@ -25,8 +25,8 @@ struct TestTimingContractTests {
     /// hang guard's cancellation ends them.
     @Test("waits have no wall-clock deadline of their own")
     func waitsHaveNoDeadline() throws {
-        // A live proof that runs for a fixed window: the clock is what it measures.
-        let measuredWindows = ["ConfettiLiveAnimationTests.swift"]
+        // A live proof and a profiling loop that run for a fixed window: the clock is what they measure.
+        let measuredWindows = ["ConfettiLiveAnimationTests.swift", "UsageChartRenderCostTests.swift"]
         let offenders = try Self.offenders(matching: #"\bclock\.now\s*<\s*\w+|\.wait\s*\(\s*for:"#,
                                            except: measuredWindows)
         #expect(offenders.isEmpty, "Use yieldUntil, waitForObservedState or a TestSignal with .hangGuard: \(offenders)")
