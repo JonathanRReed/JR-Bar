@@ -655,10 +655,15 @@ def parse_antigravity_usage(
     account_label: str | None = None,
     input_tokens: int = 0,
     output_tokens: int = 0,
+    source_id: str = "antigravity-app",
 ) -> ProviderUsageSnapshot:
     if not isinstance(payload, dict):
         raise ValueError("invalid Antigravity usage payload")
-    response = payload.get("response", payload)
+    command = payload.get("command")
+    cli_response = isinstance(command, dict) and command.get("name") == "usage"
+    if cli_response and payload.get("status", "SUCCESS") != "SUCCESS":
+        raise ValueError("Antigravity usage command failed")
+    response = command.get("data") if cli_response else payload.get("response", payload)
     groups = response.get("groups") if isinstance(response, dict) else None
     if not isinstance(groups, list):
         raise ValueError("Antigravity payload has no quota groups")
@@ -670,7 +675,7 @@ def parse_antigravity_usage(
     for group in groups[:16]:
         if not isinstance(group, dict):
             continue
-        display_name = str(group.get("displayName") or "").strip()[:64]
+        display_name = str(group.get("displayName") or group.get("name") or "").strip()[:64]
         group_name = display_name.lower()
         buckets = group.get("buckets")
         if not isinstance(buckets, list):
@@ -678,8 +683,12 @@ def parse_antigravity_usage(
         for bucket in buckets[:16]:
             if not isinstance(bucket, dict):
                 continue
-            bucket_id = str(bucket.get("bucketId") or bucket.get("displayName") or "")
-            bucket_text = f"{bucket_id} {bucket.get('displayName') or ''}".lower()
+            bucket_name = str(bucket.get("displayName") or bucket.get("name") or "")
+            bucket_id = str(bucket.get("bucketId") or bucket.get("id") or bucket_name)
+            stated = _antigravity_stated_cadence(bucket.get("window"))
+            if cli_response and not bucket_id and stated is None:
+                continue
+            bucket_text = f"{bucket_id} {bucket_name}".lower()
             pool_text = f"{group_name} {bucket_text}"
             bindable = True
             if re.search(r"(?<![a-z0-9])argon(?![a-z0-9])", pool_text):
@@ -701,7 +710,6 @@ def parse_antigravity_usage(
                 bindable = False
             # The bucket's own `window` field is the cadence when it states one;
             # a name like "Limit Remaining" says nothing about length.
-            stated = _antigravity_stated_cadence(bucket.get("window"))
             if scope == "gemini-argon" and bucket.get("window") and stated is None:
                 continue
             if stated == "weekly" or (stated is None and "week" in bucket_text):
@@ -710,7 +718,7 @@ def parse_antigravity_usage(
             elif stated == "five-hour":
                 window = "five-hour"
                 window_label = "5-Hour"
-            elif stated is None and "session" in str(bucket.get("displayName") or "").lower():
+            elif stated is None and "session" in bucket_name.lower():
                 window = "session"
                 window_label = "Session"
             elif scope.startswith("other-") and not re.search(
@@ -729,7 +737,7 @@ def parse_antigravity_usage(
             fraction = (
                 _number(remaining_container.get("remainingFraction"))
                 if isinstance(remaining_container, dict)
-                else _number(bucket.get("remainingFraction"))
+                else _number(bucket.get("remainingFraction", bucket.get("remaining_fraction")))
             )
             lanes.append(
                 UsageLane(
@@ -742,16 +750,18 @@ def parse_antigravity_usage(
                         else max(0.0, min(100.0, fraction * 100.0))
                     ),
                     reset_at=_reset_epoch(
-                        bucket.get("resetTime", bucket.get("reset_at"))
+                        bucket.get("resetTime", bucket.get("reset_time", bucket.get("reset_at")))
                     ),
                     scope=scope,
                     model=model,
                     feature=None,
                     bindable=bindable,
-                    source_id="antigravity-app",
+                    source_id=source_id,
                     window_minutes=_window_minutes(None, window),
                 )
             )
+    if cli_response and not lanes:
+        raise ValueError("Antigravity usage command returned no quota readings")
     raw_plan = (
         response.get("planName", response.get("tier"))
         if isinstance(response, dict)

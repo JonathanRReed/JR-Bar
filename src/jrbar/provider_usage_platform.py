@@ -154,7 +154,7 @@ _PROVIDER_DESCRIPTORS: Final = (
     ProviderDescriptor(
         "antigravity",
         "Antigravity",
-        ("antigravity-app", "agy-server", "antigravity-oauth"),
+        ("antigravity-app", "agy-cli", "agy-server", "antigravity-oauth"),
         False,
         # Antigravity keeps no token history on this Mac.
         False,
@@ -699,7 +699,7 @@ def is_invented_antigravity_lane(
 
     Nothing ever measured it: it came from the Gemini CLI's sign-in file, not
     from Antigravity's quota server, and it was saved to disk. Real Antigravity
-    lanes come from ``antigravity-app``. Takes the three ids so a saved-file
+    lanes come from the app or CLI. Takes the three ids so a saved-file
     row (a plain dict) and a ``UsageLane`` are judged by one rule.
     """
     return (

@@ -14,7 +14,7 @@ for watch, answer, jump and usage support by agent.
 | Cursor | Cursor.app read-only SQLite auth, consented browser session, account and usage summary endpoints | included plan, Auto/Composer, and API model percentages when reported, plus reset date, extra spending, and account identity |
 | Devin | JR-Bar Keychain token or consented Firefox-family or Chromium browser session | daily and weekly quota, reset times, organization identity |
 | Grok | `~/.grok/auth.json`, Grok billing API, local signals | subscription credit usage, cycle reset, account/plan, local token activity |
-| Antigravity | running Antigravity or `agy` loopback quota server | Gemini session/weekly and Claude+GPT session/weekly pools, dynamic detail lanes |
+| Antigravity | running app's loopback quota server, then `agy usage --json` | Gemini and Claude + GPT quota windows, reset times and separate model pools when reported |
 | Factory | Consented browser sign-in with WorkOS renewal or a validated API key in JR-Bar Keychain, Factory dashboard billing API | independent Standard windows, separate Core details, source-stated plan, account scope and reset times; browser access and usage require separate consent |
 | OpenAI API | Admin API key in the Keychain | organization spend, tokens, requests, models, daily history for the last 30 days |
 | OpenCode | OpenCode Go usage API (requires usage consent and a Go key), local OpenCode database | rolling 5-hour, weekly and monthly Go windows, plus local token totals (see [usage sources](user/usage-sources.md#opencode-and-opencode-go)) |

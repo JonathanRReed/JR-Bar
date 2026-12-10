@@ -15,6 +15,7 @@ import os
 import re
 import sqlite3
 import ssl
+import stat
 import subprocess
 from collections.abc import Callable
 from dataclasses import dataclass, field, replace
@@ -27,6 +28,7 @@ from urllib.request import HTTPRedirectHandler, HTTPSHandler, ProxyHandler, Requ
 
 from .provider_account_identity import grok_account_metadata
 from .provider_auth_paths import gemini_auth_path, grok_auth_path
+from .provider_cli import resolve_cli, search_environment
 from .provider_usage_parsers import (
     parse_antigravity_usage,
     parse_cursor_usage,
@@ -995,9 +997,115 @@ def _validated_loopback_endpoint(value: str | None) -> str | None:
 
 
 _cached_antigravity_connection: dict[str, Any] = {}
-_cached_antigravity_creds: tuple[tuple[str, float], str | None] | None = None
+_cached_antigravity_cli_home: tuple[Path, str, Path, int | None] | None = None
 _cached_opencode_mtime: tuple[str, float] | None = None
 _cached_opencode_totals: tuple[int, int, int] | None = None
+
+_ANTIGRAVITY_TOKEN = Path(".gemini/antigravity-cli/antigravity-oauth-token")
+_ANTIGRAVITY_MAX_T3_HOMES = 3
+_ANTIGRAVITY_CLI_TIMEOUT = 12.0
+_ANTIGRAVITY_SIGN_IN_ERROR = re.compile(
+    r"\b(?:please sign in|sign[- ]in required|not (?:signed|logged) in|authentication required|"
+    r"unauthenticated|unauthorized|invalid_grant)\b",
+    re.IGNORECASE,
+)
+
+
+def _resolved_agy_binary(home: Path, env: dict[str, str]) -> str | None:
+    search_dirs = (
+        env["PATH"], str(home.absolute() / ".local/bin"), "/opt/homebrew/bin", "/usr/local/bin",
+        "/Applications/Antigravity.app/Contents/Resources/bin",
+    )
+    return resolve_cli("agy", environ={**env, "PATH": os.pathsep.join(search_dirs)}, login_dirs=())
+
+
+def _antigravity_t3_homes(home: Path) -> list[tuple[Path, int | None]]:
+    relative_root = Path(".t3/userdata/providers/antigravity")
+    root = home / relative_root
+    candidates: list[tuple[int, Path]] = []
+    try:
+        canonical_root = home.resolve() / relative_root
+        if root.resolve(strict=True) != canonical_root:
+            return []
+        for profile in root.iterdir():
+            usage_home = profile / "usage-home"
+            token = usage_home / _ANTIGRAVITY_TOKEN
+            try:
+                if token.parent.resolve(strict=True) != canonical_root / token.parent.relative_to(root):
+                    continue
+                info = token.lstat()
+                if stat.S_ISREG(info.st_mode):
+                    candidates.append((info.st_mtime_ns, usage_home))
+            except (OSError, RuntimeError):
+                continue
+    except (OSError, RuntimeError):
+        return []
+    candidates.sort(reverse=True)
+    return [(usage_home, mtime) for mtime, usage_home in candidates[:_ANTIGRAVITY_MAX_T3_HOMES]]
+
+
+def _collect_antigravity_cli(home: Path, observed_at: float, cli_runner) -> ProviderUsageSnapshot | None:
+    global _cached_antigravity_cli_home
+
+    base_env = search_environment(login_dirs=())
+    binary = _resolved_agy_binary(home, base_env)
+    if binary is None:
+        return None
+    candidates = [(home, None), *_antigravity_t3_homes(home)]
+    cached = _cached_antigravity_cli_home
+    if cached is not None and cached[:2] == (home, binary) and cached[2:] in candidates:
+        candidates.remove(cached[2:])
+        candidates.insert(0, cached[2:])
+
+    run = subprocess.run if cli_runner is None else cli_runner
+    base_env["AGY_CLI_DISABLE_AUTO_UPDATE"] = "true"
+    failures: set[str] = set()
+    for usage_home, token_mtime in candidates:
+        env = {**base_env, "HOME": str(usage_home)}
+        if token_mtime is not None:
+            env["AGY_CLI_FORCE_FILE_TOKEN_STORAGE"] = "true"
+        try:
+            result = run(
+                [binary, "usage", "--json"],
+                env=env,
+                stdin=subprocess.DEVNULL,
+                capture_output=True,
+                text=True,
+                timeout=_ANTIGRAVITY_CLI_TIMEOUT,
+            )
+        except subprocess.TimeoutExpired:
+            failures.add("timeout")
+            continue
+        except (OSError, ValueError):
+            failures.add("invalid_provider_response")
+            continue
+        if result.returncode == 0:
+            try:
+                snapshot = parse_antigravity_usage(
+                    json.loads(result.stdout), observed_at=observed_at, source_id="agy-cli",
+                )
+            except ValueError:
+                pass
+            else:
+                if snapshot.lanes:
+                    _cached_antigravity_cli_home = (home, binary, usage_home, token_mtime)
+                    return snapshot
+        if any(_ANTIGRAVITY_SIGN_IN_ERROR.search(output) for output in (result.stdout, result.stderr) if output):
+            failures.add("sign_in_required")
+        else:
+            failures.add("invalid_provider_response")
+
+    if _cached_antigravity_cli_home == cached:
+        _cached_antigravity_cli_home = None
+    if failures == {"sign_in_required"}:
+        return _failure(
+            "antigravity", observed_at=observed_at, state=ProviderSourceState.NEEDS_SIGN_IN,
+            reason="sign_in_required", action="Sign in to Antigravity",
+        )
+    return _failure(
+        "antigravity", observed_at=observed_at, state=ProviderSourceState.ERROR,
+        reason="timeout" if "timeout" in failures else "invalid_provider_response", action="Retry",
+    )
 
 
 def _discover_antigravity_endpoints(
@@ -1080,34 +1188,19 @@ def collect_antigravity(
     command_runner: Callable[[list[str], float], str] | None = None,
     home: Path | None = None,
     process_identity_resolver=None,
+    cli_runner: Callable[..., subprocess.CompletedProcess[str]] | None = None,
 ) -> ProviderUsageSnapshot:
-    global _cached_antigravity_creds
-
-    creds_path = gemini_auth_path(home or Path.home())
-    account_label = None
-    if creds_path.is_file():
-        try:
-            mtime = (str(creds_path), creds_path.stat().st_mtime)
-            if _cached_antigravity_creds is not None and _cached_antigravity_creds[0] == mtime:
-                account_label = _cached_antigravity_creds[1]
-            else:
-                with creds_path.open("r", encoding="utf-8") as f:
-                    cdata = json.load(f)
-                id_token = cdata.get("id_token")
-                if id_token and isinstance(id_token, str) and "." in id_token:
-                    parts = id_token.split(".")
-                    if len(parts) >= 2:
-                        pad = -len(parts[1]) % 4
-                        payload_json = base64.urlsafe_b64decode(parts[1] + ("=" * pad))
-                        payload = json.loads(payload_json)
-                        account_label = payload.get("email")
-                if not account_label:
-                    account_label = cdata.get("email")
-                _cached_antigravity_creds = (mtime, account_label)
-        except Exception:
-            pass
-
-    endpoint = _validated_loopback_endpoint(preference.option("endpoint"))
+    home = home if home is not None else Path.home()
+    endpoint_override = preference.option("endpoint")
+    try:
+        endpoint = _validated_loopback_endpoint(endpoint_override)
+    except ValueError:
+        endpoint = None
+    if endpoint_override is not None and endpoint is None:
+        return _failure(
+            "antigravity", observed_at=observed_at, state=ProviderSourceState.ERROR,
+            reason="invalid_loopback_endpoint", action="Retry",
+        )
     csrf_token = preference.option("csrf_token")
     if process_identity_resolver is None:
         from .antigravity_process_identity import verified_antigravity_process_identity
@@ -1182,16 +1275,15 @@ def collect_antigravity(
                 )
                 if cand_pid is not None and process_identity_resolver(cand_pid) != cand_identity:
                     continue
+                snap = parse_antigravity_usage(payload, observed_at=observed_at)
+                if not snap.lanes:
+                    invalid_response = True
+                    continue
                 if command_runner is None and cand_pid:
                     _cached_antigravity_connection["endpoint"] = cand_endpoint
                     _cached_antigravity_connection["csrf"] = token_to_use
                     _cached_antigravity_connection["pid"] = cand_pid
                     _cached_antigravity_connection["process_identity"] = cand_identity
-                snap = parse_antigravity_usage(
-                    payload,
-                    observed_at=observed_at,
-                    account_label=account_label,
-                )
                 return snap, None, False
             except ProviderHttpError as error:
                 last_err = error
@@ -1224,10 +1316,11 @@ def collect_antigravity(
         if snapshot is not None:
             return snapshot
 
-    # No lane is made up from the Gemini CLI's own sign-in file or an `agy`
-    # binary: nothing about the Antigravity quota was measured. With no
-    # server to ask, the row says what to do and the runtime keeps the last
-    # real reading, marked stale.
+    if endpoint_override is None:
+        snapshot = _collect_antigravity_cli(home, observed_at, cli_runner)
+        if snapshot is not None:
+            return snapshot
+
     if invalid_response:
         # A server that answered with an odd payload is better evidence than
         # a sibling port's HTTP error.
@@ -1247,7 +1340,7 @@ def collect_antigravity(
         observed_at=observed_at,
         state=ProviderSourceState.UNAVAILABLE,
         reason="quota_service_not_running",
-        action=_antigravity_idle_action(Path(home) if home is not None else Path.home()),
+        action=_antigravity_idle_action(home),
     )
 
 _OPENAI_USAGE_MAX_PAGES = 4

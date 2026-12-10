@@ -15,7 +15,7 @@ from .provider_instances import (
     OPEN_SESSION_ACTION_CHOICES,
     REMOTE_SHARING_CHOICES,
 )
-from .provider_usage_settings import USAGE_CONSENT_VERSION, ProviderUsageSettings
+from .provider_usage_settings import ProviderUsageSettings, required_usage_consent_version
 from .provider_usage_sync_settings import ProviderSyncPeer, ProviderSyncSettings
 
 MAX_FEATURE_ID_LENGTH = 128
@@ -44,7 +44,7 @@ class ProviderCollectionFeature:
 
     @property
     def usage_consented(self) -> bool:
-        return self.usage_consent_version >= USAGE_CONSENT_VERSION
+        return self.usage_consent_version >= required_usage_consent_version(self.provider_id)
 
     def __post_init__(self) -> None:
         _require_string(self.provider_id, "provider_id")

@@ -683,10 +683,10 @@ def test_gemini_and_antigravity_say_where_the_cli_or_app_signs_in(tmp_path: Path
     antigravity = staged_bench(tmp_path / "a", "antigravity")
 
     said = gemini.fixer.sign_in("gemini", reason_code="authentication_required", action_label="Run gemini once to sign in")
-    other = antigravity.fixer.sign_in("antigravity", action_label="Open Antigravity or run agy")
+    other = antigravity.fixer.sign_in("antigravity", reason_code="sign_in_required", action_label="Sign in to Antigravity")
 
     assert said.outcome == "staged" and "gemini CLI" in said.message
-    assert other.outcome == "staged" and "Antigravity" in other.message
+    assert other.outcome == "staged" and "agy login" in other.message
     assert gemini.terminal.calls == [] and antigravity.terminal.calls == []
     assert gemini.store.calls == [] and antigravity.store.calls == []
 

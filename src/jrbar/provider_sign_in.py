@@ -127,9 +127,8 @@ class ProviderSignIn:
         None: nothing is known); a CLI that has no way to say whether it is
         signed in (Codex, OpenCode) is only opened for a card that does not
         rule it out. ``reason_code`` and ``action_label`` are the daemon's own
-        facts about that card, never the client's: a provider with no login
-        command of its own (Devin, Cursor, Gemini CLI, Antigravity, the OpenAI
-        API) runs the card's staged action for its ``action_label``."""
+        facts about that card, never the client's. Providers with a staged
+        sign-in flow use their card's ``action_label``."""
         key = (provider, instance)
         with self._lock:
             if key in self._active:
@@ -208,8 +207,6 @@ class ProviderSignIn:
             # the wrong fix: say what the re-read found.
             return SignInResult("unavailable", reread.message, sign_in_url=reread.sign_in_url)
         return self._open_sign_in_terminal(provider, reread, terminal)
-
-    # -- providers with no login command: the card's own staged action ----------
 
     def _staged_action(
         self,

@@ -404,15 +404,12 @@ def handle_provider_usage_action(
         "Antigravity" in label or "agy" in label
     ):
         if label == "Run agy in a terminal":
-            return "Run `agy` in a terminal. JR-Bar reads its quota service on the next refresh."
-        # Antigravity's quota comes from its own loopback service; the
-        # only "reconnect" is making sure that service is up. This
-        # label used to match nothing -- a dead button (audit).
+            return "Install the Antigravity CLI if needed, then run `agy login` in a terminal."
+        if label == "Open Antigravity":
+            return "Open Antigravity and sign in there. JR-Bar checks for quota on the next refresh."
         return (
-            "Antigravity's usage comes from its local service. Open the "
-            "Antigravity app (or run `agy` in a terminal) so its "
-            f"endpoint is running — {PRODUCT_DISPLAY_NAME} reads it on the next "
-            "refresh."
+            "Run `agy login` in a terminal or sign in to the Antigravity app. "
+            f"{PRODUCT_DISPLAY_NAME} checks for quota on the next refresh."
         )
     if provider_id == "openai-api" and (
         "Admin key" in label or label.lower().startswith("reconnect openai")

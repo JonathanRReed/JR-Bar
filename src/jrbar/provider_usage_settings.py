@@ -21,12 +21,15 @@ from .provider_usage_platform import provider_descriptor, provider_descriptors
 
 PROVIDER_USAGE_SETTINGS_SCHEMA_VERSION = 3
 
-#: The version of the usage consent a person gives. A provider's quota read
-#: leaves the Mac (or reads the sign-in another app keeps), so it runs only
-#: while the provider's saved ``usage_consent_version`` is at least this. A
-#: later build that changes what a read sends or reads bumps it, and every
-#: provider asks again.
+#: The base version for providers whose usage disclosure has not changed.
 USAGE_CONSENT_VERSION = 1
+
+
+def required_usage_consent_version(provider_id: str | None) -> int:
+    if provider_id == "antigravity":
+        # Version 1 covered reads from the local app. Version 2 covers agy.
+        return max(USAGE_CONSENT_VERSION, 2)
+    return USAGE_CONSENT_VERSION
 
 #: Where a consent came from, kept so "I turned this on" can be told apart
 #: from "an upgrade kept what already worked".
@@ -117,7 +120,7 @@ class ProviderPreference:
 
     @property
     def usage_consented(self) -> bool:
-        return self.usage_consent_version >= USAGE_CONSENT_VERSION
+        return self.usage_consent_version >= required_usage_consent_version(self.provider_id)
 
     def __post_init__(self) -> None:
         descriptor = provider_descriptor(self.provider_id)
@@ -386,7 +389,7 @@ class ProviderUsageSettings:
             updated = replace(
                 current,
                 enabled=True,
-                usage_consent_version=USAGE_CONSENT_VERSION,
+                usage_consent_version=required_usage_consent_version(provider_id),
                 usage_consent_source=source,
                 usage_consented_at=at,
             )

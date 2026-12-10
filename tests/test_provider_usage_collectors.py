@@ -5,6 +5,8 @@ import sqlite3
 from dataclasses import replace
 from pathlib import Path
 
+import pytest
+
 from jrbar.provider_usage_collectors import (
     ProviderHttpError,
     collect_antigravity,
@@ -16,6 +18,11 @@ from jrbar.provider_usage_collectors import (
     collect_opencode,
 )
 from jrbar.provider_usage_settings import default_provider_usage_settings
+
+
+@pytest.fixture
+def no_agy(monkeypatch):
+    monkeypatch.setattr("jrbar.provider_usage_collectors._resolved_agy_binary", lambda *args: None)
 
 
 class FixtureCredentials:
@@ -320,6 +327,7 @@ def test_antigravity_uses_configured_loopback_endpoint__and_2_more(tmp_path: Pat
 
 def test_antigravity_endpoint_cache_reuses_only_the_same_verified_process__and_2_more(
     tmp_path: Path,
+    no_agy,
 ) -> None:
     # --- scenario: antigravity_endpoint_cache_reuses_only_the_same_verified_process
     import jrbar.provider_usage_collectors as puc
@@ -694,7 +702,7 @@ def _unreadable_payload() -> dict:
     return {"response": {"groups": "not a list of groups"}}
 
 
-def test_antigravity_without_a_running_server_invents_no_lane__and_1_more(tmp_path: Path) -> None:
+def test_antigravity_without_a_running_server_invents_no_lane__and_1_more(tmp_path: Path, no_agy) -> None:
     # --- scenario: antigravity_without_a_running_server_invents_no_lane
     _write_gemini_home(tmp_path, steps=10)
 
@@ -798,7 +806,7 @@ def test_antigravity_answer_the_parser_rejects_is_an_error_not_a_fake_lane(
         assert result.input_tokens == 0
 
 
-def test_antigravity_odd_answer_outranks_a_sibling_port_http_error(tmp_path: Path) -> None:
+def test_antigravity_odd_answer_outranks_a_sibling_port_http_error(tmp_path: Path, no_agy) -> None:
     # Discovery tries several ports. A server that answered with a payload
     # we cannot read is better evidence than a neighbour port's 400.
     _write_gemini_home(tmp_path)

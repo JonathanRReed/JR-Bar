@@ -74,7 +74,8 @@ PROVIDERS = tuple(item.provider_id for item in provider_descriptors())
 #: Files that hold a sign-in, by the name they are read under.
 CREDENTIAL_FILES = {
     "auth.json": {"codex", "grok", "opencode"},
-    "oauth_creds.json": {"gemini", "antigravity"},
+    "oauth_creds.json": {"gemini"},
+    "antigravity-oauth-token": {"antigravity"},
     ".claude.json": {"claude"},
     "state.vscdb": {"cursor"},
     "cookies.sqlite": {"cursor", "devin"},
@@ -174,7 +175,7 @@ def armed(monkeypatch: pytest.MonkeyPatch) -> Iterator[Tripwire]:
     def recording_run(args, *a, **kw):
         argv = [str(part) for part in args] if not isinstance(args, str) else [args]
         program = Path(argv[0]).name
-        owners = {"antigravity"} if program in {"ps", "lsof"} else {"claude", "devin", "grok"}
+        owners = {"antigravity"} if program in {"ps", "lsof", "agy"} else {"claude", "devin", "grok"}
         wire.note(owners, "subprocess", program)
         return subprocess.CompletedProcess(args, 0, stdout="", stderr="")
 
@@ -463,6 +464,28 @@ def test_the_default_collectors_are_all_behind_consent() -> None:
     assert all(item.requires_usage_consent for item in collectors.values())
 
 
+@pytest.mark.parametrize("saved_version", [0, 1])
+def test_antigravity_cli_needs_new_consent_before_any_probe(home, monkeypatch, saved_version):
+    binary = home / ".local/bin/agy"
+    binary.parent.mkdir(parents=True)
+    binary.touch(mode=0o700)
+    monkeypatch.setenv("PATH", "/usr/bin:/bin")
+    settings = default_provider_usage_settings()
+    preference = replace(settings.preference("antigravity"), usage_consent_version=saved_version)
+    with armed(monkeypatch) as wire:
+        collector = consent_gated_collectors(http_json=wire.http_json)["antigravity"]
+        off = collector(preference, home, NOW, None)
+        assert off.state is ProviderSourceState.NEEDS_CONSENT
+        assert wire.kinds() == []
+        assert not usage_consent_row(preference)["granted"]
+        assert usage_consent_row(preference)["required_version"] == 2
+
+        on = _consented(settings, "antigravity").preference("antigravity")
+        collector(on, home, NOW, None)
+        assert wire.kinds() == ["subprocess:ps", "subprocess:agy"]
+        assert usage_consent_row(on)["granted"]
+
+
 def test_a_collector_handed_off_settings_never_reaches_its_granted_path() -> None:
     reached: list[str] = []
 
@@ -721,6 +744,7 @@ def _old_state() -> ProviderUsageState:
             _reading("codex", "codex-rollouts"),
             _reading("cursor", "cursor-account-api"),
             _reading("grok", "grok-billing", state=ProviderSourceState.STALE),
+            _reading("antigravity", "antigravity-app"),
             failing,
             no_quota,
             tokens_only,
@@ -852,7 +876,7 @@ def test_the_provider_rows_carry_the_switch_and_its_words(home: Path) -> None:
     for row in rows:
         consent = row["usage_consent"]
         assert consent["granted"] is False
-        assert consent["required_version"] == USAGE_CONSENT_VERSION
+        assert consent["required_version"] == (2 if row["id"] == "antigravity" else USAGE_CONSENT_VERSION)
         assert consent["question"] == f"Show {row['label']} usage?"
         assert consent["summary"] and consent["detail"]
 
@@ -1172,7 +1196,8 @@ def test_every_provider_has_a_plain_disclosure_that_names_who_is_asked() -> None
     for item in usage_disclosures():
         assert item.question == f"Show {item.label} usage?"
         assert item.summary.startswith("JR-Bar will ask")
-        assert item.summary.endswith(("Nothing else is sent.", "Nothing leaves your Mac."))
+        if item.provider_id != "antigravity":
+            assert item.summary.endswith(("Nothing else is sent.", "Nothing leaves your Mac."))
         assert item.credential
         assert item.detail
         for host in item.hosts:
@@ -1180,7 +1205,9 @@ def test_every_provider_has_a_plain_disclosure_that_names_who_is_asked() -> None
     assert usage_disclosure("claude").summary == (
         "JR-Bar will ask Anthropic for your usage with the sign-in Claude Code already has. Nothing else is sent."
     )
-    assert usage_disclosure("antigravity").hosts == (), "nothing leaves the Mac for Antigravity"
+    antigravity = usage_disclosure("antigravity")
+    assert "agy usage --json" in antigravity.summary and "ask Google" in antigravity.summary
+    assert "cloudcode-pa.googleapis.com" in antigravity.hosts
 
 
 def test_the_disclosed_hosts_are_the_hosts_the_collectors_use() -> None:

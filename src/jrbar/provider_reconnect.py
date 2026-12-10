@@ -65,8 +65,6 @@ def _grok_auth(home: Path) -> tuple[Path, ...]:
 def _gemini_auth(home: Path) -> tuple[Path, ...]:
     # The Gemini CLI writes this file when the person signs in and JR-Bar
     # never rewrites it, so a change here is always the CLI's own.
-    # Antigravity reads it only to name the account: its sign-in lives in the
-    # Antigravity app, so Antigravity is not watched here and retries hourly.
     from .provider_auth_paths import gemini_auth_path
 
     return (gemini_auth_path(home),)
@@ -1395,10 +1393,8 @@ def reconnect_provider(
     if provider_id == "antigravity":
         return ResignInResult(
             provider_id,
-            "Antigravity's usage comes from its local service. Open the "
-            "Antigravity app (or run `agy` in a terminal) so its endpoint "
-            f"is running — {PRODUCT_DISPLAY_NAME} reads it on the refresh this "
-            "click started.",
+            "Sign in to the Antigravity app or run `agy login` in a terminal. "
+            f"{PRODUCT_DISPLAY_NAME} checks for quota on the next refresh.",
         )
     if provider_id == "opencode":
         return ResignInResult(

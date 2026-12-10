@@ -73,7 +73,7 @@ them.
 | Gemini CLI | Hooks and transcript tails, including ToolPermission notices. Unverified live. | Open Gemini's prompt to answer. | Exact tab or pane in a supported terminal when JR-Bar can identify it. | Local tokens and Code Assist quota where the account has a provisioned project. |
 | Cursor | Lifecycle and tool events. Unverified live. | Open Cursor's prompt to answer. | Raise the Cursor app or terminal. An exact Cursor chat jump is unavailable. | Cursor account usage when a configured sign-in source supplies it. |
 | OpenCode | V1 and V2 plugin events for sessions, permissions and questions or forms. Loader checked in both versions. Agent sessions unverified live. | V2 permissions with one displayable resource support approve and deny. Always allow appears when OpenCode offers a save pattern. Answer V1 asks and V2 forms in OpenCode. | Open a known terminal or app. Exact V2 session jump unverified live. | Local token totals. Go quota requires a Go subscription and key. |
-| Antigravity | Global lifecycle hooks for model invocation, finished tools and stops. Unverified live. | Open Antigravity to answer. | Raise the app or terminal that hosts the session. | Quota from the running agent's local quota service when available. |
+| Antigravity | Global lifecycle hooks for model invocation, finished tools and stops. Unverified live. | Open Antigravity to answer. | Raise the app or terminal that hosts the session. | Opt-in quota from the running app or `agy usage --json`. |
 
 See [native provider details](../NATIVE-PROVIDERS.md) for the local and
 account usage sources. [Terminal jumps](../NATIVE-PROVIDERS.md#what-the-clis-actually-emit)

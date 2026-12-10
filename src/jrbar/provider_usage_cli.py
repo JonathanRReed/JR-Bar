@@ -124,7 +124,7 @@ def _sealed_usage_is_on(settings_target: Path, provider: str) -> bool:
     print; it grants nothing."""
     from .companion_seal import PROVIDER_USAGE, SNAPSHOT_SUFFIX, normalize_companion_seals
     from .private_io import read_private_text
-    from .provider_usage_settings import USAGE_CONSENT_VERSION
+    from .provider_usage_settings import required_usage_consent_version
 
     try:
         settings = json.loads(
@@ -157,7 +157,10 @@ def _sealed_usage_is_on(settings_target: Path, provider: str) -> bool:
         projection = record.get("projection") if record is not None else None
         rows = projection.get("rows") if isinstance(projection, dict) else None
         held = rows.get(f"{provider}\x1fdefault") if isinstance(rows, dict) else None
-        return isinstance(held, list) and bool(held) and type(held[0]) is int and held[0] >= USAGE_CONSENT_VERSION
+        return (
+            isinstance(held, list) and bool(held) and type(held[0]) is int
+            and held[0] >= required_usage_consent_version(provider)
+        )
 
     return on(match) and on(records[-1] if records else None)
 

@@ -89,7 +89,7 @@ off and asks you to turn it on again.
 | Devin | `app.devin.ai` | a token you gave JR-Bar, or a browser session you approved |
 | Grok | `cli-chat-proxy.grok.com` | the sign-in in `~/.grok/auth.json` |
 | Gemini | `cloudcode-pa.googleapis.com`, `oauth2.googleapis.com` | the sign-in in `~/.gemini/oauth_creds.json` |
-| Antigravity | the running Antigravity app on `127.0.0.1` | the quota reading that app reports |
+| Antigravity | the running app on `127.0.0.1`, or Google's Antigravity service through `agy usage --json` | the app's local token or the CLI's sign-in, including a T3 Code Antigravity sign-in |
 | OpenCode | `opencode.ai` | your OpenCode Go key |
 | OpenAI API | `api.openai.com` | the Admin key you gave JR-Bar |
 
@@ -102,7 +102,8 @@ installed it.
 provider on when it was enabled and had already returned a reading, so nothing
 you relied on goes quiet. It writes that as a consent marked "migration" and
 logs one line for it. A provider that never worked, or was never on, stays off.
-It runs once.
+It runs once. Antigravity asks again because the CLI fallback can contact
+Google. Turn Antigravity usage on to allow the fallback.
 
 ## How a refresh runs
 
@@ -118,11 +119,11 @@ with "response timed out" as the reason, and JR-Bar asks again later on the
 same backoff as any other failure. A provider that fails or is rate limited
 backs off alone, too.
 
-Antigravity manages its own backend and quota cache. JR-Bar reads the running
-app without forcing a backend refresh, so the time JR-Bar read it does not
-establish when Antigravity last refreshed its cache. A separately reported
-Argon pool gets its own windows and reset times. JR-Bar adds no Argon window
-when the app reports none.
+JR-Bar reads the running Antigravity app's quota cache first. If the app
+cannot supply quota, JR-Bar runs `agy usage --json` and the CLI asks Google
+with its own sign-in. If you use T3 Code, JR-Bar can also use the Antigravity
+sign-in saved there. To sign in directly, run `agy login` in a terminal.
+JR-Bar shows Argon windows when the source reports a separate Argon pool.
 
 ## Inspecting a quota window
 

@@ -30,11 +30,11 @@ from .provider_usage_platform import (
 )
 from .provider_usage_settings import (
     USAGE_CONSENT_MIGRATION_VERSION,
-    USAGE_CONSENT_VERSION,
     ProviderPreference,
     ProviderUsageSettingsError,
     ProviderUsageSettingsWriteRefusedError,
     load_provider_usage_settings,
+    required_usage_consent_version,
     save_provider_usage_settings,
 )
 
@@ -189,16 +189,17 @@ _DISCLOSURES: dict[str, UsageDisclosure] = {
         ),
         _disclosure(
             "antigravity",
-            hosts=(),
-            credential=("the local token of the running Antigravity app and the Gemini sign-in's email"),
+            hosts=("cloudcode-pa.googleapis.com", "daily-cloudcode-pa.googleapis.com", "oauth2.googleapis.com"),
+            credential="the running app's local token or the Antigravity CLI sign-in, including T3 Code's",
             summary=(
-                "JR-Bar will ask the Antigravity app running on this Mac for its reported quota. "
-                "Nothing else is sent."
+                "JR-Bar will ask the running Antigravity app for quota, or run `agy usage --json` "
+                "so the CLI can ask Google with its own sign-in."
             ),
             detail=(
-                "Reads the running Antigravity app's local port and token "
-                "from the process list, then asks it on 127.0.0.1 without "
-                "forcing a backend refresh. Antigravity manages its own quota cache."
+                "Reads quota from the running app on 127.0.0.1. If that fails, "
+                "agy uses its existing sign-in, including a T3 Code Antigravity profile if needed. "
+                "Google endpoints include cloudcode-pa.googleapis.com, daily-cloudcode-pa.googleapis.com "
+                "and oauth2.googleapis.com."
             ),
         ),
         _disclosure(
@@ -259,10 +260,11 @@ def usage_disclosures() -> tuple[UsageDisclosure, ...]:
     return tuple(_DISCLOSURES.values())
 
 
-def usage_consented(preference: object) -> bool:
+def usage_consented(preference: object, provider_id: str | None = None) -> bool:
     """Whether the saved consent covers this build's usage read."""
     version = getattr(preference, "usage_consent_version", 0)
-    return type(version) is int and version >= USAGE_CONSENT_VERSION
+    provider_id = provider_id or getattr(preference, "provider_id", None)
+    return type(version) is int and version >= required_usage_consent_version(provider_id)
 
 
 def usage_off_snapshot(
@@ -348,7 +350,7 @@ class ConsentGatedCollector:
         observed_at: float,
         credentials: object,
     ) -> ProviderUsageSnapshot:
-        if usage_consented(preference):
+        if usage_consented(preference, self.provider_id):
             return self._granted(preference, home, observed_at, credentials)
         return self.off(preference, home, observed_at)
 
@@ -533,7 +535,10 @@ def overlay_usage_off(
     from a local source (Codex's rollouts, Claude Code's status line) stays,
     and so do the token totals counted from files on this Mac.
     """
-    if usage_consented(preference) or is_usage_off(snapshot) or snapshot.state is ProviderSourceState.DISABLED:
+    if (
+        usage_consented(preference, snapshot.provider_id) or is_usage_off(snapshot)
+        or snapshot.state is ProviderSourceState.DISABLED
+    ):
         return snapshot
     if snapshot.lanes and all(lane.source_id in LOCAL_LANE_SOURCES for lane in snapshot.lanes):
         return snapshot
@@ -606,6 +611,9 @@ def migrate_usage_consent(
     migrated: list[tuple[str, str]] = []
     updated = settings
     for preference in settings.providers:
+        # An old app reading cannot grant permission for the CLI to ask Google.
+        if preference.provider_id == "antigravity":
+            continue
         if not preference.enabled or preference.usage_consented:
             continue
         snapshot = snapshots.get(preference.identity)
@@ -624,7 +632,7 @@ def migrate_usage_consent(
             f"{preference.provider_id}"
             + ("" if preference.source_instance_id == "default" else f" ({preference.source_instance_id})")
             + " on because it was enabled and already returning usage"
-            f" (consent version {USAGE_CONSENT_VERSION})"
+            f" (consent version {required_usage_consent_version(preference.provider_id)})"
         )
     if loaded.source_revision is None and not migrated:
         # A Mac with no saved settings and nothing that worked: there is
@@ -648,7 +656,7 @@ def usage_consent_row(preference: ProviderPreference) -> dict[str, object]:
         "version": preference.usage_consent_version,
         "source": preference.usage_consent_source,
         "at": preference.usage_consented_at,
-        "required_version": USAGE_CONSENT_VERSION,
+        "required_version": required_usage_consent_version(preference.provider_id),
         "question": disclosure.question,
         "summary": disclosure.summary,
         "detail": disclosure.detail,
