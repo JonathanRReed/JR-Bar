@@ -84,7 +84,7 @@ struct UsageChartRenderCostTests {
             var graph = CoreUsageGraph()
             graph.days = count
             graph.periodLabel = "Synthetic \(count)-day usage"
-            graph.providers = ["claude", "codex", "gemini", "jrbar"]
+            graph.providers = ["claude", "codex", "pi", "jrbar"]
             graph.labels = (0..<count).map { $0.isMultiple(of: 30) ? "Day \($0 + 1)" : "" }
             graph.series = graph.providers.enumerated().map { provider, id in
                 .init(providerId: id, values: (0..<count).map { day in

@@ -162,10 +162,7 @@ Its OpenCode and Antigravity readers use Go or workspace quotas and the
 Antigravity CLI, respectively. JR-Bar implements its own parsers.
 
 Checked the monthly spend fields against the
-[Codex app-server schema at `8e5955eb`](https://github.com/openai/codex/blob/8e5955ebab2f6a9d8a7d531cd2791d478d44b5ac/codex-rs/app-server-protocol/schema/json/v2/GetAccountRateLimitsResponse.json)
-and the tier, credit and bucket fields against
-[Gemini CLI at `d2d10b90`](https://github.com/google-gemini/gemini-cli/blob/d2d10b90a3213704c77c31b58cbb5669cfdadecd/packages/core/src/code_assist/types.ts).
-Both are licensed under Apache-2.0.
+[Codex app-server schema at `8e5955eb`](https://github.com/openai/codex/blob/8e5955ebab2f6a9d8a7d531cd2791d478d44b5ac/codex-rs/app-server-protocol/schema/json/v2/GetAccountRateLimitsResponse.json), which is licensed under Apache-2.0.
 
 ### The 2026-09-24 pass
 
@@ -226,8 +223,7 @@ Snapshot studied 2026-09-24: MIT, © ryoppippi, commit `03f421fa` (v20.0.25).
 
 <https://github.com/ryoppippi/ccusage>
 
-Read as format documentation, no code copied: the Pi, Grok, Gemini CLI and
-OpenClaw adapters (`rust/adapters/*`) describe the session files
+Read as format documentation, no code copied: the Pi, Grok and OpenClaw adapters (`rust/adapters/*`) describe the session files
 `local_token_history.py` reads; its Claude Code statusline guide pointed at
 the `rate_limits` block `claude_statusline_source.py` keeps; and its LiteLLM
 pricing snapshot is the model for `scripts/update_model_pricing.py`, which
@@ -442,13 +438,13 @@ licence texts into the app bundle
 
 - **Simple Icons** 16.32.0, commit `3173436c1255ab7cdc9c38ab85ca0fca333688d9`,
   CC0-1.0 (<https://github.com/simple-icons/simple-icons>): Claude,
-  Gemini, Pi, OpenCode and Cursor. CC0 covers the SVG data, not the
+  Pi, OpenCode and Cursor. CC0 covers the SVG data, not the
   trademarks.
 - **LobeHub Icons** (`@lobehub/icons-static-svg` 1.95.1), commit
   `49a2130df7bfa5eb1b088261bff20a37e2967789`, MIT © 2023 LobeHub
   (<https://github.com/lobehub/lobe-icons>): the OpenAI blossom (Codex
   and the OpenAI API), the Codex app mark, Grok, xAI, Devin, Antigravity,
-  Hermes Agent, Kiro and the newer Gemini sparkle. Simple Icons has no
+  Hermes Agent and Kiro. Simple Icons has no
   OpenAI, Grok or xAI entry.
 - **OpenClaw**, commit `956cca8af6751929df2174b119f2340efaa2418c`, MIT ©
   2026 OpenClaw Foundation (<https://github.com/openclaw/openclaw>): its
@@ -462,7 +458,7 @@ licence texts into the app bundle
   portrait (`assets/icon-master.svg`) we checked LobeHub's path against.
   No Hermes Agent file ships.
 
-We cross-checked the Claude, OpenAI and Gemini paths against the copies
+We cross-checked the Claude and OpenAI paths against the copies
 CodexBar 0.53.0 bundles (they match) and took none of CodexBar's files.
 Each mark is its owner's trademark and is used only to name that
 provider. None of them appears in JR-Bar's own icon or branding.
@@ -844,15 +840,6 @@ native ID back to the hook's session key. The fixture for the newer field
 names the documentation date, since it is absent from the installed version.
 OpenClaw is MIT licensed. Version 2026.3.2 points to commit
 [`85377a28175695c224f6589eb5c1460841ecd65c`](https://github.com/openclaw/openclaw/tree/85377a28175695c224f6589eb5c1460841ecd65c).
-No source code was copied.
-
-Gemini CLI's installed 0.46.0 bundle, `ChatRecordingService.initialize`,
-writes subagent metadata to `tmp/<project>/chats/<parentSessionId>/<child>.jsonl`.
-The reader requires `kind: subagent` and matching header and filename IDs,
-then reads the immediate parent directory. It reads no message records.
-The [upstream version](https://github.com/google-gemini/gemini-cli/tree/v0.46.0)
-is Apache-2.0 licensed and points to commit
-[`85b0c55c126a4992b51d140e357ae9db5f9c2d7f`](https://github.com/google-gemini/gemini-cli/tree/85b0c55c126a4992b51d140e357ae9db5f9c2d7f).
 No source code was copied.
 
 Grok 1.0.70, commit `f50904eaee6c`, was checked with `--version`. Its

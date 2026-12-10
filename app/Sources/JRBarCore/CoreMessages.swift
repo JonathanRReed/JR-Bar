@@ -3219,7 +3219,7 @@ public enum ProviderSignInOutcome: String, Codable, Hashable, Sendable {
     /// The sign-in was already current; the card refreshes.
     case alreadyOK = "already_ok"
     /// The card's own staged action ran (Devin's rejected token cleared and
-    /// its browser session read again, a token page named, where Gemini signs
+    /// its browser session read again, a token page named, where Antigravity signs
     /// in): `message` says what it did or what to do next, and `signInURL`
     /// is the token page to open.
     case staged

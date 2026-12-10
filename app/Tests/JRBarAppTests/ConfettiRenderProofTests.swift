@@ -137,7 +137,7 @@ struct ConfettiRenderProofTests {
     @Test(.enabled(if: enabled, "set JRBAR_RENDER_PROOF=1 to write the confetti frames"))
     func palettesAndShapes() throws {
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        let everyone = ["claude", "codex", "gemini"].map { (id: $0, color: ProviderStyle.style(for: $0).accent) }
+        let everyone = ["claude", "codex", "pi"].map { (id: $0, color: ProviderStyle.style(for: $0).accent) }
         var tiles: [CGImage] = []
         for palette in ConfettiPalette.allCases {
             var settings = ConfettiSettings(enabled: true)

@@ -152,13 +152,12 @@ def test_the_first_hook_after_an_idle_prompt_is_applied() -> None:
     assert {work.key.work_id.value for work in state.works} == {"session-a", "session-c"}
 
 
-def test_grok_and_gemini_notifications_leave_a_live_ask_alone_too() -> None:
-    # --- scenario: grok_and_gemini_notifications_leave_a_live_ask_alone_too
+def test_grok_notifications_leave_a_live_ask_alone_too() -> None:
+    # --- scenario: grok_notifications_leave_a_live_ask_alone_too
     """The fix lives in the batch, so every provider with an unmapped type gets it."""
-    # Grok opens an ask with a typed Notification; Gemini has a PermissionRequest.
+    # Grok opens an ask with a typed Notification.
     cases = (
         ("grok", "Notification", {"notification_type": "permission_prompt"}, "idle_prompt"),
-        ("gemini", "PermissionRequest", {}, "Other"),
     )
     for provider, open_event, open_raw, notification_type in cases:
         state = empty_operator_state()

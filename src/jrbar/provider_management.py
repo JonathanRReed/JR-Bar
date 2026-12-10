@@ -67,7 +67,7 @@ def supports_provider_instances(provider_id: str) -> bool:
     Only true where a source is per-instance -- a stored credential
     (``CREDENTIAL_ACCOUNTS``) or a consented browser session
     (``BROWSER_CONSENT_SCOPES``). A provider whose sources are all this
-    Mac's own CLI/app sign-in (Codex, Gemini, OpenCode, Antigravity)
+    Mac's own CLI/app sign-in (Codex, OpenCode, Antigravity)
     would report the same account twice, so the UI must not offer the
     "+" for it.
     """

@@ -63,7 +63,6 @@ _PRODUCT_PROVIDER_LABELS: Final = {
     "antigravity": "Antigravity",
     "kiro": "Kiro",
     "pi": "Pi",
-    "gemini": "Gemini",
 }
 _PRIVATE_IDENTIFIER_COMPONENT: Final = re.compile(
     r"(?:^|[._~:\-])"

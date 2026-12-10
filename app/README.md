@@ -408,7 +408,7 @@ the phase floor, as in Python), and the 2 Hz and 1 Hz boundaries.
 `scripts/mock-core.py` is the daemon stand-in: hello/state/lights/settings
 on connect, then a looping timeline (Claude starts working, a Codex
 permission ask opens, escalates to stage 2 then 3, and resolves, Codex
-completes, the Pro disconnects and reconnects, Gemini fails, Claude
+completes, the Pro disconnects and reconnects, Antigravity fails, Claude
 completes, idle) with usage ticking up across the `quota_alert_thresholds`
 (`quota_crossed`, and `quota_reset` at the idle step), working relay and
 amber ask pulse programs on the lights surfaces with fresh anchors, a `log`
@@ -441,7 +441,7 @@ by default: it makes sounds), `--socket` (default `$TMPDIR/jrbar-mock.sock`;
 the installed daemon's path is refused without
 `--i-know-this-is-the-real-socket`), `--once`, `--hidden N`,
 `--history-scan SECONDS` and `--hot-history` (the `usage_history` scan,
-below). Its last timeline step leaves Gemini `lifecycle: "ended"` rather
+below). Its last timeline step leaves Antigravity `lifecycle: "ended"` rather
 than active, so the panel's grey Ended row has something to draw, and
 `devin` reports windows with no local transcripts at all
 (`usage_history` → `records: 0`).
@@ -787,8 +787,7 @@ three layers):
   the marks hold still; the setting is read live.
 * `ProviderStyle`: id → display name, accent (the Python app's
   `default_agent_color` values, captured from `src/jrbar/colors.py`), and a
-  glyph (SF Symbol, or a text glyph for π and K) for claude, codex, gemini,
-  pi, grok, devin, opencode, openclaw, antigravity, cursor, hermes and kiro;
+  glyph (SF Symbol, or a text glyph for π and K) for claude, codex, pi, grok, devin, opencode, openclaw, antigravity, cursor, hermes and kiro;
   plus `openai-api`, a usage source rather than an agent (so the Usage
   Center says "OpenAI API", not "Openai-api" under a question mark);
   unknown providers get a neutral tile and a capitalised name.

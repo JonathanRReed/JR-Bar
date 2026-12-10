@@ -65,7 +65,7 @@ REEMIT_MAX_INTERVAL_SECONDS = 15 * 60.0
 _SHELL_NAMES = frozenset(
     {"sh", "bash", "zsh", "fish", "env", "python", "python3", "node", "caffeinate"}
 )
-# Interpreters that host a whole CLI (pi and gemini are node scripts, so ps
+# Interpreters that host a whole CLI (Pi runs through Node, so ps
 # reports "node"): the nearest one above the hook is the agent process when
 # no named executable is found.
 _INTERPRETER_NAMES = frozenset({"node", "bun", "deno"})
@@ -76,7 +76,6 @@ PROVIDER_PROCESS_NAMES: Mapping[str, frozenset[str]] = {
     "claude": frozenset({"claude"}),
     "codex": frozenset({"codex"}),
     "pi": frozenset({"pi"}),
-    "gemini": frozenset({"gemini"}),
     "grok": frozenset({"grok"}),
     "opencode": frozenset({"opencode"}),
     "openclaw": frozenset({"openclaw"}),

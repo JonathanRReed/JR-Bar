@@ -20,8 +20,8 @@
  *
  *   jrbar-hook --provider <id> [--log <path>] [--decide]
  *
- * For --provider cursor or gemini (or with --emit-empty-json) the shim
- * prints "{}" on stdout, as Cursor's and Gemini CLI's hook
+ * For --provider cursor (or with --emit-empty-json) the shim
+ * prints "{}" on stdout, as Cursor's hook
  * contract requires; otherwise it prints nothing.
  *
  * --decide is used for Claude Code, Codex and OpenCode permission requests.
@@ -1013,7 +1013,7 @@ int main(int argc, char **argv) {
     else then = NULL;
     if (!provider || !*provider || strlen(provider) > 32) return 0;
     for (const char *c = provider; *c; c++) if (!((*c >= 'a' && *c <= 'z') || *c == '_')) return 0;
-    int cursor = emit_empty || !strcmp(provider, "cursor") || !strcmp(provider, "gemini");
+    int cursor = emit_empty || !strcmp(provider, "cursor");
     if (cursor || statusline || decide) signal(SIGPIPE, SIG_IGN);
 
     size_t input_limit = MAX_PAYLOAD + (size_t)statusline;

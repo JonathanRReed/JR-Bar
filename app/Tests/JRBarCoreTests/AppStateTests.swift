@@ -169,7 +169,7 @@ struct AppStateTests {
         let directory = file.url.deletingLastPathComponent()
         defer { try? FileManager.default.removeItem(at: directory) }
         var state = AppState()
-        state.toys.confetti.triggers.perProviderReset = ["claude", "codex", "gemini", "grok"]
+        state.toys.confetti.triggers.perProviderReset = ["claude", "codex", "pi", "grok"]
         try file.save(state)
         // The file as an earlier launch, hashing the set in another
         // order, would have written it: both directions, so one of them

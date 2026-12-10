@@ -6,7 +6,7 @@ import Testing
 @Suite("No quota source status")
 struct NoQuotaSourceStatusTests {
     static func row(state: String, availability: String, quotaSource: Bool) -> CoreProviderUsage {
-        var row = CoreProviderUsage(id: "gemini", windows: [], state: state, quotaSource: quotaSource)
+        var row = CoreProviderUsage(id: "pi", windows: [], state: state, quotaSource: quotaSource)
         row.availability = availability
         return row
     }

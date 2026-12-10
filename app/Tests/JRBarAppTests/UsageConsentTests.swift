@@ -98,7 +98,7 @@ struct UsageConsentTests {
         #expect(setup.usageOffers.allSatisfy { !$0.isOn })
         #expect(recorder.turnedOn.isEmpty && recorder.turnedOff.isEmpty, "opening the question asks nothing")
         #expect(setup.usageOffer(for: "claude")?.question == "Show Claude usage?")
-        #expect(setup.usageOffer(for: "gemini") == nil, "a provider that was not found is not asked about")
+        #expect(setup.usageOffer(for: "pi") == nil, "a provider that was not found is not asked about")
     }
 
     @Test("Turn on changes exactly its own provider")

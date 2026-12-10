@@ -111,7 +111,7 @@ from unittest.mock import MagicMock
 # on `probes` instead of leaving an orphan writing into the temporary HOME.
 probes = []
 PROVIDER_TOOLS = frozenset(
-    ("codex", "claude", "grok", "devin", "gemini", "opencode", "agent", "cursor-agent", "security")
+    ("codex", "claude", "grok", "devin", "opencode", "agent", "cursor-agent", "security")
 )
 _popen_init = subprocess.Popen.__init__
 

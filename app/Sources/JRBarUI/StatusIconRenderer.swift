@@ -693,7 +693,7 @@ public final class StatusIconRenderer: @unchecked Sendable {
     /// `headline` is the caller's "JR-Bar · Needs input · 1 working · 1
     /// needs you"; the meters and the dot's line come from the spec. For
     /// the `agents` style the caller passes `sessionLines` — one per live
-    /// session ("docs-sweep · waiting on you 2h 31m · Gemini"), capped at
+    /// session ("docs-sweep · waiting on you 2h 31m · Codex"), capped at
     /// the strip's own six.
     public static func tooltip(_ spec: StatusIconSpec, headline: String, sessionLines: [String] = []) -> String {
         if spec.style == .agents {

@@ -43,7 +43,7 @@ struct PanelHeaderTests {
         let sessions = [
             CoreSession(id: "claude:a", provider: "claude", label: "a", cwd: "/tmp/a", mode: "working", since: t - 60),
             CoreSession(id: "codex:b", provider: "codex", label: "b", cwd: "/tmp/b", mode: "working", since: t - 60),
-            CoreSession(id: "gemini:c", provider: "gemini", label: "c", cwd: "/tmp/c", mode: "idle", since: t - 600),
+            CoreSession(id: "pi:c", provider: "pi", label: "c", cwd: "/tmp/c", mode: "idle", since: t - 600),
         ]
         let core = CoreModel()
         core.handle(.connected)

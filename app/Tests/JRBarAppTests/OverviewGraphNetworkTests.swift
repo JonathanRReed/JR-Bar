@@ -52,7 +52,7 @@ import JRBarCore
             OverviewGraphNode(id: "b", parentID: "a", project: "two", provider: "codex", activity: .working, label: "B"),
             OverviewGraphNode(id: "c", parentID: "missing", provider: "claude", activity: .working, label: "C"),
             OverviewGraphNode(id: "d", parentID: "d", provider: "codex", activity: .working, label: "D"),
-            OverviewGraphNode(id: "e", parentID: "b", project: "three", provider: "gemini", activity: .working, label: "E"),
+            OverviewGraphNode(id: "e", parentID: "b", project: "three", provider: "pi", activity: .working, label: "E"),
         ]
         let map = OverviewGraphLayout.make(source)
         let layout = OverviewGraphLayout.make(source, presentation: .network)
@@ -144,7 +144,7 @@ import JRBarCore
     }
 
     @Test func crossProviderWorkersKeepTheirParentsProviderContext() throws {
-        let source = fleet(providers: ["claude", "codex", "gemini", "jrbar", "devin"])
+        let source = fleet(providers: ["claude", "codex", "pi", "jrbar", "devin"])
         let layout = OverviewGraphLayout.make(source, presentation: .network)
         let worker = try #require(layout.nodes["camera1"])
         #expect(worker.parentID == "camera0")

@@ -391,7 +391,7 @@ struct EventPolicyTests {
 
     @Test("failures, quota and devices")
     func rest() {
-        let failed = EventPolicy.delivery(for: CoreEvent(id: "11", kind: "failed", session: "gemini:1", label: "docs-sweep", sound: "basso", notify: true, detail: "Exit 1"), state: Self.state(), settings: nil)
+        let failed = EventPolicy.delivery(for: CoreEvent(id: "11", kind: "failed", session: "pi:1", label: "docs-sweep", sound: "basso", notify: true, detail: "Exit 1"), state: Self.state(), settings: nil)
         #expect(failed.sound == "Basso")
         #expect(failed.notification?.title == "docs-sweep failed")
         #expect(failed.notification?.body == "Exit 1")

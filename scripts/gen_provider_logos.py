@@ -233,14 +233,12 @@ def _svg(mark_id: str, label: str, source: Source, relative: str, optical: float
 def marks() -> list[Mark]:
     """Every mark the app ships, keyed by what it depicts. ``ProviderStyle``
     maps provider ids onto these; the alternatives (the Codex app mark,
-    xAI's letter mark, the full Molty, LobeHub's newer Gemini) stay here so
+    xAI's letter mark, the full Molty) stay here so
     a default can flip without a new source."""
     return [
         _svg("claude", "Claude", SIMPLE_ICONS, "simple-icons/claude.svg", 1.0, "the Claude spark; slug claude"),
         _svg("openai", "OpenAI", LOBEHUB, "lobehub/openai.svg", 0.96, "the OpenAI blossom; slug openai"),
         _svg("codex", "Codex app", LOBEHUB, "lobehub/codex.svg", 0.96, "the Codex app's cloud with >_; slug codex"),
-        _svg("gemini", "Gemini", SIMPLE_ICONS, "simple-icons/googlegemini.svg", 1.0, "slug googlegemini"),
-        _svg("gemini.lobe", "Gemini (rounded)", LOBEHUB, "lobehub/gemini.svg", 1.0, "the newer sparkle; slug gemini"),
         _svg("pi", "Pi", SIMPLE_ICONS, "simple-icons/pi.svg", 0.84, "pi.dev's mark; slug pi"),
         _svg("grok", "Grok", LOBEHUB, "lobehub/grok.svg", 0.98, "slug grok"),
         _svg("xai", "xAI", LOBEHUB, "lobehub/xai.svg", 0.9, "xAI's letter mark; slug xai"),

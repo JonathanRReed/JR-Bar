@@ -47,7 +47,6 @@
     "codex": "#2B8FFF",
     "cursor": "#FFCC00",
     "devin": "#5C84B0",
-    "gemini": "#34BAB9",
     "grok": "#636366",
     "hermes": "#FF9500",
     "kiro": "#A00848",
@@ -238,7 +237,6 @@
   "transcript_monitoring": {
    "claude": false,
    "codex": false,
-   "gemini": false,
    "pi": false
   },
   "usage_display_mode": "tokens",

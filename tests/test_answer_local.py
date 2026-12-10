@@ -69,7 +69,7 @@ def test_the_two_providers_that_can_be_answered_carry_measured_keys__and_2_more(
     assert (codex.deny.label, codex.deny.key_code) == ("3", 20)
 
     # --- scenario: a_provider_with_no_recipe_has_no_keys
-    assert answer_keys_for_provider("gemini") is None
+    assert answer_keys_for_provider("devin") is None
     assert answer_keys_for_provider(None) is None
 
     # --- scenario: only_codex_and_claude_hooks_declare_answering
@@ -209,7 +209,7 @@ def test_every_failed_check_refuses_with_its_own_reason__and_2_more() -> None:
     # --- scenario: a_provider_without_a_recipe_is_unsupported_not_refused_as_a_window
     with pytest.raises(AnswerRefusal) as raised:
         plan_local_answer(
-            provider="gemini", decision="approve", ask_live=True, facts=facts()
+            provider="devin", decision="approve", ask_live=True, facts=facts()
         )
     assert raised.value.code == "unsupported"
 

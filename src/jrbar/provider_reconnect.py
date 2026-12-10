@@ -62,14 +62,6 @@ def _grok_auth(home: Path) -> tuple[Path, ...]:
     return (grok_auth_path(home),)
 
 
-def _gemini_auth(home: Path) -> tuple[Path, ...]:
-    # The Gemini CLI writes this file when the person signs in and JR-Bar
-    # never rewrites it, so a change here is always the CLI's own.
-    from .provider_auth_paths import gemini_auth_path
-
-    return (gemini_auth_path(home),)
-
-
 def _cursor_state(home: Path) -> tuple[Path, ...]:
     return (home / "Library" / "Application Support" / "Cursor" / "User" / "globalStorage" / "state.vscdb",)
 
@@ -105,7 +97,6 @@ CREDENTIAL_SOURCES: dict[str, Callable[[Path], tuple[Path, ...]]] = {
     "codex": _codex_auth,
     "claude": _claude_credentials,
     "grok": _grok_auth,
-    "gemini": _gemini_auth,
     "cursor": _cursor_state,
     "opencode": _opencode_auth,
     "kimi": _kimi_credentials,
@@ -1197,7 +1188,7 @@ def reconnect_provider(
     Keychain item Claude Code keeps, the grok CLI's auth file, a consented
     browser session, a key on the clipboard. When the sign-in itself is
     what lapsed, the message names the provider's own remedy (``grok
-    login``, the ``gemini`` CLI, a sign-in page) rather than claiming a
+    login``, a sign-in page) rather than claiming a
     reconnect nothing performed. The caller owns the forced refresh and
     the outcome watch.
     """
@@ -1382,14 +1373,6 @@ def reconnect_provider(
             f"{PRODUCT_DISPLAY_NAME} reads it from the clipboard only when you click.",
         )
 
-    if provider_id == "gemini":
-        return ResignInResult(
-            provider_id,
-            "Gemini's sign-in belongs to the gemini CLI. Run `gemini` once "
-            "in a terminal and complete its sign-in — "
-            f"{PRODUCT_DISPLAY_NAME} re-reads ~/.gemini/oauth_creds.json on the "
-            "refresh this click started.",
-        )
     if provider_id == "antigravity":
         return ResignInResult(
             provider_id,

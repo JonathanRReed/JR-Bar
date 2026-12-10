@@ -174,20 +174,6 @@ _DISCLOSURES: dict[str, UsageDisclosure] = {
             ),
         ),
         _disclosure(
-            "gemini",
-            hosts=("cloudcode-pa.googleapis.com", "oauth2.googleapis.com"),
-            credential="the sign-in the Gemini CLI already has (~/.gemini/oauth_creds.json)",
-            summary=(
-                "JR-Bar will ask Google for your Gemini quota with the "
-                "sign-in the Gemini CLI already has. Nothing else is sent."
-            ),
-            detail=(
-                "Asks cloudcode-pa.googleapis.com for your quota, and "
-                "oauth2.googleapis.com to renew the token in memory, with "
-                "the sign-in in ~/.gemini/oauth_creds.json. Nothing else is sent."
-            ),
-        ),
-        _disclosure(
             "antigravity",
             hosts=("cloudcode-pa.googleapis.com", "daily-cloudcode-pa.googleapis.com", "oauth2.googleapis.com"),
             credential="the running app's local token or the Antigravity CLI sign-in, including T3 Code's",
@@ -388,7 +374,6 @@ def consent_gated_collectors(
         collect_antigravity,
         collect_cursor,
         collect_devin,
-        collect_gemini,
         collect_grok,
         collect_openai_api,
         collect_opencode,
@@ -448,16 +433,6 @@ def consent_gated_collectors(
         "grok": ConsentGatedCollector(
             "grok",
             lambda preference, home, observed, credentials: collect_grok(
-                preference,
-                home=home,
-                observed_at=observed,
-                credentials=credentials,
-                **transport,
-            ),
-        ),
-        "gemini": ConsentGatedCollector(
-            "gemini",
-            lambda preference, home, observed, credentials: collect_gemini(
                 preference,
                 home=home,
                 observed_at=observed,

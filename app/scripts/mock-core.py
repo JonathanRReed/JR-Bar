@@ -16,7 +16,7 @@ timeline so every panel section has something to show:
   8. ...and reconnects                             (device_connected)
   9. another app answers on the deck's stream      (device.conflict, deck_receipt device_conflict)
  10. ...and the deck reconnects                    (deck_receipt connection_changed)
- 11. Gemini fails                                  (failed)
+ 11. Antigravity fails                             (failed)
  12. Claude completes                              (completed)
  13. everything goes idle                          (idle breath)
 
@@ -180,7 +180,7 @@ FIXTURE_HOME = "/synthetic/jrbar-proof"
 CLAUDE_ID = "claude:session:fca1eb06-f6d1-413e-aa5f-dd19d8e05973"
 CLAUDE_WORKER_ID = "claude:session:fca1eb06-f6d1-413e-aa5f-dd19d8e05973:worker:1"
 CODEX_ID = "codex:session:0f3b2c9a-71d4-4e0e-9a8e-2c1d5f6a7b8c"
-GEMINI_ID = "gemini:session:8a1c2e3f-5b6d-4c7e-9f0a-1b2c3d4e5f6a"
+ANTIGRAVITY_ID = "antigravity:session:8a1c2e3f-5b6d-4c7e-9f0a-1b2c3d4e5f6a"
 PRO_ID = "sidepulse:pro:B293A1"
 DOT_ID = "sidepulse:dot:7F02C4"
 
@@ -911,16 +911,14 @@ def effect_cadence(effect: dict, values: dict | None = None) -> dict | None:
 USAGE_PRICING = {
     "claude": {"input_per_mtok": 3.0, "output_per_mtok": 15.0, "cache_read_per_mtok": 0.30, "as_of": "2026-09-20", "approximate": True, "estimated": True, "table_version": "jrbar-rates-v3", "currency": "USD"},
     "codex": {"input_per_mtok": 2.0, "output_per_mtok": 8.0, "cache_read_per_mtok": 0.50, "as_of": "2026-09-20", "approximate": True, "estimated": True, "table_version": "jrbar-rates-v3", "currency": "USD"},
-    "gemini": {"input_per_mtok": 1.25, "output_per_mtok": 10.0, "cache_read_per_mtok": 0.31, "as_of": "2026-09-20", "approximate": True, "estimated": True, "table_version": "jrbar-rates-v3", "currency": "USD"},
 }
 USAGE_ACCOUNTS = {
     "devin": {"plan": "Team", "label": None, "fidelity": "official"},
     "claude": {"plan": "Max 20×", "label": "jonathan@…", "fidelity": "official"},  # noqa: RUF001
     "codex": {"plan": "Plus", "label": "ChatGPT", "fidelity": "derived"},
-    "gemini": {"plan": "AI Pro", "label": None, "fidelity": "manual"},
     "cursor": {"plan": None, "label": None, "fidelity": None},
 }
-USAGE_SCALE = {"claude": 1.0, "codex": 0.45, "gemini": 0.12}
+USAGE_SCALE = {"claude": 1.0, "codex": 0.45}
 
 
 def usage_history(provider: str, range_name: str, now: float, *, partial: bool = False) -> dict:
@@ -1146,7 +1144,7 @@ def default_settings_document() -> dict:
         "colors": {
             "agent_colors": {
                 "antigravity": "#ABE17E", "claude": "#D97757", "codex": "#2B8FFF", "cursor": "#FFCC00",
-                "devin": "#5C84B0", "gemini": "#34C759", "grok": "#636366", "hermes": "#FF9500",
+                "devin": "#5C84B0", "grok": "#636366", "hermes": "#FF9500",
                 "kiro": "#A00848", "openclaw": "#B23400", "opencode": "#AF52DE", "pi": "#007AFF",
             },
             "blend_mode": "color_blend",
@@ -1293,13 +1291,13 @@ def default_settings_document() -> dict:
         "ask_stale_after_hours": 6.0,
         "subagent_asks_alert": False,
         "tips_enabled": True,
-        "transcript_monitoring": {"claude": False, "codex": False, "gemini": False, "pi": False},
+        "transcript_monitoring": {"claude": False, "codex": False, "pi": False},
         "token_history_enabled": True,
         "usage_display_mode": "tokens",
         "usage_run_out_style": "time_left",
         "usage_event_hook_path": "",
         "usage_graph_days": 7,
-        "usage_graph_providers": ["claude", "codex", "gemini"],
+        "usage_graph_providers": ["claude", "codex"],
         "virtual_status_device_enabled": True,
         "virtual_status_device_wraps_menu_bar": False,
         "webhook_events": [],
@@ -1338,7 +1336,7 @@ def usage_hooks_status(document: dict, results: dict) -> dict:
                        "provider_unavailable", "provider_recovered", "refresh_failed"]}
 
 
-HOOK_PROVIDERS = ("claude", "codex", "gemini", "pi", "grok", "devin", "opencode", "openclaw", "antigravity",
+HOOK_PROVIDERS = ("claude", "codex", "pi", "grok", "devin", "opencode", "openclaw", "antigravity",
                   "cursor", "hermes", "kiro")
 
 # The daemon's SemanticFamily values — the only legal `semantic` targets.
@@ -1643,8 +1641,8 @@ class World:
                 terminal={"app": "Terminal", "bundle_id": "com.apple.Terminal", "tty": "/dev/ttys007"},
                 pid=9311,
             ),
-            GEMINI_ID: self._session(
-                GEMINI_ID, "gemini", "docs-sweep", f"{FIXTURE_HOME}/Projects/notes", now - 9000,
+            ANTIGRAVITY_ID: self._session(
+                ANTIGRAVITY_ID, "antigravity", "docs-sweep", f"{FIXTURE_HOME}/Projects/notes", now - 9000,
                 origin={"kind": "terminal", "label": "Ghostty", "bundle_id": "com.mitchellh.ghostty"},
                 terminal={"app": "Ghostty", "bundle_id": "com.mitchellh.ghostty", "tty": "/dev/ttys009"},
                 pid=8020, mode="idle", lifecycle="active", next_actor="user",
@@ -1663,7 +1661,7 @@ class World:
             "screen-bar": {"id": "screen-bar", "kind": "screen_bar", "leds": 8, "enabled": True},
         }
         # `rate` is the percent of the 5h window burned per hour; the forecast
-        # extrapolates it. Gemini starts near its limit so the Usage Center has
+        # extrapolates it. Antigravity starts near its limit so the Usage Center has
         # a "runs out before the reset" card; Cursor is not signed in.
         # Order is the daemon's own: a comfortable provider with a real
         # graph first, then one that reports windows but keeps no local
@@ -1678,7 +1676,7 @@ class World:
             # reported without a number (`used_pct: null`). The app has to
             # draw it as unread -- not as a window at zero with plenty left.
             "devin": {"h5": 4.0, "d7": None, "d30": None, "fidelity": "official", "pace": "on_pace", "rate": 0.4, "state": "ok"},
-            "gemini": {"h5": 91.0, "d7": 48.0, "d30": None, "fidelity": "derived", "pace": "ahead", "rate": 14.0, "state": "warning"},
+            "antigravity": {"h5": 91.0, "d7": 48.0, "d30": None, "fidelity": "derived", "pace": "ahead", "rate": 14.0, "state": "warning"},
             "codex": {"h5": 12.0, "d7": 30.0, "d30": 22.0, "fidelity": "derived", "pace": "on_pace", "rate": 6.0, "state": "ok"},
             "cursor": {"h5": None, "d7": None, "d30": None, "fidelity": "manual", "pace": None, "rate": 0.0, "state": "not_signed_in"},
         }
@@ -1707,13 +1705,13 @@ class World:
         self.brightness = 0.79
         self.snoozed_until = 0.0
         self.document = json.loads(json.dumps(default_settings_document()))
-        self.hooks = {"claude": "ok", "codex": "ok", "gemini": "ok", "pi": "missing", "grok": "missing",
-                      "devin": "missing", "opencode": "stale", "openclaw": "missing", "antigravity": "missing",
+        self.hooks = {"claude": "ok", "codex": "ok", "antigravity": "ok", "pi": "missing", "grok": "missing",
+                      "devin": "missing", "opencode": "stale", "openclaw": "missing",
                       "cursor": "ok", "hermes": "missing", "kiro": "missing"}
         # Whether each agent's CLI was actually found on this Mac; installing
         # hooks for an undetected one answers a per-provider error.
-        self.detected = {"claude": True, "codex": True, "gemini": True, "pi": True, "grok": False,
-                         "devin": True, "opencode": True, "openclaw": False, "antigravity": True,
+        self.detected = {"claude": True, "codex": True, "antigravity": True, "pi": True, "grok": False,
+                         "devin": True, "opencode": True, "openclaw": False,
                          "cursor": True, "hermes": False, "kiro": False}
         self.previews: dict[str, float] = {}
         # Held calibration previews, surface -> {program, until, device,
@@ -1742,13 +1740,13 @@ class World:
         # identity -> (session id or None, provider, label)
         self.deck_identities: dict[str, tuple[str | None, str, str]] = {}
         self.deck_order: list[str] = []
-        for sid in (CLAUDE_ID, CODEX_ID, GEMINI_ID):
+        for sid in (CLAUDE_ID, CODEX_ID, ANTIGRAVITY_ID):
             self.deck_remember(sid)
-        for provider, label in (("claude", "notes-refactor"), ("codex", "hook-shim"), ("gemini", "screenshots"),
+        for provider, label in (("claude", "notes-refactor"), ("codex", "hook-shim"), ("antigravity", "screenshots"),
                                 ("cursor", "landing-page"), ("claude", "usage-center"), ("codex", "effect-studio"),
                                 ("pi", "sweep-tests"), ("claude", "protocol-docs"), ("codex", "rail-geometry"),
-                                ("gemini", "release-notes"), ("cursor", "icon-styles"), ("claude", "history-window"),
-                                ("codex", "hook-doctor"), ("claude", "screen-bar"), ("gemini", "readme")):
+                                ("antigravity", "release-notes"), ("cursor", "icon-styles"), ("claude", "history-window"),
+                                ("codex", "hook-doctor"), ("claude", "screen-bar"), ("antigravity", "readme")):
             identity = deck_identity(f"{provider}:archived:{label}")
             self.deck_identities[identity] = (None, provider, label)
             self.deck_order.append(identity)
@@ -1814,15 +1812,15 @@ class World:
         rows = [
             (now - day - 7200, "started", "claude", CLAUDE_ID, "jr-bar-b7", "Claude Desktop · ~/Downloads/JR-Bar", None, False),
             (now - day - 5370, "completed", "claude", CLAUDE_ID, "jr-bar-b7", "Ported the LEDS sampler", 1830.0, False),
-            (now - day - 4000, "started", "gemini", GEMINI_ID, "docs-sweep", "Ghostty · ~/Projects/notes", None, False),
-            (now - day - 3600, "asked", "gemini", GEMINI_ID, "docs-sweep", "Overwrite README.md?", None, False),
-            (now - day - 3540, "answered", "gemini", GEMINI_ID, "docs-sweep", "Approved from the panel", 60.0, False),
+            (now - day - 4000, "started", "antigravity", ANTIGRAVITY_ID, "docs-sweep", "Ghostty · ~/Projects/notes", None, False),
+            (now - day - 3600, "asked", "antigravity", ANTIGRAVITY_ID, "docs-sweep", "Overwrite README.md?", None, False),
+            (now - day - 3540, "answered", "antigravity", ANTIGRAVITY_ID, "docs-sweep", "Approved in Antigravity", 60.0, False),
             (now - day - 2200, "failed", "codex", CODEX_ID, "sidepulse-core", "pytest: 3 failed", 420.0, False),
-            (now - day - 1800, "ended", "gemini", GEMINI_ID, "docs-sweep", "Session closed", None, False),
+            (now - day - 1800, "ended", "antigravity", ANTIGRAVITY_ID, "docs-sweep", "Session closed", None, False),
             (now - 7200, "started", "codex", CODEX_ID, "sidepulse-core", "Terminal · ~/Downloads/JR-Bar/src", None, False),
             (now - 2700, "completed", "codex", CODEX_ID, "sidepulse-core", "Wrote the hook installer", 4500.0, True),
             (now - 1500, "asked", "claude", CLAUDE_ID, "jr-bar-b7", "Run: swift test", None, True),
-            (now - 900, "completed", "gemini", GEMINI_ID, "docs-sweep", "Swept 14 documents", 610.0, True),
+            (now - 900, "completed", "antigravity", ANTIGRAVITY_ID, "docs-sweep", "Swept 14 documents", 610.0, True),
         ]
         for at, kind, provider, sid, label, detail, duration, unseen in rows:
             self.history.append({"at": at, "kind": kind, "provider": provider, "session": sid, "label": label,
@@ -2479,11 +2477,8 @@ class World:
         "devin": ("staged", None, "The stored Devin session was rejected and has been cleared. Copy a fresh API key "
                   "(page opened), then click 'Import Devin browser session'.",
                   "https://app.devin.ai/settings/api-keys"),
-        "gemini": ("unavailable", None, "Gemini's sign-in belongs to the gemini CLI. Run `gemini` once in a terminal.", None),
     }
     UPDATABLE = ("claude", "codex", "grok", "devin", "opencode")
-    GEMINI_ADVICE = ("Gemini CLI has no updater of its own: update it the way you installed it "
-                     "(for example `brew upgrade gemini-cli` or `npm install -g @google/gemini-cli`).")
 
     def known_provider(self, provider) -> bool:
         return isinstance(provider, str) and (provider in self.usage or provider in self.SIGN_IN_ANSWERS)
@@ -2644,7 +2639,7 @@ class World:
             ("pro_reconnected", 1.0),
             ("deck_conflict", 1.5),
             ("deck_conflict_cleared", 1.0),
-            ("gemini_failed", 1.0),
+            ("antigravity_failed", 1.0),
             ("claude_completed", 1.5),
             ("deck_layer", 1.0),
             ("idle", 2.0),
@@ -2736,12 +2731,12 @@ class World:
             self.push_state()
             self.push_lights(self.light_for_world())
             self.push_event("device_connected", None, "SidePulse")
-        elif name == "gemini_failed":
-            log("timeline: gemini fails")
-            self.set_mode(GEMINI_ID, "failed", "failed", "user")
-            self.record("failed", "gemini", GEMINI_ID, "docs-sweep", "Exit 1: rate limited", 95.0)
+        elif name == "antigravity_failed":
+            log("timeline: antigravity fails")
+            self.set_mode(ANTIGRAVITY_ID, "failed", "failed", "user")
+            self.record("failed", "antigravity", ANTIGRAVITY_ID, "docs-sweep", "Exit 1: rate limited", 95.0)
             self.push_state()
-            self.push_event("failed", GEMINI_ID, "docs-sweep", sound="basso", provider="gemini", detail="Exit 1: rate limited")
+            self.push_event("failed", ANTIGRAVITY_ID, "docs-sweep", sound="basso", provider="antigravity", detail="Exit 1: rate limited")
         elif name == "claude_completed":
             log("timeline: claude completes")
             self.set_mode(CLAUDE_ID, "idle", "completed", "user")
@@ -2757,16 +2752,16 @@ class World:
                 for sid in (CLAUDE_ID, CODEX_ID, CLAUDE_WORKER_ID):
                     if self.sessions.get(sid, {}).get("lifecycle") == "completed":
                         self.set_mode(sid, "idle", "active", "provider")
-                if self.sessions.get(GEMINI_ID, {}).get("lifecycle") == "failed":
+                if self.sessions.get(ANTIGRAVITY_ID, {}).get("lifecycle") == "failed":
                     # The process went away without a completion: "ended",
                     # which the panel greys rather than checking off.
-                    self.set_mode(GEMINI_ID, "idle", "ended", "provider")
+                    self.set_mode(ANTIGRAVITY_ID, "idle", "ended", "provider")
                 reset = [pid for pid, crossed in self.quota_crossed.items() if crossed]
                 for pid in reset:
                     self.usage[pid]["h5"] = 12.0
                     self.usage[pid]["state"] = "ok"
                     self.quota_crossed[pid] = set()
-            self.record("ended", "gemini", GEMINI_ID, "docs-sweep", "Session closed")
+            self.record("ended", "antigravity", ANTIGRAVITY_ID, "docs-sweep", "Session closed")
             self.push_state()
             self.push_lights("idle")
             for pid in reset:
@@ -3321,7 +3316,7 @@ class World:
             if not self.known_provider(provider):
                 return self._error(cid, "unknown_provider", f"unknown provider {provider!r}")
             if provider not in self.UPDATABLE:
-                message = self.GEMINI_ADVICE if provider == "gemini" else f"JR-Bar has no updater to run for {provider}."
+                message = f"JR-Bar has no updater to run for {provider}."
                 result = {"provider": provider, "started": False, "reason": "no_updater", "message": message}
             elif provider == "devin":
                 # `devin update` asks before it installs, so the daemon opens the terminal on it
@@ -3418,7 +3413,7 @@ class World:
             # Claude session spent its share of the 5 h window, and the Codex
             # one answers with no window figure (null), as a session whose
             # provider reports no window, or whose read cannot see back to
-            # where it opened, does. Gemini keeps no transcript reader.
+            # where it opened, does.
             ids = args.get("ids")
             ids = [ids] if isinstance(ids, str) else ids
             if not isinstance(ids, list) or not [i for i in ids if isinstance(i, str) and i]:
@@ -4130,7 +4125,7 @@ def main() -> int:
     parser.add_argument("--start-at", type=int, default=0, metavar="N",
                         help="begin the timeline at step N (0 claude working, 1 deck keys, 2 codex ask, "
                              "3 ask stage 2, 4 ask stage 3, 5 ask resolved, 6 codex completed, 7 pro disconnected, "
-                             "8 pro reconnected, 9 deck conflict, 10 conflict cleared, 11 gemini failed, "
+                             "8 pro reconnected, 9 deck conflict, 10 conflict cleared, 11 antigravity failed, "
                              "12 claude completed, 13 idle)")
     parser.add_argument("--mode", default="0600", help="socket file mode (octal)")
     parser.add_argument("--hot-history", action="store_true",

@@ -130,8 +130,8 @@ def test_buffer_records_on_change_or_heartbeat_and_stays_bounded__and_2_more(tmp
     kept = buffer.samples("codex", "weekly")
     assert len(kept) == samples_module.SAMPLE_LIMIT and kept[-1].used_pct == 99.0
     # Out-of-range percentages are clamped.
-    buffer.record("gemini", "daily", 140.0, at=NOW)
-    assert buffer.samples("gemini", "daily")[0].used_pct == 100.0
+    buffer.record("pi", "daily", 140.0, at=NOW)
+    assert buffer.samples("pi", "daily")[0].used_pct == 100.0
 
     # --- scenario: buffer_round_trips_through_the_state_file
     path = tmp_path / "state" / "usage-samples.json"

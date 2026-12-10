@@ -74,7 +74,6 @@ _PRODUCT_PROVIDER_LABELS: Final = {
     "openclaw": "OpenClaw",
     "opencode": "OpenCode",
     "pi": "Pi",
-    "gemini": "Gemini",
 }
 _FRESHNESS_LABELS: Final = {
     SourceFreshness.FRESH: "Source fresh",

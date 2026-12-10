@@ -12,7 +12,7 @@ struct AskAnswerHostTests {
 
     @Test("the terminal the daemon found is the app to answer in")
     func terminalWins() throws {
-        let row = try session(#"{"id":"gemini:s1","provider":"gemini","terminal":{"app":"Ghostty","bundle_id":"com.mitchellh.ghostty"},"origin":{"kind":"ide","label":"VS Code","bundle_id":"com.microsoft.VSCode"}}"#)
+        let row = try session(#"{"id":"pi:s1","provider":"pi","terminal":{"app":"Ghostty","bundle_id":"com.mitchellh.ghostty"},"origin":{"kind":"ide","label":"VS Code","bundle_id":"com.microsoft.VSCode"}}"#)
         #expect(AskAnswerHost.app(of: row) == "Ghostty")
         #expect(AskAnswerHost.line(host: "Ghostty") == "Answer this in Ghostty")
         #expect(AskAnswerHost.buttonTitle(host: "Ghostty") == "Open Ghostty")

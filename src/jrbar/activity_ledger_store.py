@@ -39,6 +39,7 @@ from .activity_ledger import (
     bounded_activity_entries,
 )
 from .private_io import atomic_private_write, decode_strict_json, read_private_text
+from .provider_ids import is_retired_provider
 from .providers import default_state_dir
 
 ACTIVITY_LEDGER_NAME: Final = "activity-ledger.json"
@@ -166,7 +167,11 @@ def _ledger_from_document(document: object) -> ActivityLedger:
         raise _CorruptActivityStore
     try:
         return ActivityLedger(
-            tuple(_entry_from_payload(item, entry_fields) for item in entries),
+            tuple(
+                _entry_from_payload(item, entry_fields)
+                for item in entries
+                if not (type(item) is dict and is_retired_provider(item.get("provider")))
+            ),
             float(last_seen),
         )
     except (TypeError, ValueError) as error:

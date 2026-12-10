@@ -3,7 +3,7 @@ import CoreGraphics
 import Synchronization
 
 /// A provider's real mark (the Claude spark, the OpenAI blossom, the
-/// Gemini sparkle…) as one vector path, so every surface draws the mark
+/// Claude mark…) as one vector path, so every surface draws the mark
 /// people recognise instead of a stand-in symbol.
 ///
 /// The marks ship in the source (`ProviderLogoData`, written by

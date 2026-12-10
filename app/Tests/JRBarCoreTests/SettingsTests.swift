@@ -77,14 +77,14 @@ struct SettingsDocumentTests {
         let document = SettingsDocument(["colors": ["agent_colors": [
             "claude": "#112233",
             "codex": "not-a-hex",
-            "gemini": "#FFF",
+            "hermes": "#FFF",
         ]]])
         // A valid override comes out canonical; the surfaces apply it over
         // the default accent.
         #expect(document.agentColorHex("claude") == "#112233")
         // Malformed or absent values are nil, so the default stands.
         #expect(document.agentColorHex("codex") == nil)
-        #expect(document.agentColorHex("gemini") == nil)
+        #expect(document.agentColorHex("hermes") == nil)
         #expect(document.agentColorHex("pi") == nil)
         #expect(normalizedColorHex("a1b2c3") == "#A1B2C3")
         #expect(normalizedColorHex("") == nil)

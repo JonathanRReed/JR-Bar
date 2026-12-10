@@ -74,7 +74,6 @@ PROVIDERS = tuple(item.provider_id for item in provider_descriptors())
 #: Files that hold a sign-in, by the name they are read under.
 CREDENTIAL_FILES = {
     "auth.json": {"codex", "grok", "opencode"},
-    "oauth_creds.json": {"gemini"},
     "antigravity-oauth-token": {"antigravity"},
     ".claude.json": {"claude"},
     "state.vscdb": {"cursor"},
@@ -86,8 +85,8 @@ HOSTS = {
     "cursor.com": "cursor",
     "app.devin.ai": "devin",
     "cli-chat-proxy.grok.com": "grok",
-    "cloudcode-pa.googleapis.com": "gemini",
-    "oauth2.googleapis.com": "gemini",
+    "cloudcode-pa.googleapis.com": "antigravity",
+    "oauth2.googleapis.com": "antigravity",
     "api.openai.com": "openai-api",
     "opencode.ai": "opencode",
     "api.anthropic.com": "claude",
@@ -220,12 +219,6 @@ def _write_credential_files(home: Path) -> None:
                 "expires_at": NOW + 10_000,
                 "email": "person@example.invalid",
             }
-        },
-        ".gemini/oauth_creds.json": {
-            "access_token": "synthetic-gemini",
-            "refresh_token": "synthetic-refresh",
-            "expiry_date": (NOW + 10_000) * 1000,
-            "email": "person@example.invalid",
         },
         ".claude.json": {"oauthAccount": {"emailAddress": "person@example.invalid"}},
         ".local/share/opencode/auth.json": {"opencode-go": {"type": "api", "key": "synthetic-go"}},
@@ -733,7 +726,7 @@ def _old_state() -> ProviderUsageState:
         action_label=None,
     )
     tokens_only = replace(
-        usage_off_snapshot("gemini", observed_at=NOW - 100),
+        usage_off_snapshot("factory", observed_at=NOW - 100),
         state=ProviderSourceState.READY,
         reason_code=None,
         action_label=None,
@@ -759,7 +752,7 @@ def _old_state() -> ProviderUsageState:
 def _existing_install(tmp_path: Path):
     """An install from before consent: settings saved, a state file written."""
     path = tmp_path / "provider-usage.json"
-    settings = default_provider_usage_settings().with_enabled("gemini", False)
+    settings = default_provider_usage_settings().with_enabled("factory", False)
     save_provider_usage_settings(settings, path)
     return path
 
@@ -970,7 +963,7 @@ def test_the_cli_reports_off_honestly_on_a_fresh_mac(tmp_path: Path) -> None:
     output = io.StringIO()
     assert provider_usage_cli.main(["status"], stdout=output, home=tmp_path) == 0
     text = output.getvalue()
-    for label in ("Codex", "Claude", "Cursor", "Devin", "Grok", "Gemini", "Antigravity", "OpenCode"):
+    for label in ("Codex", "Claude", "Cursor", "Devin", "Grok", "Antigravity", "OpenCode"):
         assert f"{label} · off (not turned on)" in text, label
     assert "Action: Turn on Claude usage" in text
     assert "OpenAI API · off\n" in text, "a provider that is switched off says plain off"

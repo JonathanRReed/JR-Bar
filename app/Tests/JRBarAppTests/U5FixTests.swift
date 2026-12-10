@@ -119,12 +119,12 @@ import Testing
         store.reconcileInstalledProviders([claude, codex])
         #expect(commits == 1)
         #expect(found.isEmpty)
-        var gemini = SetupAgent(id: "gemini", name: "Gemini", detected: nil, hookStatus: nil)
-        store.reconcileInstalledProviders([claude, codex, gemini])
+        var pi = SetupAgent(id: "pi", name: "Pi", detected: nil, hookStatus: nil)
+        store.reconcileInstalledProviders([claude, codex, pi])
         #expect(commits == 1)
-        gemini.detected = true
-        store.reconcileInstalledProviders([claude, codex, gemini])
-        #expect(found == ["gemini"])
+        pi.detected = true
+        store.reconcileInstalledProviders([claude, codex, pi])
+        #expect(found == ["pi"])
     }
 
     @Test func failedMembersStayInsideTheirGroup() throws {

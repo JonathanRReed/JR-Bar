@@ -2662,7 +2662,7 @@ def _cmd_usage_history(self, args):
             break
     # A provider with no configured account still answers when the daemon
     # can say something true about it: transcripts to scan, or a price table
-    # to quote (Gemini has no transcripts here but the Usage window still
+    # to quote (some providers have no transcripts here, but Usage Center still
     # shows its rate card, marked estimated). Anything else is not found.
     if (
         account is None
@@ -9333,7 +9333,7 @@ def build_headless_controller_class() -> type:
                     if provider not in HOOK_PROVIDERS:
                         # The inventory groups Google's surfaces under
                         # "google"; the hook provider is the surface's own
-                        # name ("gemini-cli" -> "gemini").
+                        # name ("cursor-cli" -> "cursor").
                         provider = registration.surface_id.split("-", 1)[0]
                     if provider not in HOOK_PROVIDERS:
                         continue

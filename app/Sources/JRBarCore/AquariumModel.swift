@@ -70,7 +70,6 @@ public enum FishSpecies: String, Equatable, Sendable, CaseIterable {
         switch provider.lowercased() {
         case "claude": return .clownfish
         case "codex", "grok": return .shark
-        case "gemini": return .angelfish
         case "antigravity", "openclaw": return .puffer
         case "hermes": return .seahorse
         case "opencode", "kiro", "t3code": return .betta

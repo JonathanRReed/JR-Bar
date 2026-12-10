@@ -53,7 +53,6 @@ def test_usage_parsers_keep_generated_values_in_range(seed):
             (usage.parse_devin_usage, (payload,), {}),
             (usage.parse_grok_usage, (payload,), {}),
             (usage.parse_antigravity_usage, ({"groups": windows},), {}),
-            (usage.parse_gemini_usage, ({"buckets": windows},), {}),
             (usage.parse_opencode_go_usage, ({"usage": {"rolling": row}},), {}),
             (usage.parse_openai_api_usage, ({"data": windows},), {}),
         )
@@ -62,8 +61,8 @@ def test_usage_parsers_keep_generated_values_in_range(seed):
                 try:
                     snapshot = parse(*args, observed_at=NOW, **kwargs)
                 except ValueError as error:
-                    assert parse in {usage.parse_gemini_usage, usage.parse_openai_api_usage}
-                    assert str(error).startswith(("invalid OpenAI API", "incomplete OpenAI API", "Gemini payload"))
+                    assert parse in {usage.parse_openai_api_usage}
+                    assert str(error).startswith(("invalid OpenAI API", "incomplete OpenAI API"))
                     continue
                 snapshot_is_safe(snapshot)
             except Exception as error:

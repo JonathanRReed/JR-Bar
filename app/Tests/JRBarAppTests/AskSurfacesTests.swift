@@ -376,7 +376,7 @@ struct AskSurfacesTests {
                 "the provider read off the agent id")
         #expect(!store.canResume(CoreHistoryRow(at: 1, kind: "started", provider: "claude", session: "claude:live")),
                 "a running session opens instead")
-        #expect(!store.canResume(CoreHistoryRow(at: 1, kind: "ended", provider: "gemini", session: "gemini:x")))
+        #expect(!store.canResume(CoreHistoryRow(at: 1, kind: "ended", provider: "antigravity", session: "antigravity:x")))
         #expect(!store.canResume(CoreHistoryRow(at: 1, kind: "ended", provider: "claude",
                                                 session: "remote:studio:claude:x")))
         #expect(!store.canResume(CoreHistoryRow(at: 1, kind: "quota_crossed", provider: "claude")))
@@ -427,7 +427,7 @@ struct AskSurfacesTests {
         }
         #expect(store.canStartHere(entry("claude")))
         #expect(store.canStartHere(entry("codex")))
-        #expect(!store.canStartHere(entry("gemini")))
+        #expect(!store.canStartHere(entry("antigravity")))
         #expect(!store.canStartHere(entry("claude", cwd: nil)))
         #expect(!store.canStartHere(entry("claude", remote: true)))
         #expect(OverviewStore.startedText(.object(["raised": .string("new_tab"), "app": .string("Ghostty")]),

@@ -49,7 +49,7 @@ final class ScreenBarInteraction {
     nonisolated static var diagnosticsEnabled: Bool { wingDebug }
     nonisolated static func diagnosticProvider(_ provider: String?) -> String {
         guard let provider else { return "none" }
-        return ["codex", "claude", "gemini", "grok", "devin", "pi", "opencode", "antigravity"].contains(provider)
+        return ["codex", "claude", "grok", "devin", "pi", "opencode", "antigravity"].contains(provider)
             ? provider : "other"
     }
     nonisolated static func diag(_ message: String) {

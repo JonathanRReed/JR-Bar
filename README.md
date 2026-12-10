@@ -44,7 +44,7 @@ covers the first useful checks.
   compiled shim. The background service pairs each event with the agent's process,
   runs a liveness sweep on a 5 s tick that re-reads the process table at
   most every 15 s, reads Claude's per-process session files and tails
-  Codex, pi and Gemini transcripts, so a session that died is marked
+  Codex and Pi transcripts, so a session that died is marked
   ended within about 20 s instead of glowing all afternoon. Main
   sessions and their sub-agent workers are told apart; a finished task you
   have not looked at yet is different from one you have.
@@ -134,10 +134,6 @@ covers the first useful checks.
   item's menu) lists every session by state, and ⇧⌘K opens the command
   palette.
 
-<p align="center">
-  <img src="media/usage-center.png" alt="Usage Center: Claude's 5h, 7d and 30d rings, a comfortable forecast, tokens by day with cost and cache savings; Gemini near its limit with a run-out time" width="640">
-</p>
-
 ## Hardware (optional)
 
 | | |
@@ -157,7 +153,7 @@ them, the Screen Bar is the light.
 
 | | Providers |
 | --- | --- |
-| Supported (hooks, session truth, usage where the provider exposes it) | Claude Code, Codex (CLI and desktop), Gemini CLI, Pi, Grok, Devin, OpenCode, OpenClaw, Antigravity |
+| Supported (hooks, session truth, usage where the provider exposes it) | Claude Code, Codex (CLI and desktop), Pi, Grok, Devin, OpenCode, OpenClaw, Antigravity |
 | Best effort (hook shapes known, not exercised on the author's Mac) | Cursor, Hermes Agent, Kiro |
 | Neighbours, not providers | T3 Code (read-only session projection, [docs/INTEGRATIONS.md](docs/INTEGRATIONS.md)); Alcove (the Screen Bar matches its capsule) |
 

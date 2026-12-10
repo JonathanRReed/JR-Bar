@@ -21,12 +21,6 @@
       "recommended": "0.73.1",
       "ranges": [{"range": "=0.73.1", "status": "supported"}]
     },
-    {
-      "provider": "gemini",
-      "binary": "gemini",
-      "recommended": "0.46.0",
-      "ranges": [{"range": "=0.46.0", "status": "supported"}]
-    },
     {"provider": "grok", "binary": "grok", "recommended": null, "ranges": []},
     {"provider": "devin", "binary": "devin", "recommended": null, "ranges": []},
     {"provider": "opencode", "binary": "opencode", "recommended": null, "ranges": []},

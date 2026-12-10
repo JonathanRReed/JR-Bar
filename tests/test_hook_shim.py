@@ -112,7 +112,7 @@ def test_hook_with_closed_stdout_still_exits_zero(shim: Path, sock_dir: Path) ->
     os.close(reader)
     try:
         result = subprocess.run(
-            [str(shim), "--provider", "gemini"], input=b"{}",
+            [str(shim), "--provider", "cursor"], input=b"{}",
             env={**os.environ, "JRBAR_STATE_DIR": str(sock_dir)},
             stdout=writer, stderr=subprocess.PIPE, timeout=5,
         )
@@ -120,7 +120,7 @@ def test_hook_with_closed_stdout_still_exits_zero(shim: Path, sock_dir: Path) ->
         os.close(writer)
 
     assert result.returncode == 0
-    assert json.loads((sock_dir / "gemini.pending.jsonl").read_text())["payload"] == "{}"
+    assert json.loads((sock_dir / "cursor.pending.jsonl").read_text())["payload"] == "{}"
 
 
 def test_shim_sends_the_ingress_frame_with_its_parent_pid(shim: Path, sock_dir: Path) -> None:

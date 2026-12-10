@@ -1,7 +1,7 @@
 """Every provider recovers from a sign-in error without a relaunch.
 
 A sign-in failure closes a provider's gate until something changes. Only
-Claude, Grok, Codex and Gemini had a sign-in file the gate could watch, and
+Claude, Grok and Codex had a sign-in file the gate could watch, and
 only Claude and Grok were checked between refreshes. Every other provider
 (Antigravity, Cursor, OpenCode, Kimi, Kilo, Kiro, Factory, Devin, the OpenAI
 API, any named profile) stayed signed out until the app was relaunched or
@@ -36,7 +36,7 @@ HOUR = TRANSIENT_BACKOFF_SECONDS[-1]
 PROVIDERS = [descriptor.provider_id for descriptor in provider_descriptors()]
 #: Variables that move a provider's sign-in folder. Cleared so every path
 #: lands inside the temporary home.
-_HOME_VARIABLES = ("GROK_HOME", "GEMINI_CLI_HOME", "KIMI_CODE_HOME", "XDG_DATA_HOME",
+_HOME_VARIABLES = ("GROK_HOME", "KIMI_CODE_HOME", "XDG_DATA_HOME",
                    "KIRO_DATA_DIR", "CODEX_HOME", "CLAUDE_CONFIG_DIR")
 
 
@@ -84,10 +84,8 @@ def test_every_watched_source_belongs_to_a_registered_provider() -> None:
     assert set(CREDENTIAL_SOURCES) <= set(PROVIDERS)
 
 
-def test_antigravity_waits_on_the_clock_not_on_the_gemini_sign_in(tmp_path) -> None:
-    """Antigravity reads the Gemini CLI's file only to name the account. Its
-    sign-in lives in the Antigravity app, so watching that file would leave a
-    signed-out Antigravity waiting on a file that never changes."""
+def test_antigravity_waits_on_the_clock(tmp_path) -> None:
+    """Antigravity retries on a timer because it has no watched credential file."""
     assert credential_source_paths(tmp_path, "antigravity") == ()
     assert not watches_credentials("antigravity")
 

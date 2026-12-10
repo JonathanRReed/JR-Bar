@@ -162,7 +162,7 @@ def test_the_daemon_measures_its_live_main_sessions() -> None:
         SimpleNamespace(agent_id="claude:session:a", provider="claude", session_id="a", stale=False, is_subagent=False),
         SimpleNamespace(agent_id="claude:agent:x", provider="claude", session_id="a", stale=False, is_subagent=True),
         SimpleNamespace(agent_id="codex:session:b", provider="codex", session_id="b", stale=True, is_subagent=False),
-        SimpleNamespace(agent_id="gemini:session:c", provider="gemini", session_id=None, stale=False, is_subagent=False),
+        SimpleNamespace(agent_id="pi:session:c", provider="pi", session_id=None, stale=False, is_subagent=False),
     )
     assert core_power.energy_sessions(SimpleNamespace(statuses=statuses)) == [("claude:session:a", "claude", "a")]
     asked: list[list[tuple[str, str, str]]] = []

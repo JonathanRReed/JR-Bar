@@ -394,7 +394,7 @@ struct AquariumTurnLayoutTests {
         let specs: [(id: String, provider: String, species: FishSpecies)] = [
             ("claude-1", "claude", .clownfish), ("claude-2", "claude", .clownfish),
             ("claude-3", "claude", .clownfish), ("codex-1", "codex", .shark), ("codex-2", "codex", .shark),
-            ("gemini-1", "gemini", .angelfish),
+            ("pi-1", "pi", .tetra),
         ]
         var roster: [Fish] = []
         for (i, spec) in specs.enumerated() {

@@ -8,9 +8,9 @@ import JRBarCore
 @Suite("View-only ask rows")
 @MainActor
 struct ViewOnlyAskRowTests {
-    @Test("a Gemini row with an unanswerable ask names its terminal and takes no verb")
-    func geminiRow() throws {
-        let json = #"{"id":"gemini:s1","provider":"gemini","terminal":{"app":"Ghostty"},"ask":{"kind":"permission","summary":"Run ls","answerable":false,"replyable":false}}"#
+    @Test("a Pi row with an unanswerable ask names its terminal and takes no verb")
+    func piRow() throws {
+        let json = #"{"id":"pi:s1","provider":"pi","terminal":{"app":"Ghostty"},"ask":{"kind":"permission","summary":"Run ls","answerable":false,"replyable":false}}"#
         let session = try JSONDecoder().decode(CoreSession.self, from: Data(json.utf8))
         let row = SessionRow(session: session, pinnedAsk: nil)
         #expect(row.answerHost == "Ghostty")

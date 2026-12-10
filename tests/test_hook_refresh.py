@@ -207,7 +207,7 @@ def test_refresh_reuses_one_custom_log_without_duplication(tmp_path: Path, monke
     assert config.read_text().count(str(custom)) == len(__import__("jrbar.providers", fromlist=["CLAUDE_EVENTS"]).CLAUDE_EVENTS)
 
 
-@pytest.mark.parametrize("provider", ["devin", "grok", "cursor", "hermes", "gemini"])
+@pytest.mark.parametrize("provider", ["devin", "grok", "cursor", "hermes"])
 def test_shared_config_refresh_keeps_custom_log_and_is_idempotent(
     tmp_path: Path, provider: str
 ) -> None:

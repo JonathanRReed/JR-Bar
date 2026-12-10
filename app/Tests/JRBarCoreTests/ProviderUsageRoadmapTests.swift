@@ -5,14 +5,14 @@ import Testing
 @Suite("Provider usage roadmap")
 struct ProviderUsageRoadmapTests {
     private let currentProviderIDs: Set<String> = [
-        "codex", "claude", "cursor", "devin", "grok", "gemini", "antigravity",
+        "codex", "claude", "cursor", "devin", "grok", "antigravity",
         "opencode", "factory", "openai-api", "kimi", "kilo", "kiro",
     ]
 
-    @Test("catalog has 106 unique provider IDs")
+    @Test("catalog has 105 unique provider IDs")
     func catalogIsCompleteAndUnique() {
         let entries = ProviderUsageRoadmap.entries
-        #expect(Set(entries.map(\.id)).count == 106)
+        #expect(Set(entries.map(\.id)).count == 105)
     }
 
     @Test("maps related catalog products to their registered provider IDs")

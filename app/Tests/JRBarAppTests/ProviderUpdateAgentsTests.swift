@@ -76,18 +76,11 @@ import Testing
     }
 
     @Test func updateIsOfferedOnlyWhereTheDaemonHasAnUpdater() {
-        for provider in ["claude", "codex", "grok", "devin", "opencode", "gemini"] {
+        for provider in ["claude", "codex", "grok", "devin", "opencode"] {
             #expect(ProviderUpdateWords.hasUpdater(provider), "\(provider) has an updater")
-            #expect(ProviderUpdateWords.isRelevant(provider))
         }
-        // The daemon resolves Gemini's installation manager after the click.
-        #expect(ProviderUpdateWords.hasUpdater("gemini"))
-        #expect(ProviderUpdateWords.isRelevant("gemini"))
-        #expect(ProviderUpdateWords.geminiAdvice.contains("Homebrew"))
-        #expect(ProviderUpdateWords.geminiAdvice.contains("npm"))
         for provider in ["cursor", "antigravity", "pi", "hermes", "kiro", "openclaw", "claude; rm -rf ~"] {
             #expect(!ProviderUpdateWords.hasUpdater(provider))
-            #expect(!ProviderUpdateWords.isRelevant(provider))
         }
     }
 
@@ -98,7 +91,6 @@ import Testing
         #expect(!ProviderUpdateWords.canUpdate(provider: "claude", status: nil, live: false, busy: false))
         #expect(!ProviderUpdateWords.canUpdate(provider: "claude", status: nil, live: true, busy: true))
         #expect(!ProviderUpdateWords.canUpdate(provider: "claude", status: running, live: true, busy: false))
-        #expect(ProviderUpdateWords.canUpdate(provider: "gemini", status: nil, live: true, busy: false))
     }
 
     @Test func installationCapabilityIsOptionalAndControlsTheAction() throws {

@@ -64,7 +64,7 @@ struct ProviderSignInRecoveryTests {
         #expect(model.available)
     }
 
-    @Test(arguments: ["opencode", "gemini"])
+    @Test(arguments: ["opencode"])
     func noQuotaAnswersKeepTheirNeutralCaption(provider: String) {
         var answer = Self.reading(provider)
         answer.state = "unsupported"

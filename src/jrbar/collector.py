@@ -134,7 +134,7 @@ from .provider_facts import (
     work_key_from_payload,
     work_key_to_payload,
 )
-from .provider_ids import canonical_provider_id
+from .provider_ids import canonical_provider_id, is_retired_provider
 from .providers import (
     HOOK_PROVIDERS,
     NegotiatedProviderSource,
@@ -146,13 +146,9 @@ from .providers import (
 from .settings import AgentMonitorSettings, load_settings
 from .transcript_runtime import TranscriptObservation, TranscriptRecordKey, TranscriptSessionKey
 from .transcript_sessions import (
-    GEMINI_TRANSCRIPT_MAX_FILES,
-    GEMINI_TRANSCRIPT_PROVIDER,
     PI_TRANSCRIPT_MAX_FILES,
     PI_TRANSCRIPT_PROVIDER,
-    default_gemini_chats_root,
     default_pi_sessions_root,
-    iter_gemini_transcript_file,
     iter_pi_transcript_file,
 )
 from .transcript_tail import TranscriptTail, transcript_rows, transcript_stamp
@@ -160,7 +156,7 @@ from .transcript_tail import TranscriptTail, transcript_rows, transcript_stamp
 CODEX_TRANSCRIPT_PROVIDER = "codex-transcripts"
 CLAUDE_TRANSCRIPT_PROVIDER = "claude-transcripts"
 TRANSCRIPT_PROVIDERS = frozenset(
-    {CODEX_TRANSCRIPT_PROVIDER, CLAUDE_TRANSCRIPT_PROVIDER, PI_TRANSCRIPT_PROVIDER, GEMINI_TRANSCRIPT_PROVIDER}
+    {CODEX_TRANSCRIPT_PROVIDER, CLAUDE_TRANSCRIPT_PROVIDER, PI_TRANSCRIPT_PROVIDER}
 )
 CODEX_TRANSCRIPT_MAX_FILES = 12
 CODEX_TRANSCRIPT_MAX_LINES = 500
@@ -170,7 +166,6 @@ _TRANSCRIPT_FILE_LIMITS = {
     CODEX_TRANSCRIPT_PROVIDER: CODEX_TRANSCRIPT_MAX_FILES,
     CLAUDE_TRANSCRIPT_PROVIDER: CLAUDE_TRANSCRIPT_MAX_FILES,
     PI_TRANSCRIPT_PROVIDER: PI_TRANSCRIPT_MAX_FILES,
-    GEMINI_TRANSCRIPT_PROVIDER: GEMINI_TRANSCRIPT_MAX_FILES,
 }
 RECENT_LINES_MAX_BYTES = 8 * 1024 * 1024
 # 45s: the rglob walked 2,445 files on the main thread every refresh.
@@ -1801,10 +1796,10 @@ class AgentMonitor(LiveSessionMemory):
 
         incremental = parser in {
             iter_claude_transcript_file, iter_codex_transcript_file,
-            iter_pi_transcript_file, iter_gemini_transcript_file,
+            iter_pi_transcript_file,
         }
         tail = None
-        legacy = parser in {iter_pi_transcript_file, iter_gemini_transcript_file}
+        legacy = parser is iter_pi_transcript_file
         if incremental:
             tail = cached.tail if cached is not None else None
             if tail is None:
@@ -2763,6 +2758,7 @@ class LiveAgentMonitor(LiveSessionMemory):
                 status
                 for row in document.get("statuses", ())
                 if (status := agent_status_from_dict(row)) is not None
+                and not is_retired_provider(status.provider)
             )
             self._compatibility_statuses_by_agent_id = {
                 status.agent_id: status for status in statuses
@@ -2994,7 +2990,6 @@ _PRODUCT_PROVIDER_LABELS = {
     "opencode": "OpenCode",
     "kiro": "Kiro",
     "pi": "Pi",
-    "gemini": "Gemini",
 }
 
 
@@ -3174,6 +3169,8 @@ def _order_marks_from_payload(payload, decode_key):
     for row in payload:
         if not _has_exact_fields(row, {"key", "watermark", "authority", "observed_at_epoch"}):
             raise ValueError("invalid ordering coverage")
+        if _retired_state_key(row["key"]):
+            continue
         key, watermark = decode_key(row["key"]), _watermark_from_payload(row["watermark"])
         if key is None or watermark is None or type(row["authority"]) is not int:
             raise ValueError("invalid ordering coverage")
@@ -3429,6 +3426,8 @@ def _presentation_overlays_from_document(
     for payload in payloads:
         if not _has_exact_fields(payload, _PRESENTATION_HINT_FIELDS):
             raise ValueError("invalid latest-state document")
+        if _retired_state_key(payload["key"]):
+            continue
         key = work_key_from_payload(payload["key"])
         if (
             key is None
@@ -3463,6 +3462,14 @@ def _presentation_overlays_from_document(
     return overlays
 
 
+def _retired_state_key(payload: object) -> bool:
+    return type(payload) is dict and is_retired_provider(payload.get("provider_id"))
+
+
+def _retired_state_row(payload: object, key: str) -> bool:
+    return type(payload) is dict and _retired_state_key(payload.get(key))
+
+
 def _v2_state_from_document(
     document: object, *, restore_clock: ClockSample | None = None
 ) -> CanonicalOperatorState:
@@ -3493,9 +3500,9 @@ def _v2_state_from_document(
         and len(document["presentation_hints"]) <= 1_000
     ):
         raise ValueError("invalid latest-state document")
-    works = tuple(_work_from_payload(item) for item in works_payload)
+    works = tuple(_work_from_payload(item) for item in works_payload if not _retired_state_row(item, "key"))
     last_clock = clock_from_payload(document["last_clock"])
-    uncertain = tuple(_source_key_from_payload(item) for item in uncertain_payload)
+    uncertain = tuple(_source_key_from_payload(item) for item in uncertain_payload if not _retired_state_key(item))
     continuous = (
         last_clock is not None
         and restore_clock is not None
@@ -3510,7 +3517,8 @@ def _v2_state_from_document(
         and work.lifecycle in {WorkLifecycle.WAITING, WorkLifecycle.ACTIVE}
     )
     parsed_requests = [
-        _request_from_payload(item, resume_work_keys=resume_work_keys) for item in requests_payload
+        _request_from_payload(item, resume_work_keys=resume_work_keys)
+        for item in requests_payload if not _retired_state_row(item, "key")
     ]
     requests = tuple(
         request for request in parsed_requests if not _resolved_tombstone(request)
@@ -3543,13 +3551,16 @@ def _v2_state_from_document(
             else work
             for work in works
         )
-    watermarks = tuple(_watermark_from_payload(item) for item in watermarks_payload)
+    watermarks = tuple(
+        _watermark_from_payload(item) for item in watermarks_payload if not _retired_state_row(item, "source_key")
+    )
     if any(item is None for item in watermarks) or any(item is None for item in uncertain):
         raise ValueError("invalid latest-state document")
     continuity = clock_continuity_from_payload(document["clock_continuity"])
     source_timing = source_timing_from_payload(
         document.get("source_timing"), _source_key_from_payload
     )
+    source_timing = tuple(item for item in source_timing if not is_retired_provider(item.source_key.provider_id))
     if (
         not source_timing
         and uncertain
@@ -3649,6 +3660,8 @@ def _v1_state_from_document(
         if type(row) is not dict:
             raise ValueError("invalid legacy latest-state row")
         provider = row.get("provider")
+        if is_retired_provider(provider):
+            continue
         agent_id = row.get("agent_id")
         lifecycle = _legacy_lifecycle(row.get("mode"))
         epoch = _legacy_timestamp(row.get("updated_at"))
@@ -3824,8 +3837,6 @@ def default_sources(settings: AgentMonitorSettings | None = None) -> tuple[Sourc
             sources.append(SourceSpec(CLAUDE_TRANSCRIPT_PROVIDER, Path.home() / ".claude" / "projects"))
         if provider == "pi" and active_settings.transcript_enabled("pi"):
             sources.append(SourceSpec(PI_TRANSCRIPT_PROVIDER, default_pi_sessions_root()))
-        if provider == "gemini" and active_settings.transcript_enabled("gemini"):
-            sources.append(SourceSpec(GEMINI_TRANSCRIPT_PROVIDER, default_gemini_chats_root()))
     return unique_sources(sources)
 
 
@@ -3883,7 +3894,6 @@ def _transcript_parser(provider: str):
         CODEX_TRANSCRIPT_PROVIDER: iter_codex_transcript_file,
         CLAUDE_TRANSCRIPT_PROVIDER: iter_claude_transcript_file,
         PI_TRANSCRIPT_PROVIDER: iter_pi_transcript_file,
-        GEMINI_TRANSCRIPT_PROVIDER: iter_gemini_transcript_file,
     }.get(provider)
 
 

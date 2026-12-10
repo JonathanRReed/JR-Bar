@@ -48,7 +48,7 @@ class ProviderCli:
     command and nothing may pretend it does."""
 
     provider: str
-    #: How a sentence names the tool: "Claude Code", "Gemini CLI".
+    #: How a sentence names the tool: "Claude Code", "Codex".
     label: str
     binary: str
     sign_in: tuple[str, ...] | None
@@ -75,11 +75,8 @@ class ProviderCli:
 
 
 #: Checked against each CLI's own ``--help`` (2026-10-01): ``claude auth
-#: login``, ``grok login``, ``codex login`` and ``opencode providers login``
-#: (``auth`` is its alias). Gemini CLI's help shows no login command, so it
-#: has none here; its sign-in happens inside the interactive tool and the
-#: advice says so. A CLI with ``sign_in=None`` is never opened by Fix
-#: sign-in.
+#: login``, ``grok login``, ``codex login`` and ``opencode providers login``. A CLI with
+#: ``sign_in=None`` is never opened by Fix sign-in.
 PROVIDER_CLIS: Final[Mapping[str, ProviderCli]] = MappingProxyType({
     "claude": ProviderCli(
         provider="claude",
@@ -146,22 +143,9 @@ PROVIDER_CLIS: Final[Mapping[str, ProviderCli]] = MappingProxyType({
         npm_package=None,
         watches_sign_in=False,
     ),
-    "gemini": ProviderCli(
-        provider="gemini",
-        label="Gemini CLI",
-        binary="gemini",
-        sign_in=None,
-        update=None,
-        npm_package="@google/gemini-cli",
-        watches_sign_in=True,
-    ),
 })
 
-#: Said when someone asks Gemini CLI to update: it has no updater of its own.
-GEMINI_UPDATE_ADVICE: Final = (
-    "Gemini CLI has no updater of its own: update it the way you installed it "
-    "(for example `brew upgrade gemini-cli` or `npm install -g @google/gemini-cli`)."
-)
+
 
 
 #: The two Homebrew prefixes the installed-agent inventory also trusts
@@ -298,7 +282,7 @@ def resolve_update_command(
     *, group_writable_roots: Sequence[str] = GROUP_WRITABLE_ROOTS,
 ) -> ProviderUpdateCommand | None:
     """Use the manager that owns a proven global install, never a local project."""
-    if cli.provider not in {"codex", "gemini"}:
+    if cli.provider != "codex":
         return None if cli.update is None else ProviderUpdateCommand(executable, cli.update)
     uid = os.getuid()
     if not _executable_is_trusted(executable, uid, group_writable_roots):
@@ -320,12 +304,10 @@ def resolve_update_command(
             return ProviderUpdateCommand(manager, ("install", "-g", "--prefix", str(prefix),
                                                     f"{cli.npm_package}@latest"))
         return None
-    formula = "codex" if cli.provider == "codex" else "gemini-cli"
+    formula = "codex"
     for configured_prefix in group_writable_roots:
         prefix = Path(os.path.realpath(configured_prefix))
         for area, flag in (("Cellar", "--formula"), ("Caskroom", "--cask")):
-            if area == "Caskroom" and cli.provider != "codex":
-                continue
             install = prefix / area / formula
             try:
                 relative = real.relative_to(install)
@@ -500,7 +482,6 @@ def installed_version(
 
 
 __all__ = [
-    "GEMINI_UPDATE_ADVICE",
     "GROUP_WRITABLE_ROOTS",
     "OUTPUT_CAP_BYTES",
     "OUTPUT_TAIL_LINES",

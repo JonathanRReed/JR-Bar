@@ -152,9 +152,9 @@ public struct SettingsKey: Hashable, Sendable, Identifiable {
         self.kind = kind
     }
 
-    public static let providers = ["claude", "codex", "gemini", "pi", "grok", "devin", "opencode", "openclaw", "antigravity", "cursor", "hermes", "kiro"]
-    /// `transcript_monitoring.*` (schema 3 added gemini and pi).
-    public static let transcriptProviders = ["claude", "codex", "gemini", "pi"]
+    public static let providers = ["claude", "codex", "pi", "grok", "devin", "opencode", "openclaw", "antigravity", "cursor", "hermes", "kiro"]
+    /// `transcript_monitoring.*`.
+    public static let transcriptProviders = ["claude", "codex", "pi"]
     public static let fadeModes = ["working", "ask", "idle"]
     /// `colors.MODE_COLOR_KEYS`. Five since 2026-09-10: `error` was added
     /// because FAILED rendered in the `ask` slot, so "it broke" and "it

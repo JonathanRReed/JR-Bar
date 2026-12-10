@@ -41,7 +41,7 @@ def _scan_opencode(home: Path | None, since_epoch: float) -> list[tuple]:
 #: index follows file by file.
 DATABASE_HISTORY_SCANNERS: Final = {"opencode": _scan_opencode}
 #: Every provider with a local token history: Claude and Codex, plus Pi,
-#: Grok, Gemini CLI and OpenClaw, whose own session files
+#: Grok and OpenClaw, whose own session files
 #: ``local_token_history`` reads, and OpenCode's database. Any other
 #: provider's history document says ``history_source: "none"``.
 HISTORY_PROVIDERS: Final = (*SCANNED_PROVIDERS, *LOCAL_HISTORY_PROVIDERS, *DATABASE_HISTORY_SCANNERS)
@@ -53,7 +53,7 @@ CODEX_RECORD_MODEL: Final = "codex"
 #: The model a provider is priced at when a record's model is not in the
 #: table (or a provider has no transcripts at all): the current
 #: mid-range list price, marked ``estimated`` rather than billed at $0.
-REFERENCE_MODEL: Final = {"claude": "sonnet", "codex": "gpt-5.6", "gemini": "gemini-3-flash"}
+REFERENCE_MODEL: Final = {"claude": "sonnet", "codex": "gpt-5.6"}
 
 QUOTE_TABLE: Final = "table"
 QUOTE_CODEX_DEFAULT: Final = "codex_default"
@@ -309,7 +309,7 @@ def usage_history_document(
             bucket["cost_usd"] += cost
     # The dominant model's quote; with no records at all, the provider's
     # reference quote (marked estimated) so the window can still show a
-    # rate card for a provider without local transcripts (Gemini).
+    # rate card for a provider without local transcripts.
     quote = None
     if model_tokens:
         dominant = max(model_tokens, key=model_tokens.get)

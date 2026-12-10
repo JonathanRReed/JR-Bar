@@ -463,7 +463,7 @@ def test_a_blend_mode_previews_against_a_mixed_fleet() -> None:
     assert reply["agents"] == [
         {"provider": "claude", "mode": "working"},
         {"provider": "codex", "mode": "working"},
-        {"provider": "gemini", "mode": "completed"},
+        {"provider": "pi", "mode": "completed"},
     ]
     assert firmware_parse_error(reply["program"], 8) is None
 

@@ -61,7 +61,7 @@ def _distinct_lanes(lanes: list[UsageLane]) -> tuple[UsageLane, ...]:
     """One lane per id, so one repeated window cannot discard a whole reading.
 
     A provider can name one window twice: Claude's ``seven_day_sonnet`` and
-    the same model's weekly cap in ``limits[]``, or two Gemini buckets for
+    the same model's weekly cap in ``limits[]``, or two model buckets for
     one model. A snapshot with two lanes of one id is refused outright, and
     the refusal threw away every other lane with it.
 
@@ -851,81 +851,6 @@ def parse_openai_api_usage(
     )
 
 
-def parse_gemini_usage(
-    payload: object,
-    *,
-    observed_at: float,
-    account_label: str | None = None,
-    code_assist: dict | None = None,
-) -> ProviderUsageSnapshot:
-    """Code Assist ``retrieveUserQuota`` buckets -> per-model lanes.
-
-    Every bucket is one model's pool (``modelId`` + ``remainingFraction``);
-    the endpoint reports no account-wide window, so no lane is bindable and
-    none can stand in as the account's ceiling (T22).
-    """
-    if not isinstance(payload, dict):
-        raise ValueError("invalid Gemini usage payload")
-    buckets = payload.get("buckets")
-    if not isinstance(buckets, list):
-        raise ValueError("Gemini usage payload has no quota buckets")
-    lanes: list[UsageLane] = []
-    for index, bucket in enumerate(buckets[:64]):
-        if not isinstance(bucket, dict):
-            continue
-        model_id = bucket.get("modelId")
-        if not isinstance(model_id, str) or not model_id.strip():
-            continue
-        model_id = model_id.strip()[:128]
-        fraction = _number(bucket.get("remainingFraction"))
-        lanes.append(
-            normalize_dynamic_lane(
-                provider_id="gemini",
-                lane_id=f"model-{_slug(model_id, f'bucket-{index + 1}')}",
-                label=model_id,
-                remaining_percent=(
-                    None if fraction is None else max(0.0, min(100.0, fraction * 100.0))
-                ),
-                reset_at=_reset_epoch(bucket.get("resetTime")),
-                source_id="gemini-code-assist",
-                known_lane_ids=frozenset(),
-                scope="model",
-                model=model_id,
-            )
-        )
-    distinct = _distinct_lanes(lanes)
-    account_plan = None
-    credits_remaining = None
-    if code_assist is not None:
-        for key in ("paidTier", "currentTier"):
-            tier = code_assist.get(key)
-            if not isinstance(tier, dict):
-                continue
-            for candidate in (tier.get("name"), tier.get("id")):
-                if account_plan is None and isinstance(candidate, str) and candidate.strip():
-                    account_plan = candidate.strip()[:64]
-                    break
-            credits = tier.get("availableCredits")
-            if credits_remaining is not None or not isinstance(credits, list):
-                continue
-            for entry in credits[:32]:
-                if not isinstance(entry, dict) or entry.get("creditType") != "GOOGLE_ONE_AI":
-                    continue
-                amount = entry.get("creditAmount")
-                if isinstance(amount, str) and re.fullmatch(r"[0-9]{1,19}", amount):
-                    credits_remaining = float(amount)
-                    break
-    return _snapshot(
-        "gemini",
-        observed_at=observed_at,
-        lanes=distinct,
-        account_label=account_label,
-        account_plan=account_plan,
-        credits_remaining=credits_remaining,
-        model_count=len({lane.model for lane in distinct}),
-    )
-
-
 #: OpenCode Go's three windows, in the order the endpoint names them. The
 #: rolling window is five hours and the weekly one a week: both are the
 #: subscription's own limits, so both may drive the lights. The monthly
@@ -1005,7 +930,6 @@ __all__ = [
     "parse_codex_usage",
     "parse_cursor_usage",
     "parse_devin_usage",
-    "parse_gemini_usage",
     "parse_grok_usage",
     "parse_openai_api_usage",
     "parse_opencode_go_usage",

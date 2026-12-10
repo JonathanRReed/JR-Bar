@@ -9,7 +9,6 @@ PROVIDER_ALIASES = {
     "factory": ("factory", "droid", "factory-droid", "factoryDroid", "factory-cli"),
     "devin": ("devin", "devin-cli", "devinAgent"),
     "cursor": ("cursor", "cursor-agent", "cursor-cli"),
-    "gemini": ("gemini", "gemini-cli", "google-gemini", "geminiAgent"),
     "grok": ("grok", "xai", "grok-cli", "grokAgent"),
     "opencode": ("opencode", "open-code", "opencode-cli"),
     "hermes": ("hermes", "hermes-agent", "hermes-cli"),
@@ -26,7 +25,7 @@ PROVIDER_ALIASES = {
 
 
 PROVIDER_DISPLAY_NAMES = {
-    "claude": "Claude", "codex": "Codex", "gemini": "Gemini", "antigravity": "Antigravity",
+    "claude": "Claude", "codex": "Codex", "antigravity": "Antigravity",
     "cursor": "Cursor", "factory": "Factory", "devin": "Devin", "opencode": "OpenCode",
     "kiro": "Kiro", "grok": "Grok", "openclaw": "OpenClaw", "pi": "Pi", "hermes": "Hermes",
     "kimi": "Kimi", "kilo": "Kilo", "openai-api": "OpenAI API", "jrbar": "JR-Bar", "t3code": "T3 Code",
@@ -43,6 +42,13 @@ ALIAS_IDS = {_alias_key(alias): provider for provider, aliases in PROVIDER_ALIAS
 def canonical_provider_id(value: str) -> str:
     """Match explicit names only. Custom instance labels and models confer no identity."""
     return ALIAS_IDS.get(_alias_key(value), value.strip().lower())
+
+
+def is_retired_provider(value: object) -> bool:
+    """Recognize provider ids written by older versions."""
+    return isinstance(value, str) and _alias_key(value) in {
+        "gemini", "geminicli", "googlegemini", "geminiagent",
+    }
 
 
 def canonical_work_id(value: str) -> str:

@@ -1316,8 +1316,7 @@ final class UsageCenterStore {
     /// holds — the Claude Code Keychain item, the grok CLI's auth file, a
     /// consented browser session — and force a refresh. The reply's own
     /// message is surfaced verbatim: when the sign-in itself is what
-    /// lapsed it names the provider's remedy (`grok login`, the `gemini`
-    /// CLI) rather than claiming a reconnect nothing performed. A
+    /// lapsed it names the provider's remedy (`grok login`) rather than claiming a reconnect nothing performed. A
     /// `sign_in_url` in the reply means the remedy is a page only the
     /// user can sign in to — it is opened for them.
     func resignIn(_ provider: CoreProviderUsage) {

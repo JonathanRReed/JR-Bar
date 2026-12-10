@@ -6,8 +6,6 @@ Serves, on 127.0.0.1:
 - ``POST /v1/responses``            OpenAI Responses API (Codex, pi ``openai-responses``)
 - ``POST /v1/chat/completions``     OpenAI Chat Completions (pi ``openai-completions``)
 - ``POST /v1/messages``             Anthropic Messages (pi ``anthropic-messages``)
-- ``POST /v1beta/models/<m>:generateContent`` and ``:streamGenerateContent``
-                                    Gemini (the Gemini CLI with GOOGLE_GEMINI_BASE_URL)
 - ``GET /v1/models``, ``GET /health``
 
 The script is the same on every API: a request whose conversation carries no
@@ -15,8 +13,7 @@ tool result is answered with ONE tool call (the agent's shell tool running
 ``--tool-command``, ``echo hi`` by default); a request that already carries a
 tool result is answered with the final text ``--final-text`` (``done``).
 The shell tool is picked from the request's own ``tools`` list, so Codex's
-``shell``/``shell_command``, pi's ``bash``, Claude's ``Bash`` and Gemini's
-``run_shell_command`` all work without configuration.
+``shell``/``shell_command``, Pi's ``bash``, and Claude's ``Bash`` work without configuration.
 
 ``--escalate`` adds ``with_escalated_permissions``/``justification`` to a
 Codex shell call, which makes an interactive Codex under ``-a on-request``
@@ -47,7 +44,6 @@ SHELL_TOOL_PREFERENCE = (
     "local_shell",
     "bash",
     "Bash",
-    "run_shell_command",
     "execute_command",
     "terminal",
 )
@@ -93,11 +89,6 @@ def _tool_names(tools: object) -> list[str]:
             name = tool["function"].get("name")
         if name is None and tool.get("type") == "local_shell":
             name = "local_shell"
-        if isinstance(tool, dict) and isinstance(tool.get("functionDeclarations"), list):
-            for declaration in tool["functionDeclarations"]:
-                if isinstance(declaration, dict) and isinstance(declaration.get("name"), str):
-                    names.append(declaration["name"])
-            continue
         if isinstance(name, str):
             names.append(name)
     return names
@@ -159,8 +150,6 @@ def _walk(value: object, wanted: set[str]) -> bool:
         for key in ("type", "role"):
             if value.get(key) in wanted:
                 return True
-        if "functionResponse" in value:
-            return True
         return any(_walk(item, wanted) for item in value.values())
     if isinstance(value, list):
         return any(_walk(item, wanted) for item in value)
@@ -170,7 +159,7 @@ def _walk(value: object, wanted: set[str]) -> bool:
 def has_tool_result(body: dict) -> bool:
     return _walk(body.get("input"), {"function_call_output", "local_shell_call_output"}) or _walk(
         body.get("messages"), {"tool", "tool_result"}
-    ) or _walk(body.get("contents"), set())
+    )
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -246,10 +235,8 @@ class Handler(BaseHTTPRequestHandler):
             self._chat(body)
         elif path.endswith("/messages"):
             self._anthropic(body)
-        elif ":generateContent" in path or ":streamGenerateContent" in path:
-            self._gemini(body, stream=":streamGenerateContent" in path or "alt=sse" in parts.query)
-        elif path.endswith("/count_tokens") or path.endswith(":countTokens"):
-            self._send_json({"input_tokens": 100, "totalTokens": 100})
+        elif path.endswith("/count_tokens"):
+            self._send_json({"input_tokens": 100})
         else:
             self.script.log({"method": "POST", "path": path, "api": "unknown"})
             self._send_json({"error": {"message": f"no route {path}"}}, 404)
@@ -389,28 +376,6 @@ class Handler(BaseHTTPRequestHandler):
         self._sse({"type": "message_delta", "delta": {"stop_reason": stop, "stop_sequence": None}, "usage": {"output_tokens": 12}}, "message_delta")
         self._sse({"type": "message_stop"}, "message_stop")
         self._end_sse()
-
-    def _gemini(self, body: dict, *, stream: bool) -> None:
-        final = has_tool_result(body)
-        tool = pick_shell_tool(body.get("tools"))
-        self.script.log({"method": "POST", "path": urlsplit(self.path).path, "api": "gemini", "final": final, "tool": tool, "stream": stream})
-        if final:
-            part = {"text": self.script.final_text}
-        else:
-            part = {"functionCall": {"name": tool, "args": shell_arguments(tool, self.script.tool_command, False)}}
-        payload = {
-            "candidates": [{"content": {"role": "model", "parts": [part]}, "finishReason": "STOP", "index": 0}],
-            "usageMetadata": {"promptTokenCount": 120, "candidatesTokenCount": 12, "totalTokenCount": 132},
-            "modelVersion": "mock-model",
-            "responseId": uuid.uuid4().hex[:12],
-        }
-        if not stream:
-            self._send_json(payload)
-            return
-        self._start_sse()
-        self._sse(payload)
-        self._end_sse()
-
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])

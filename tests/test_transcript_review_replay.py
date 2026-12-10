@@ -12,7 +12,7 @@ from jrbar.activity_ledger import ActivityLedger
 from jrbar.core_projection import history_rows
 from jrbar.models import AgentMode
 
-PROVIDERS = ("claude", "codex", "pi", "gemini")
+PROVIDERS = ("claude", "codex", "pi")
 
 
 class ObservedReplay(Replay):
@@ -107,8 +107,7 @@ def test_identical_rows_and_earlier_copy_removed(tmp_path, monkeypatch, provider
     empty = untimed(record(provider, 20, ending=True, text=""))
     duplicate = empty if kind == "empty-assistant" else tool_result(provider)
     expected = "Stop" if kind == "empty-assistant" else "PostToolUse"
-    if kind == "tool-result" and provider == "gemini":
-        expected = None  # JR-Bar ignores Gemini's standalone result patch.
+
 
     append(path, duplicate, 20)
     first = replay.flush("first", 20)
@@ -157,9 +156,6 @@ def test_new_identical_row_written_as_old_copy_is_removed(tmp_path, monkeypatch,
     assert path.stat().st_size < len(prior) + len(pad)
     touch(path, 43)
     applied = replay.flush("rewrite delivers second copy", 43)
-    if kind == "tool-result" and provider == "gemini":
-        assert not applied  # Gemini result patches produce no fallback event.
-        return
     expected = "Stop" if kind == "empty-assistant" else "PostToolUse"
     if hasattr(replay.scanner, "iter_transcript_replay_records"):
         assert expected in applied
@@ -171,10 +167,6 @@ def test_rewrite_matches_identical_replies_within_their_turn(tmp_path, monkeypat
     path = replay.path
     prelude = header(provider, 1) + record(provider, 10)
     empty = untimed(record(provider, 20, ending=True, text=""))
-    if provider == "gemini":
-        message = json.loads(empty)
-        del message["id"]
-        empty = line({"$push": {"messages": message}})
     ignored = line({"ignore": "context"})
     next_turn = record(provider, 30) + record(provider, 40, ending=True, text="Which option should I use?")
     path.write_bytes(prelude + empty + ignored * 4)
@@ -304,9 +296,6 @@ def test_compaction_keeps_provider_row_identity_after_reserializing(tmp_path, mo
     append(path, answer, 30)
     replay.flush("answer", 30)
     reformatted = json.dumps(stop, sort_keys=True).encode() + b"\n"
-    if provider == "gemini":
-        reformatted = line({"$set": {"messages": [stop, json.loads(answer)]}})
-        answer = b""
     path.write_bytes(before + reformatted + answer)
     touch(path, 40)
 

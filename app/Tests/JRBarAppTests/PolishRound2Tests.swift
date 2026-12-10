@@ -175,7 +175,7 @@ struct PolishRound2Tests {
         let defaults = try #require(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
         defaults.set("overview", forKey: "usageCenter.provider")
-        let ids = ["codex", "claude", "cursor", "devin", "grok", "gemini", "antigravity", "opencode", "factory", "openai-api", "kimi", "kilo", "kiro"]
+        let ids = ["codex", "claude", "cursor", "devin", "grok", "antigravity", "opencode", "factory", "openai-api", "kimi", "kilo", "kiro"]
         let providers = ids.enumerated().map { index, id in
             Self.provider(id, windows: [CoreUsageWindow(name: Self.windowNames[index % Self.windowNames.count], usedPct: 42)],
                               availability: ["cursor", "kiro"].contains(id) ? "absent" : "ready")
@@ -205,7 +205,7 @@ extension PolishRound2Tests {
         let suite = "jrbar-normal-usage-proof-\(UUID().uuidString)"
         let defaults = try #require(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
-        let ids = ["codex", "claude", "cursor", "devin", "grok", "gemini", "antigravity", "opencode", "factory", "openai-api", "kimi", "kilo", "kiro"]
+        let ids = ["codex", "claude", "cursor", "devin", "grok", "antigravity", "opencode", "factory", "openai-api", "kimi", "kilo", "kiro"]
         for dark in [false, true] {
             defaults.set("overview", forKey: "usageCenter.provider")
             let core = CoreModel(socketPath: NSTemporaryDirectory() + "jrbar-normal-usage-proof.sock")

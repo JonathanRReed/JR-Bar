@@ -33,7 +33,7 @@ def _motion_name(motion: str) -> str:
 
 
 def _name_list(names: list[str]) -> str:
-    """"Claude", "Claude and Codex", "Claude, Codex and Gemini"."""
+    """"Claude", "Claude and Codex", "Claude, Codex and Pi"."""
     return names[0] if len(names) == 1 else ", ".join(names[:-1]) + " and " + names[-1]
 
 

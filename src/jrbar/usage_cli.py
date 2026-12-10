@@ -35,7 +35,6 @@ _PROVIDER_NAMES = {
     "cursor": "Cursor",
     "devin": "Devin",
     "grok": "Grok",
-    "gemini": "Gemini",
     "antigravity": "Antigravity",
     "opencode": "OpenCode",
     "openai-api": "OpenAI API",

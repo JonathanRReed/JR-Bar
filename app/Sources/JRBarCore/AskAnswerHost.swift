@@ -3,7 +3,7 @@ import Foundation
 /// What a row says when an ask cannot be answered from JR-Bar.
 ///
 /// The daemon decides that (`answerable: false`): a view-only agent such as
-/// Gemini, Devin or Grok declares no way to take a decision, and Claude or
+/// Devin or Grok declares no way to take a decision, and Claude or
 /// Codex in a terminal that cannot prove its focused tab is not offered one
 /// either. In every such case the row says so in plain words, names the app
 /// the person answers in, and offers to open it. It never draws Approve,

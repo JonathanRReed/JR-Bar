@@ -104,8 +104,8 @@ struct LightCapacityWindowTests {
         let claude = CoreProviderUsage(id: "claude", windows: [Self.lapsed("weekly", "7d", 100)])
         let codex = CoreProviderUsage(id: "codex", windows: [Self.live("weekly", "7d", 83)])
         #expect(try Self.capacity([claude, codex]).reason == "Codex 7d window at 83%")
-        let fuller = CoreProviderUsage(id: "gemini", windows: [Self.live("daily", "Daily", 91)])
-        #expect(try Self.capacity([claude, codex, fuller]).reason == "Gemini Daily window at 91%")
+        let fuller = CoreProviderUsage(id: "pi", windows: [Self.live("daily", "Daily", 91)])
+        #expect(try Self.capacity([claude, codex, fuller]).reason == "Pi Daily window at 91%")
     }
 
     @Test("a tie reads as the daemon's runway does: the provider that sorts first")

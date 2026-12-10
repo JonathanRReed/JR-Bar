@@ -310,7 +310,7 @@ def test_a_provider_ceiling_only_ever_lowers_the_stage() -> None:
     assert tiers == {"claude": "chime", "codex": "light"}
     assert provider_escalation_stage(3, provider="codex", tiers=tiers) == 1
     assert provider_escalation_stage(2, provider="claude", tiers=tiers) == 2
-    assert provider_escalation_stage(3, provider="gemini", tiers=tiers) == 3
+    assert provider_escalation_stage(3, provider="pi", tiers=tiers) == 3
     assert provider_escalation_stage(3, provider=None, tiers=tiers) == 3
     assert normalize_provider_escalation_tiers("codex=light") == {}
 

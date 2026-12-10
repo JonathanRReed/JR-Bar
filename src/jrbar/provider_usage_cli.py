@@ -329,7 +329,6 @@ def _initial_state(settings, now: float) -> ProviderUsageState:
         "cursor": "Enable Cursor browser access",
         "devin": "Enable Devin browser access",
         "grok": "Run grok login",
-        "gemini": "Run gemini once to sign in",
         "antigravity": "Open Antigravity or run agy",
         "opencode": "Run opencode once",
         "openai-api": "Add OpenAI Admin key",

@@ -490,9 +490,9 @@ def hook_client_main(provider: str, log_path: Path, *, decide: bool = False) -> 
             return 0
         return run_hook_client(provider, Path(log_path).expanduser(), payload_text)
     finally:
-        # Cursor and Gemini CLI read a hook's stdout as its JSON verdict;
+        # Cursor reads a hook's stdout as its JSON verdict;
         # "{}" is the documented no-op.
-        if provider in ("cursor", "gemini"):
+        if provider == "cursor":
             try:
                 sys.stdout.write("{}\n")
                 sys.stdout.flush()

@@ -716,19 +716,9 @@ PROVIDER_BRAND_COLORS: dict[str, str] = {
     # instead: Y 0.081, worst-case dE 17.8 vs claude, grid-searched
     # against the FINAL table including the other two lifts.
     "kiro": "#A00848",
-    # Not Gemini's real blue, and deliberately so: #4796E3 (kept as the
-    # "Google" picker seed) is dE 3.0 from opencode's purple for a
-    # protanope and inside 12 dE of codex and devin for a deuteranope, and
-    # the purple end of Gemini's gradient collapses onto kiro.
-    # Grid-searched 2026-09-10 against every reserved colour under normal,
-    # deuteranopia and protanopia: this green clears 24.5 dE worst case and
-    # stays bright (Y 0.33) on the strip.
-    "gemini": "#3BB056",
     # Pi has no brand colour to keep. The warm band is the only region the
-    # palette still leaves open once blues, purples and greens are spoken
-    # for; this brick red is 24.1 dE from everything (and 24 dE from the
-    # gemini green under every vision model) with Y 0.10, above the unlit
-    # floor.
+    # palette leaves open once blues, purples and greens are assigned.
+    # This brick red has Y 0.10, above the unlit floor.
     "pi": "#914130",
     # 2026-08-20: every registered provider now has a DELIBERATE entry --
     # the positional fallback is a mechanism, not a palette. cursor,
@@ -3761,7 +3751,7 @@ def _scenario_fleet(now: datetime) -> tuple[AgentStatus, ...]:
     return (
         _preview_status("claude", AgentMode.WORKING, agent_id="claude:preview", now=now),
         _preview_status("codex", AgentMode.WORKING, agent_id="codex:preview", now=now),
-        _preview_status("gemini", AgentMode.COMPLETED, agent_id="gemini:preview", now=now),
+        _preview_status("pi", AgentMode.COMPLETED, agent_id="pi:preview", now=now),
     )
 
 
@@ -3999,7 +3989,7 @@ def derive_palette(accent_hex: str) -> dict[str, dict[str, str]]:
         "agents": {
             # A palette owns exactly the providers with no declared brand
             # hue (the damage repair skips the branded ones anyway); fanning
-            # branded names -- or a "gemini" that is not a provider at
+            # branded names, or a label that is not a provider at
             # all -- wrote junk entries and recolored nothing. Sorted so
             # the assignment never depends on registry order.
             provider: oklch_hex(
@@ -4060,9 +4050,6 @@ BRAND_SEED_COLORS: tuple[tuple[str, str], ...] = (
     ("Claude", PROVIDER_BRAND_COLORS["claude"]),
     ("OpenAI", "#10A37F"),
     ("Codex", PROVIDER_BRAND_COLORS["codex"]),
-    # Google's Gemini blue as a picker chip. Named for the company so it
-    # cannot be mistaken for the Gemini CLI provider's own light, which
-    # is not this blue (see PROVIDER_BRAND_COLORS).
     ("Google", "#4796E3"),
 )
 

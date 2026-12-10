@@ -24,7 +24,7 @@ struct AgentUtilitySnapshotTests {
     func agentSnapshot() {
         let core = CoreModel()
         core.handle(.connected)
-        core.apply(Self.state([CoreSession(id: "s1", provider: "codex")], hooks: ["claude": "ok", "gemini": "missing"]))
+        core.apply(Self.state([CoreSession(id: "s1", provider: "codex")], hooks: ["claude": "ok", "pi": "missing"]))
         let snapshot = AgentUtility.snapshot(of: core)
         #expect(snapshot.live)
         #expect(snapshot.reporting == ["claude", "codex"])

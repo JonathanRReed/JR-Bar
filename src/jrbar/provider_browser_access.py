@@ -367,39 +367,6 @@ def handle_provider_usage_action(
             return codex_activity_report(_Path.home(), _time.time())
         except Exception:
             return "Rescanning Codex CLI activity now."
-    if provider_id == "gemini":
-        # Gemini's OAuth credentials live in ~/.gemini/oauth_creds.json
-        # and belong to the gemini CLI: JR-Bar refreshes and reads them
-        # but cannot sign the user in, onboard the account, or create a
-        # Code Assist project. Every action here points at the owner.
-        if "sign in" in label.lower():
-            return (
-                "Gemini's sign-in belongs to the gemini CLI. Run `gemini` "
-                "once in a terminal and complete its sign-in — JR-Bar reads "
-                "~/.gemini/oauth_creds.json on the next refresh."
-            )
-        if label == "Set a Code Assist project id":
-            return (
-                "This account has no Code Assist project. Run `gemini` once "
-                "so the CLI can provision one, or set an existing GCP "
-                "project id with `jrbar providers configure gemini "
-                "--option project_id=<id>`."
-            )
-        if label == "Check the Code Assist license":
-            return (
-                "Google denied the quota read: the account has no Code "
-                "Assist license for that project. This is a Gemini-side "
-                "entitlement — enable it in the Google Admin console or "
-                "AI Studio; JR-Bar only reads the result."
-            )
-        if label == "Check Gemini Code Assist eligibility":
-            return (
-                "Google reports this account/client ineligible for the "
-                "Code Assist free tier — the free tier now routes through "
-                "Antigravity. Use the Antigravity provider or a paid "
-                "Code Assist project."
-            )
-        return None
     if provider_id == "antigravity" and (
         "Antigravity" in label or "agy" in label
     ):

@@ -105,11 +105,11 @@ import Testing
 
 extension SettingsPagesTests {
     @Test func providerOrderMovesOneRowAndPreservesTheOthers() {
-        let ids = ["claude", "codex", "gemini", "factory"]
+        let ids = ["claude", "codex", "pi", "factory"]
         #expect(SettingsProvidersPage.moving("factory", before: "codex", in: ids)
-                == ["claude", "factory", "codex", "gemini"])
-        #expect(SettingsProvidersPage.moving("claude", before: "gemini", in: ids)
-                == ["codex", "claude", "gemini", "factory"])
+                == ["claude", "factory", "codex", "pi"])
+        #expect(SettingsProvidersPage.moving("claude", before: "pi", in: ids)
+                == ["codex", "claude", "pi", "factory"])
         #expect(SettingsProvidersPage.moving("missing", before: "codex", in: ids) == ids)
     }
 

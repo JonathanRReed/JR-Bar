@@ -86,7 +86,7 @@ enum AppCommand: Equatable, Sendable {
     }
 
     /// A provider id as a link may spell it: lowercased, `claude`,
-    /// `codex`, `gemini`… — the daemon's own `confetti` grammar.
+    /// `codex`, `pi`… — the daemon's own `confetti` grammar.
     nonisolated static func providerID(_ raw: String) -> String? {
         let id = raw.trimmingCharacters(in: .whitespaces).lowercased()
         guard let first = id.unicodeScalars.first, ("a"..."z").contains(first), id.count <= 32,

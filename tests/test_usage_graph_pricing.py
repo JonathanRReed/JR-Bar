@@ -1,6 +1,6 @@
 """The graph prices a record by the model it ran, not by the agent that wrote it.
 
-Pi, OpenClaw, OpenCode and the Gemini CLI run models from several makers. The
+Pi, OpenClaw and OpenCode run models from several makers. The
 cost graph used to price every record that was not Codex's with Anthropic's
 table, so a GPT or Gemini model showed no cost and nothing said so.
 """
@@ -53,12 +53,12 @@ def test_an_agent_running_a_gpt_model_is_priced_from_the_openai_table() -> None:
         assert _cost(provider, model) == pytest.approx(_expected(rates, model, write_multiplier=1.0))
 
 
-def test_the_gemini_cli_and_agents_running_gemini_are_priced_from_the_gemini_table() -> None:
+def test_agents_running_gemini_are_priced_from_the_gemini_table() -> None:
     model = "gemini-3.1-pro"
     rates = usage_stats._gemini_pricing_for_model(model)
     assert rates is not None
 
-    for provider in ("gemini", "pi", "opencode"):
+    for provider in ("pi", "opencode"):
         assert _cost(provider, model) == pytest.approx(_expected(rates, model, write_multiplier=1.0))
 
 

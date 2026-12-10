@@ -87,9 +87,9 @@
       {
         "index": 3,
         "identity": "id-d",
-        "session": "gemini:session:d",
+        "session": "antigravity:session:d",
         "label": "docs-sweep",
-        "provider": "gemini",
+        "provider": "antigravity",
         "state": "completed",
         "pinned": false,
         "navigable": true,

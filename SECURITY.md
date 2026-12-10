@@ -160,7 +160,6 @@ read it only for a provider you turned on.
 | Cursor usage | `cursor.com`, with the token in Cursor's own database or a browser session you imported | each usage refresh, while it is on | the same switch for Cursor |
 | Devin usage | `app.devin.ai`, with a token you gave JR-Bar or a browser session you approved | each usage refresh, while it is on | the same switch for Devin |
 | Grok usage | `cli-chat-proxy.grok.com`, with the sign-in in `~/.grok/auth.json` | each usage refresh, while it is on | the same switch for Grok |
-| Gemini usage | `cloudcode-pa.googleapis.com` and `oauth2.googleapis.com`, with the sign-in in `~/.gemini/oauth_creds.json` | each usage refresh, while it is on | the same switch for Gemini |
 | OpenCode Go usage | `opencode.ai`, with your OpenCode Go key | each usage refresh, while it is on | the same switch for OpenCode |
 | OpenAI API spend | `api.openai.com`, with the Admin key you gave JR-Bar | each usage refresh, while it is on | the same switch for OpenAI API |
 | Factory usage | `api.factory.ai`, with an API key you saved or the browser sign-in you connected; `api.workos.com` renews that sign-in when you allowed it | each usage refresh, while it is on | Connect Factory in Settings > Providers or Usage Center, then the same switch for Factory |

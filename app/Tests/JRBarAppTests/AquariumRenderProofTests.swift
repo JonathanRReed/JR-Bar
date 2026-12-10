@@ -48,7 +48,7 @@ struct AquariumRenderProofTests {
                            stateSince: now, enteredAt: .distantPast,
                            species: .angelfish)
         var deep = Fish(id: "f-deep", label: "long-think",
-                        providerID: "gemini", state: .swimming,
+                        providerID: "pi", state: .swimming,
                         lane: 0.9, speed: 0.08, direction: -1,
                         stateSince: now, enteredAt: .distantPast,
                         species: .tang)

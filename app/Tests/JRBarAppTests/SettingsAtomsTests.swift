@@ -7,7 +7,7 @@ import Testing
 /// selected" — "None", "All", or the first names and "+N" for the rest.
 @Suite struct MultiSelectMenuSummaryTests {
     static let providers: [(value: String, label: String)] = [
-        ("claude", "Claude"), ("codex", "Codex"), ("gemini", "Gemini"),
+        ("claude", "Claude"), ("codex", "Codex"), ("hermes", "Hermes"),
         ("pi", "Pi"), ("grok", "Grok"),
     ]
 
@@ -16,7 +16,7 @@ import Testing
     }
 
     @Test func everythingSelectedReadsAll() {
-        #expect(MultiSelectMenu.summary(selected: ["claude", "codex", "gemini", "pi", "grok"],
+        #expect(MultiSelectMenu.summary(selected: ["claude", "codex", "hermes", "pi", "grok"],
                                         options: Self.providers) == "All")
     }
 
@@ -26,7 +26,7 @@ import Testing
     }
 
     @Test func theRemainderBecomesPlusN() {
-        #expect(MultiSelectMenu.summary(selected: ["claude", "codex", "gemini", "pi"],
+        #expect(MultiSelectMenu.summary(selected: ["claude", "codex", "hermes", "pi"],
                                         options: Self.providers) == "Claude, Codex, +2")
         #expect(MultiSelectMenu.summary(selected: ["pi", "grok", "claude"],
                                         options: Self.providers) == "Claude, Pi, +1")
@@ -51,9 +51,9 @@ import Testing
     }
 
     @Test func theNameBudgetIsAdjustable() {
-        #expect(MultiSelectMenu.summary(selected: ["claude", "codex", "gemini"],
-                                        options: Self.providers, maxNames: 3) == "Claude, Codex, Gemini")
-        #expect(MultiSelectMenu.summary(selected: ["claude", "codex", "gemini"],
+        #expect(MultiSelectMenu.summary(selected: ["claude", "codex", "hermes"],
+                                        options: Self.providers, maxNames: 3) == "Claude, Codex, Hermes")
+        #expect(MultiSelectMenu.summary(selected: ["claude", "codex", "hermes"],
                                         options: Self.providers, maxNames: 1) == "Claude, +2")
     }
 }
@@ -62,10 +62,10 @@ import Testing
 /// under one "CLI not found (N)" disclosure; the rest keep their order.
 @Suite struct AgentsPagePartitionTests {
     @Test func missingCLIsGroupAndUnknownsStay() {
-        let detected: [String: Bool] = ["claude": true, "gemini": false, "pi": false]
-        let split = AgentsPage.partition(["claude", "codex", "gemini", "grok", "pi"]) { detected[$0] }
+        let detected: [String: Bool] = ["claude": true, "hermes": false, "pi": false]
+        let split = AgentsPage.partition(["claude", "codex", "hermes", "grok", "pi"]) { detected[$0] }
         #expect(split.found == ["claude", "codex", "grok"], "a daemon that does not say keeps the row up top")
-        #expect(split.missing == ["gemini", "pi"])
+        #expect(split.missing == ["hermes", "pi"])
         let empty = AgentsPage.partition([]) { _ in false }
         #expect(empty.found.isEmpty && empty.missing.isEmpty)
     }

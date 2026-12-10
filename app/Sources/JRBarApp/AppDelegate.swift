@@ -1982,7 +1982,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         }
     }
 
-    /// "docs-sweep · waiting on you 2h 31m · Gemini" — a snoozed row adds
+    /// "docs-sweep · waiting on you 2h 31m · Codex" — a snoozed row adds
     /// "· snoozed until 08:00" so the strip's dim dot is explained, and a
     /// peer's session gets "… · on studio-mac" so the tooltip never
     /// implies a local window exists for it.

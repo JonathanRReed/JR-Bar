@@ -429,12 +429,12 @@ def test_metadata_records_keep_each_providers_stdout_contract(shim: Path, sock_d
     payload = _compact(_post_tool_use())
     ingress = _FakeIngress(sock_dir)
     try:
-        for provider in ("gemini", "opencode", "pi"):
+        for provider in ("cursor", "opencode", "pi"):
             result = _run(shim, sock_dir, provider, payload)
             assert result.returncode == 0
-            assert result.stdout == (b"{}\n" if provider == "gemini" else b"")
+            assert result.stdout == (b"{}\n" if provider == "cursor" else b"")
         assert ingress.wait_for_request()
-        assert [request.provider for request in ingress.requests] == ["gemini", "opencode", "pi"]
+        assert [request.provider for request in ingress.requests] == ["cursor", "opencode", "pi"]
         assert all(json.loads(request.payload_text)["payload_truncated"] for request in ingress.requests)
     finally:
         ingress.close()

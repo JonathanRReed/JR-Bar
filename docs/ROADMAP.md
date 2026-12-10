@@ -40,7 +40,7 @@ a source path is not a physical acceptance receipt.
 - Creator Micro 2 live acceptance. Check human approval, session keys,
   dial and joystick mappings, keymap backup/restore, and USB/Bluetooth
   arrival and departure. Previous checks covered a powered-off pad only.
-- Real Codex and Gemini turns. Verify asks, completion/interrupt handling
+- Real Codex turns. Verify asks, completion/interrupt handling
   and the account's actual quota windows. Old quota reset dates do not
   establish current acceptance.
 - Move provider adapters to Swift one at a time if measurements justify

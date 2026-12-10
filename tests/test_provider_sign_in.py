@@ -164,7 +164,7 @@ def bench(tmp_path: Path, *, result: ResignInResult | None = None, auth: str = '
     }
     environment.update(extra.pop("environment", {}))
     tools = {name: write_cli(bin_dir, name, FAKE_CLAUDE if name == "claude" else "exit 0\n") for name in ("claude",)}
-    for name in ("grok", "codex", "opencode", "gemini", "devin"):
+    for name in ("grok", "codex", "opencode", "devin"):
         tools[name] = write_cli(bin_dir, name, "exit 0\n")
     missing = set(extra.pop("missing", ()))
     clock = Clock()
@@ -493,19 +493,17 @@ def test_a_cli_that_cannot_report_on_its_own_sign_in_is_opened_only_for_a_card_t
 
 
 def test_a_provider_with_no_cli_login_gets_the_re_reads_advice(tmp_path: Path) -> None:
-    gemini = bench(tmp_path / "g", result=ResignInResult("gemini", "Run `gemini` once in a terminal."))
     devin = bench(
         tmp_path / "d",
         result=ResignInResult("devin", "Sign in at app.devin.ai.", sign_in_url="https://app.devin.ai"),
     )
     cursor = bench(tmp_path / "c", result=ResignInResult("cursor", "Sign in in the Cursor app."))
 
-    for fixer, provider in ((gemini, "gemini"), (devin, "devin"), (cursor, "cursor")):
+    for fixer, provider in ((devin, "devin"), (cursor, "cursor")):
         reply = fixer.fixer.sign_in(provider, signed_out=True)
         assert reply.outcome == "unavailable"
         assert fixer.terminal.calls == []
     assert devin.fixer.sign_in("devin").sign_in_url == "https://app.devin.ai"
-    assert gemini.fixer.sign_in("gemini").message == "Run `gemini` once in a terminal."
 
 
 def test_a_re_read_that_changed_something_is_a_renewal_for_any_provider(tmp_path: Path) -> None:
@@ -678,17 +676,14 @@ def test_a_failed_second_devin_import_preserves_both_accounts(tmp_path: Path) ->
     assert ("devin", "default", "token") in b.store.secrets, "the main account's token is untouched"
 
 
-def test_gemini_and_antigravity_say_where_the_cli_or_app_signs_in(tmp_path: Path) -> None:
-    gemini = staged_bench(tmp_path / "g", "gemini")
+def test_antigravity_says_where_the_cli_or_app_signs_in(tmp_path: Path) -> None:
     antigravity = staged_bench(tmp_path / "a", "antigravity")
 
-    said = gemini.fixer.sign_in("gemini", reason_code="authentication_required", action_label="Run gemini once to sign in")
     other = antigravity.fixer.sign_in("antigravity", reason_code="sign_in_required", action_label="Sign in to Antigravity")
 
-    assert said.outcome == "staged" and "gemini CLI" in said.message
     assert other.outcome == "staged" and "agy login" in other.message
-    assert gemini.terminal.calls == [] and antigravity.terminal.calls == []
-    assert gemini.store.calls == [] and antigravity.store.calls == []
+    assert antigravity.terminal.calls == []
+    assert antigravity.store.calls == []
 
 
 def test_a_label_the_staged_flow_does_not_handle_falls_through_to_the_re_read(tmp_path: Path) -> None:

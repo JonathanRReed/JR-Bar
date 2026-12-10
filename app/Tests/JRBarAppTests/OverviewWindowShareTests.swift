@@ -42,9 +42,9 @@ struct OverviewWindowShareTests {
         #expect(fact.name == "5\u{00A0}h window share")
         #expect(fact.value == "≈ 34%")
         // Another provider's window is named without a length.
-        let gemini = usage("gemini", window: 10)
-        let other = try #require(OverviewWindowShare.fact(for: gemini, provider: "gemini",
-                                                          readings: [gemini, usage("gemini", window: 3000)]))
+        let pi = usage("pi", window: 10)
+        let other = try #require(OverviewWindowShare.fact(for: pi, provider: "pi",
+                                                          readings: [pi, usage("pi", window: 3000)]))
         #expect(other.name == "Window share")
         #expect(other.value == "≈ <1%")
         // Its own reading missing from the list still reads as all of it.

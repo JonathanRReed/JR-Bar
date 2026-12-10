@@ -16,20 +16,20 @@ struct HistoryTests {
     }
 
     static let rows: [CoreHistoryRow] = [
-        row(60, "completed", "gemini", label: "docs-sweep", detail: "Swept 14 documents", duration: 610, unseen: true),
+        row(60, "completed", "antigravity", label: "docs-sweep", detail: "Swept 14 documents", duration: 610, unseen: true),
         row(600, "asked", "claude", label: "jr-bar-b7", detail: "Run: swift test", unseen: true),
         row(2700, "completed", "codex", label: "sidepulse-core", detail: "Wrote the hook installer", duration: 4500, unseen: true),
         row(7200, "started", "codex", label: "sidepulse-core", detail: "Terminal"),
         row(86400 + 2200, "failed", "codex", label: "sidepulse-core", detail: "pytest: 3 failed", duration: 420),
         row(86400 + 5370, "completed", "claude", label: "jr-bar-b7", detail: "Ported the LEDS sampler", duration: 1830, unseen: true),
-        row(3 * 86400, "ended", "gemini", label: "docs-sweep"),
+        row(3 * 86400, "ended", "antigravity", label: "docs-sweep"),
     ]
 
     @Test("filters compose: providers, kinds and text")
     func filtering() {
         #expect(HistoryFilter().apply(Self.rows).count == 7)
         #expect(HistoryFilter(providers: ["codex"]).apply(Self.rows).map(\.kind) == ["completed", "started", "failed"])
-        #expect(HistoryFilter(kinds: ["completed"]).apply(Self.rows).map(\.provider) == ["gemini", "codex", "claude"])
+        #expect(HistoryFilter(kinds: ["completed"]).apply(Self.rows).map(\.provider) == ["antigravity", "codex", "claude"])
         #expect(HistoryFilter(providers: ["codex"], kinds: ["completed", "failed"]).apply(Self.rows).count == 2)
         #expect(HistoryFilter(text: "SWIFT").apply(Self.rows).map(\.label) == ["jr-bar-b7"])
         #expect(HistoryFilter(text: "needed you").apply(Self.rows).map(\.kind) == ["asked"], "the kind word is searchable too")
@@ -128,7 +128,7 @@ struct HistoryLabelTests {
         #expect(real.displayLabel == "Claude session")
         let named = CoreHistoryRow(at: 1, kind: "asked", provider: "codex", session: "codex:session:x", label: "Codex sidepulse-core")
         #expect(named.displayLabel == "sidepulse-core")
-        let plain = CoreHistoryRow(at: 1, kind: "failed", provider: "gemini", session: "gemini:session:d", label: "docs-sweep")
+        let plain = CoreHistoryRow(at: 1, kind: "failed", provider: "antigravity", session: "antigravity:session:d", label: "docs-sweep")
         #expect(plain.displayLabel == "docs-sweep")
         let bare = CoreHistoryRow(at: 1, kind: "started", provider: nil, session: "pi:session:01a08b62-aaaa-bbbb-cccc-ddddeeeeffff", label: nil)
         #expect(bare.displayLabel == "Pi session")

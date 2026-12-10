@@ -25,7 +25,6 @@ from jrbar.provider_usage_parsers import (
     parse_codex_usage,
     parse_cursor_usage,
     parse_devin_usage,
-    parse_gemini_usage,
     parse_grok_usage,
     parse_openai_api_usage,
     parse_opencode_go_usage,
@@ -44,7 +43,6 @@ CATALOG = {
     "cursor": {"included-plan", "auto-composer", "api-models"},
     "devin": {"daily", "weekly"},
     "grok": {"credits"},
-    "gemini": set(),
     "antigravity": {
         "gemini-five-hour",
         "gemini-weekly",
@@ -95,9 +93,6 @@ PARSERS = {
     "cursor-usage-summary.json": lambda: parse_cursor_usage(_load("cursor-usage-summary.json"), observed_at=CLOCK),
     "devin-usage.json": lambda: parse_devin_usage(_load("devin-usage.json"), observed_at=CLOCK),
     "grok-billing.json": lambda: parse_grok_usage(_load("grok-billing.json"), observed_at=CLOCK),
-    "gemini-code-assist-quota.json": lambda: parse_gemini_usage(
-        _load("gemini-code-assist-quota.json"), observed_at=CLOCK
-    ),
     "antigravity-quota.json": lambda: parse_antigravity_usage(_load("antigravity-quota.json"), observed_at=CLOCK),
     "openai-api-usage.json": lambda: parse_openai_api_usage(_load("openai-api-usage.json"), observed_at=CLOCK),
     "opencode-go-usage.json": lambda: parse_opencode_go_usage(_load("opencode-go-usage.json"), observed_at=CLOCK),
@@ -128,10 +123,3 @@ def test_the_contract_holds(name: str) -> None:
     text = repr(snapshot) + json.dumps((FIXTURES / name).read_text(encoding="utf-8"))
     for pattern in _SECRETS:
         assert pattern.search(text) is None, f"{name} carries something secret-shaped: {pattern.pattern}"
-
-
-def test_an_unknown_window_is_unknown_not_zero() -> None:
-    gemini = PARSERS["gemini-code-assist-quota.json"]()
-    lanes = {lane.label: lane for lane in gemini.lanes}
-    assert lanes["gemini-2.5-flash-lite"].remaining_percent is None
-    assert all(not lane.bindable for lane in gemini.lanes)

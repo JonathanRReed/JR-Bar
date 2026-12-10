@@ -147,7 +147,7 @@ def test_codex_install_keeps_unterminated_features_table_valid(tmp_path: Path, o
 
 @pytest.mark.parametrize(
     ("provider", "event"),
-    [("claude", "PreToolUse"), ("grok", "PreToolUse"), ("devin", "PreToolUse"), ("gemini", "BeforeTool")],
+    [("claude", "PreToolUse"), ("grok", "PreToolUse"), ("devin", "PreToolUse")],
 )
 def test_shared_json_hook_edits_keep_unknown_entries_and_utf8(
     tmp_path: Path, provider: str, event: str

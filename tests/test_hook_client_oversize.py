@@ -125,7 +125,7 @@ def test_an_oversize_ask_is_sent_plain_and_never_held_for_a_verdict(
     assert capsys.readouterr().out == ""
 
 
-@pytest.mark.parametrize("provider", ["gemini", "opencode", "pi", "devin"])
+@pytest.mark.parametrize("provider", ["cursor", "opencode", "pi", "devin"])
 def test_other_providers_keep_their_stdout_when_delivering_metadata(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], provider: str
 ) -> None:
@@ -136,7 +136,7 @@ def test_other_providers_keep_their_stdout_when_delivering_metadata(
 
     assert len(sent) == 1 and sent[0][:2] == (provider, LOG)
     assert json.loads(sent[0][2])["payload_truncated"] is True
-    assert capsys.readouterr().out == ("{}\n" if provider in ("cursor", "gemini") else "")
+    assert capsys.readouterr().out == ("{}\n" if provider == "cursor" else "")
 
 
 def test_a_payload_that_names_no_session_reports_unreadable(monkeypatch: pytest.MonkeyPatch) -> None:

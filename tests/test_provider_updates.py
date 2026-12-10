@@ -21,7 +21,7 @@ import pytest
 import jrbar.core_runtime as core_runtime
 from jrbar import core_server, provider_updates
 from jrbar.core_server import CommandError
-from jrbar.provider_cli import GEMINI_UPDATE_ADVICE, PROVIDER_CLIS
+from jrbar.provider_cli import PROVIDER_CLIS
 from jrbar.provider_updates import ProviderUpdates, fetch_latest_version, is_newer
 
 SECRET = "sk-ant-oat01-ZZZZZZZZZZZZZZZZZZZZZZZZ"
@@ -167,7 +167,6 @@ def test_capabilities_use_local_installations_without_checks_or_workers(tmp_path
     document = b.updates.document()
     assert document["claude"]["updatable"] is True
     assert document["codex"]["updatable"] is False
-    assert document["gemini"]["update_advice"] == GEMINI_UPDATE_ADVICE
     assert document["grok"]["updatable"] is False
     assert "not installed" in document["grok"]["update_advice"]
     assert b.started == [] and b.registry.requests == []
@@ -384,22 +383,18 @@ def test_one_update_per_provider_and_at_most_two_at_once(tmp_path: Path) -> None
     assert b.updates.update("grok")["started"] is True, "a finished update frees its place"
 
 
-def test_gemini_and_an_absent_cli_get_a_plain_refusal_and_no_thread(tmp_path: Path) -> None:
+def test_an_absent_cli_gets_a_plain_refusal_and_no_thread(tmp_path: Path) -> None:
     b = bench(tmp_path, missing=("grok",))
 
-    gemini = b.updates.update("gemini")
     absent = b.updates.update("grok")
 
-    assert gemini == {"provider": "gemini", "started": False, "reason": "no_updater", "message": GEMINI_UPDATE_ADVICE}
-    assert "brew upgrade gemini-cli" in GEMINI_UPDATE_ADVICE
     assert (absent["started"], absent["reason"]) == (False, "not_installed")
     assert "`grok`" in absent["message"]
-    assert b.started == [] and len(b.published) == 2
-    assert b.updates.document()["gemini"]["updatable"] is False
+    assert b.started == [] and len(b.published) == 1
     assert b.updates.document()["grok"]["updatable"] is False
 
 
-@pytest.mark.parametrize("provider,package", [("codex", "@openai/codex"), ("gemini", "@google/gemini-cli")])
+@pytest.mark.parametrize("provider,package", [("codex", "@openai/codex")])
 def test_global_package_update_uses_the_manager_and_confirms_the_same_cli(tmp_path, provider, package):
     prefix = tmp_path / "prefix with spaces"
     target = prefix / "lib" / "node_modules" / package / "bin" / "cli.js"
@@ -473,10 +468,10 @@ def test_unknown_codex_install_has_manual_advice_and_never_starts(tmp_path):
 def manager_bench(tmp_path, monkeypatch, *, kind="npm", separate=False, outcome="complete"):
     tools = {}
     prefixes = []
-    for provider, package in (("codex", "@openai/codex"), ("gemini", "@google/gemini-cli")):
+    for provider, package in (("codex", "@openai/codex"),):
         prefix = tmp_path / (provider if separate else "shared")
         prefixes.append(str(prefix))
-        formula = "codex" if provider == "codex" else "gemini-cli"
+        formula = "codex"
         root = prefix / "lib" / "node_modules" / package if kind == "npm" else prefix / "Cellar" / formula / "1.0.0"
         target = root / "bin" / provider
         target.parent.mkdir(parents=True, exist_ok=True)
@@ -518,26 +513,6 @@ def manager_bench(tmp_path, monkeypatch, *, kind="npm", separate=False, outcome=
     return updates, started
 
 
-@pytest.mark.parametrize("kind", ["npm", "brew"])
-def test_different_providers_cannot_overlap_the_same_installation_manager(tmp_path, monkeypatch, kind):
-    updates, started = manager_bench(tmp_path, monkeypatch, kind=kind)
-    assert updates.update("codex")["started"] is True
-    reply = updates.update("gemini")
-    assert (reply["started"], reply["reason"]) == (False, "busy")
-    assert "installation" in reply["message"]
-    assert len(started) == 1 and "gemini" not in updates.document()
-    started[0]()
-    assert updates.update("gemini")["started"] is True
-
-
-@pytest.mark.parametrize("kind", ["npm", "brew"])
-def test_independent_manager_installations_keep_two_update_capacity(tmp_path, monkeypatch, kind):
-    updates, started = manager_bench(tmp_path, monkeypatch, kind=kind, separate=True)
-    assert updates.update("codex")["started"] is True
-    assert updates.update("gemini")["started"] is True
-    assert len(started) == 2
-
-
 @pytest.mark.parametrize("outcome", ["startup_failure", "log_failure"])
 def test_manager_ownership_is_released_on_every_failure_path(tmp_path, monkeypatch, outcome):
     updates, started = manager_bench(tmp_path, monkeypatch, outcome=outcome)
@@ -551,7 +526,7 @@ def test_manager_ownership_is_released_on_every_failure_path(tmp_path, monkeypat
     else:
         started[0]()
         assert updates.document()["codex"]["phase"] == "failed"
-    assert updates.update("gemini")["started"] is True
+    assert updates.update("codex")["started"] is True
 
 
 def test_manager_identity_follows_installation_aliases_instead_of_provider(tmp_path):
@@ -562,8 +537,8 @@ def test_manager_identity_follows_installation_aliases_instead_of_provider(tmp_p
     first = provider_updates.ProviderUpdateCommand(str(prefix / "bin" / "npm"),
                  ("install", "-g", "--prefix", str(prefix), "@openai/codex@latest"))
     second = provider_updates.ProviderUpdateCommand(str(alias / "bin" / "npm"),
-                 ("install", "-g", "--prefix", str(alias), "@google/gemini-cli@latest"))
-    assert ProviderUpdates._manager_key(PROVIDER_CLIS["codex"], first) == ProviderUpdates._manager_key(PROVIDER_CLIS["gemini"], second)
+                 ("install", "-g", "--prefix", str(alias), "@openai/codex@latest"))
+    assert ProviderUpdates._manager_key(PROVIDER_CLIS["codex"], first) == ProviderUpdates._manager_key(PROVIDER_CLIS["codex"], second)
 
 
 def test_managed_terminal_failure_does_not_launch_an_untracked_installer(tmp_path, monkeypatch):
@@ -582,7 +557,7 @@ def test_managed_terminal_failure_does_not_launch_an_untracked_installer(tmp_pat
     assert record["phase"] == "needs_terminal"
     assert "original npm installation" in record["message"]
     assert "`" not in record["message"]  # Never offer a truncated shell command.
-    assert updates.update("gemini")["started"] is True
+    assert updates.update("codex")["started"] is True
 
 
 def test_short_manual_manager_command_is_preserved(tmp_path):
@@ -636,7 +611,6 @@ def test_with_checks_on_each_installed_cli_with_a_package_is_asked_once(tmp_path
             "@anthropic-ai/claude-code": "2.1.290",
             "@openai/codex": "2.1.285",  # up to date
             "@xai-official/grok": "2.2.0",
-            "@google/gemini-cli": "2.1.286",
             "opencode-ai": "2.1.284",  # older than installed
         }
     )
@@ -648,14 +622,13 @@ def test_with_checks_on_each_installed_cli_with_a_package_is_asked_once(tmp_path
 
     # Devin has no package, codex is not installed here: neither is asked.
     assert sorted(registry.requests) == sorted(
-        ["@anthropic-ai/claude-code", "@xai-official/grok", "@google/gemini-cli", "opencode-ai"]
+        ["@anthropic-ai/claude-code", "@xai-official/grok", "opencode-ai"]
     )
     document = b.updates.document()
     assert document["claude"]["latest_version"] == "2.1.290"
     assert document["grok"]["latest_version"] == "2.2.0"
-    assert document["gemini"]["latest_version"] == "2.1.286"
     assert "codex" not in document and "devin" not in document
-    assert {document[p]["phase"] for p in ("claude", "grok", "gemini")} == {"idle"}
+    assert {document[p]["phase"] for p in ("claude", "grok")} == {"idle"}
     assert document["opencode"]["up_to_date_version"] == "2.1.285"
     assert b.published, "a new latest_version is broadcast"
 
@@ -680,7 +653,7 @@ def test_the_look_repeats_every_six_hours_and_a_forced_one_at_most_a_minute_apar
 
 def test_turning_checks_off_hides_what_was_found_and_stops_the_next_request(tmp_path: Path) -> None:
     registry = Registry(**{"@anthropic-ai/claude-code": "2.1.290", "@xai-official/grok": "2.2.0"})
-    b = bench(tmp_path, checks=True, registry=registry, missing=("codex", "opencode", "gemini", "devin"))
+    b = bench(tmp_path, checks=True, registry=registry, missing=("codex", "opencode", "devin"))
     b.updates.check(forced=True)
 
     # Turned off while the first request is in flight: no second request follows.
@@ -701,7 +674,7 @@ def test_turning_checks_off_hides_what_was_found_and_stops_the_next_request(tmp_
 
 
 def test_a_registry_that_cannot_be_reached_is_silence_not_an_alarm(tmp_path: Path) -> None:
-    b = bench(tmp_path, checks=True, registry=Registry(), missing=("codex", "opencode", "gemini", "devin", "grok"))
+    b = bench(tmp_path, checks=True, registry=Registry(), missing=("codex", "opencode", "devin", "grok"))
     b.updates.check(forced=True)
 
     run_started(b)
@@ -718,7 +691,7 @@ def test_an_update_that_catches_up_clears_the_available_version(tmp_path: Path) 
         checks=True,
         registry=registry,
         environment={"FAKE_NEW_VERSION": "2.1.290"},
-        missing=("codex", "opencode", "gemini", "devin", "grok"),
+        missing=("codex", "opencode", "devin", "grok"),
     )
     b.updates.check(forced=True)
     run_started(b, 0)
@@ -1020,7 +993,7 @@ def test_running_failure_retains_version_and_releases_manager(tmp_path, monkeypa
 
     updates._run = run
     updates.update("codex")
-    refused = updates.update("gemini")
+    refused = updates.update("codex")
     assert (refused["started"], refused["reason"]) == (False, "busy")
     started[0]()
     record = updates.document()["codex"]
@@ -1030,7 +1003,7 @@ def test_running_failure_retains_version_and_releases_manager(tmp_path, monkeypa
     assert len(calls) == (2 if failure_at == "updater" else 3)
     assert updates._running == set()
     assert updates._running_managers == {}
-    assert updates.update("gemini")["started"] is True
+    assert updates.update("codex")["started"] is True
 
 
 def test_stage_listener_failure_does_not_interrupt_or_repeat_updater(tmp_path: Path) -> None:

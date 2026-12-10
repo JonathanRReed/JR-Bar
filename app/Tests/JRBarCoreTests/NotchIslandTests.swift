@@ -72,7 +72,7 @@ struct NotchIslandTests {
             session("a", provider: "claude", label: "jr-bar-1"),
             session("b", provider: "claude", label: "jr-bar-2"),
             session("c", provider: "codex", mode: "waiting", label: "Codex 0a1b"),
-            session("d", provider: "gemini", mode: "failed", label: "gemini-run"),
+            session("d", provider: "hermes", mode: "failed", label: "hermes-run"),
             session("e", provider: "pi", mode: "idle"),
             session("f", provider: "codex", mode: "completed", label: "done one"),
         ], now: 100)
@@ -93,9 +93,9 @@ struct NotchIslandTests {
             session("a", provider: "codex"),
             session("b", provider: "claude"),
             session("c", provider: "claude"),
-            session("d", provider: "gemini"),
+            session("d", provider: "hermes"),
         ])
-        #expect(summary.workingProviders == ["claude", "codex", "gemini"])
+        #expect(summary.workingProviders == ["claude", "codex", "hermes"])
     }
 
     @Test("each provider's headline window becomes its meter; empty ones drop out")

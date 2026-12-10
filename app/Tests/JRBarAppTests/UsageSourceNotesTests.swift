@@ -159,6 +159,6 @@ struct UsageSourceNotesTests {
         #expect(UsageCenterStore.identity(for: "claude|work", in: usage) == "claude|work")
         #expect(UsageCenterStore.identity(for: "claude", in: usage) == "claude", "the bare id is the default account's own")
         #expect(UsageCenterStore.identity(for: "claude", in: [usage[0]]) == "claude|work", "with no default card, the provider's first")
-        #expect(UsageCenterStore.identity(for: "gemini", in: usage) == "gemini")
+        #expect(UsageCenterStore.identity(for: "pi", in: usage) == "pi")
     }
 }

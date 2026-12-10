@@ -92,20 +92,20 @@ def test_uninstall_all_visits_every_provider_when_one_raises(
 def test_uninstall_all_names_the_config_it_could_not_clean(
     tmp_path: Path, home: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    _config_naming_jrbar(home, ".gemini/settings.json")
+    _config_naming_jrbar(home, ".claude/settings.json")
 
     def fake(provider: str, **_kwargs: object) -> InstallResult:
-        if provider == "gemini":
+        if provider == "claude":
             raise ValueError("Expecting value: line 1 column 1 (char 0)")
         return _result(provider, tmp_path)
 
     monkeypatch.setattr(cli, "uninstall_provider_hooks", fake)
 
-    assert cli.main(["uninstall", "gemini"]) == 1
+    assert cli.main(["uninstall", "claude"]) == 1
 
     err = capsys.readouterr().err
-    assert "gemini: could not remove hooks (ValueError: Expecting value" in err
-    assert f"config: {home / '.gemini' / 'settings.json'}" in err
+    assert "claude: could not remove hooks (ValueError: Expecting value" in err
+    assert f"config: {home / '.claude' / 'settings.json'}" in err
 
 
 def test_uninstall_all_bounds_a_long_reason(
@@ -136,9 +136,9 @@ def test_uninstall_all_real_configs_symlink_and_jsonc(
     codex.parent.mkdir(mode=0o700)
     codex.symlink_to(outside)
 
-    gemini = home / ".gemini" / "settings.json"
-    commented = '// my gemini settings\n{"hooks": {"AfterAgent": [{"command": "jrbar-hook --provider gemini"}]}}\n'
-    _private(gemini, commented)
+    cursor = home / ".cursor" / "hooks.json"
+    commented = '// my Cursor settings\n{"hooks": {"stop": [{"command": "jrbar-hook --provider cursor"}]}}\n'
+    _private(cursor, commented)
     outside_before = outside.read_bytes()
 
     code = cli.main(["uninstall", "all"])
@@ -148,9 +148,9 @@ def test_uninstall_all_real_configs_symlink_and_jsonc(
     assert "jrbar" not in claude.read_text().lower()
     assert outside.read_bytes() == outside_before
     assert codex.is_symlink()
-    assert gemini.read_text() == commented
+    assert cursor.read_text() == commented
     assert "codex: could not remove hooks" in captured.err
-    assert "gemini: could not remove hooks" in captured.err
+    assert "cursor: could not remove hooks" in captured.err
     assert "claude: removed" in captured.out
     assert "devin: already uninstalled" in captured.out
     assert "kiro: already uninstalled" in captured.out
@@ -164,9 +164,9 @@ def test_uninstall_all_does_not_fail_over_configs_that_never_named_jrbar(
     codex = home / ".codex" / "config.toml"
     codex.parent.mkdir(mode=0o700)
     codex.symlink_to(outside)
-    gemini = home / ".gemini" / "settings.json"
+    cursor = home / ".cursor" / "hooks.json"
     commented = '// My notes mention JR-Bar.\n{"theme": "dark"}\n'
-    _private(gemini, commented)
+    _private(cursor, commented)
     outside_before = outside.read_bytes()
 
     code = cli.main(["uninstall", "all"])
@@ -176,9 +176,9 @@ def test_uninstall_all_does_not_fail_over_configs_that_never_named_jrbar(
     assert captured.err == ""
     assert outside.read_bytes() == outside_before
     assert codex.is_symlink()
-    assert gemini.read_text() == commented
+    assert cursor.read_text() == commented
     assert "codex: already uninstalled" in captured.out
-    assert "gemini: already uninstalled" in captured.out
+    assert "cursor: already uninstalled" in captured.out
 
 
 def test_uninstall_all_clean_run_is_unchanged(

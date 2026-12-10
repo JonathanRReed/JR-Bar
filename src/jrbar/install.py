@@ -46,9 +46,6 @@ from .providers import (
     CODEX_EVENTS,
     CURSOR_EVENTS,
     DEVIN_EVENTS,
-    GEMINI_EVENTS,
-    GEMINI_HOOK_NAME,
-    GEMINI_HOOK_TIMEOUT_MS,
     GROK_EVENTS,
     HERMES_EVENTS,
     HOOK_CLIENT_MODULES,
@@ -62,7 +59,6 @@ from .providers import (
     PI_EXTENSION_MARKER,
     PI_NATIVE_EVENT_NAMES,
     PROVIDER_REGISTRY,
-    _command_hook_handlers,
     _is_jrbar_hook_invocation,
     _jrbar_hook_stage,
     default_antigravity_config_path,
@@ -70,7 +66,6 @@ from .providers import (
     default_codex_config_path,
     default_cursor_config_path,
     default_devin_config_path,
-    default_gemini_config_path,
     default_grok_hook_config_path,
     default_hermes_config_path,
     default_kiro_agent_config_path,
@@ -1480,120 +1475,6 @@ def uninstall_pi_extension(
     return InstallResult("pi", config, target_log, changed, backup, dry_run)
 
 
-def _gemini_hook_entry(command: str) -> dict[str, Any]:
-    return {
-        "matcher": "*",
-        "hooks": [
-            {
-                "name": GEMINI_HOOK_NAME,
-                "type": "command",
-                "command": command,
-                "timeout": GEMINI_HOOK_TIMEOUT_MS,
-            }
-        ],
-    }
-
-
-def install_gemini_hooks(
-    log_path: Path | None = None,
-    config_path: Path | None = None,
-    dry_run: bool = False,
-    python_executable: str | None = None,
-    preserve_activation: bool = False,
-) -> InstallResult:
-    """Adds JR-Bar's command under ``hooks`` in ~/.gemini/settings.json
-    (a shared user-level file: every other key is preserved untouched).
-    Antigravity's separate ``~/.gemini/config/hooks.json`` is never read
-    or written here."""
-    config = config_path or default_gemini_config_path()
-    target_log = (log_path or detect_log_path("gemini")).expanduser()
-    config_leaf = _validated_optional_config(config, dry_run=dry_run)
-    data = _strict_json_object(_decode_config(config_leaf), path=config)
-
-    original = json.dumps(data, sort_keys=True)
-    hooks = _strict_hooks_object(data, path=config)
-    settings = data.get("hooksConfig", {})
-    if not isinstance(settings, dict):
-        raise ValueError(f"Expected hooksConfig object in {config}")
-    if "enabled" in settings and type(settings["enabled"]) is not bool:
-        raise ValueError(f"Expected hooksConfig.enabled boolean in {config}")
-    disabled = settings.get("disabled", [])
-    if not isinstance(disabled, list) or not all(isinstance(name, str) for name in disabled):
-        raise ValueError(f"Expected hooksConfig.disabled string array in {config}")
-    owned_names = {GEMINI_HOOK_NAME}
-    for entries in hooks.values():
-        if not isinstance(entries, list):
-            continue
-        for handler in _command_hook_handlers(entries):
-            prior_command = handler.get("command")
-            if _registered_hook_log(prior_command, "gemini") is not None:
-                prior_name = handler.get("name") or prior_command
-                if isinstance(prior_name, str):
-                    owned_names.add(prior_name)
-    if preserve_activation:
-        # Refresh changes old command names to the stable managed name.
-        # Keep a disabled older hook disabled after that migration.
-        if any(name in owned_names for name in disabled) and GEMINI_HOOK_NAME not in disabled:
-            settings["disabled"] = [*disabled, GEMINI_HOOK_NAME]
-    else:
-        if settings.get("enabled") is False:
-            settings["enabled"] = True
-        if any(name in owned_names for name in disabled):
-            settings["disabled"] = [name for name in disabled if name not in owned_names]
-    command = hook_command("gemini", target_log, python_executable)
-
-    for event_name in GEMINI_EVENTS:
-        entries = hooks.get(event_name, [])
-        if not isinstance(entries, list):
-            raise ValueError(f"Expected hooks.{event_name} array in {config}")
-        cleaned = remove_json_command_hooks_for_log(entries, target_log, "gemini")
-        cleaned.append(_gemini_hook_entry(command))
-        hooks[event_name] = cleaned
-
-    changed = json.dumps(data, sort_keys=True) != original
-    backup = None
-    if changed and not dry_run:
-        backup = _transactional_provider_publish(
-            config_leaf=config_leaf,
-            target_log=target_log,
-            writes={config: _json_config_text(data, config_leaf)},
-            remember_config=True,
-        )
-    return InstallResult("gemini", config, target_log, changed, backup, dry_run)
-
-
-def uninstall_gemini_hooks(
-    log_path: Path | None = None,
-    config_path: Path | None = None,
-    dry_run: bool = False,
-) -> InstallResult:
-    config = config_path or default_gemini_config_path()
-    target_log = (log_path or detect_log_path("gemini")).expanduser()
-    config_leaf = _validated_optional_config(config, dry_run=True)
-    data = _strict_json_object(_decode_config(config_leaf), path=config)
-
-    original = json.dumps(data, sort_keys=True)
-    hooks = data.get("hooks")
-    if isinstance(hooks, dict):
-        for event_name in list(hooks):
-            entries = hooks.get(event_name)
-            if event_name not in GEMINI_EVENTS or not isinstance(entries, list):
-                continue
-            cleaned = remove_json_command_hooks_for_log(entries, target_log, "gemini")
-            if cleaned:
-                hooks[event_name] = cleaned
-            else:
-                hooks.pop(event_name, None)
-        if not hooks:
-            data.pop("hooks", None)
-
-    changed = json.dumps(data, sort_keys=True) != original
-    backup = None
-    if changed and not dry_run:
-        backup = _publish_uninstall(config_leaf, _json_config_text(data, config_leaf))
-    return InstallResult("gemini", config, target_log, changed, backup, dry_run)
-
-
 def hook_shim_path() -> Path | None:
     """The compiled hook shim (hook/jrbar-hook.c), when one is available.
 
@@ -1672,7 +1553,7 @@ while [ "$#" -gt 0 ]; do
 done
 if [ -n "$statusline" ]; then
     if [ -n "$then" ]; then exec /bin/sh -c "$then"; fi
-elif [ -n "$emit_empty" ] || [ "$provider" = cursor ] || [ "$provider" = gemini ]; then
+elif [ -n "$emit_empty" ] || [ "$provider" = cursor ]; then
     printf '%s\\n' '{}'
 fi
 exit 0
@@ -2265,7 +2146,6 @@ INSTALLERS = {
     "antigravity": install_antigravity_hooks,
     "kiro": install_kiro_hooks,
     "pi": install_pi_extension,
-    "gemini": install_gemini_hooks,
 }
 
 UNINSTALLERS = {
@@ -2280,7 +2160,6 @@ UNINSTALLERS = {
     "antigravity": uninstall_antigravity_hooks,
     "kiro": uninstall_kiro_hooks,
     "pi": uninstall_pi_extension,
-    "gemini": uninstall_gemini_hooks,
 }
 
 
@@ -2430,7 +2309,7 @@ def refresh_managed_hooks(
             }
             path_key = _refresh_path_argument(provider)
             kwargs[path_key] = spec.config_path(home)
-            if provider in {"codex", "claude", "openclaw", "antigravity", "gemini"}:
+            if provider in {"codex", "claude", "openclaw", "antigravity"}:
                 kwargs["preserve_activation"] = True
             try:
                 results[provider] = _install_provider_hooks_unlocked(provider, **kwargs)

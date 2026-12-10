@@ -379,14 +379,14 @@ def test_the_window_opens_at_the_primary_reset_less_its_length():
         SimpleNamespace(provider_id="claude", source_instance_id="default", lanes=[
             _lane("seven_day", resets), _lane("five_hour", resets),
         ]),
-        SimpleNamespace(provider_id="gemini", source_instance_id="default", lanes=[_lane("daily", resets)]),
+        SimpleNamespace(provider_id="antigravity", source_instance_id="default", lanes=[_lane("daily", resets)]),
         SimpleNamespace(provider_id="cursor", source_instance_id="default", lanes=[_lane("credits", resets)]),
         SimpleNamespace(provider_id="codex", source_instance_id="default", lanes=[_lane("seven_day", None)]),
     ])
     openings = session_usage.window_openings(state)
     assert openings == {
         "claude": resets.timestamp() - 5 * 3600,
-        "gemini": resets.timestamp() - 86400,
+        "antigravity": resets.timestamp() - 86400,
     }
     assert session_usage.window_openings(None) == {}
     assert session_usage.window_span("Weekly") == 7 * 86400

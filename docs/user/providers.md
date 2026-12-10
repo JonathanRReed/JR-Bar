@@ -70,7 +70,6 @@ them.
 | --- | --- | --- | --- | --- |
 | Claude Code | Hooks and local session state. Model, task counts, teammate idle reports and quota auto-resume outcomes are available to the background service. New fields unverified live. | Held permission prompts support approve and deny, plus a native allow rule when offered. Pick options on supported AskUserQuestion prompts. | Exact tab or pane in supported terminals when JR-Bar can identify it. Claude Desktop uses the session link when available. | Local tokens, opt-in status line and consented account quota. |
 | Codex | CLI and desktop hook events and rollout tails. | Approve and deny when the hooked session supplies a held permission request. No Always allow. Desktop approvals without a hook remain in Codex. | Exact tab or pane when known. Codex Desktop uses its thread link. | Local tokens and account quota from Codex. |
-| Gemini CLI | Hooks and transcript tails, including ToolPermission notices. Unverified live. | Open Gemini's prompt to answer. | Exact tab or pane in a supported terminal when JR-Bar can identify it. | Local tokens and Code Assist quota where the account has a provisioned project. |
 | Cursor | Lifecycle and tool events. Unverified live. | Open Cursor's prompt to answer. | Raise the Cursor app or terminal. An exact Cursor chat jump is unavailable. | Cursor account usage when a configured sign-in source supplies it. |
 | OpenCode | V1 and V2 plugin events for sessions, permissions and questions or forms. Loader checked in both versions. Agent sessions unverified live. | V2 permissions with one displayable resource support approve and deny. Always allow appears when OpenCode offers a save pattern. Answer V1 asks and V2 forms in OpenCode. | Open a known terminal or app. Exact V2 session jump unverified live. | Local token totals. Go quota requires a Go subscription and key. |
 | Antigravity | Global lifecycle hooks for model invocation, finished tools and stops. Unverified live. | Open Antigravity to answer. | Raise the app or terminal that hosts the session. | Opt-in quota from the running app or `agy usage --json`. |
@@ -218,8 +217,7 @@ read. Nothing runs until you click it.
   opens the provider's token page and says what to copy. A failed import keeps
   the previous credential. When sign-in data lacks a usable access token,
   Devin offers its API-key editor and Cursor offers manual session-token import.
-- **Gemini CLI and Antigravity.** Their sign-in does not go through a login
-  command JR-Bar can open, so Fix sign-in says where to sign in.
+- **Antigravity.** Fix sign-in points you to the Antigravity app or `agy login`.
 
 The terminal is the one you used last (Ghostty, Terminal or iTerm), opened in
 your home folder. JR-Bar types the CLI's full path and its login command; you
@@ -230,8 +228,7 @@ through the CLI.
 
 **Settings > Agents** shows each installed agent CLI's version with an
 **Update** button. Claude, Grok, Devin and OpenCode use their own updaters.
-Codex and Gemini use the trusted global npm or Homebrew installation that owns
-the CLI. npm keeps the original installation prefix. Unknown or project-local
+Codex uses the trusted global npm or Homebrew installation that owns the CLI. npm keeps the original installation prefix. Unknown or project-local
 installations receive instructions to use their original installer.
 
 The result shows the version change, “Already up to date”, or why the update
@@ -250,7 +247,7 @@ its registry to download the update. Background version checks are separate.
 A row can also say "2.1.290 available". That needs one more request, so it is
 off. Turn on **Check for agent updates** in Settings > Advanced > Privacy > Network requests and JR-Bar will ask
 `registry.npmjs.org` for the latest version of each installed CLI that has an npm
-package: Claude Code, Codex, Grok, Gemini CLI and OpenCode (Devin has none). It
+package: Claude Code, Codex, Grok and OpenCode (Devin has none). It
 asks every 6 hours and when you refresh the Agents page, with one plain request
 that carries nothing about your Mac. Turn it off and no request is made. The
 Update button never depends on it.

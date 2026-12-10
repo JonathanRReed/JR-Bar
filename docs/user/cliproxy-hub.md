@@ -36,7 +36,7 @@ Without the key, the hub says it needs one and makes no requests.
 - It lists the proxy's accounts and reads each one's usage through the
   proxy's `api-call` route; the proxy fills in the account's own token.
   From CLIProxyAPI 7.3 on, it also uses the read-only quota routes, which
-  cover Gemini CLI and Antigravity accounts too.
+  cover Antigravity accounts too.
 - It never calls the proxy's reset or consume routes. Those change your
   quota, and JR-Bar refuses them outright.
 - If the proxy answers 429, goes away or runs out of time, a hub account keeps

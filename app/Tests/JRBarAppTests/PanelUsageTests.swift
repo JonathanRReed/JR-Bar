@@ -110,13 +110,13 @@ struct PanelUsageTests {
     func quietProvidersFold() {
         #expect(!PanelStore.foldsIntoQuietRow(provider("claude", 40)))
         #expect(!PanelStore.foldsIntoQuietRow(provider("claude", nil)), "no reading is not a zero")
-        #expect(PanelStore.foldsIntoQuietRow(provider("gemini", 0)))
-        #expect(PanelStore.foldsIntoQuietRow(provider("gemini", 0.3)), "rounds to 0 %")
+        #expect(PanelStore.foldsIntoQuietRow(provider("pi", 0)))
+        #expect(PanelStore.foldsIntoQuietRow(provider("pi", 0.3)), "rounds to 0 %")
         #expect(PanelStore.foldsIntoQuietRow(CoreProviderUsage(id: "grok", state: "needs_sign_in")))
         #expect(PanelStore.foldsIntoQuietRow(provider("copilot", 12, state: "disabled")))
         #expect(PanelStore.foldsIntoQuietRow(provider("cursor", 12, state: "source_not_found")))
 
-        let quiet = [provider("gemini", 0), provider("zai", 0), CoreProviderUsage(id: "cursor", state: "source_not_found"),
+        let quiet = [provider("pi", 0), provider("zai", 0), CoreProviderUsage(id: "cursor", state: "source_not_found"),
                      provider("copilot", 12, state: "disabled")]
         #expect(PanelStore.quietSummary(quiet) == "2 at 0% · 1 not found · 1 off")
         #expect(PanelStore.quietSummary([CoreProviderUsage(id: "grok", state: "needs_sign_in")]) == "signed out")
@@ -127,10 +127,10 @@ struct PanelUsageTests {
     func quietRowNeverBuriesNews() {
         #expect(!PanelStore.foldsIntoQuietRow(provider("claude", 0, state: "stale", action: "Reconnect Claude")),
                 "an old reading must wear its Stale tag")
-        #expect(!PanelStore.foldsIntoQuietRow(provider("gemini", 0, fidelity: "stale")))
+        #expect(!PanelStore.foldsIntoQuietRow(provider("pi", 0, fidelity: "stale")))
         #expect(!PanelStore.foldsIntoQuietRow(provider("codex", 0.2, incident: "Elevated errors")),
                 "an outage is not 'at 0%'")
-        #expect(PanelStore.foldsIntoQuietRow(provider("gemini", 0)))
+        #expect(PanelStore.foldsIntoQuietRow(provider("pi", 0)))
 
         let noQuota = CoreProviderUsage(id: "opencode", windows: [], quotaSource: false)
         #expect(PanelStore.foldsIntoQuietRow(noQuota))
@@ -154,13 +154,13 @@ struct PanelUsageTests {
         core.handle(.connected)
         core.apply(.state(CoreState(usage: CoreUsage(providers: [
             CoreProviderUsage(id: "claude", windows: [CoreUsageWindow(name: "5h", usedPct: 40)]),
-            CoreProviderUsage(id: "gemini", windows: [CoreUsageWindow(name: "Daily", usedPct: 0)]),
+            CoreProviderUsage(id: "pi", windows: [CoreUsageWindow(name: "Daily", usedPct: 0)]),
             CoreProviderUsage(id: "grok", state: "needs_sign_in"),
             CoreProviderUsage(id: "cursor", state: "source_not_found"),
         ]))))
         let store = PanelStore(core: core, draftsDefaults: UserDefaults(suiteName: ScratchDefaults.suiteName("jrbar.usage"))!, screenBarShown: false)
         #expect(store.usage.map(\.id) == ["claude"])
-        #expect(store.quietUsage.map(\.id) == ["gemini", "grok", "cursor"])
+        #expect(store.quietUsage.map(\.id) == ["pi", "grok", "cursor"])
         #expect(store.layoutContent.usageProviders == 4)
     }
 }

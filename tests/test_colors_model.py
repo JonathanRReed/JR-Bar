@@ -5,7 +5,7 @@ the menu that lets us choose brand colors for all of the providers we have
 selected. I don't know where to find it or how to do it." What was actually
 there: rows with no provider identity, swatch strips of anonymous coloured
 squares, and a sentence of body text claiming the first four squares were the
-Claude/OpenAI/Codex/Gemini brand colours -- which they were not, because the
+Claude/OpenAI/Codex/Google brand colours -- which they were not, because the
 strip being drawn was CURATED_PALETTE (system red/blue/green/purple).
 
 So the interesting half is a MODEL: which swatches, what they are named, what

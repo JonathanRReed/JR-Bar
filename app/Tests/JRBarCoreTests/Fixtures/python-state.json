@@ -456,7 +456,7 @@
    "cwd": "/Users/j/Projects/notes",
    "event": "Stop",
    "failure_signal_until": null,
-   "id": "gemini:session:8a1c2e3f-5b6d-4c7e-9f0a-1b2c3d4e5f6a",
+   "id": "antigravity:session:8a1c2e3f-5b6d-4c7e-9f0a-1b2c3d4e5f6a",
    "kind": "main",
    "label": "docs-sweep",
    "lifecycle": "completed",
@@ -466,7 +466,7 @@
    "origin": null,
    "parent": null,
    "pid": null,
-   "provider": "gemini",
+   "provider": "antigravity",
    "remote": false,
    "short_id": "8a1c2e3f",
    "since": 1788982851.4,
@@ -481,7 +481,7 @@
  "settings_generation": 17,
  "t": "state",
  "unseen_completions": [
-  "gemini:session:8a1c2e3f-5b6d-4c7e-9f0a-1b2c3d4e5f6a"
+  "antigravity:session:8a1c2e3f-5b6d-4c7e-9f0a-1b2c3d4e5f6a"
  ],
  "usage": {
   "next_refresh_at": 1788983150.0,

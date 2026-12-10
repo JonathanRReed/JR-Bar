@@ -97,16 +97,6 @@ def test_literal_policy_table_keeps_exact_provider_account_pools_separate__and_2
             SourceKey("anthropic", "usage-api", "organization", "remote_quota_windows"),
         ),
         (
-            "google-gemini-code-assist",
-            "google",
-            CapacityEvidenceClass.OFFICIAL_API,
-            ("google-ai", "code-assist", "gemini-enterprise"),
-            ("google-ai-plan", "gemini-enterprise"),
-            True,
-            CapacityPolicyState.OBSERVABLE,
-            SourceKey("google", "quota", "gemini-plan", "remote_quota_windows"),
-        ),
-        (
             "google-antigravity",
             "google",
             CapacityEvidenceClass.UI_LINK_ONLY,
@@ -268,7 +258,7 @@ def test_literal_policy_table_keeps_exact_provider_account_pools_separate__and_2
     consumer = select_provider_capacity_policy("claude", "consumer")
     team = select_provider_capacity_policy("claude", "team")
     console = select_provider_capacity_policy("anthropic", "console-api-key")
-    google_plan = select_provider_capacity_policy("google", "google-ai")
+    google_plan = select_provider_capacity_policy("google", "antigravity-plan")
     google_cloud = select_provider_capacity_policy("google", "google-cloud-oauth")
 
     assert codex is not None and codex.pool_ids == ("codex-chatgpt-plan",)
@@ -286,9 +276,7 @@ def test_literal_policy_table_keeps_exact_provider_account_pools_separate__and_2
     assert console is not None and console.pool_ids == (
         "anthropic-console-organization",
     )
-    assert google_plan is not None and google_plan.profile_id == (
-        "google-gemini-code-assist"
-    )
+    assert google_plan is not None and google_plan.profile_id == "google-antigravity"
     assert google_cloud is not None and google_cloud.profile_id == "google-cloud-api"
     assert select_provider_capacity_policy("claude", "console-api-key") is None
     assert select_provider_capacity_policy("google", "api-key") is None
@@ -400,15 +388,15 @@ def test_capacity_source_negotiation_rejects_unbounded_or_custom_sources_first__
 
 
 def test_no_policy_that_reaches_the_network_is_declared_local_or_without_opt_in() -> None:
-    """The Gemini Code Assist read goes to Google with an OAuth token."""
-    gemini = next(
+    """The OpenAI API quota source requires opt-in."""
+    api = next(
         policy
         for policy in provider_capacity_policies()
-        if policy.capacity_profile_id == "google-gemini-code-assist"
+        if policy.profile_id == "openai-api-organization"
     )
-    assert gemini.evidence_class is CapacityEvidenceClass.OFFICIAL_API
-    assert gemini.opt_in_required is True
+    assert api.evidence_class is CapacityEvidenceClass.OFFICIAL_API
+    assert api.opt_in_required is True
 
     # Whatever a policy declares, an API read can never be declared without opt-in.
     with pytest.raises(ProviderCapacityPolicyError, match="requires opt-in"):
-        replace(gemini, opt_in_required=False)
+        replace(api, opt_in_required=False)

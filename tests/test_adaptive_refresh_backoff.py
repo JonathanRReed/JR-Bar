@@ -1,7 +1,7 @@
 """A source that stays broken the same way is asked less and less often.
 
 A provider with no quota source (Cursor without an imported browser session,
-Gemini without a Code Assist project) can only be fixed by the person, and
+a missing API key) can only be fixed by the person, and
 their fix asks for a refresh itself. Asking every two minutes meanwhile kept
 every other provider's collector (a spawned CLI, a keychain read, a network
 call) running on that same two-minute beat for as long as the Mac was awake.

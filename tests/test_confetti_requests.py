@@ -63,7 +63,7 @@ def test_a_session_nobody_watches_still_celebrates_in_the_toys_colour() -> None:
 
 def test_a_bare_ask_and_a_provider_only_ask() -> None:
     assert resolve_confetti_request({}, ()).event_fields() == {}
-    assert resolve_confetti_request({"provider": "gemini"}, ()).event_fields() == {"provider": "gemini"}
+    assert resolve_confetti_request({"provider": "pi"}, ()).event_fields() == {"provider": "pi"}
     assert resolve_confetti_request({"provider": "", "session": "  "}, STATUSES).event_fields() == {}
 
 

@@ -135,7 +135,7 @@ import Testing
         #expect(byID["codex:session:asking"]?.pinned == true)
         #expect(byID["codex:session:asking"]?.session.ask != nil)
         #expect(byID["claude:agent:w1"]?.session.kind == "worker")
-        #expect(byID["gemini:session:old"]?.visibility == "hidden")
+        #expect(byID["pi:session:old"]?.visibility == "hidden")
         #expect(roster.coverage?["history"]?.stringValue == "list_history")
     }
 

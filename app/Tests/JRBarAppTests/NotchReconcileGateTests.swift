@@ -96,7 +96,7 @@ struct NotchReconcileGateTests {
         toy.noteInputsChanged()
         #expect(toy.reconcileCount == count + 1, "and ending")
         count = toy.reconcileCount
-        let arriving = CoreSession(id: "gemini:1", provider: "gemini", label: "long-think", mode: "working")
+        let arriving = CoreSession(id: "pi:1", provider: "pi", label: "long-think", mode: "working")
         core.apply(.state(doc(tick: 3, extra: [arriving])))
         toy.noteInputsChanged()
         #expect(toy.reconcileCount == count + 1, "a session starting to work")

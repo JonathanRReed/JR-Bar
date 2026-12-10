@@ -49,7 +49,6 @@ public enum ProviderUsageRoadmap {
         ProviderRoadmapEntry(id: "fireworks", name: "Fireworks", registeredProviderID: "fireworks"),
         ProviderRoadmapEntry(id: "flora", name: "FLORA", registeredProviderID: "flora"),
         ProviderRoadmapEntry(id: "futureagi", name: "Future AGI", registeredProviderID: "futureagi"),
-        ProviderRoadmapEntry(id: "gemini", name: "Gemini", registeredProviderID: "gemini"),
         ProviderRoadmapEntry(id: "gitkraken", name: "GitKraken AI", registeredProviderID: "gitkraken"),
         ProviderRoadmapEntry(id: "grok", name: "Grok", registeredProviderID: "grok"),
         ProviderRoadmapEntry(id: "groq", name: "Groq", registeredProviderID: "groq"),

@@ -207,7 +207,7 @@ import Testing
         // A hook's own session id names its main row.
         #expect(AppCommand.provider(ofSession: "abc", in: sessions) == "claude")
         #expect(AppCommand.provider(ofSession: "ghost", in: sessions) == nil)
-        #expect(AppCommand.confettiProvider(.provider("gemini"), focused: "codex:session:xyz", providerOf: lookup) == "gemini")
+        #expect(AppCommand.confettiProvider(.provider("pi"), focused: "codex:session:xyz", providerOf: lookup) == "pi")
         #expect(AppCommand.confettiProvider(.session("abc"), focused: "codex:session:xyz", providerOf: lookup) == "claude")
         #expect(AppCommand.confettiProvider(.focused, focused: "codex:session:xyz", providerOf: lookup) == "codex")
         // Nothing focused, or a session nobody watches: the Toys tint.

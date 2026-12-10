@@ -404,7 +404,6 @@ class AgentMonitorTests(unittest.TestCase):
                 "antigravity",
                 "kiro",
                 "pi",
-                "gemini",
             ),
         )
         self.assertEqual(provider_spec("devin").label, "Devin")
@@ -2726,7 +2725,6 @@ for (const event of [
                 "antigravity",
                 "kiro",
                 "pi",
-                "gemini",
             )
         )
         with (
@@ -2757,7 +2755,6 @@ for (const event of [
                 "antigravity",
                 "kiro",
                 "pi",
-                "gemini",
             ],
         )
         guard.assert_called_once_with(scope="auto", dry_run=False, volume_uuid=None)

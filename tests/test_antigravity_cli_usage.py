@@ -216,11 +216,7 @@ def test_cli_is_used_when_the_discovered_app_server_fails(tmp_path, agy):
     assert {lane.source_id for lane in snapshot.lanes} == {"agy-cli"}
 
 
-def test_running_app_takes_priority_and_never_uses_gemini_sign_in(tmp_path, agy, monkeypatch):
-    def no_gemini_access(*args):
-        pytest.fail("Antigravity must not resolve Gemini credentials")
-
-    monkeypatch.setattr("jrbar.provider_usage_collectors.gemini_auth_path", no_gemini_access)
+def test_running_app_takes_priority_over_the_cli(tmp_path, agy):
     snapshot = collect(
         tmp_path, lambda *args, **kwargs: pytest.fail("the app returned quota"),
         process_output={"ps": "123 /synthetic/language_server\n", "lsof": "127.0.0.1:3456 (LISTEN)"},

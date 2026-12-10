@@ -24,9 +24,9 @@ reads.
 | Capability | Status | Default |
 | --- | --- | --- |
 | Hook intake through the compiled `jrbar-hook` shim (3 ms; queues to `<provider>.pending.jsonl` when no daemon listens; drained at start and every 30 s) | Implemented | Always |
-| Providers: Claude Code, Codex (CLI and desktop), Gemini CLI, Pi, Grok, Devin, OpenCode, OpenClaw, Antigravity | Implemented | Connect each chosen provider in Settings › Agents & Usage |
+| Providers: Claude Code, Codex (CLI and desktop), Pi, Grok, Devin, OpenCode, OpenClaw, Antigravity | Implemented | Connect each chosen provider in Settings › Agents & Usage |
 | Providers: Cursor, Hermes Agent, Kiro | Implemented, unverified live (none installed on the owner's Mac) | Same |
-| Session liveness: process registry from the hook's `ppid` and start time, 5 s sweep, Claude `~/.claude/sessions/<pid>.json`, Codex SessionEnd/interrupt hooks and rollout tailing, pi and Gemini transcript tails | Implemented (kill-to-ended measured at 2 s) | Always |
+| Session liveness: process registry from the hook's `ppid` and start time, 5 s sweep, Claude `~/.claude/sessions/<pid>.json`, Codex SessionEnd/interrupt hooks and rollout tailing, and Pi transcript tails | Implemented (kill-to-ended measured at 2 s) | Always |
 | Main sessions vs sub-agent workers; seen vs unseen completions; real asks (permission, input, approval, review) vs turns that merely end with a question; a sub-agent's ask stays quiet unless Sub-agent asks is on; a session's row names the open ask, and a new prompt closes the ask the person walked away from | Implemented | Always |
 | Human session labels: the provider's own title, else project/prompt, else the working directory | Implemented | Always |
 | Hook doctor (`jrbar hooks doctor`; the per-provider hook status on Settings › Agents & Usage, which also says when hooks are turned off in the agent's own settings) | Implemented | Manual |
@@ -109,7 +109,7 @@ reads.
 
 | Capability | Status | Default |
 | --- | --- | --- |
-| Windows (5 h, 7 d, daily, weekly, monthly, credits) with reset times for Claude, Codex, Gemini, Devin, Grok, Antigravity, OpenCode, Cursor and an optional OpenAI API org, where the provider exposes them | Implemented (Codex real turns pending the quota reset; Gemini on the derived tier) | Providers shown: all with data |
+| Windows (5 h, 7 d, daily, weekly, monthly, credits) with reset times for Claude, Codex, Devin, Grok, Antigravity, OpenCode, Cursor and an optional OpenAI API org, where the provider exposes them | Implemented (Codex real turns pending the quota reset) | Providers shown: all with data |
 | Claude official usage endpoint via Claude Code's OAuth | Implemented | Off (consent in Settings › Agents & Usage) |
 | Forecast: one sample per window (and per account) when the percentage moves or five minutes pass, least-squares over the last 90 minutes, `pace` and `exhausts_at`; the app extrapolates locally until the background service has enough spread | Implemented | On |
 | Tokens and cost by day or hour from local transcripts (7d–365d), cache savings, list-price disclosure | Implemented (every dollar figure is a list-price estimate from the price snapshot that ships with the app, marked ≈; a provider with no table reads as approximate) | On |

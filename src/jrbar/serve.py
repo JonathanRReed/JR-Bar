@@ -38,6 +38,7 @@ from urllib.parse import parse_qs
 
 from .product_identity import PRODUCT_DISPLAY_NAME
 from .provider_facts import NextActor, SourceFreshness, SourceHealth, WorkLifecycle
+from .provider_ids import is_retired_provider
 from .provider_usage_platform import (
     ProviderSourceState,
     is_invented_antigravity_lane,
@@ -162,6 +163,9 @@ def _public_agents(latest: object) -> dict[str, object] | None:
     worker_count = 0
     for raw in works[:_MAX_WORKS]:
         if not isinstance(raw, dict):
+            continue
+        key = raw.get("key")
+        if isinstance(key, dict) and is_retired_provider(key.get("provider_id")):
             continue
         lifecycle = raw.get("lifecycle")
         next_actor = raw.get("next_actor")

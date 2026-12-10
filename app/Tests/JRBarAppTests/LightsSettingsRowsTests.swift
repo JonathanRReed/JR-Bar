@@ -85,7 +85,7 @@ struct LightsSettingsRowsTests {
            "vision": "deuteranopia", "separation": 9.0, "shipped": false, "suggestion": {"key": "agent:codex", "color": "#1F66B8", "separation": 12.4}},
           {"left": "agent:claude", "right": "agent:codex", "left_color": "#D97757", "right_color": "#2B8FFF",
            "vision": "protanopia", "separation": 11.0, "shipped": false, "suggestion": null},
-          {"left": "agent:gemini", "right": "agent:codex", "left_color": "#4285F4", "right_color": "#2B8FFF",
+          {"left": "agent:pi", "right": "agent:codex", "left_color": "#4285F4", "right_color": "#2B8FFF",
            "vision": "normal", "separation": 4.0, "shipped": false, "suggestion": null}
         ]}
         """.utf8))
@@ -98,7 +98,7 @@ struct LightsSettingsRowsTests {
             ColorVisionNote.Entry(id: "done", name: "Done", path: "colors.mode_colors.done", hex: "#00FF66"),
         ]
         // The provider note: its own pairs only, and never a provider this
-        // Mac does not run (Gemini).
+        // Mac does not run (Pi).
         let providerRows = PaletteCheck.rows(reply.pairs, own: providers, others: [])
         #expect(providerRows.map(\.text) == ["Claude and Codex look alike with protanopia (red-blind)."])
         #expect(providerRows.first?.nudge == nil)

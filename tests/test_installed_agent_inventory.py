@@ -400,8 +400,8 @@ def test_inventory_result_is_worker_payload_safe_and_rejects_noninventory_comman
 
     result = execute_inventory_command(command)
 
-    assert result.candidate_count == 22
-    assert result.rejected_count == 22
+    assert result.candidate_count == 18
+    assert result.rejected_count == 18
     assert str(tmp_path) not in repr(result)
     invalid = RuntimeWorkCommand(
         RuntimeWorkerDomain.OS_POLL,

@@ -547,9 +547,8 @@ and commits are in [PRIOR-ART.md](PRIOR-ART.md).
 ## Aquarium (native)
 
 Every live session is a fish — and the provider picks the species.
-Claude swims as a clownfish (bold white bars, rounded fins), codex &
-grok as sleek sharks, gemini as a tall angelfish with trailing fins,
-antigravity & openclaw as spotted puffers, hermes as an upright
+Claude swims as a clownfish with bold white bars and rounded fins. Codex and
+Grok are sharks, Antigravity and OpenClaw are spotted puffers, Hermes is an upright
 seahorse, opencode/kiro/t3code as flowing-finned bettas, devin as a
 tang, cursor & pi as little tetras; anything new is a minnow
 (`FishSpecies` in `AquariumModel.swift`, so the mapping is testable).

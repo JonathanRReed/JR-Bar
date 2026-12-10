@@ -264,10 +264,8 @@ GPT_MODEL_PRICING: tuple[tuple[str, float, float], ...] = (
 # 2026-12-31 (then $1.50/$7.50); Gemini 3.5 Flash $1.50/$9, 3.5 Flash-Lite
 # $0.30/$2.50; Gemini 3 Flash $0.50/$3; 3.1 Flash-Lite $0.25/$1.50;
 # 2.5 Pro $1.25/$10 (<=200K), 2.5 Flash $0.30/$2.50, 2.5 Flash-Lite
-# $0.10/$0.40; cache reads 0.1x input. The Gemini CLI's session files are
-# read by local_token_history, and so are the Gemini models that Pi,
-# OpenClaw and OpenCode run: this table prices those records in the graph
-# (rates_for_record) as well as a usage_history quote.
+# $0.10/$0.40; cache reads 0.1x input. This table prices Gemini models
+# wherever they appear in the usage graph or history.
 GEMINI_MODEL_PRICING: tuple[tuple[str, float, float], ...] = (
     ("3.5-flash-lite", 0.30, 2.50),
     ("3.1-flash-lite", 0.25, 1.50),
@@ -838,8 +836,7 @@ class RecordRates:
 def rates_for_record(provider: str, model: str) -> RecordRates | None:
     """The rates a record is priced at, by the model it ran; None when unpriced.
 
-    Codex and the Gemini CLI run one maker's models, so their own table
-    prices them, and Claude prices from Anthropic's. Every other agent (Pi,
+    Codex uses OpenAI's table and Claude uses Anthropic's. Other agents (Pi,
     OpenClaw, OpenCode, T3 Code) runs whatever model the person chose, so
     the model's name decides: a GPT or Codex name takes OpenAI's table, a
     Gemini name Google's, and anything else Anthropic's, which prices only
@@ -848,8 +845,6 @@ def rates_for_record(provider: str, model: str) -> RecordRates | None:
     lowered = str(model or "").lower()
     if provider == "codex":
         family = "openai"
-    elif provider == "gemini":
-        family = "google"
     elif provider == "claude":
         family = "anthropic"
     elif "gpt" in lowered or "codex" in lowered:

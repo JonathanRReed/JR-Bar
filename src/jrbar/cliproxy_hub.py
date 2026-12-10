@@ -77,7 +77,7 @@ MAX_RESPONSE_BYTES = 2 * 1024 * 1024
 MAX_ACCOUNTS = 16
 _LOOPBACK_HOSTS = frozenset({"127.0.0.1", "localhost", "::1"})
 #: CLIProxyAPI's names for providers JR-Bar knows, for the quota API.
-_QUOTA_PROVIDER_IDS = {"gemini": "gemini", "gemini-cli": "gemini", "antigravity": "antigravity"}
+_QUOTA_PROVIDER_IDS = {"antigravity": "antigravity"}
 
 
 class HubError(RuntimeError):

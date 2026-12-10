@@ -170,7 +170,7 @@ final class StatusItemController: NSObject, NSMenuDelegate, MenuBarBoundaryHost 
         }
     }
     /// One tooltip line per session for the `agents` style
-    /// ("docs-sweep · waiting on you 2h 31m · Gemini"), same order.
+    /// ("docs-sweep · waiting on you 2h 31m · Codex"), same order.
     var sessionLines: [String] = [] { didSet { if sessionLines != oldValue { redraw() } } }
     private var breathStart: CFTimeInterval?
     private let breathLayer = CALayer()
@@ -1437,7 +1437,6 @@ final class StatusItemController: NSObject, NSMenuDelegate, MenuBarBoundaryHost 
         [
             StatusMeter(id: "claude", name: "Claude", fraction: 0.16),
             StatusMeter(id: "codex", name: "Codex", fraction: 0.83),
-            StatusMeter(id: "gemini", name: "Gemini", fraction: 0.97),
             StatusMeter(id: "devin", name: "Devin", fraction: 0.41, approximate: true),
         ]
     }

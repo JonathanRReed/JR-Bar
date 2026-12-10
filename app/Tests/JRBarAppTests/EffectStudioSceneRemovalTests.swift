@@ -72,13 +72,13 @@ struct EffectStudioSceneRemovalTests {
             let old = try #require(store.remove(row("codex")))
             try await fixture.pending(1)
             store.windowDidClose()
-            try await seed(fixture, store, rows: [row("codex"), row("gemini")], pending: 3)
+            try await seed(fixture, store, rows: [row("codex"), row("pi")], pending: 3)
             let current = try #require(store.remove(row("codex")))
             try await fixture.pending(2)
             try await fixture.release(error: "refused")
             await old.value
             #expect(store.isRemoving(row("codex")) && store.lastError == nil)
-            try await fixture.release(result: object(EffectAssignmentDocument(assignments: [row("gemini")])))
+            try await fixture.release(result: object(EffectAssignmentDocument(assignments: [row("pi")])))
             await current.value
             #expect(!store.isRemoving(row("codex")))
         }
@@ -92,13 +92,13 @@ struct EffectStudioSceneRemovalTests {
             let effect = try #require(store.catalog?.effect("synthetic"))
             store.beginAssigning(effect, scope: .provider, target: "codex")
             #expect(!store.canCommitAssignment && store.commitAssignment() == nil)
-            store.beginAssigning(effect, scope: .provider, target: "gemini")
+            store.beginAssigning(effect, scope: .provider, target: "pi")
             let assignment = try #require(store.commitAssignment())
-            #expect(store.remove(row("gemini")) == nil)
+            #expect(store.remove(row("pi")) == nil)
             try await fixture.pending(2)
-            try await fixture.release(result: object(EffectAssignmentDocument(assignments: [row("gemini")])))
+            try await fixture.release(result: object(EffectAssignmentDocument(assignments: [row("pi")])))
             await removal.value
-            try await fixture.release(result: object(EffectAssignmentDocument(assignments: [row("gemini")])))
+            try await fixture.release(result: object(EffectAssignmentDocument(assignments: [row("pi")])))
             await assignment.value
         }
     }
@@ -232,11 +232,11 @@ struct EffectStudioSceneRemovalTests {
             let action = try #require(store.remove(row("codex")))
             try await fixture.pending(1)
             store.windowDidClose()
-            try await seed(fixture, store, rows: [row("gemini")], pending: 3)
+            try await seed(fixture, store, rows: [row("pi")], pending: 3)
             try await fixture.release(error: accepted ? nil : "refused",
                                       result: object(EffectAssignmentDocument()))
             await action.value
-            #expect(store.assignments?.assignments == [row("gemini")])
+            #expect(store.assignments?.assignments == [row("pi")])
             #expect(store.lastError == nil)
         }
     }
@@ -262,11 +262,11 @@ struct EffectStudioSceneRemovalTests {
             try await fixture.pending(2)
             let removal = try #require(store.remove(row("codex")))
             try await fixture.pending(3)
-            try await release("clear_assignment", fixture, result: object(EffectAssignmentDocument(assignments: [row("gemini")])))
+            try await release("clear_assignment", fixture, result: object(EffectAssignmentDocument(assignments: [row("pi")])))
             await removal.value
-            try await completeLibrary(fixture, rows: [row("codex"), row("gemini")])
+            try await completeLibrary(fixture, rows: [row("codex"), row("pi")])
             await read.value
-            #expect(store.assignments?.assignments == [row("gemini")])
+            #expect(store.assignments?.assignments == [row("pi")])
         }
     }
 
@@ -337,7 +337,7 @@ struct EffectStudioSceneRemovalTests {
             try await fixture.start()
             fixture.core.apply(.hello(CoreHello(stream: "scene-peer")))
             settings(fixture, generation: 1, scene: "calm")
-            try await seed(fixture, store, rows: [row("codex"), row("gemini")])
+            try await seed(fixture, store, rows: [row("codex"), row("pi")])
             try await body(fixture, store)
             store.windowDidClose()
             await fixture.stop()

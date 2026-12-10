@@ -166,9 +166,8 @@ source review of `611132c171f3a821bd2e32f22261135cef6330ac` (2026-10-07); the
 highest **tested** version is 0.0.46, from a read-only run of the reader against
 a live 0.0.46 nightly's data, and a source review is not a live compatibility
 certification. Missing native thread IDs are accepted without
-reusing T3's own IDs as native resume IDs. A ready or idle transport is not
-successful completion — only an unambiguous completed-turn projection is. Gemini
-is not aliased to the separate Antigravity harness.
+reusing T3's own IDs as native resume IDs. A turn counts as complete once
+T3 reports a completed turn.
 
 The shipped daemon is frozen against Python 3.12
 (`Contents/Helpers/jrbar-core.app`), which satisfies the bounded T3 SQLite

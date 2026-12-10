@@ -44,7 +44,7 @@ struct FoundationRenderProofTests {
                     UsageGaugeHeader(windowNames: ["7d", "5h"])
                     row(usage())
                     row(usage("codex", values: [99.6], names: ["5h"]), name: "Codex · Team workspace", columns: ["5h", "7d"])
-                    row(usage("gemini", values: [0, 100]), columns: ["5h", "7d"])
+                    row(usage("hermes", values: [0, 100]), columns: ["5h", "7d"])
                     row(usage("cursor", values: [142, nil]), columns: ["5h", "7d"])
                     row(usage("antigravity", availability: "missing_recent", status: "Open Antigravity to refresh", age: 2460, action: "Open Antigravity"))
                     row(usage(availability: "failing", status: "Your authentication token expired while reading the account quota", age: 10800, action: "Reconnect Claude"))
@@ -160,20 +160,20 @@ struct FoundationRenderProofTests {
                 SettingsRow("Track Claude") { Toggle("Track Claude", isOn: .constant(true)).labelsHidden().toggleStyle(.switch) }
                 SettingsRow("Read usage", subtitle: "Account quota and reset times") { Toggle("Read usage", isOn: .constant(false)).labelsHidden().toggleStyle(.switch) }
                 SettingsRow("Show in menu bar") { Toggle("Show in menu bar", isOn: .constant(true)).labelsHidden().toggleStyle(.switch).disabled(true) }
-                SettingsNavigationRow("Provider accounts", subtitle: "Claude, Codex and Gemini") {}
+                SettingsNavigationRow("Provider accounts", subtitle: "Claude, Codex and Hermes") {}
             }
             HStack(spacing: 16) { ForEach(StateDot.State.allCases, id: \.self) { StateDot($0) } }
             AgentGroupRow(provider: "claude", name: "Claude", project: "A very long project name for layout verification",
                           subtitle: "Reviewing the account settings", elapsed: "2:41", state: .working,
                           workerCount: 3, expanded: .constant(false)) { EmptyView() }
             AgentGroupRow(provider: "codex", name: "Codex", project: "Sample workspace", subtitle: "Building the shared components",
-                          elapsed: "4:02", state: .asking, memberMarks: ["claude", "gemini", "codex"],
+                          elapsed: "4:02", state: .asking, memberMarks: ["claude", "hermes", "codex"],
                           workerCount: 3, expanded: .constant(true)) {
                 AgentMemberRow(provider: "claude", name: "Claude", role: "Reviewer", elapsed: "1:10", state: .done)
-                AgentMemberRow(provider: "gemini", name: "Gemini", role: "Search", state: .working)
+                AgentMemberRow(provider: "hermes", name: "Hermes", role: "Search", state: .working)
                 AgentMemberRow(provider: "codex", name: "Codex", role: "Tests", state: .failed, isLast: true)
             }
-            AgentGroupRow(provider: "gemini", name: "Gemini", workerCount: 1, expanded: .constant(false)) { EmptyView() }
+            AgentGroupRow(provider: "hermes", name: "Hermes", workerCount: 1, expanded: .constant(false)) { EmptyView() }
             AgentGroupRow(provider: "codex", name: "Codex", workerCount: 1, unlinked: true, expanded: .constant(false)) { EmptyView() }
         }
         .padding(8)

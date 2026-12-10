@@ -173,7 +173,6 @@ def test_known_grok_hook_delivers_when_only_the_compatible_config_is_installed(t
         ("codex", "UserPromptSubmit", "Stop"),
         ("cursor", "beforeSubmitPrompt", "stop"),
         ("devin", "UserPromptSubmit", "Stop"),
-        ("gemini", "BeforeAgent", "AfterAgent"),
         ("grok", "UserPromptSubmit", "Stop"),
         ("kiro", "userPromptSubmit", "stop"),
         ("opencode", "UserPromptSubmit", "Stop"),
@@ -270,28 +269,3 @@ def test_devin_with_only_a_managed_prompt_hook_keeps_its_compatible_stop(tmp_pat
     (row,) = monitor.snapshot().statuses
     assert (row.provider, row.mode) == ("devin", AgentMode.COMPLETED)
     assert not (state / "claude.jsonl").exists()
-
-
-def test_disabled_gemini_stop_hook_does_not_drop_the_compatible_stop(tmp_path, monkeypatch):
-    from jrbar.providers import default_gemini_config_path
-
-    monkeypatch.setenv("HOME", str(tmp_path))
-    config = default_gemini_config_path()
-    config.parent.mkdir(parents=True)
-    command = f"python3 -m jrbar.hook_client --provider gemini --log {tmp_path / 'gemini.jsonl'}"
-
-    def group(name):
-        return [{"hooks": [{"name": name, "type": "command", "command": command}]}]
-
-    config.write_text(json.dumps({
-        "hooksConfig": {"disabled": ["only-stop"]},
-        "hooks": {"BeforeAgent": group("prompt"), "AfterAgent": group("only-stop")},
-    }))
-    owner = process_registry.ProcessEntry(200, 1, NOW - 50, "/bin/gemini", None)
-    _processes(monkeypatch, {200: owner})
-    request = HookIngressRequest(
-        "claude", str(tmp_path / "claude.jsonl"),
-        json.dumps({"hook_event_name": "Stop", "session_id": SESSION}), ppid=200, ppid_start=NOW - 50,
-    )
-    routed, _ = hook_ingress._route_shim_hook(request, state_dir=tmp_path)
-    assert routed is not None and routed.provider == "gemini"

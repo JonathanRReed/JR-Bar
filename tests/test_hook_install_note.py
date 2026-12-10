@@ -26,7 +26,7 @@ def test_nothing_is_said_when_nothing_was_installed_or_no_new_session_is_needed(
     assert install_note(_result("codex", changed=True, dry_run=True)) == ""
     # Only Codex is known to need it.
     assert install_note(_result("claude", changed=True)) == ""
-    assert install_note(_result("gemini", changed=True)) == ""
+    assert install_note(_result("pi", changed=True)) == ""
 
 
 def test_the_cli_prints_the_note_under_a_changed_codex_install(capsys):

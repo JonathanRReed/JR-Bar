@@ -84,7 +84,7 @@ def tool(directory: Path, name: str = "agent-tool", mode: int = 0o755) -> Path:
     return path
 
 
-@pytest.mark.parametrize("provider,package", [("codex", "@openai/codex"), ("gemini", "@google/gemini-cli")])
+@pytest.mark.parametrize("provider,package", [("codex", "@openai/codex")])
 def test_update_command_preserves_a_proven_global_npm_prefix(tmp_path, provider, package):
     prefix = tmp_path / "node-version"
     target = tool(prefix / "lib" / "node_modules" / package / "bin", "cli.js")
@@ -101,7 +101,6 @@ def test_update_command_preserves_a_proven_global_npm_prefix(tmp_path, provider,
 @pytest.mark.parametrize("provider,area,formula,flag", [
     ("codex", "Caskroom", "codex", "--cask"),
     ("codex", "Cellar", "codex", "--formula"),
-    ("gemini", "Cellar", "gemini-cli", "--formula"),
 ])
 def test_update_command_uses_the_trusted_owning_homebrew(tmp_path, provider, area, formula, flag):
     prefix = tmp_path / "brew"
@@ -383,13 +382,13 @@ def test_scrub_removes_escapes_and_anything_that_looks_like_a_credential() -> No
 
 
 def test_a_version_is_read_from_a_node_cli_package_without_running_it(tmp_path: Path) -> None:
-    package = tmp_path / "lib" / "node_modules" / "@google" / "gemini-cli"
+    package = tmp_path / "lib" / "node_modules" / "@mariozechner" / "pi-coding-agent"
     (package / "bin").mkdir(parents=True)
     (package / "package.json").write_text(
-        '{"name": "@google/gemini-cli", "version": "0.62.0", "bin": {"gemini": "bin/gemini.js"}}',
+        '{"name": "@mariozechner/pi-coding-agent", "version": "0.62.0", "bin": {"pi": "bin/pi.js"}}',
         encoding="utf-8",
     )
-    entry = package / "bin" / "gemini.js"
+    entry = package / "bin" / "pi.js"
     entry.write_text("#!/usr/bin/env node\n", encoding="utf-8")
     entry.chmod(0o755)
 

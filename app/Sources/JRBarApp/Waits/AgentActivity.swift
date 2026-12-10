@@ -131,8 +131,7 @@ enum AgentActivity: String, CaseIterable, Sendable {
 
     /// Each provider's tool names, lower-cased: Claude Code (`Read`,
     /// `Edit`, `Bash`…), Codex (`shell`, `exec_command`, `apply_patch`…),
-    /// Gemini CLI (`read_file`, `replace`, `run_shell_command`…), OpenCode
-    /// (`read`, `edit`, `bash`…), Cursor (`run_terminal_cmd`,
+    /// OpenCode (`read`, `edit`, `bash`…), Cursor (`run_terminal_cmd`,
     /// `edit_file`…), Devin (`run_subagent`, `sidekick`…), Kiro
     /// (`fs_read`, `fs_write`, `execute_bash`), and the daemon's own
     /// classification tables (`mailbox._READ_TOOLS` and friends).

@@ -233,7 +233,7 @@ import JRBarCore
     /// parallel run the rasterizer can shade a glyph's edge a step
     /// differently, while a lost, moved or wrong glyph differs by far more.
     @MainActor @Test func glyphsSetOnceDrawTheSame() throws {
-        let everyone = ["claude", "codex", "gemini"].map { (id: $0, color: ProviderStyle.style(for: $0).accent) }
+        let everyone = ["claude", "codex", "pi"].map { (id: $0, color: ProviderStyle.style(for: $0).accent) }
         let look = ConfettiView.look(.everyone, tint: ConfettiView.toysTint, provider: nil, everyone: everyone)
         #expect(look.glyphs.count == 3)
         let stage = ConfettiStage(width: 400, height: 300, notch: nil, menuBarBottom: 24, icon: nil, floor: 300)

@@ -136,11 +136,11 @@ struct ProviderSignInUpdateCodecTests {
         #expect(started.reason == nil)
 
         let refused = ProviderUpdateStart(
-            .object(["started": .bool(false), "reason": .string("no_updater"), "message": .string("Gemini CLI has no updater of its own")]),
-            provider: "gemini")
+            .object(["started": .bool(false), "reason": .string("no_updater"), "message": .string("Kiro has no updater")]),
+            provider: "kiro")
         #expect(!refused.started)
         #expect(refused.reason == "no_updater")
-        #expect(refused.provider == "gemini")
+        #expect(refused.provider == "kiro")
         #expect(!ProviderUpdateStart(nil, provider: "x").started, "no answer is not a start")
     }
 
@@ -169,6 +169,6 @@ struct ProviderSignInUpdateCodecTests {
         #expect(!CoreProviderUsage(id: "codex", state: "stale", action: "Retry", reason: "local_reading_stale").offersSignInFix)
         #expect(!CoreProviderUsage(id: "devin", state: "needs_consent", action: "Enable Devin browser access",
                                    reason: "browser_access_required").offersSignInFix)
-        #expect(!CoreProviderUsage(id: "gemini", state: "rate_limited", action: "Retry later").offersSignInFix)
+        #expect(!CoreProviderUsage(id: "kiro", state: "rate_limited", action: "Retry later").offersSignInFix)
     }
 }

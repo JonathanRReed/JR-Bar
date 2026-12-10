@@ -212,7 +212,7 @@ enum SettingsSearch {
         SettingsFormRows.expireUnansweredAfter.search,
         SettingsFormRows.demoAsk,
         .init(.agents, "Providers", "Install Hooks", subtitle: "Each agent's … menu: install, reinstall or remove the hooks that let it report its sessions.",
-              keywords: ["repair", "reinstall", "hook", "claude", "codex", "gemini", "setup"]),
+              keywords: ["repair", "reinstall", "hook", "claude", "codex", "setup"]),
         .init(.agents, "Providers", "Remove Hooks", subtitle: "Takes JR-Bar's hooks out of that agent's config and leaves yours alone.",
               keywords: ["uninstall", "delete", "hook"]),
         SettingsFormRows.openSessionsIn,
@@ -431,7 +431,7 @@ enum SettingsSearch {
     nonisolated static let pageKeywords: [SettingsStore.Chapter: [String]] = [
         .general: ["login", "startup", "hotkey", "update", "sparkle", "version", "build", "icon", "setup", "permissions",
                    "power", "keep awake", "caffeinate", "lid", "sleep"],
-        .agents: ["hooks", "claude", "codex", "gemini", "providers", "transcripts", "install"],
+        .agents: ["hooks", "claude", "codex", "providers", "transcripts", "install"],
         .usage: ["quota", "limits", "meters", "graphs", "cost", "tokens", "pace"],
         .devices: ["sidepulse", "strip", "dot", "screen bar", "notch", "calibration", "creator micro", "stream deck", "usb"],
         .utilities: ["menu bar", "dock", "hide icons", "bartender", "ice", "switcher",

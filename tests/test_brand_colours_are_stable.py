@@ -53,7 +53,7 @@ def _glance(semantic: GlanceSemantic) -> ResolvedGlance:
     )
 
 
-def test_registering_a_tenth_provider_moves_nobody(monkeypatch) -> None:
+def test_registering_another_provider_moves_nobody(monkeypatch) -> None:
     """Identity that moves is not identity.
 
     Inserting one spec in the MIDDLE of the registry used to shift every
@@ -66,7 +66,7 @@ def test_registering_a_tenth_provider_moves_nobody(monkeypatch) -> None:
         spec.provider: default_agent_color(spec.provider)
         for spec in colors_module.PROVIDER_SPECS
     }
-    assert len(before) == 12
+    assert len(before) == 11
 
     newcomer = replace(colors_module.PROVIDER_SPECS[0], provider="newcomer")
     specs = (

@@ -94,7 +94,7 @@ struct AquariumSteeringTests {
 
     /// Eight fish built the way the view builds them.
     private static func fleet() -> [(seed: UInt64, body: SwimBody)] {
-        ["claude-a", "codex-b", "gemini-c", "opencode-d", "devin-e", "cursor-f", "grok-g", "hermes-h"].map { id in
+        ["claude-a", "codex-b", "pi-c", "opencode-d", "devin-e", "cursor-f", "grok-g", "hermes-h"].map { id in
             let h = AquariumModel.stableHash(id)
             let homeY = min(0.80, max(0.14, (34 + AquariumModel.lane(for: id) * (560 - 142)) / 560))
             let spawned = AquariumSteering.spawn(seed: h, fishSpeed: AquariumModel.speed(for: id),

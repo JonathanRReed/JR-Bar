@@ -215,18 +215,6 @@ def test_models_split_tokens_and_dollars_by_model_most_tokens_first() -> None:
     assert models[2]["estimated"] is True
 
 
-def test_gemini_answers_a_reference_quote_without_transcripts() -> None:
-    document = history.usage_history_document([], provider="gemini", range_name="7d", now=NOW.timestamp())
-    assert document["records"] == 0 and all(row["cost_usd"] == 0.0 for row in document["days"])
-    assert document["pricing"]["model"] == "gemini-3-flash"
-    assert document["pricing"]["input_per_mtok"] == 0.5 and document["pricing"]["output_per_mtok"] == 3.0
-    assert document["pricing"]["source"] == "reference" and document["pricing"]["estimated"] is True
-    assert document["estimated"] is False
-    # A named Gemini model prices from its own row.
-    assert history.price_quote("gemini", "gemini-3-pro").input_per_mtok == 2.0
-    assert history.price_quote("gemini", "Gemini 3.8 Flash").source == "table"
-
-
 class _Clock:
     def __init__(self, start: float = 1_000.0) -> None:
         self.now = start
@@ -382,9 +370,9 @@ def test_service_warm_starts_every_scanned_provider_once_and_survives_a_failing_
     service = _service(lambda provider, days: [])
     with pytest.raises(ValueError):
         service.document("codex", "2d")
-    document = service.document("gemini", "7d")
+    document = service.document("antigravity", "7d")
     assert document["records"] == 0 and document["pending"] is False
-    assert document["pricing"]["estimated"] is True
+    assert document["pricing"] is None
 
     # --- scenario: service_close_starts_nothing_further
     """A daemon on its way down must not begin a forty-second scan, and the

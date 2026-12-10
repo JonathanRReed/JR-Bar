@@ -28,7 +28,7 @@ enum BrokenUsageSources {
     }
 
     /// Stale, and nothing to do about it: the next reading may yet come.
-    static var staleWithoutFix: CoreProviderUsage { provider("gemini", 19, state: "stale", resetsIn: -60) }
+    static var staleWithoutFix: CoreProviderUsage { provider("pi", 19, state: "stale", resetsIn: -60) }
 
     /// Healthy and past its reset: the daemon's next pass brings the new
     /// window, so waiting for it is true. A fix-it on a ready source is

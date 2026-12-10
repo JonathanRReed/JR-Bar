@@ -285,25 +285,6 @@ PI_NATIVE_EVENT_NAMES = {
 PI_EXTENSION_MARKER = "jrbar-pi-extension-v1"
 _PI_EXTENSION_MAX_SOURCE_BYTES = 32 * 1024
 
-# Gemini CLI's own hook event names, registered verbatim under ``hooks`` in
-# ~/.gemini/settings.json and canonicalised on ingest (BeforeAgent ->
-# UserPromptSubmit, BeforeTool -> PreToolUse, AfterTool -> PostToolUse,
-# AfterAgent -> Stop). Notification is the only waiting-for-you signal
-# (``notification_type: "ToolPermission"``, refined to PermissionRequest in
-# parse_log_line); nothing fires when the user answers. AfterModel fires per
-# streamed chunk and is deliberately not registered.
-GEMINI_EVENTS = (
-    "SessionStart",
-    "BeforeAgent",
-    "BeforeTool",
-    "AfterTool",
-    "Notification",
-    "AfterAgent",
-    "SessionEnd",
-)
-GEMINI_HOOK_NAME = "jrbar"
-GEMINI_HOOK_TIMEOUT_MS = 5000
-
 ANTIGRAVITY_HOOK_NAME = "jrbar-status"
 LEGACY_ANTIGRAVITY_HOOK_NAME = "sidepulse-status"
 ANTIGRAVITY_ENVELOPE_KEY = "antigravity"
@@ -1479,8 +1460,7 @@ def detect_json_hook_config(
                 continue
             hook_events.append(canonical)
             paths.extend(event_paths)
-            if provider != "gemini" or _gemini_hook_entries_enabled(data, entries, command_filter):
-                active_events.append(canonical)
+            active_events.append(canonical)
 
     if provider == "claude" and data.get("disableAllHooks") is True:
         active_events.clear()
@@ -1493,25 +1473,6 @@ def detect_json_hook_config(
         _dedupe_paths(paths),
         bool(hook_events),
         active_hook_events=tuple(sorted(set(active_events))),
-    )
-
-
-def _gemini_hook_entries_enabled(
-    data: dict[str, Any],
-    entries: list[Any],
-    command_filter: Callable[[str], bool] | None,
-) -> bool:
-    settings = data.get("hooksConfig", {})
-    if not isinstance(settings, dict) or settings.get("enabled", True) is not True:
-        return False
-    disabled = settings.get("disabled", [])
-    if not isinstance(disabled, list) or not all(isinstance(name, str) for name in disabled):
-        return False
-    return any(
-        isinstance(hook.get("command"), str)
-        and (command_filter is None or command_filter(hook["command"]))
-        and (hook.get("name") or hook["command"]) not in disabled
-        for hook in _command_hook_handlers(entries)
     )
 
 
@@ -1979,20 +1940,6 @@ def detect_pi_config(home: Path | None = None) -> ProviderConfig:
     return ProviderConfig("pi", path, True, True, tuple(sorted(PI_EVENTS)), _dedupe_paths(list(paths)), True)
 
 
-def default_gemini_config_path(home: Path | None = None) -> Path:
-    base = home or Path.home()
-    return base / ".gemini" / "settings.json"
-
-
-def detect_gemini_config(home: Path | None = None) -> ProviderConfig:
-    return detect_json_hook_config(
-        "gemini",
-        default_gemini_config_path(home),
-        GEMINI_EVENTS,
-        lambda command: is_jrbar_hook_command(command, "gemini"),
-    )
-
-
 PROVIDER_SPECS = (
     ProviderSpec("codex", "Codex", CODEX_EVENTS, "codex-toml", default_codex_config_path, detect_codex_config),
     ProviderSpec("claude", "Claude", CLAUDE_EVENTS, "claude-json", default_claude_config_path, detect_claude_config),
@@ -2023,14 +1970,7 @@ PROVIDER_SPECS = (
         detect_kiro_config,
     ),
     ProviderSpec("pi", "Pi", PI_EVENTS, "pi-extension", default_pi_extension_path, detect_pi_config),
-    ProviderSpec(
-        "gemini",
-        "Gemini CLI",
-        GEMINI_EVENTS,
-        "gemini-json",
-        default_gemini_config_path,
-        detect_gemini_config,
-    ),
+
 )
 PROVIDER_REGISTRY = {spec.provider: spec for spec in PROVIDER_SPECS}
 HOOK_PROVIDERS = tuple(PROVIDER_REGISTRY)
@@ -2284,24 +2224,7 @@ _PROVIDER_SOURCE_REGISTRATIONS = (
             ),
         ),
     ),
-    # Gemini's Notification(ToolPermission) is a real ask, so the request
-    # lane is declared.
-    ProviderSourceRegistration(
-        ProviderIdentifier("gemini"),
-        AdapterIdentifier("hooks"),
-        SourceInstanceIdentifier("global"),
-        ObservationAuthority.DIRECT_PROVIDER_OBSERVATION,
-        (
-            (
-                CapabilityIdentifier("live_agent_events"),
-                (SchemaVersion(1, 0), SchemaVersion(1, 1)),
-            ),
-            (
-                CapabilityIdentifier("actionable_requests"),
-                (SchemaVersion(1, 0),),
-            ),
-        ),
-    ),
+
 )
 
 
@@ -2468,12 +2391,6 @@ def parse_log_line(provider: str, line: str, *, infer_provider: bool = True) -> 
     )
     if not event_name:
         return None
-    if provider == "gemini" and event_name == "Notification":
-        # ToolPermission is Gemini CLI's one ask-shaped signal.
-        kind = str(raw.get("notification_type") or raw.get("notificationType") or "")
-        if kind.strip().lower().replace("_", "") == "toolpermission":
-            event_name = "PermissionRequest"
-
     normalized_raw = normalize_event_payload(raw, event_name, logged_at)
     if (
         provider == "grok"

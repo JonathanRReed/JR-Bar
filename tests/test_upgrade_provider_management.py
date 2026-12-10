@@ -103,7 +103,7 @@ def test_provider_rows_inspect_without_secrets(fake_home):
     rows = pm.provider_rows(credentials=credentials, state=state)
     assert [row["id"] for row in rows] == [
         "codex", "claude", "cursor", "devin", "grok",
-        "gemini", "antigravity", "opencode", "factory", "openai-api",
+        "antigravity", "opencode", "factory", "openai-api",
         "kimi", "kilo", "kiro",
     ]
     devin = next(row for row in rows if row["id"] == "devin")
@@ -384,7 +384,7 @@ def test_list_providers_command_rows():
     )
     reply = core_runtime._cmd_list_providers(controller, {})
     ids = [row["id"] for row in reply["providers"]]
-    assert "gemini" in ids and "devin" in ids
+    assert "antigravity" in ids and "devin" in ids
     devin = next(row for row in reply["providers"] if row["id"] == "devin")
     assert devin["state"] == "needs_consent"
     with pytest.raises(CommandError) as error:
@@ -450,18 +450,18 @@ def test_provider_action_command_rejects_unknown_and_unmatched():
 
 
 def test_provider_action_preserves_credential_ownership():
-    """Gemini's credential is CLI-owned: the action must point the user
-    at `gemini`, never claim JR-Bar can sign in or onboard for them."""
+    """Antigravity owns its credential: the action must point the user
+    at `agy`, never claim JR-Bar can sign in or onboard for them."""
     controller = _controller()
     controller.provider_usage_state = ProviderUsageState(
         (
             ProviderUsageSnapshot(
-                provider_id="gemini",
+                provider_id="antigravity",
                 account_label=None,
                 observed_at=NOW,
                 state=ProviderSourceState.NEEDS_SIGN_IN,
                 reason_code="authentication_required",
-                action_label="Run gemini once to sign in",
+                action_label="Run agy in a terminal",
                 lanes=(),
                 input_tokens=0,
                 cached_input_tokens=0,
@@ -477,9 +477,9 @@ def test_provider_action_preserves_credential_ownership():
         None,
         False,
     )
-    reply = core_runtime._cmd_provider_action(controller, {"provider": "gemini"})
-    assert "gemini" in reply["message"].lower()
-    assert reply["provider"] == "gemini"
+    reply = core_runtime._cmd_provider_action(controller, {"provider": "antigravity"})
+    assert "antigravity" in reply["message"].lower()
+    assert reply["provider"] == "antigravity"
 
 
 def test_provider_action_resign_in_reconnects_and_forces_refresh():
@@ -489,23 +489,23 @@ def test_provider_action_resign_in_reconnects_and_forces_refresh():
     refresh — never the plain path's `unsupported`."""
     controller = _controller()
     reply = core_runtime._cmd_provider_action(
-        controller, {"provider": "gemini", "action": "resign_in"}
+        controller, {"provider": "antigravity", "action": "resign_in"}
     )
-    assert "gemini" in reply["message"].lower()
+    assert "antigravity" in reply["message"].lower()
     assert reply["sign_in_url"] is None
     controller._request_provider_usage.assert_called_once_with(
-        force=True, providers=("gemini",)
+        force=True, providers=("antigravity",)
     )
-    assert controller._jrbar_reconnect_watch[0] == "gemini"
+    assert controller._jrbar_reconnect_watch[0] == "antigravity"
 
     # A named instance scopes the forced refresh to it.
     controller = _controller()
     core_runtime._cmd_provider_action(
         controller,
-        {"provider": "gemini", "instance": "work", "action": "resign_in"},
+        {"provider": "antigravity", "instance": "work", "action": "resign_in"},
     )
     controller._request_provider_usage.assert_called_once_with(
-        force=True, providers=(("gemini", "work"),)
+        force=True, providers=(("antigravity", "work"),)
     )
 
     with pytest.raises(CommandError) as error:

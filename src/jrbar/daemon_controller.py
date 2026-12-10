@@ -6378,7 +6378,6 @@ class StatusBarController(NSObject):
                 (CODEX_TRANSCRIPT_PROVIDER, self.settings.codex_transcripts_enabled),
                 (CLAUDE_TRANSCRIPT_PROVIDER, self.settings.claude_transcripts_enabled),
                 ("pi-transcripts", self.settings.transcript_enabled("pi")),
-                ("gemini-transcripts", self.settings.transcript_enabled("gemini")),
             )
             if enabled
         }

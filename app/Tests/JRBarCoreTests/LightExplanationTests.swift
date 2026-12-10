@@ -21,7 +21,7 @@ struct LightExplanationTests {
                                    ask: CoreAsk(kind: "permission", openedAt: now.timeIntervalSince1970 - 45, summary: "Run: rm -rf build"))
     static let claude = CoreSession(id: "claude:1", provider: "claude", label: "jr-bar-b7", mode: "tool_running", lifecycle: "active",
                                     since: now.timeIntervalSince1970 - 600)
-    static let gemini = CoreSession(id: "gemini:1", provider: "gemini", label: "docs-sweep", mode: "idle", lifecycle: "completed",
+    static let pi = CoreSession(id: "pi:1", provider: "pi", label: "docs-sweep", mode: "idle", lifecycle: "completed",
                                     since: now.timeIntervalSince1970 - 100, updatedAt: now.timeIntervalSince1970 - 12)
 
     @Test("an ask reads as an amber pulse naming the session, kind and wait")
@@ -69,11 +69,11 @@ struct LightExplanationTests {
 
     @Test("a completion says who finished and how long ago")
     func completed() throws {
-        let state = Self.state(sessions: [Self.gemini, Self.claude])
+        let state = Self.state(sessions: [Self.pi, Self.claude])
         let explanation = try #require(LightExplainer.explain(lights: Self.lights(why: "completed_unseen"), state: state, settings: nil, now: Self.now))
         #expect(explanation.motion == "Green sweep")
-        #expect(explanation.reason == "Gemini docs-sweep finished now")
-        #expect(explanation.session == "gemini:1")
+        #expect(explanation.reason == "Pi docs-sweep finished now")
+        #expect(explanation.session == "pi:1")
     }
 
     @Test("quiet hours name the schedule end")
@@ -88,7 +88,7 @@ struct LightExplanationTests {
 
     @Test("unknown light reasons and motion stay in diagnostics", arguments: [false, true], ["future_reason", "another_internal_code"])
     func unknownCodes(withSession: Bool, reason: String) throws {
-        let state = Self.state(sessions: withSession ? [Self.gemini] : [])
+        let state = Self.state(sessions: withSession ? [Self.pi] : [])
         let reading = Self.lights(why: reason, motion: "new_motion_code", fallback: "#AF52DE")
         let explanation = try #require(LightExplainer.explain(lights: reading, state: state, settings: nil, now: Self.now))
         #expect(explanation.why == reason)
@@ -102,10 +102,10 @@ struct LightExplanationTests {
     func others() throws {
         let idle = try #require(LightExplainer.explain(lights: Self.lights(why: "idle", motion: "breathe", fallback: "#020204"), state: Self.state(), settings: nil, now: Self.now))
         #expect(idle.headline == "Idle breath: Nothing is running")
-        var failed = Self.gemini
+        var failed = Self.pi
         failed.lifecycle = "failed"
         let failure = try #require(LightExplainer.explain(lights: Self.lights(why: "failed"), state: Self.state(sessions: [failed]), settings: nil, now: Self.now))
-        #expect(failure.headline == "Red flash: Gemini docs-sweep failed now")
+        #expect(failure.headline == "Red flash: Pi docs-sweep failed now")
         let unknown = try #require(LightExplainer.explain(lights: Self.lights(why: "Moon-Phase", motion: "sweep", fallback: "#AF52DE"), state: Self.state(), settings: nil, now: Self.now))
         #expect(unknown.why == "moon_phase")
         #expect(unknown.motion == "Purple sweep")

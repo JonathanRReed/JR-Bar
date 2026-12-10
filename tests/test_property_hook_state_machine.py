@@ -24,7 +24,7 @@ from jrbar.settings import AgentMonitorSettings
 from tests.hook_sequence import START, HookSequence
 from tests.property_shrink import shrink
 
-PROVIDERS = ("claude", "codex", "grok", "gemini", "opencode", "cursor", "devin")
+PROVIDERS = ("claude", "codex", "grok", "pi", "opencode", "cursor", "devin")
 SEEDS = (1, 2, 12, 19, 29, 42, 67, 86, 119, 137, 169, 179, 194, 211, 239, 271, 290, 307, 331, 359, 381, 403, 431, 463, 499)
 OPS = {
     "new": 4, "prompt": 8, "pretool": 8, "posttool": 8, "toolfail": 2,
@@ -106,9 +106,8 @@ def generate(seed, count):
             emit(event, tool_name="Read", tool_input={"path": f"example-{randomizer.randrange(3)}.txt"})
         elif op == "ask":
             fields = {"request_id": f"request:{randomizer.randrange(20)}"}
-            if provider in {"gemini", "grok"}:
-                kind = "ToolPermission" if provider == "gemini" else "permission_prompt"
-                emit("Notification", notification_type=kind, **fields)
+            if provider == "grok":
+                emit("Notification", notification_type="permission_prompt", **fields)
             else:
                 emit("PermissionRequest", **fields)
         elif op == "notify_ask":

@@ -147,7 +147,7 @@ struct StatusMetersTests {
         let one = StatusIconRenderer.size(for: StatusIconSpec(style: .meters, meters: [Self.meter("claude", 0.2)]))
         let two = StatusIconRenderer.size(for: StatusIconSpec(style: .meters, meters: [Self.meter("claude", 0.2), Self.meter("codex", 0.5)]))
         let three = StatusIconRenderer.size(for: StatusIconSpec(style: .meters, meters: [
-            Self.meter("claude", 0.2), Self.meter("codex", 0.5), Self.meter("gemini", 0.9),
+            Self.meter("claude", 0.2), Self.meter("codex", 0.5), Self.meter("pi", 0.9),
         ]))
         #expect(two.width > one.width)
         #expect(three.width > two.width)

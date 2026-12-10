@@ -298,7 +298,6 @@
    "codex": "ok",
    "cursor": "ok",
    "devin": "ok",
-   "gemini": "ok",
    "grok": "ok",
    "hermes": "ok",
    "kiro": "ok",
@@ -331,10 +330,6 @@
    "devin": {
     "fresh": true,
     "heard_age_seconds": 163.228499
-   },
-   "gemini": {
-    "fresh": true,
-    "heard_age_seconds": 162.228499
    },
    "grok": {
     "fresh": true,
@@ -704,11 +699,11 @@
   },
   {
    "ask": null,
-   "cwd": "/Users/me/scratch/gemini-work",
+   "cwd": "/Users/me/scratch/pi-work",
    "event": "SessionEnd",
-   "id": "gemini:session:6c26a25f-43f9-436a-939a-7deaad64f473",
+   "id": "pi:session:6c26a25f-43f9-436a-939a-7deaad64f473",
    "kind": "main",
-   "label": "gemini-work",
+   "label": "pi-work",
    "lifecycle": "completed",
    "message": null,
    "mode": "completed",
@@ -716,7 +711,7 @@
    "origin": null,
    "parent": null,
    "pid": null,
-   "provider": "gemini",
+   "provider": "pi",
    "short_id": "6c26a25f",
    "since": 1789047415.0,
    "stale": true,

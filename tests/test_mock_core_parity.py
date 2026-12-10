@@ -101,9 +101,9 @@ def test_asks_carry_answer_flags__and_2_more(world) -> None:
     ask = next(a for a in world.state()["asks"] if a["session"] == sid)
     assert ask["answerable"] is True and ask["replyable"] is False
 
-    gemini = next(s["id"] for s in world.state()["sessions"] if s["provider"] == "gemini")
-    world.open_ask(gemini, "Proceed?", kind="input")
-    ask = next(a for a in world.state()["asks"] if a["session"] == gemini)
+    antigravity = next(s["id"] for s in world.state()["sessions"] if s["provider"] == "antigravity")
+    world.open_ask(antigravity, "Proceed?", kind="input")
+    ask = next(a for a in world.state()["asks"] if a["session"] == antigravity)
     assert ask["answerable"] is False and ask["replyable"] is False
 
     # --- scenario: history_watermark_and_mark_seen
@@ -169,15 +169,15 @@ def test_session_usage_speaks_the_daemons_document(world) -> None:
     )
     claude = next(sid for sid, s in world.sessions.items() if s["provider"] == "claude" and s["kind"] == "main")
     codex = next(sid for sid, s in world.sessions.items() if s["provider"] == "codex")
-    gemini = next(sid for sid, s in world.sessions.items() if s["provider"] == "gemini")
-    reply = _call(world, "session_usage", {"ids": [claude, codex, gemini, "remote:studio:claude:x"], "since": 0})
+    antigravity = next(sid for sid, s in world.sessions.items() if s["provider"] == "antigravity")
+    reply = _call(world, "session_usage", {"ids": [claude, codex, antigravity, "remote:studio:claude:x"], "since": 0})
     assert reply["ok"] is True
     result = reply["result"]
     assert set(result["sessions"][claude]) == daemon_keys
     assert set(result["sessions"][codex]) == daemon_keys
     assert result["sessions"][claude]["window_tokens"] == 340_000
     assert result["sessions"][codex]["window_tokens"] is None
-    assert result["gaps"] == {gemini: "unsupported_provider", "remote:studio:claude:x": "remote"}
+    assert result["gaps"] == {antigravity: "unsupported_provider", "remote:studio:claude:x": "remote"}
     assert _error(_call(world, "session_usage", {"ids": []}))["code"] == "invalid_value"
 
 

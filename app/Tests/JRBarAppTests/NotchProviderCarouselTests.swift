@@ -58,7 +58,7 @@ struct NotchProviderCarouselTests {
     @Test("five distinct providers receive equal turns across late updates")
     func fiveProviders() {
         var carousel = NotchProviderCarousel()
-        let providers = ["claude", "codex", "gemini", "grok", "opencode"]
+        let providers = ["claude", "codex", "devin", "grok", "opencode"]
         var shown: [String] = []
         for turn in 0..<10 {
             if let provider = carousel.update(Array(providers.reversed()), now: Double(turn * 3)) {
@@ -75,25 +75,25 @@ struct NotchProviderCarouselTests {
     func newProviderJoins() {
         var carousel = NotchProviderCarousel()
         carousel.update(["claude", "codex"], now: 0)
-        let providerAfterJoining = carousel.update(["gemini", "codex", "claude"], now: 2)
+        let providerAfterJoining = carousel.update(["pi", "codex", "claude"], now: 2)
         #expect(providerAfterJoining == "claude")
         #expect(carousel.nextChange == 3)
-        let secondProvider = carousel.update(["gemini", "claude", "codex"], now: 3)
+        let secondProvider = carousel.update(["pi", "claude", "codex"], now: 3)
         #expect(secondProvider == "codex")
-        let thirdProvider = carousel.update(["claude", "gemini", "codex"], now: 6)
-        #expect(thirdProvider == "gemini")
+        let thirdProvider = carousel.update(["claude", "pi", "codex"], now: 6)
+        #expect(thirdProvider == "pi")
     }
 
     @Test("removing the current provider selects its surviving successor for a full turn")
     func removal() {
         var carousel = NotchProviderCarousel()
-        carousel.update(["claude", "codex", "gemini"], now: 0)
-        carousel.update(["claude", "codex", "gemini"], now: 3)
-        let successor = carousel.update(["gemini", "claude"], now: 4)
-        #expect(successor == "gemini")
+        carousel.update(["claude", "codex", "pi"], now: 0)
+        carousel.update(["claude", "codex", "pi"], now: 3)
+        let successor = carousel.update(["pi", "claude"], now: 4)
+        #expect(successor == "pi")
         #expect(carousel.nextChange == 7)
-        let remainingProvider = carousel.update(["gemini"], now: 5)
-        #expect(remainingProvider == "gemini")
+        let remainingProvider = carousel.update(["pi"], now: 5)
+        #expect(remainingProvider == "pi")
         #expect(carousel.nextChange == nil)
         let emptyProvider = carousel.update([], now: 6)
         #expect(emptyProvider == nil)
@@ -132,7 +132,7 @@ struct NotchProviderCarouselTests {
     @Test("late fractional updates keep the original cadence")
     func fractionalLateUpdate() {
         var carousel = NotchProviderCarousel()
-        let providers = ["claude", "codex", "gemini"]
+        let providers = ["claude", "codex", "pi"]
         carousel.update(providers, now: 0.25)
         let lateProvider = carousel.update(providers, now: 10.5)
         #expect(lateProvider == "claude")
@@ -147,7 +147,7 @@ struct NotchProviderCarouselTests {
     @Test("a distant jump advances by whole cycles without an unbounded integer conversion")
     func distantJumpPreservesTurn() {
         var carousel = NotchProviderCarousel()
-        let providers = ["claude", "codex", "gemini", "grok", "opencode"]
+        let providers = ["claude", "codex", "devin", "grok", "opencode"]
         carousel.update(providers, now: 0)
         let now = 60_000_000_004.0
         let distantProvider = carousel.update(providers, now: now)
@@ -253,7 +253,7 @@ struct NotchProviderFocusTests {
         store.providerClock = { clock }
         let origin = try JSONDecoder().decode(CoreOrigin.self, from:
             Data(#"{"kind":"app","label":"T3 Code","bundle_id":"com.t3tools.t3code"}"#.utf8))
-        let providers = ["claude", "codex", "gemini", "grok", "opencode"]
+        let providers = ["claude", "codex", "devin", "grok", "opencode"]
         let roster = providers.map { provider in
             CoreSession(id: "\(provider):t3-fixture", provider: provider, label: "Fixture work", mode: "working", origin: origin)
         }
@@ -292,7 +292,7 @@ struct NotchProviderFocusTests {
         _ = store.screenBarWings
         let ask = CoreAsk(session: "codex:ask", openedAt: 90, summary: "Run tests?", answerable: true, request: "fixture-request")
         let asking = CoreSession(id: "codex:ask", provider: "codex", label: "Waiting work", ask: ask)
-        let failed = CoreSession(id: "gemini:failed", provider: "gemini", label: "Failed work", mode: "failed", updatedAt: 200, failureSignalUntil: 205)
+        let failed = CoreSession(id: "pi:failed", provider: "pi", label: "Failed work", mode: "failed", updatedAt: 200, failureSignalUntil: 205)
         clock = 200
         core.apply(.state(CoreState(sessions: sessions() + [asking, failed], asks: [ask])))
         #expect(store.screenBarWings.left?.provider == "codex")
@@ -300,11 +300,11 @@ struct NotchProviderFocusTests {
         #expect(store.screenBarWings.left?.workingActivity == false)
         #expect(store.screenBarFocus.clickSession == "codex:ask")
         core.apply(.state(CoreState(sessions: sessions() + [failed])))
-        #expect(store.screenBarFocus.focusSession == "gemini:failed")
+        #expect(store.screenBarFocus.focusSession == "pi:failed")
         #expect(store.screenBarWings.left?.workingActivity == false)
         #expect(store.nextAskAgeTick(now: clock) == 205)
         clock = 205
-        #expect(store.screenBarFocus.focusSession != "gemini:failed")
+        #expect(store.screenBarFocus.focusSession != "pi:failed")
         #expect(store.screenBarWings.left?.workingActivity == true)
     }
 

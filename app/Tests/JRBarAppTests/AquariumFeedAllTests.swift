@@ -25,7 +25,7 @@ struct AquariumFeedAllTests {
             CoreSession(id: "b", provider: "codex", mode: "idle_ready", lifecycle: "active"),
             CoreSession(id: "w", provider: "claude", kind: "worker", parent: "a",
                         mode: "tool_running", lifecycle: "active"),
-            CoreSession(id: "x", provider: "gemini", lifecycle: "failed"),
+            CoreSession(id: "x", provider: "pi", lifecycle: "failed"),
         ])))
         var enabledState = ToysState()
         enabledState.aquarium.enabled = true

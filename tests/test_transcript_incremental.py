@@ -14,7 +14,6 @@ from jrbar.collector import (
 )
 from jrbar.transcript_sessions import (
     _recent_lines,
-    iter_gemini_transcript_file,
     iter_pi_transcript_file,
 )
 from jrbar.transcript_tail import TranscriptTail
@@ -24,15 +23,12 @@ PARSERS = {
     "claude": iter_claude_transcript_file,
     "codex": iter_codex_transcript_file,
     "pi": iter_pi_transcript_file,
-    "gemini": iter_gemini_transcript_file,
 }
 
 
 def header(provider):
     if provider == "pi":
         return {"type": "session", "id": SESSION, "cwd": "/synthetic", "timestamp": "bad"}
-    if provider == "gemini":
-        return {"sessionId": SESSION, "startTime": "bad"}
     return {}
 
 
@@ -62,9 +58,6 @@ def row(provider, rng, index):
             {"role": "toolResult", "isError": True, "toolCallId": "tool"},
             {"role": "assistant", "stopReason": "stop", "content": text},
         ])}
-    else:
-        message = {"id": str(index), "type": rng.choice(["user", "gemini", "info"]), "content": text, "timestamp": stamp}
-        value = rng.choice([message, {"$set": {"messages": [message, message]}}, {"$push": {"messages": message}}])
     value["timestamp"] = stamp
     return value
 
@@ -79,7 +72,7 @@ def test_incremental_matches_full_reader_after_every_mutation(tmp_path, monkeypa
     from jrbar import transcript_sessions
     from jrbar.models import parse_datetime
 
-    # The existing pi/Gemini malformed-string path defaults to now. Both
+    # The existing Pi malformed-string path defaults to now. Both
     # readers must see the same instant for an exact differential comparison.
     now = datetime(2026, 10, 25, tzinfo=timezone.utc)
     monkeypatch.setattr(transcript_sessions, "parse_datetime", lambda value: parse_datetime(value, now))

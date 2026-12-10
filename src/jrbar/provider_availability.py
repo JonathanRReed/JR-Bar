@@ -32,8 +32,6 @@ _CAUSES = {
     "cliproxy_slow": "CLIProxy is answering slowly. Retry in a moment.",
     "cliproxy_unreachable": "CLIProxy is not answering. Check that it is running.",
     "cliproxy_url_not_loopback": "CLIProxy must run on this Mac. Check its address in Settings > Agents.",
-    "code_assist_project_required": "{label} needs a Code Assist project before it reports usage.",
-    "code_assist_tier_ineligible": "This {label} plan does not report usage.",
     "collector_failed": "{label}'s usage could not be read. Retry in a moment.",
     "collector_not_configured": "{label} has no usage source set up.",
     "credential_changed": "The {label} sign-in changed.",
@@ -58,7 +56,6 @@ _CAUSES = {
     "opencode_no_quota_source": "OpenCode has no quota source for this account.",
     "organization_required": "{label} needs an organization chosen in Settings > Agents.",
     "provider_identity_mismatch": "That reading belonged to another account, so JR-Bar set it aside.",
-    "quota_license_required": "This {label} plan does not report a quota.",
     "quota_service_not_running": "{label}'s quota service is not running.",
     "rate_limited": "{label} is limiting usage requests. JR-Bar retries later.",
     "reading_evidence_missing": "No fresh quota reading yet.",
@@ -111,7 +108,7 @@ _NEEDS_PERSON_REASONS = {
 #: Retry would only ask the same question again.
 NO_QUOTA_REASONS = frozenset({
     "opencode_go_not_subscribed", "opencode_no_quota_source", "no_separable_quota",
-    "quota_license_required", "code_assist_tier_ineligible", "cli_default_account_only",
+    "cli_default_account_only",
 })
 
 def status_sentence(reason: str | None, label: str) -> str:

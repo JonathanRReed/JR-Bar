@@ -140,7 +140,7 @@ def test_permission_facts_key_the_request_the_way_canonical_state_does__and_3_mo
     assert permission_facts("claude", _claude_payload(tool_name="ExitPlanMode")) is None
     assert permission_facts("claude", _claude_payload(tool_input="not an object")) is None
     assert permission_facts("claude", _claude_payload(session_id="")) is None
-    assert permission_facts("gemini", _claude_payload()) is None
+    assert permission_facts("pi", _claude_payload()) is None
     assert permission_facts("claude", "not json") is None
 
     # --- scenario: the description is not part of the question's identity
@@ -244,7 +244,7 @@ def test_decision_documents_are_each_agents_documented_verdict__and_2_more() -> 
     with pytest.raises(ValueError):
         decision_document("claude", DecisionVerb.ALWAYS)
     with pytest.raises(ValueError):
-        decision_document("gemini", DecisionVerb.ALLOW)
+        decision_document("pi", DecisionVerb.ALLOW)
 
 
 def test_card_preview_and_risk_mark__and_2_more() -> None:

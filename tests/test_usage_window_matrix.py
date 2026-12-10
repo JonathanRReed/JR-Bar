@@ -37,8 +37,7 @@ WEEKLY = {"weekly", "spark-weekly", "fable-only", "weekly-opus", "weekly-sonnet"
           "standard-7d", "core-7d", "go-weekly"}
 LABELLED = {"daily", "monthly", "credits", "overage", "pass", "go-monthly",
             "included-plan", "auto-composer", "api-models", "standard-30d", "core-30d",
-            "standard-billing", "premium-billing", "gemini-session", "claude-gpt-session",
-            "model-gemini-3-pro", "model-gemini-3-flash", "model-gemini-2-5-flash-lite"}
+            "standard-billing", "premium-billing", "gemini-session", "claude-gpt-session"}
 
 # One headline per column. Other pools remain in tooltips and Usage Center.
 PANEL_WINDOWS = {
@@ -49,7 +48,6 @@ PANEL_WINDOWS = {
     "codex-rollout-rate-limits-spark.json": ("spark-five-hour", "spark-weekly"),
     "cursor-usage-summary.json": (None, "auto-composer"),
     "devin-usage.json": ("daily", "weekly"),
-    "gemini-code-assist-quota.json": (None, "model-gemini-3-pro"),
     "grok-billing.json": (None, "credits"),
     "openai-api-usage.json": (None, None),
     "opencode-go-usage.json": ("go-rolling", "go-weekly"),

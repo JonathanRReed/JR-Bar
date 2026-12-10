@@ -213,6 +213,8 @@ public enum AgentMonitorFeed {
             waiting = max(lifecycle["waiting"] ?? 0, nextActor["user"] ?? 0)
         } else if let works = json["works"] as? [[String: Any]] {
             for work in works {
+                let key = work["key"] as? [String: Any]
+                if key?["provider_id"] as? String == "gemini" { continue }
                 guard let life = work["lifecycle"] as? String, let actor = work["next_actor"] as? String else { continue }
                 if isWorker(work) { continue }
                 lifecycle[life, default: 0] += 1

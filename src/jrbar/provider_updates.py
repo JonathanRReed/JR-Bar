@@ -35,7 +35,6 @@ from urllib.request import HTTPRedirectHandler, HTTPSHandler, Request, build_ope
 
 from .product_identity import PRODUCT_DISPLAY_NAME
 from .provider_cli import (
-    GEMINI_UPDATE_ADVICE,
     PROVIDER_CLIS,
     ProviderCli,
     ProviderUpdateCommand,
@@ -241,7 +240,7 @@ class ProviderUpdates:
             )
         command = resolve_update_command(cli, executable)
         if command is None:
-            message = GEMINI_UPDATE_ADVICE if cli.provider == "gemini" else (
+            message = (
                 f"{cli.label}'s installation is not a known global npm or Homebrew install. "
                 "Update it with the manager you used to install it."
             )
@@ -280,8 +279,8 @@ class ProviderUpdates:
     def update(self, provider: str) -> dict[str, Any]:
         """``provider_update``: start the installation's updater, or say why not."""
         cli = PROVIDER_CLIS.get(provider)
-        if cli is None or (cli.update is None and provider not in {"codex", "gemini"}):
-            message = GEMINI_UPDATE_ADVICE if provider == "gemini" else (
+        if cli is None or (cli.update is None and provider != "codex"):
+            message = (
                 f"{PRODUCT_DISPLAY_NAME} has no updater to run for {provider}: update it the way "
                 "you installed it."
             )
@@ -332,7 +331,7 @@ class ProviderUpdates:
 
     @staticmethod
     def _manager_key(cli: ProviderCli, command: ProviderUpdateCommand) -> tuple[str, str] | None:
-        if cli.provider not in {"codex", "gemini"}:
+        if cli.provider != "codex":
             return None
         if Path(command.executable).name == "npm":
             prefix = command.arguments[command.arguments.index("--prefix") + 1]
@@ -398,7 +397,7 @@ class ProviderUpdates:
     def _perform(self, cli: ProviderCli, executable: str, command: ProviderUpdateCommand) -> tuple[str, str | None, str | None, str]:
         home = self._home()
         env = search_environment(self._environ() if self._environ is not None else None)
-        if cli.provider in {"codex", "gemini"}:
+        if cli.provider == "codex":
             if resolve_update_command(cli, executable) != command:
                 return "failed", None, None, f"{cli.label}'s installation changed before its update could start."
             manager_directory = str(Path(command.executable).parent)

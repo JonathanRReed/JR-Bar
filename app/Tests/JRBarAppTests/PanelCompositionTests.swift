@@ -36,7 +36,7 @@ struct PanelCompositionTests {
         signIn.statusText = "Run kiro-cli login in Terminal, then Retry."
         signIn.action = "Retry"
         let readings = [Self.usage(), Self.usage("codex"), signIn,
-                        Self.usage("gemini", availability: "failing", action: "Sign in…")]
+                        Self.usage("pi", availability: "failing", action: "Sign in…")]
         for reading in readings {
             #expect(PanelComposition.usageHeight(reading, connected: false) == PanelComposition.usageHeight(reading))
             for width: CGFloat in [320, 372] {
@@ -168,18 +168,18 @@ struct PanelCompositionTests {
     @Test func publishedMembershipGroupsAcrossProvidersAndAsksStayIndividual() {
         let ask = CoreAsk(session: "codex:child", summary: "Run the sample tests?", answerable: true)
         let sessions = [Self.session("claude:root", group: "group", workers: 2),
-                        Self.session("gemini:child", provider: "gemini", group: "group", worker: true),
+                        Self.session("pi:child", provider: "pi", group: "group", worker: true),
                         Self.session("codex:child", provider: "codex", mode: "waiting", group: "group", worker: true, ask: ask),
                         Self.session("factory:unlinked", provider: "factory", worker: true, unlinked: true)]
         let store = Self.store(sessions, groups: [Self.group(Array(sessions.prefix(3)).map(\.id))], asks: [ask])
         #expect(store.panelAgents.count == 2)
-        #expect(store.panelAgents.first { $0.id == "claude:root" }?.members.map(\.id) == ["gemini:child"])
+        #expect(store.panelAgents.first { $0.id == "claude:root" }?.members.map(\.id) == ["pi:child"])
         #expect(store.panelAgents.first { $0.id == "claude:root" }?.workerCount == 2)
         #expect(store.visibleAskRows.map(\.id) == ["codex:child"])
         #expect(store.panelAgents.first { $0.id == "factory:unlinked" }?.unlinked == true)
         #expect(store.panelSelectableRows.map(\.id) == ["codex:child", "claude:root", "factory:unlinked"])
         store.expandedAgentGroups.insert("claude:root")
-        #expect(store.panelSelectableRows.map(\.id).contains("gemini:child"))
+        #expect(store.panelSelectableRows.map(\.id).contains("pi:child"))
     }
 
     @Test func aSharedFolderDoesNotCreateAGroup() {
@@ -208,7 +208,7 @@ struct PanelCompositionTests {
     @Test func quotaStatesStayVisibleAndExpiredWindowsHaveNoCurrentPercent() {
         let readings = [Self.usage(), Self.usage("antigravity", availability: "source_idle", action: "Open", actionKind: "open_app"),
                         Self.usage("codex", availability: "failing", action: "Sign In…"),
-                        Self.usage("gemini", elapsed: true), Self.usage("cursor", availability: "missing_recent"),
+                        Self.usage("pi", elapsed: true), Self.usage("cursor", availability: "missing_recent"),
                         Self.usage("kiro", availability: "not_found", action: "Hide", actionKind: "hide"),
                         Self.usage("grok", availability: "absent")]
         let store = Self.store(usage: readings)
@@ -225,7 +225,7 @@ struct PanelCompositionTests {
     @Test func aShortScreenKeepsWholeUsageRowsAndTheFooter() {
         let asks = (0..<6).map { CoreAsk(session: "claude:ask:\($0)", summary: "Sample request", answerable: true, request: "request-\($0)") }
         let sessions = (0..<8).map { Self.session("codex:session:\($0)", provider: "codex") }
-        let readings = ["claude", "codex", "gemini", "cursor", "antigravity", "grok"].map { Self.usage($0) }
+        let readings = ["claude", "codex", "pi", "cursor", "antigravity", "grok"].map { Self.usage($0) }
         let store = Self.store(sessions, asks: asks, usage: readings)
         store.screenHeight = 600
         let composition = PanelComposition(store: store)
@@ -399,7 +399,7 @@ struct PanelCompositionTests {
     @Test func theAgentsViewportEndsAfterAWholeRow() {
         let root = Self.session("claude:root", group: "group", workers: 7)
         let members = (0..<7).map { Self.session("codex:member-\($0)", provider: "codex", group: "group", worker: true) }
-        let others = (0..<2).map { Self.session("gemini:other-\($0)", provider: "gemini") }
+        let others = (0..<2).map { Self.session("pi:other-\($0)", provider: "pi") }
         let store = Self.store([root] + members + others, groups: [Self.group([root.id] + members.map(\.id))])
         store.expandedAgentGroups.insert(root.id)
         let composition = PanelComposition(store: store)
@@ -476,7 +476,7 @@ struct PanelCompositionTests {
     @Test func editCapacityUsesWholeFortyFourPointRows() async throws {
         let store = Self.store()
         let fixtures = ProviderListStoreTests()
-        store.providerList.readRows = { try [fixtures.row(), fixtures.row("codex"), fixtures.row("gemini"), fixtures.row("kiro")] }
+        store.providerList.readRows = { try [fixtures.row(), fixtures.row("codex"), fixtures.row("pi"), fixtures.row("kiro")] }
         await store.providerList.refresh()
         store.editingProviders = true
         store.screenHeight = 600

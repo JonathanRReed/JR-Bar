@@ -34,7 +34,7 @@ def test_every_provider_the_app_names_has_a_mark() -> None:
     paths, _ = generator.read_generated(generator.OUTPUT.read_text(encoding="utf-8"))
 
     # The marks ProviderStyle's table points at, and JR-Bar's own.
-    for mark in ("claude", "openai", "gemini", "pi", "grok", "devin", "opencode", "openclaw",
+    for mark in ("claude", "openai", "pi", "grok", "devin", "opencode", "openclaw",
                  "antigravity", "cursor", "hermes", "kiro", "t3code", "jrbar"):
         assert mark in paths, mark
 

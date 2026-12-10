@@ -2216,17 +2216,7 @@ def test_serve_server_tracks_serve_enabled_and_the_token__and_2_more(headless, m
     with pytest.raises(CommandError) as unknown:
         controller._core_dispatch("usage_history", {"provider": "cursor", "range": "7d"})
     assert unknown.value.code == "not_found"
-    # Gemini has no configured account and no transcripts to scan here, but
-    # it has a price table: the window still gets a rate card, marked
-    # estimated, instead of a not_found the Usage window cannot render.
-    controller._core_dispatch("usage_history", {"provider": "gemini", "range": "7d"})
-    for thread in history_scan_threads:
-        thread.join(5.0)
-        assert not thread.is_alive()
-    gemini = controller._core_dispatch("usage_history", {"provider": "gemini", "range": "7d", "observe": True})
-    assert gemini["records"] == 0 and gemini["pending"] is False
-    assert gemini["pricing"]["estimated"] is True
-    assert gemini["pricing"]["model"] == core_usage_history.REFERENCE_MODEL["gemini"]
+
 
 
 
@@ -5239,10 +5229,10 @@ def test_quiet_this_run_snoozes_one_row_not_its_family(headless) -> None:
             controller._core_dispatch("snooze", args)
         assert refused.value.code == code, args
     controller.last_snapshot = SimpleNamespace(
-        statuses=(SimpleNamespace(agent_id="gemini:session:keyless", work_key=None),), stale_statuses=()
+        statuses=(SimpleNamespace(agent_id="pi:session:keyless", work_key=None),), stale_statuses=()
     )
     with pytest.raises(CommandError) as keyless:
-        controller._core_dispatch("snooze", {"session": "gemini:session:keyless", "seconds": 60, "scope": "run"})
+        controller._core_dispatch("snooze", {"session": "pi:session:keyless", "seconds": 60, "scope": "run"})
     assert keyless.value.code == "unsupported"
 
 

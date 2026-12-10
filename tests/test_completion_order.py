@@ -9,7 +9,7 @@ from tests.hook_sequence import HookSequence
 from tests.test_daemon_completion_edges import _controller
 
 PROVIDERS = (
-    "antigravity", "claude", "codex", "cursor", "devin", "gemini",
+    "antigravity", "claude", "codex", "cursor", "devin",
     "grok", "hermes", "kiro", "openclaw", "opencode", "pi",
 )
 

@@ -97,7 +97,7 @@ struct WindowsRenderProofTests {
         ]
         if heavy {
             providers += [
-                CoreProviderUsage(id: "gemini", windows: [
+                CoreProviderUsage(id: "pi", windows: [
                     CoreUsageWindow(key: "daily", name: "Daily", usedPct: 97, resetsAt: t + 5 * 3600),
                 ], fidelity: "derived", state: "warning", observedAt: t - 200),
                 CoreProviderUsage(id: "cursor", windows: [
@@ -118,7 +118,7 @@ struct WindowsRenderProofTests {
                         mode: "working", since: t - 640, workers: 3, tool: "Edit"),
             CoreSession(id: "codex:site", provider: "codex", label: "docs refresh", cwd: "/Users/me/src/site",
                         mode: "working", since: t - 1520, tool: "Bash"),
-            CoreSession(id: "gemini:notes", provider: "gemini", label: "release notes", cwd: "/Users/me/src/notes",
+            CoreSession(id: "pi:notes", provider: "pi", label: "release notes", cwd: "/Users/me/src/notes",
                         mode: "done", since: t - 380),
             CoreSession(id: "opencode:ci", provider: "opencode", label: "flaky ci", cwd: "/Users/me/src/api",
                         mode: "failed", since: t - 2200),
@@ -256,7 +256,7 @@ struct WindowsRenderProofTests {
             CoreProviderUsage(id: "grok", windows: [
                 CoreUsageWindow(key: "credits", name: "Credits", usedPct: 31, resetsAt: Self.t - 3600),
             ], state: "stale", action: "Run grok login"),
-            CoreProviderUsage(id: "gemini", windows: [
+            CoreProviderUsage(id: "pi", windows: [
                 CoreUsageWindow(key: "daily", name: "Daily", usedPct: 0, resetsAt: Self.t + 5 * 3600),
             ], state: "ready"),
         ])
@@ -287,7 +287,7 @@ struct WindowsRenderProofTests {
                         cwd: "/Users/me/Downloads/JR-Bar", mode: "working", since: Self.t - 65 * 60, workers: 1),
             CoreSession(id: "codex:lantern", provider: "codex", label: "Improve Lantern suggestions",
                         cwd: "/Users/me/Downloads/lantern", mode: "working", since: Self.t - 15),
-            CoreSession(id: "gemini:notes", provider: "gemini", label: "release notes",
+            CoreSession(id: "pi:notes", provider: "pi", label: "release notes",
                         cwd: "/Users/me/src/notes", mode: "idle", since: Self.t - 600),
         ]
         let quietUsage = CoreUsage(refreshedAt: Self.t - 39, providers: [
@@ -496,7 +496,7 @@ struct WindowsRenderProofTests {
         model.agents = {
             [SetupAgent(id: "claude", name: "Claude Code", detected: true, hookStatus: "ok"),
              SetupAgent(id: "codex", name: "Codex", detected: true, hookStatus: "stale"),
-             SetupAgent(id: "gemini", name: "Gemini CLI", detected: true, hookStatus: "missing"),
+             SetupAgent(id: "pi", name: "Pi CLI", detected: true, hookStatus: "missing"),
              SetupAgent(id: "opencode", name: "OpenCode", detected: false, hookStatus: nil)]
         }
         model.refreshPermissions = { _ in [.notifications: .granted, .calendar: .granted, .accessibility: .needed,

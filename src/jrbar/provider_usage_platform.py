@@ -144,14 +144,6 @@ _PROVIDER_DESCRIPTORS: Final = (
         names_account=True,
     ),
     ProviderDescriptor(
-        "gemini",
-        "Gemini",
-        ("gemini-code-assist",),
-        False,
-        True,
-        True,
-    ),
-    ProviderDescriptor(
         "antigravity",
         "Antigravity",
         ("antigravity-app", "agy-cli", "agy-server", "antigravity-oauth"),

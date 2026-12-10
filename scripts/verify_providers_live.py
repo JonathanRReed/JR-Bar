@@ -22,8 +22,7 @@ mock asking to leave the sandbox, ``state.asks`` naming it, and
 ``answer_ask`` answered with ``not_frontmost`` (a pty is never in front),
 ``unsupported`` or an approval.
 
-Providers whose CLI is not installed are skipped; Gemini is skipped with the
-reason when the CLI refuses a local endpoint. Exit 0 when nothing failed.
+The script skips CLIs that are missing and exits 0 if nothing failed.
 """
 
 from __future__ import annotations
@@ -262,7 +261,7 @@ class Mock:
 
 
 def clean_env(extra: dict[str, str]) -> dict[str, str]:
-    env = {k: v for k, v in os.environ.items() if not k.startswith(("CLAUDE", "ANTHROPIC", "CODEX_", "PI_CODING", "GEMINI", "GOOGLE_GEMINI"))}
+    env = {k: v for k, v in os.environ.items() if not k.startswith(("CLAUDE", "ANTHROPIC", "CODEX_", "PI_CODING"))}
     env.update(extra)
     return env
 
@@ -330,19 +329,6 @@ def pi_home(scratch: Path, base_url: str, shim: Path) -> Path:
                                      "models": [{"id": PI_MODEL, "name": "Mock", "contextWindow": 128000, "maxTokens": 4096}]}}
     }, indent=1))
     (home / "settings.json").write_text(json.dumps({"defaultProvider": PI_PROVIDER, "defaultModel": PI_MODEL, "quietStartup": True, "lastChangelogVersion": "0.73.1"}))
-    return home
-
-
-def gemini_home(scratch: Path) -> Path | None:
-    real = Path.home() / ".gemini" / "settings.json"
-    if not real.exists():
-        return None
-    settings = json.loads(real.read_text())
-    if "hooks" not in settings:
-        return None
-    home = scratch / "gemini-home"
-    home.mkdir()
-    (home / "settings.json").write_text(json.dumps({"hooks": settings["hooks"], "security": {"auth": {"selectedType": "gemini-api-key"}}, "general": {"disableUpdateNag": True}}, indent=1))
     return home
 
 
@@ -765,28 +751,6 @@ def claude_drill(check: Check, scratch: Path, work: Path, *, asks: bool = False)
         claude_ask_drill(check, scratch, work)
 
 
-def gemini_drill(check: Check, scratch: Path, work: Path) -> None:
-    if shutil.which("gemini") is None:
-        check.skip("gemini", "gemini not on PATH")
-        return
-    home = gemini_home(scratch)
-    if home is None:
-        check.skip("gemini", "no ~/.gemini/settings.json hooks to copy")
-        return
-    mock = Mock(scratch)
-    env = clean_env({"GEMINI_CLI_HOME": str(home), "GOOGLE_GEMINI_BASE_URL": mock.base, "GEMINI_API_KEY": "mock-key"})
-    try:
-        since = log_length("gemini")
-        code, out = run(["gemini", "-p", "run echo hi", "--yolo", "--skip-trust", "-m", "mock-model"], env=env, cwd=work, timeout=90)
-        if "Invalid auth method" in out or mock.requests() == 0:
-            check.skip("gemini", f"the CLI will not talk to a local endpoint (rc={code}): {out.strip().splitlines()[-1][:120] if out.strip() else ''}")
-            return
-        check.ok("gemini -p", f"rc={code} mock requests={mock.requests()}")
-        check_turn(check, "gemini", "gemini -p", since, None, timeout=30)
-    finally:
-        mock.stop()
-
-
 def usage_check(check: Check) -> None:
     sessions = Path.home() / ".codex" / "sessions"
     recent = [p for p in sessions.rglob("*.jsonl") if time.time() - p.stat().st_mtime < 7 * 86400] if sessions.exists() else []
@@ -823,7 +787,7 @@ def usage_check(check: Check) -> None:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--asks", action="store_true", help="also run the interactive Codex approval drill")
-    parser.add_argument("--only", nargs="*", default=None, choices=["codex", "pi", "claude", "gemini", "usage"], help="restrict to these drills")
+    parser.add_argument("--only", nargs="*", default=None, choices=["codex", "pi", "claude", "usage"], help="restrict to these drills")
     parser.add_argument("--keep", action="store_true", help="keep the scratch directory")
     parser.add_argument("--shim", default=str(INSTALLED_SHIM), help="hook shim the scratch configs invoke")
     args = parser.parse_args(argv)
@@ -845,7 +809,7 @@ def main(argv: list[str] | None = None) -> int:
     work = scratch / "work"
     work.mkdir()
     subprocess.run(["git", "init", "-q", str(work)], check=False)
-    wanted = set(args.only or ["codex", "pi", "claude", "gemini", "usage"])
+    wanted = set(args.only or ["codex", "pi", "claude", "usage"])
     print(f"scratch: {scratch}")
     try:
         if "codex" in wanted:
@@ -857,9 +821,6 @@ def main(argv: list[str] | None = None) -> int:
         if "claude" in wanted:
             print("== claude")
             claude_drill(check, scratch, work, asks=args.asks)
-        if "gemini" in wanted:
-            print("== gemini")
-            gemini_drill(check, scratch, work)
         if "usage" in wanted:
             print("== usage")
             usage_check(check)

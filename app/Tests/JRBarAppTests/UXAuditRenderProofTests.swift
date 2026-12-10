@@ -33,7 +33,7 @@ struct UXAuditRenderProofTests {
             CoreSession(id: "codex:stale", provider: "codex", label: "release-notes-very-long-name-without-spaces-that-keeps-going",
                         cwd: "/Users/me/src/jr-bar", mode: "waiting", since: Self.t - 3 * 3600, ask: ask2),
         ]
-        let providers = ["claude", "codex", "gemini", "cursor", "grok", "opencode", "devin", "factory"]
+        let providers = ["claude", "codex", "pi", "cursor", "grok", "opencode", "devin", "factory"]
         for i in 0..<12 {
             let p = providers[i % providers.count]
             sessions.append(CoreSession(id: "\(p):s\(i)", provider: p,

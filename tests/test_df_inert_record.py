@@ -14,7 +14,6 @@ from tests.hook_sequence import HookSequence
         ("devin", "PermissionRequest", {}, "PostToolUseFailure"),
         ("grok", "Notification", {"notification_type": "permission_prompt"}, "Elicitation"),
         ("opencode", "PermissionRequest", {}, "SubagentStop"),
-        ("gemini", "Notification", {"notification_type": "ToolPermission"}, "Interrupt"),
     ],
 )
 @pytest.mark.parametrize("bad_record", ["missing session", "unknown event"])

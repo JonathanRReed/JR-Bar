@@ -78,7 +78,7 @@ def test_provider_pin_filters_main_and_worker_rows__and_2_more() -> None:
 
 def test_pin_without_matching_rows_returns_idle_projection__and_2_more() -> None:
     # --- scenario: pin_without_matching_rows_returns_idle_projection
-    projection = projection_for_provider(_projection(), "gemini")
+    projection = projection_for_provider(_projection(), "pi")
 
     assert projection.lifecycle_mode is LifecycleMode.IDLE
     assert projection.visible_rows == ()

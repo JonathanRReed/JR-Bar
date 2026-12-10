@@ -9,7 +9,6 @@ from jrbar.provider_usage_parsers import (
     parse_codex_usage,
     parse_cursor_usage,
     parse_devin_usage,
-    parse_gemini_usage,
     parse_grok_usage,
     parse_openai_api_usage,
 )
@@ -371,27 +370,6 @@ def test_cursor_dashboard_percentages_and_millisecond_string_reset() -> None:
 def test_cursor_partial_dashboard_payload_names_only_the_pool_it_has() -> None:
     snapshot = parse_cursor_usage({"planUsage": {"apiPercentUsed": 15}}, observed_at=1_797_000_000)
     assert [lane.lane_id for lane in snapshot.lanes] == ["api-models"]
-
-
-def test_a_gemini_model_with_two_buckets_keeps_the_first_lane() -> None:
-    payload = {
-        "buckets": [
-            {"modelId": "gemini-2.5-pro", "tokenType": "REQUESTS", "remainingFraction": 0.5,
-             "resetTime": "2026-10-02T00:00:00Z"},
-            {"modelId": "gemini-2.5-pro", "tokenType": "REQUESTS", "remainingFraction": 0.5,
-             "resetTime": "2026-10-02T00:00:00Z"},
-            {"modelId": "gemini-2.5-flash", "remainingFraction": 0.9,
-             "resetTime": "2026-10-02T00:00:00Z"},
-        ]
-    }
-
-    snapshot = parse_gemini_usage(payload, observed_at=1000.0)
-
-    assert [lane.lane_id for lane in snapshot.lanes] == [
-        "model-gemini-2-5-pro",
-        "model-gemini-2-5-flash",
-    ]
-    assert snapshot.model_count == 2
 
 
 def test_a_reset_in_epoch_milliseconds_reads_as_the_same_moment_in_seconds() -> None:

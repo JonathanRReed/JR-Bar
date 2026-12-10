@@ -119,7 +119,7 @@ def test_retry_delay_doubles_and_caps_without_jitter__and_2_more() -> None:
     # --- scenario: plan_preserves_input_order_and_emits_duplicate_provider_once
     first = source("claude")
     second = source("codex")
-    third = source("gemini")
+    third = source("pi")
     plan = plan_menu_open_refresh(
         (state(first), state(second), state(first), state(third)),
         now=1_000.0,

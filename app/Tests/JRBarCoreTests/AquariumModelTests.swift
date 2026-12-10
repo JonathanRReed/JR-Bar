@@ -217,9 +217,9 @@ struct AquariumModelTests {
         #expect(FishSpecies.forProvider("some-new-agent") == .minnow)
         #expect(FishSpecies.forProvider("") == .minnow)
         // Reduce stamps the species on the fish.
-        let fish = AquariumModel.reduce(sessions: [Self.session("a", provider: "gemini")],
+        let fish = AquariumModel.reduce(sessions: [Self.session("a", provider: "pi")],
                                         previous: [], now: Date())[0]
-        #expect(fish.species == .angelfish)
+        #expect(fish.species == .tetra)
         #expect(!fish.isFry)
         #expect(fish.anchorID == nil)
     }

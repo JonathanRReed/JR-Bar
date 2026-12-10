@@ -219,6 +219,19 @@ struct AgentAggregateStateTests {
 struct AgentMonitorFeedTests {
     private static func feed(_ json: String) -> Data { Data(json.utf8) }
 
+    @Test("the saved file ignores retired Gemini work")
+    func retiredWork() {
+        let fixture = """
+        {"works":[
+          {"key":{"provider_id":"gemini"},"lifecycle":"waiting","next_actor":"user"},
+          {"key":{"provider_id":"codex"},"lifecycle":"active","next_actor":"provider"}
+        ]}
+        """
+        let result = AgentMonitorFeed.reduce(Self.feed(fixture))
+        #expect(result.state == .working)
+        #expect(result.detail == "1 working")
+    }
+
     @Test("the published agents summary reduces to the state and detail")
     func agentsSummary() {
         let result = AgentMonitorFeed.reduce(Self.feed(#"{"agents":{"lifecycle_counts":{"active":2,"failed":1},"next_actor_counts":{"user":1}}}"#))

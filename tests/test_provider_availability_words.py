@@ -142,8 +142,6 @@ def test_the_humanise_scan_catches_the_old_fallback():
     ("opencode", ProviderSourceState.UNSUPPORTED, "opencode_no_quota_source"),
     ("kiro", ProviderSourceState.UNSUPPORTED, "no_separable_quota"),
     ("kiro", ProviderSourceState.UNSUPPORTED, "cli_default_account_only"),
-    ("gemini", ProviderSourceState.UNAVAILABLE, "code_assist_tier_ineligible"),
-    ("gemini", ProviderSourceState.SOURCE_NOT_FOUND, "quota_license_required"),
 ])
 def test_no_quota_source_is_neutral_with_no_button(provider, state, reason):
     snapshot = failure_snapshot(provider, observed_at=10, state=state, reason=reason, action="Retry")

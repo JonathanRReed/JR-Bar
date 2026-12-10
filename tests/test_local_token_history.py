@@ -1,4 +1,4 @@
-"""Local token history for Pi, Grok, Gemini CLI and OpenClaw.
+"""Local token history for Pi, Grok and OpenClaw.
 
 Golden totals over the shaped fixtures in tests/fixtures/local_usage/, and
 the rules that keep them honest: a subagent's debug copy, a repeated Grok
@@ -19,7 +19,6 @@ import pytest
 from jrbar import core_usage_history as history
 from jrbar.local_token_history import (
     roots,
-    scan_gemini_records,
     scan_grok_records,
     scan_local_records,
     scan_openclaw_records,
@@ -56,15 +55,6 @@ def test_grok_counts_completed_turns_once_with_cache_taken_out_of_input() -> Non
     second = unique["grok:evt-2:grok"]
     assert second[3] == pytest.approx(1789900100.5)
     assert second[4:8] == (200, 0, 100, 30)
-
-
-def test_gemini_takes_cached_tokens_out_of_an_inclusive_input() -> None:
-    records = scan_gemini_records(FIXTURES / "gemini" / "tmp", 0.0)
-
-    assert [(record[2], record[4], record[5], record[7]) for record in records] == [
-        ("gemini-3.1-pro-preview", 500, 1500, 200),
-        ("gemini-3-flash-preview", 500, 0, 40),
-    ]
 
 
 def _openclaw_tree(tmp_path: Path) -> Path:
@@ -105,26 +95,25 @@ def test_the_combined_scan_follows_the_environment_and_counts_each_source_once(t
     env = {
         "PI_CODING_AGENT_DIR": str(FIXTURES / "pi"),
         "GROK_HOME": str(FIXTURES / "grok"),
-        "GEMINI_DATA_DIR": str(FIXTURES / "gemini"),
         "OPENCLAW_DIR": str(_openclaw_tree(tmp_path)),
     }
     assert roots(env=env)["pi"] == FIXTURES / "pi" / "sessions"
 
-    records = scan_local_records(["pi", "grok", "gemini", "openclaw", "claude"], 0.0, env=env)
+    records = scan_local_records(["pi", "grok", "openclaw", "claude"], 0.0, env=env)
 
     by_provider: dict[str, int] = {}
     for record in records:
         by_provider[record[0]] = by_provider.get(record[0], 0) + 1
-    assert by_provider == {"pi": 2, "grok": 2, "gemini": 2, "openclaw": 3}
+    assert by_provider == {"pi": 2, "grok": 2, "openclaw": 3}
     assert len({record[8] for record in records}) == len(records)
     # Nothing here is ever a Claude or Codex record.
     assert not any(record[0] in ("claude", "codex") for record in records)
     # A window that starts after everything finds nothing.
-    assert scan_local_records(["pi", "grok", "gemini"], 1_900_000_000.0, env=env) == []
+    assert scan_local_records(["pi", "grok"], 1_900_000_000.0, env=env) == []
 
 
 def test_a_missing_home_is_just_empty(tmp_path: Path) -> None:
-    assert scan_local_records(["pi", "grok", "gemini", "openclaw"], 0.0, env={}, home=tmp_path) == []
+    assert scan_local_records(["pi", "grok", "openclaw"], 0.0, env={}, home=tmp_path) == []
 
 
 def test_pi_and_openclaw_records_are_priced_by_the_model_that_ran_them() -> None:
@@ -140,7 +129,7 @@ def test_the_usage_center_history_reads_them(monkeypatch) -> None:
     assert len(records) == 2
 
 
-@pytest.mark.parametrize("provider", ["pi", "grok", "gemini", "openclaw"])
+@pytest.mark.parametrize("provider", ["pi", "grok", "openclaw"])
 def test_the_usage_center_asks_for_their_history_and_gets_it(provider: str) -> None:
     """The history service used to answer an empty document for anything
     but Claude and Codex without ever scanning, so none of this reached a
@@ -193,21 +182,10 @@ def test_the_default_graph_charts_pi_and_openclaw_when_their_files_exist(tmp_pat
     assert usage_graph_worker.usage_graph_document(settings, metric="percent")["providers"] == ("claude",)
 
 
-def test_the_graph_cache_notices_new_gemini_chats_and_openclaw_events(tmp_path: Path) -> None:
+def test_the_graph_cache_notices_new_openclaw_events(tmp_path: Path) -> None:
     import sqlite3
 
     from jrbar import usage_graph_worker
-
-    gemini = tmp_path / "gemini" / "tmp"
-    chats = gemini / "5f1c0a" / "chats"
-    chats.mkdir(parents=True)
-    (chats / "session-1.json").write_text('{"messages": []}', encoding="utf-8")
-    before = usage_graph_worker._local_history_fingerprint("gemini", gemini)
-    (chats / "session-2.json").write_text('{"messages": []}', encoding="utf-8")
-    assert usage_graph_worker._local_history_fingerprint("gemini", gemini) != before
-    before = usage_graph_worker._local_history_fingerprint("gemini", gemini)
-    (chats / "session-3.jsonl").write_text("{}\n", encoding="utf-8")
-    assert usage_graph_worker._local_history_fingerprint("gemini", gemini) != before
 
     openclaw = tmp_path / "openclaw"
     database = openclaw / "agents" / "main" / "agent" / "openclaw-agent.sqlite"
@@ -312,18 +290,13 @@ def test_a_line_over_the_cap_is_skipped_alone_and_never_held(tmp_path: Path, mon
     assert [row["n"] for row in subject._json_lines(path)] == [1, 2]
 
 
-def test_a_streamed_session_file_past_64_mib_is_read_but_a_whole_document_is_not(tmp_path: Path) -> None:
+def test_a_streamed_session_file_can_exceed_64_mib(tmp_path: Path) -> None:
     from jrbar import local_token_history as subject
 
     big = tmp_path / "updates.jsonl"
     with big.open("wb") as handle:
         handle.truncate(65 * 1024 * 1024)
-    chat = tmp_path / "chat.json"
-    with chat.open("wb") as handle:
-        handle.truncate(65 * 1024 * 1024)
-
     assert list(subject._files(tmp_path, "*.jsonl", 0, subject.MAX_STREAMED_FILE_BYTES)) == [big]
-    assert list(subject._files(tmp_path, "*.json", 0)) == []
 
 
 @pytest.mark.parametrize("bad", [float("nan"), float("inf"), float("-inf")])

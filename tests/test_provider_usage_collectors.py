@@ -12,7 +12,6 @@ from jrbar.provider_usage_collectors import (
     collect_antigravity,
     collect_cursor,
     collect_devin,
-    collect_gemini,
     collect_grok,
     collect_openai_api,
     collect_opencode,
@@ -628,45 +627,8 @@ def test_devin_uses_a_manual_stored_token_when_browser_sources_are_enabled__and_
 
 
 
-def test_gemini_reads_code_assist_tier_and_credits(tmp_path: Path):
-    _write_gemini_home(tmp_path)
-    (tmp_path / ".gemini" / "oauth_creds.json").write_text(
-        json.dumps({"access_token": "fixture-gemini-session"}), encoding="utf-8"
-    )
-    http = FixtureHttp([
-        {
-            "cloudaicompanionProject": "fixture-project",
-            "currentTier": {"id": "standard-tier"},
-            "paidTier": {
-                "id": "g1-pro-tier",
-                "name": "Google AI Pro",
-                "availableCredits": [
-                    {"creditType": "GOOGLE_ONE_AI", "creditAmount": "0"},
-                    {"creditType": "UNRECOGNIZED", "creditAmount": "99"},
-                ],
-            },
-        },
-        {"buckets": [
-            {"modelId": "gemini-fixture-pro", "remainingAmount": "900", "remainingFraction": 0.9},
-            {"modelId": "gemini-fixture-flash", "remainingFraction": 1, "resetTime": "2026-12-04T00:00:00Z"},
-            {"modelId": "gemini-fixture-lite", "remainingAmount": "0"},
-        ]},
-    ])
-    result = collect_gemini(preference("gemini"), home=tmp_path, observed_at=1000,
-                            credentials=FixtureCredentials(), http_json=http)
-    assert result.account_plan == "Google AI Pro"
-    assert result.credits_remaining == 0
-    assert {lane.model: lane.remaining_percent for lane in result.lanes} == {
-        "gemini-fixture-pro": 90, "gemini-fixture-flash": 100, "gemini-fixture-lite": None,
-    }
-    assert all(not lane.bindable for lane in result.lanes)
-    assert [url.split(":")[-1] for _, url, _, _, _ in http.calls] == [
-        "loadCodeAssist", "retrieveUserQuota",
-    ]
-
-
-def _write_gemini_home(tmp_path: Path, *, steps: int | None = None) -> None:
-    """A synthetic Gemini CLI home: a sign-in file and, when asked, a summaries db."""
+def _write_antigravity_fixture(tmp_path: Path, *, steps: int | None = None) -> None:
+    """A retired sign-in file alongside an optional Antigravity summaries database."""
     gemini_dir = tmp_path / ".gemini"
     gemini_dir.mkdir(parents=True, exist_ok=True)
     (gemini_dir / "oauth_creds.json").write_text(
@@ -704,7 +666,7 @@ def _unreadable_payload() -> dict:
 
 def test_antigravity_without_a_running_server_invents_no_lane__and_1_more(tmp_path: Path, no_agy) -> None:
     # --- scenario: antigravity_without_a_running_server_invents_no_lane
-    _write_gemini_home(tmp_path, steps=10)
+    _write_antigravity_fixture(tmp_path, steps=10)
 
     result = collect_antigravity(
         preference("antigravity"),
@@ -759,7 +721,7 @@ def test_antigravity_without_a_running_server_invents_no_lane__and_1_more(tmp_pa
 def test_antigravity_real_quota_carries_no_steps_estimate(tmp_path: Path) -> None:
     # A step count proves activity, not tokens: even with a summaries db on
     # disk and a server that answers, the token figure is not made up.
-    _write_gemini_home(tmp_path, steps=10)
+    _write_antigravity_fixture(tmp_path, steps=10)
     payload = {
         "response": {
             "groups": [
@@ -789,7 +751,7 @@ def test_antigravity_real_quota_carries_no_steps_estimate(tmp_path: Path) -> Non
 def test_antigravity_answer_the_parser_rejects_is_an_error_not_a_fake_lane(
     tmp_path: Path,
 ) -> None:
-    _write_gemini_home(tmp_path, steps=10)
+    _write_antigravity_fixture(tmp_path, steps=10)
     for payload in (_unreadable_payload(), {"unexpected": 1}):
         http = FixtureHttp([payload])
         result = collect_antigravity(
@@ -809,7 +771,7 @@ def test_antigravity_answer_the_parser_rejects_is_an_error_not_a_fake_lane(
 def test_antigravity_odd_answer_outranks_a_sibling_port_http_error(tmp_path: Path, no_agy) -> None:
     # Discovery tries several ports. A server that answered with a payload
     # we cannot read is better evidence than a neighbour port's 400.
-    _write_gemini_home(tmp_path)
+    _write_antigravity_fixture(tmp_path)
 
     def runner(args, _timeout):
         if args[0] == "ps":
@@ -841,7 +803,7 @@ def test_antigravity_odd_answer_outranks_a_sibling_port_http_error(tmp_path: Pat
 
 
 def test_antigravity_server_that_answers_401_needs_sign_in(tmp_path: Path) -> None:
-    _write_gemini_home(tmp_path)
+    _write_antigravity_fixture(tmp_path)
     http = FixtureHttp([ProviderHttpError(401, "unauthorized")])
     result = collect_antigravity(
         preference("antigravity", options={"endpoint": "http://127.0.0.1:54321"}),

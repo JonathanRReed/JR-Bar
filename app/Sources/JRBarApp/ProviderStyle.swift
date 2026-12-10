@@ -86,16 +86,13 @@ struct ProviderStyle: Hashable, Sendable {
     /// pinned palette slots), captured 2026-09-09. Marks from
     /// `ProviderLogoData` (sources in `app/Resources/ProviderLogos`); the
     /// data also carries the Codex app mark (`codex`), xAI's letter mark
-    /// (`xai`), the full OpenClaw mascot (`openclaw.molty`) and the rounded
-    /// Gemini sparkle (`gemini.lobe`), so a mark below can be swapped for one.
+    /// (`xai`), and the full OpenClaw mascot (`openclaw.molty`).
     static let table: [String: ProviderStyle] = Dictionary(uniqueKeysWithValues: [
         ProviderStyle(id: "claude", name: "Claude", accentHex: ProviderPalette.hex(for: "claude"), glyph: .logo("claude"),
                       fallback: .symbol("asterisk")),
         // The OpenAI blossom, the ChatGPT mark people know Codex by.
         ProviderStyle(id: "codex", name: "Codex", accentHex: ProviderPalette.hex(for: "codex"), glyph: .logo("openai"),
                       fallback: .symbol("chevron.left.forwardslash.chevron.right")),
-        ProviderStyle(id: "gemini", name: "Gemini", accentHex: ProviderPalette.hex(for: "gemini"), glyph: .logo("gemini"),
-                      fallback: .symbol("sparkle")),
         ProviderStyle(id: "pi", name: "Pi", accentHex: ProviderPalette.hex(for: "pi"), glyph: .logo("pi"), fallback: .text("π")),
         ProviderStyle(id: "grok", name: "Grok", accentHex: ProviderPalette.hex(for: "grok"), glyph: .logo("grok"), fallback: .symbol("bolt.fill")),
         ProviderStyle(id: "devin", name: "Devin", accentHex: ProviderPalette.hex(for: "devin"), glyph: .logo("devin"),

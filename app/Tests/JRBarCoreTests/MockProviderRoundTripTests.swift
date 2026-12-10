@@ -31,12 +31,6 @@ struct MockProviderRoundTripTests {
         #expect(record.message == "Updated 2.1.285 to 2.1.290")
         #expect(record.finishedAt != nil)
 
-        // Gemini CLI has no updater: a sentence to show, and no state to read.
-        let gemini = try await model.updateProvider("gemini")
-        #expect(!gemini.started)
-        #expect(gemini.reason == "no_updater")
-        #expect(gemini.message.contains("brew upgrade gemini-cli"))
-        #expect(model.providerUpdates["gemini"] == nil)
         await #expect(throws: CoreReplyError.self) { _ = try await model.updateProvider("nonsense") }
     }
 

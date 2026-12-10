@@ -22,7 +22,7 @@ exists; the contract keeps holding.
 Checked again on 2026-09-24 for a read-only capture on the owner's Mac, and none was possible without
 something the lane may not do: Grok's saved sign-in had expired on 2026-09-22 (its card read stale), no
 Antigravity language server was running, Devin's token lives in the Keychain (reading it would prompt),
-Cursor and Gemini had no source on this Mac, and the OpenAI API provider was off. Every file here has a row
+Cursor had no source on this Mac, and the OpenAI API provider was off. Every file here has a row
 in one of these two tables; `tests/test_provider_usage_fixture_contract.py` fails for one that doesn't.
 
 | file | parser | what it pins |
@@ -30,6 +30,5 @@ in one of these two tables; `tests/test_provider_usage_fixture_contract.py` fail
 | `cursor-usage-summary.json` | `parse_cursor_usage` | three bindable plan lanes (`included-plan`, `auto-composer`, `api-models`) from `used`/`limit` and `usedPercent`, extra usage in cents. |
 | `devin-usage.json` | `parse_devin_usage` | the flat `daily_percentage`/`weekly_percentage` shape, with a 0-1 fraction read as a share. |
 | `grok-billing.json` | `parse_grok_usage` | one `credits` lane whose label follows the billing period (a month here). |
-| `gemini-code-assist-quota.json` | `parse_gemini_usage` | per-model pools, none bindable; a bucket with no fraction keeps its lane with no reading. |
 | `antigravity-quota.json` | `parse_antigravity_usage` | the Gemini and Claude-plus-GPT groups' 5-hour and weekly buckets. |
 | `openai-api-usage.json` | `parse_openai_api_usage` | token and cost totals only, no lanes. |

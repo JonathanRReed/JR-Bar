@@ -246,43 +246,6 @@ def test_openclaw_bridge_forwards_only_bounded_parent_fields(tmp_path):
     assert 'synthetic content' not in json.dumps(encoded)
 
 
-def test_gemini_recording_layout_recovers_after_restart(tmp_path):
-    import os
-
-    from jrbar.lineage_adapters import LocalLineageReader
-
-    path = tmp_path / '.gemini/tmp/synthetic-project/chats/gemini-root/gemini-child.jsonl'
-    path.parent.mkdir(parents=True)
-    path.write_bytes((FIXTURES / 'gemini-cli-0.46.0.jsonl').read_bytes())
-    os.utime(path, (NOW, NOW))
-    providers = frozenset({'gemini'})
-    recovered = LocalLineageReader(tmp_path).read(providers, now=NOW)
-    assert recovered == LocalLineageReader(tmp_path).read(providers, now=NOW)
-    group, = resolve_agent_groups([row('gemini:session:gemini-root'), *recovered], now=NOW).groups
-    assert group.members == ('gemini:session:gemini-child', 'gemini:session:gemini-root')
-    assert all('synthetic content' not in str(r) for r in recovered)
-    assert LocalLineageReader(tmp_path).read(providers, now=NOW + 86_401) == ()
-
-
-def test_gemini_child_recording_without_parent_directory_is_unlinked(tmp_path):
-    import os
-
-    from jrbar.lineage_adapters import LocalLineageReader
-
-    path = tmp_path / '.gemini/tmp/synthetic-project/chats/gemini-child.jsonl'
-    path.parent.mkdir(parents=True)
-    path.write_bytes((FIXTURES / 'gemini-cli-0.46.0.jsonl').read_bytes())
-    os.utime(path, (NOW, NOW))
-    child, = LocalLineageReader(tmp_path).read(frozenset({'gemini'}), now=NOW)
-    assert resolve_agent_groups([child], now=NOW).unlinked_workers == {child.agent_id}
-
-
-def test_gemini_layout_never_groups_ordinary_sessions_by_project():
-    from jrbar.lineage_adapters import gemini_parent_links
-    assert gemini_parent_links({'kind': 'main', 'sessionId': 'ordinary'},
-                               observed_at=NOW, parent_session_id='shared-folder') == ()
-
-
 def test_grok_recovers_parent_before_a_childs_next_event(tmp_path, monkeypatch):
     import time
 
@@ -588,17 +551,18 @@ def test_openclaw_parentless_worker_kind_can_receive_registry_evidence():
 
 def test_active_file_paths_do_not_discover_inactive_sessions(tmp_path, monkeypatch):
     from jrbar.lineage_adapters import LocalLineageReader
-    path = tmp_path / '.gemini/tmp/project/chats/root/child.jsonl'
+    path = tmp_path / ".claude/projects/synthetic/agent-child.meta.json"
     path.parent.mkdir(parents=True)
-    path.write_text('{"kind":"subagent","sessionId":"child"}\n')
+    path.write_text(json.dumps({"session_id": "root"}))
     import os
     os.utime(path, (NOW, NOW))
     reader = LocalLineageReader(tmp_path)
-    monkeypatch.setattr(reader, '_changed_paths', lambda *a, **k: (_ for _ in ()).throw(AssertionError('full scan')))
-    assert reader.read(frozenset({'gemini'}), now=NOW, active_paths=()) == ()
-    child, = reader.read(frozenset({'gemini'}), now=NOW, active_paths=(path,))
-    assert child.agent_id == 'gemini:session:child'
-    assert reader.read(frozenset({'gemini'}), now=NOW, active_paths=()) == ()
+    monkeypatch.setattr(reader, "_changed_paths", lambda *a, **k: (_ for _ in ()).throw(AssertionError("full scan")))
+
+    assert reader.read(frozenset({"claude"}), now=NOW, active_paths=()) == ()
+    child, = reader.read(frozenset({"claude"}), now=NOW, active_paths=(path,))
+    assert child.agent_id == "claude:agent:child"
+    assert reader.read(frozenset({"claude"}), now=NOW, active_paths=()) == ()
 
 
 def test_database_window_active_ids_and_finished_workers_never_create_roster_rows(tmp_path):

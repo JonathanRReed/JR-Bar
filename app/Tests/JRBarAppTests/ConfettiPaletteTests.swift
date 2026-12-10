@@ -60,11 +60,11 @@ struct ConfettiPaletteTests {
     @Test("Everyone is the working providers' accents, each with its glyph")
     func everyoneIsTheWorkingProviders() {
         let working = [("claude", ProviderStyle.style(for: "claude").accent),
-                       ("gemini", ProviderStyle.style(for: "gemini").accent)]
+                       ("pi", ProviderStyle.style(for: "pi").accent)]
         let look = ConfettiView.look(.everyone, tint: ConfettiView.toysTint, provider: nil,
                                      everyone: working.map { (id: $0.0, color: $0.1) })
         #expect(same(look.slots[0], working[0].1) && same(look.slots[1], working[1].1))
-        #expect(look.glyphs == [.logo("claude"), .logo("gemini")])
+        #expect(look.glyphs == [.logo("claude"), .logo("pi")])
         // Nobody working: the burst's own colour instead.
         let alone = ConfettiView.look(.everyone, tint: ProviderStyle.style(for: "codex").accent, provider: "codex")
         #expect(same(alone.slots[0], ProviderStyle.style(for: "codex").accent))
@@ -72,7 +72,7 @@ struct ConfettiPaletteTests {
 
     @Test("in Everyone, each provider's glyph wears that provider's colour")
     func everyoneGlyphsWearTheirOwnColour() {
-        let working = ["claude", "codex", "gemini"].map { (id: $0, color: ProviderStyle.style(for: $0).accent) }
+        let working = ["claude", "codex", "pi"].map { (id: $0, color: ProviderStyle.style(for: $0).accent) }
         let look = ConfettiView.look(.everyone, tint: ConfettiView.toysTint, provider: nil, everyone: working)
         for shapes in [ConfettiShapes.glyphs, .mixed] {
             let recipe = ConfettiBurst.Recipe(shapes: shapes, slotWeights: look.weights, glyphs: look.glyphs.count)

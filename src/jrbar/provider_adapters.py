@@ -119,7 +119,6 @@ _PRODUCT_PROVIDER_LABELS: Final = {
     "antigravity": "Antigravity",
     "kiro": "Kiro",
     "pi": "Pi",
-    "gemini": "Gemini",
 }
 _INERT_DIAGNOSTIC_IDS: Final = frozenset(
     {
@@ -769,20 +768,7 @@ _PROVIDER_EVENT_RULES: Final[dict[str, dict[str, _EventRule]]] = {
         "Stop": _STOP,
         "SessionEnd": _SESSION_END,
     },
-    # Gemini CLI: BeforeAgent/BeforeTool/AfterTool/AfterAgent canonicalise on
-    # ingest; Notification(ToolPermission) is refined to PermissionRequest
-    # before it gets here, other notifications stay informational.
-    "gemini": {
-        "SessionStart": _SESSION_START,
-        "UserPromptSubmit": _USER_PROMPT,
-        "PreToolUse": _PRE_TOOL,
-        "PostToolUse": _POST_TOOL,
-        "PermissionRequest": _PERMISSION_REQUEST,
-        "Notification": _NOTIFICATION,
-        "Stop": _STOP,
-        "StopFailure": _STOP_FAILURE,
-        "SessionEnd": _SESSION_END,
-    },
+
 }
 
 # A failure callback can also report a cancellation or omit the outcome.
@@ -870,7 +856,7 @@ _TOOL_CALL_EVENTS: Final = _TOOL_RESULT_EVENTS | {ProviderEventName.PRE_TOOL_USE
 _PERMISSION_STREAM_EVENTS: Final = _TOOL_CALL_EVENTS | {
     ProviderEventName.PERMISSION_REQUEST, ProviderEventName.SESSION_END, ProviderEventName.SUBAGENT_STOP,
 }
-_TOOL_ID_PROVIDERS: Final = {"claude", "codex", "devin", "gemini", "grok"}
+_TOOL_ID_PROVIDERS: Final = {"claude", "codex", "devin", "grok"}
 TOOL_CALL_REQUEST_PREFIX: Final = "tool:"
 
 

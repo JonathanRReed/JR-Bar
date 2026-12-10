@@ -678,7 +678,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
     target = confetti.add_mutually_exclusive_group()
     target.add_argument("--session", help="wear this session's colours: its id in jrbar status, or the agent's own")
-    target.add_argument("--provider", help="wear this provider's colours: claude, codex, gemini, ...")
+    target.add_argument("--provider", help="wear this provider's colours: claude, codex, pi, ...")
     target.add_argument(
         "--from-hook",
         action="store_true",

@@ -210,13 +210,13 @@ import JRBarCore
         await registryGate.untilRequests(1)
         var chart = CoreUsageGraph()
         chart.series = [.init(providerId: "t3code", values: [1]),
-                        .init(providerId: "gemini", values: [2])]
+                        .init(providerId: "pi", values: [2])]
         chart.providers = ["codex"]
         let document = CoreUsageGraphDocument(graph: chart)
         if graphFirst {
             graphGate.answer(1, with: document)
             await graphTask.value
-            #expect(store.graphProviderOptions == ["codex", "gemini"])
+            #expect(store.graphProviderOptions == ["codex", "pi"])
             registryGate.answer(1, with: ["claude", "codex", "codex"])
             await registryTask.value
         } else {
@@ -225,7 +225,7 @@ import JRBarCore
             graphGate.answer(1, with: document)
             await graphTask.value
         }
-        #expect(store.graphProviderOptions == ["claude", "codex", "gemini"])
+        #expect(store.graphProviderOptions == ["claude", "codex", "pi"])
         #expect(store.graph?.graph.series.contains { $0.providerId == "t3code" } == true)
 
         // A new chart replaces its source-only choices rather than retaining ghosts.

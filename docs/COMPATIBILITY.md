@@ -31,7 +31,6 @@ effort" when the code recognises the input and nothing more is claimed.
 | --- | --- | --- | --- | --- |
 | Claude Code | `~/.claude/settings.json` (or `$CLAUDE_CONFIG_DIR`) | hook + `~/.claude/sessions/<pid>.json` + process liveness | official endpoint (opt-in), Claude Code status line (opt-in), transcripts | Verified |
 | Codex CLI and desktop | `~/.codex/config.toml` (or `$CODEX_HOME`; trust hash computed locally) | hook + SessionEnd/interrupt + rollout tail + liveness | native | Reviewed; real turns are still to be exercised, see [ROADMAP.md](ROADMAP.md) |
-| Gemini CLI | `~/.gemini/settings.json` (`hooks`) | hook + `~/.gemini/tmp/*/chats` tail | Code Assist quota buckets (detail lanes only), session-file tokens | Quota verified live 2026-09-13; hooks reviewed (the CLI refuses a scripted endpoint), so real use is the check |
 | Pi | `~/.pi/agent/extensions/jrbar.ts` | extension events + `~/.pi/agent/sessions` tail | none | Verified (pi 0.73.1 emits no ask events, so pi has no ask lane) |
 | Grok, Devin, OpenCode, OpenClaw, Antigravity | provider config or plugin | hook + liveness | native where the provider exposes it | Verified |
 | Cursor, Hermes Agent, Kiro | provider config | hook + liveness | Cursor native | Best effort: not installed on the owner's Mac |
@@ -41,6 +40,10 @@ A hook shape changing upstream degrades that provider to `stale` or
 `missing` in `state.health.hooks` and in `jrbar hooks doctor`; JR-Bar never
 makes a false zero. Detail per provider is in
 [NATIVE-PROVIDERS.md](NATIVE-PROVIDERS.md).
+
+JR-Bar skips saved Gemini CLI provider entries when upgrading. Antigravity
+still reports its Gemini quota pools, and token history still prices Gemini
+models used by other agents.
 
 Reviewed 2026-10-07 against the changelogs and source of Claude Code 2.1.292
 and codex-cli 0.159.2, the versions on the owner's Mac: the hook events and

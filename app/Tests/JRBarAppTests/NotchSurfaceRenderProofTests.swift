@@ -35,7 +35,7 @@ struct NotchSurfaceRenderProofTests {
             sessions: [
                 CoreSession(id: "claude:1", provider: "claude", label: "review-patch", mode: "working"),
                 CoreSession(id: "codex:1", provider: "codex", label: "ship-it", mode: "working"),
-                CoreSession(id: "gemini:1", provider: "gemini", label: "long-think", mode: "working"),
+                CoreSession(id: "pi:1", provider: "pi", label: "long-think", mode: "working"),
                 CoreSession(id: "claude:ask", provider: "claude", label: "rename-the-fish",
                             ask: ask),
             ],
@@ -590,7 +590,7 @@ struct NotchSurfaceRenderProofTests {
             NotchIslandRow(id: "claude:ask", label: "rename-the-fish", provider: "claude",
                            activity: .waiting, ask: ask),
             NotchIslandRow(id: "codex:1", label: "ship-it", provider: "codex", activity: .working),
-            NotchIslandRow(id: "gemini:1", label: "long-think", provider: "gemini", activity: .failed),
+            NotchIslandRow(id: "pi:1", label: "long-think", provider: "pi", activity: .failed),
         ]
         model.meters = [
             NotchIslandMeter(id: "claude", provider: "claude", window: "5h", percent: 42,

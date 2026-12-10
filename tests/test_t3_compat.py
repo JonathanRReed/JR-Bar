@@ -519,10 +519,6 @@ def test_idle_transport_is_not_inferred_success(tmp_path, turn_state, expected):
     assert read_t3_snapshot(base_dir=tmp_path).agent_statuses()[0].mode is expected
 
 
-def test_gemini_is_not_silently_rebranded_as_antigravity():
-    assert t3_compat._normalize_provider("gemini", "antigravity-main", "gemini-model") == "gemini"
-
-
 def test_a_t3_0_0_43_schema_stays_compatible(tmp_path: Path) -> None:
     """The additive columns T3 Code 0.0.43's migrations 050-053 brought
     (seen read-only on the owner's database, 2026-09-24) change nothing JR-Bar

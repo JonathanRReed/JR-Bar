@@ -641,3 +641,22 @@ def test_unknown_live_event_leaves_existing_source_and_work_unchanged() -> None:
     assert snapshot.operator_state.works[0].source_health is SourceHealth.HEALTHY
     assert snapshot.operator_state.source_watermarks == before.operator_state.source_watermarks
     assert snapshot.operator_events == ()
+
+
+def test_latest_state_ignores_removed_provider_and_its_requests(tmp_path):
+    path = tmp_path / "latest.json"
+    monitor = LiveAgentMonitor(latest_state_path=path, clock_sampler=_clock)
+    monitor.ingest_batch(_batch(WorkLifecycle.WAITING, 1, request_live=True), clock=_clock())
+    monitor.snapshot()
+    monitor.write_latest_state()
+    document = json.loads(path.read_text())
+    for key, rows in document.items():
+        if isinstance(rows, list):
+            rows.extend(json.loads(json.dumps(rows).replace('"codex"', '"gemini"')))
+    path.write_text(json.dumps(document))
+
+    restored = LiveAgentMonitor(latest_state_path=path, clock_sampler=_clock)
+
+    assert restored.restore_health is RestoreHealth.HEALTHY
+    assert [work.key.source_key.provider_id for work in restored.operator_state.works] == ["codex"]
+    assert [request.key.work_key.source_key.provider_id for request in restored.operator_state.requests] == ["codex"]

@@ -52,7 +52,6 @@ def test_versions_parse_from_what_the_clis_print() -> None:
     assert parse_version("2.1.280 (Claude Code)") == (2, 1, 280)
     assert parse_version("codex-cli 0.153.4") == (0, 153, 4)
     assert parse_version("v0.73.1") == (0, 73, 1)
-    assert parse_version("gemini 0.46") == (0, 46)
     assert parse_version("no version here") is None
     assert parse_version(None) is None
 
@@ -136,11 +135,9 @@ def _node_cli(root: Path, package: str, entry: str, version: str) -> Path:
 
 def test_a_node_cli_is_read_from_its_package_without_running_it(tmp_path: Path) -> None:
     pi = _node_cli(tmp_path, "@mariozechner/pi-coding-agent", "dist/cli.js", "0.73.1")
-    gemini = _node_cli(tmp_path / "gemini", "@google/gemini-cli", "bundle/gemini.js", "0.46.0")
     plain = _node_cli(tmp_path / "plain", "opencode-ai", "./bin/opencode", "1.2.3")
 
     assert node_package_version(str(pi.resolve())) == "0.73.1"
-    assert node_package_version(str(gemini.resolve())) == "0.46.0"
     assert node_package_version(str(plain.resolve())) == "1.2.3"
     # A file the package's bin doesn't name is not the CLI.
     helper = pi.resolve().parent / "helper.js"
@@ -152,15 +149,13 @@ def test_a_node_cli_is_read_from_its_package_without_running_it(tmp_path: Path) 
         raise AssertionError(f"ran {argv[0]}: a node CLI must be read from its package")
 
     versions = installed_versions(
-        {"pi": "pi", "gemini": "gemini"},
+        {"pi": "pi"},
         runner=runner,
-        locate=lambda name: str(pi if name == "pi" else gemini),
+        locate=lambda name: str(pi),
     )
     assert versions["pi"]["version"] == "0.73.1"
-    assert versions["gemini"]["version"] == "0.46.0"
-    rows = compatibility_rows(["pi", "gemini"], runner=runner, locate=lambda name: str(pi if name == "pi" else gemini))
+    rows = compatibility_rows(["pi"], runner=runner, locate=lambda name: str(pi))
     assert rows["pi"]["compatibility"]["status"] == "supported"
-    assert rows["gemini"]["compatibility"]["status"] == "supported"
 
 
 def test_a_failed_version_read_is_cached_for_a_day(tmp_path: Path) -> None:

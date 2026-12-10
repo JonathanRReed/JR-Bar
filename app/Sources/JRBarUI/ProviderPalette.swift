@@ -6,7 +6,7 @@ import SwiftUI
 /// `colors.agent_colors`; callers can pass that colour to the shared views.
 public enum ProviderPalette {
     public static let hexes: [String: String] = [
-        "claude": "#D97757", "codex": "#2B8FFF", "gemini": "#34C759",
+        "claude": "#D97757", "codex": "#2B8FFF",
         "antigravity": "#ABE17E", "cursor": "#FFCC00", "factory": "#E76F32",
         "devin": "#5C84B0", "opencode": "#AF52DE", "kiro": "#A00848",
         "grok": "#8E8E93", "openclaw": "#B23400", "pi": "#007AFF",
@@ -30,7 +30,7 @@ public enum ProviderPalette {
     }
 
     public static func displayName(for provider: String) -> String {
-        let names = ["claude": "Claude", "codex": "Codex", "gemini": "Gemini", "antigravity": "Antigravity",
+        let names = ["claude": "Claude", "codex": "Codex", "antigravity": "Antigravity",
                      "cursor": "Cursor", "factory": "Factory", "devin": "Devin", "opencode": "OpenCode",
                      "kiro": "Kiro", "grok": "Grok", "openclaw": "OpenClaw", "pi": "Pi", "hermes": "Hermes",
                      "kimi": "Kimi", "kilo": "Kilo", "openai-api": "OpenAI API", "jrbar": "JR-Bar", "t3code": "T3 Code"]

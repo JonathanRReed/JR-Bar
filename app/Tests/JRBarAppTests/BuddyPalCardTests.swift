@@ -153,12 +153,12 @@ struct BuddyPalCardTests {
     @Test("a completion's crumb is credited to its session's agent")
     func crumbCarriesProvider() {
         let core = CoreModel()
-        core.apply(.state(CoreState(sessions: [CoreSession(id: "s", provider: "gemini")])))
+        core.apply(.state(CoreState(sessions: [CoreSession(id: "s", provider: "pi")])))
         var state = ToysState()
         state.notchBuddy.enabled = true
         let store = ToysStore(core: core, settings: SettingsStore(core: core), state: state,
                               cardModel: makeTestCardModel(), notchRuntimeEnabled: false)
         store.notchBuddy.noteEvent(CoreEvent(id: "c", kind: "completed", session: "s"), at: t0)
-        #expect(store.state.notchBuddy.care.crumbsByProvider == ["gemini": 1])
+        #expect(store.state.notchBuddy.care.crumbsByProvider == ["pi": 1])
     }
 }

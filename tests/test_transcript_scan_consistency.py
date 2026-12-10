@@ -41,8 +41,6 @@ def header(provider, index):
                      "payload": {"cwd": "/synthetic", "turn_id": f"turn-{index}"}})
     if provider == "pi":
         return line({"type": "session", "id": identity(index), "cwd": "/synthetic", "timestamp": stamp(0)})
-    if provider == "gemini":
-        return line({"sessionId": identity(index), "startTime": stamp(0)})
     return b""
 
 
@@ -58,9 +56,6 @@ def record(provider, offset, *, ending=False, text="Synthetic work is complete."
     elif provider == "pi":
         value = {"type": "message", "timestamp": stamp(offset), "message": {
             "role": "assistant" if ending else "user", "stopReason": "stop", "content": text}}
-    else:
-        value = {"type": "gemini" if ending else "user", "id": str(offset),
-                 "timestamp": stamp(offset), "content": text}
     raw = line(value)
     return raw if not width else raw[:-1] + b" " * (width - len(raw)) + b"\n"
 
@@ -131,7 +126,7 @@ def sources_for(root, provider):
 
 @pytest.mark.parametrize("provider,ending", [
     ("claude", "ask"), ("claude", "completion"), ("codex", "ask"), ("codex", "completion"),
-    ("pi", "completion"), ("gemini", "completion"),
+    ("pi", "completion"),
 ])
 @pytest.mark.parametrize("boundary", ["discovery", "after-read"])
 def test_raced_transcript_is_applied_before_later_watermark(tmp_path, monkeypatch, provider, ending, boundary):
@@ -221,7 +216,7 @@ def test_repeated_discovery_writes_do_not_repeat_or_refuse_quiet_rows(tmp_path, 
     assert not replay.scan().records
 
 
-@pytest.mark.parametrize("provider", ["claude", "codex", "pi", "gemini"])
+@pytest.mark.parametrize("provider", ["claude", "codex", "pi"])
 def test_a_busy_writer_cannot_hide_questions_or_other_files(tmp_path, monkeypatch, provider):
     sources, (busy, quiet) = sources_for(tmp_path, provider)
     replay = Replay(tmp_path, sources, cap=8 * 1024**2)
@@ -248,7 +243,7 @@ def test_a_busy_writer_cannot_hide_questions_or_other_files(tmp_path, monkeypatc
     assert replay.mode(2) is AgentMode.COMPLETED
 
 
-@pytest.mark.parametrize("provider", ["claude", "codex", "pi", "gemini"])
+@pytest.mark.parametrize("provider", ["claude", "codex", "pi"])
 def test_growth_inside_a_read_keeps_the_complete_prefix_and_resumes_the_next_scan(tmp_path, monkeypatch, provider):
     sources, (path, _) = sources_for(tmp_path, provider)
     replay = Replay(tmp_path, sources, cap=8 * 1024**2)
@@ -294,7 +289,7 @@ def test_growth_inside_a_read_keeps_the_complete_prefix_and_resumes_the_next_sca
     assert replay.mode(1) is AgentMode.COMPLETED
 
 
-@pytest.mark.parametrize("provider", ["claude", "codex", "pi", "gemini"])
+@pytest.mark.parametrize("provider", ["claude", "codex", "pi"])
 @pytest.mark.parametrize("existing", [True, False])
 def test_a_later_completion_cannot_hide_an_independent_ask(tmp_path, provider, existing):
     sources, (ask, done) = sources_for(tmp_path, provider)
@@ -313,7 +308,7 @@ def test_a_later_completion_cannot_hide_an_independent_ask(tmp_path, provider, e
     assert replay.mode(1 if existing else 3) is AgentMode.WAITING_FOR_INPUT
 
 
-@pytest.mark.parametrize("provider", ["claude", "codex", "pi", "gemini"])
+@pytest.mark.parametrize("provider", ["claude", "codex", "pi"])
 def test_touch_cannot_restage_an_old_untimed_row_or_hide_a_question(tmp_path, provider):
     sources, (old, ask) = sources_for(tmp_path, provider)
     row = json.loads(record(provider, 80, ending=True))
@@ -342,7 +337,7 @@ def test_touch_cannot_restage_an_old_untimed_row_or_hide_a_question(tmp_path, pr
     assert replay.mode(2) is AgentMode.WAITING_FOR_INPUT
 
 
-@pytest.mark.parametrize("provider", ["claude", "codex", "pi", "gemini"])
+@pytest.mark.parametrize("provider", ["claude", "codex", "pi"])
 @pytest.mark.parametrize("timestamped", [True, False])
 def test_compaction_does_not_reopen_an_answered_question(tmp_path, provider, timestamped):
     sources, (path, _) = sources_for(tmp_path, provider)
@@ -371,7 +366,7 @@ def test_compaction_does_not_reopen_an_answered_question(tmp_path, provider, tim
     assert not batch.records
 
 
-@pytest.mark.parametrize("provider", ["claude", "codex", "pi", "gemini"])
+@pytest.mark.parametrize("provider", ["claude", "codex", "pi"])
 def test_a_later_identical_untimed_question_is_a_new_row(tmp_path, provider):
     sources, (path, _) = sources_for(tmp_path, provider)
     question = json.loads(record(provider, 60, ending=True, text="Which option should I use?"))
@@ -393,7 +388,7 @@ def test_a_later_identical_untimed_question_is_a_new_row(tmp_path, provider):
     assert replay.mode(1) is AgentMode.WAITING_FOR_INPUT
 
 
-@pytest.mark.parametrize("provider", ["pi", "gemini"])
+@pytest.mark.parametrize("provider", ["pi"])
 def test_transcript_alias_does_not_replay_a_session_question(tmp_path, monkeypatch, provider):
     sources, (path, _) = sources_for(tmp_path, provider)
     replay = Replay(tmp_path, sources, cap=8 * 1024**2)

@@ -291,21 +291,13 @@ struct HooksDoctorStatusRow: View {
 /// them are worth showing.
 enum ProviderUpdateWords {
     /// The providers the daemon has an updater for (`provider_update`).
-    nonisolated static let updatable: Set<String> = ["claude", "codex", "grok", "devin", "opencode", "gemini"]
-
-    /// Gemini updates depend on its installation manager.
-    nonisolated static let geminiAdvice =
-        "Update supports Gemini CLI installed with npm or Homebrew. For other installations, use the original installer."
+    nonisolated static let updatable: Set<String> = ["claude", "codex", "grok", "devin", "opencode"]
 
     /// How long a finished, successful run stays on the row. A failure, or
     /// an updater waiting for a terminal, stays until the next click.
     nonisolated static let successLife: TimeInterval = 600
 
     nonisolated static func hasUpdater(_ provider: String) -> Bool { updatable.contains(provider) }
-
-    /// Whether the row says anything about updating: it has an updater, or
-    /// it is Gemini CLI with its advice.
-    nonisolated static func isRelevant(_ provider: String) -> Bool { hasUpdater(provider) || provider == "gemini" }
 
     /// "v2.1.285 · 2.1.290 available", or just one of them, or nil when
     /// nothing is known. A run that just finished names the version it
@@ -357,7 +349,7 @@ enum ProviderUpdateWords {
 }
 
 /// The installed version, an explicit update action when available, and
-/// the daemon's result. Gemini also explains which installers it supports.
+/// the daemon's result.
 struct ProviderUpdateLine: View {
     @Bindable var store: SettingsStore
     let provider: String
@@ -412,13 +404,6 @@ struct ProviderUpdateLine: View {
                 Text(advice)
                     .foregroundStyle(JRBarTokens.Ink.secondary)
                     .jrbarType(.caption)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            if provider == "gemini", status?.updateAdvice != ProviderUpdateWords.geminiAdvice {
-                Text(ProviderUpdateWords.geminiAdvice)
-                    .foregroundStyle(JRBarTokens.Ink.tertiary)
-                    .jrbarType(.caption)
-                    .lineLimit(3)
                     .fixedSize(horizontal: false, vertical: true)
             }
         }

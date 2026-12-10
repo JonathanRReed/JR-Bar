@@ -168,7 +168,6 @@ PROVIDER_LABELS: Final = {
     "antigravity": "Antigravity",
     "kiro": "Kiro",
     "pi": "Pi",
-    "gemini": "Gemini",
 }
 _LEDGER_KINDS: Final = {
     "completed": "completed",

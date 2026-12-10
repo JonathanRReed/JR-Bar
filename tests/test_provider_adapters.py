@@ -1146,7 +1146,6 @@ _INFORMATIONAL_NOTIFICATIONS = (
     ("claude", "worker_permission_prompt"),
     ("grok", "idle_prompt"),
     ("grok", "task_complete"),
-    ("gemini", "Other"),
 )
 
 

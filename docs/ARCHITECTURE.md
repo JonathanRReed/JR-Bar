@@ -9,7 +9,7 @@ is [CORE-PROTOCOL.md](CORE-PROTOCOL.md); the Swift side is
 ## The three processes
 
 ```text
- claude / codex / gemini / pi / …          (each provider's hook config)
+ claude / codex / pi / …          (each provider's hook config)
         │ spawns per hook event
         ▼
  jrbar-hook  (C, ~3 ms)  ──frame──▶  ~/.local/state/jrbar/hook-ingress.sock
@@ -70,7 +70,7 @@ confirm is `stale`, shown as such, never silently dropped.
 | `~/Library/Application Support/JR-Bar/` | daemon | `operator-history.json` and `capacity-history.json` (each behind its own retention consent) |
 | Keychain, service `com.jonathanreed.jrbar.provider.<id>` | daemon | provider secrets; nothing secret is written to a file |
 | `~/.local/share/jrbar/` | installer | where `scripts/install-agents.sh` keeps a source install's `bin/jrbar-hook`; the old SidePulse copy is carried here by `migration.py` |
-| `~/.claude/settings.json`, `~/.codex/config.toml`, `~/.gemini/settings.json`, `~/.pi/agent/extensions/jrbar.ts`, … | providers | hook registrations JR-Bar writes and recognises (`install.py`) |
+| `~/.claude/settings.json`, `~/.codex/config.toml`, `~/.gemini/config/hooks.json`, `~/.pi/agent/extensions/jrbar.ts`, … | providers | hook registrations JR-Bar writes and recognises (`install.py`) |
 
 `XDG_CONFIG_HOME` / `XDG_STATE_HOME` move the first two trees;
 `JRBAR_STATE_DIR` moves the sockets for tests and gives the installer's shim

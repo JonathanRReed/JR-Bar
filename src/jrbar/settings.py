@@ -404,7 +404,6 @@ class AgentMonitorSettings:
     codex_transcripts_enabled: bool = False
     claude_transcripts_enabled: bool = False
     pi_transcripts_enabled: bool = False
-    gemini_transcripts_enabled: bool = False
     led_display: str = LED_DISPLAY_AGENT
     devices: tuple[DeviceDisplaySetting, ...] = ()
     virtual_status_device_enabled: bool = False
@@ -857,8 +856,6 @@ class AgentMonitorSettings:
             return self.claude_transcripts_enabled
         if provider == "pi":
             return self.pi_transcripts_enabled
-        if provider == "gemini":
-            return self.gemini_transcripts_enabled
         return False
 
     def with_transcript_provider(self, provider: str, enabled: bool) -> AgentMonitorSettings:
@@ -868,8 +865,6 @@ class AgentMonitorSettings:
             return replace(self, claude_transcripts_enabled=enabled)
         if provider == "pi":
             return replace(self, pi_transcripts_enabled=enabled)
-        if provider == "gemini":
-            return replace(self, gemini_transcripts_enabled=enabled)
         raise ValueError(f"Unknown transcript provider: {provider}")
 
     def with_led_display(self, display: str) -> AgentMonitorSettings:
@@ -1893,7 +1888,6 @@ class AgentMonitorSettings:
                 "codex": self.codex_transcripts_enabled,
                 "claude": self.claude_transcripts_enabled,
                 "pi": self.pi_transcripts_enabled,
-                "gemini": self.gemini_transcripts_enabled,
             },
             "battery_monitoring": {
                 "full_charge_watts": self.battery_full_charge_watts,
@@ -2249,7 +2243,6 @@ def settings_from_data(data: dict) -> AgentMonitorSettings:
     return AgentMonitorSettings(
         codex_transcripts_enabled=_bool_setting(transcript.get("codex"), False),
         pi_transcripts_enabled=_bool_setting(transcript.get("pi"), False),
-        gemini_transcripts_enabled=_bool_setting(transcript.get("gemini"), False),
         claude_transcripts_enabled=_bool_setting(transcript.get("claude"), False),
         led_display=led_display,
         devices=devices,

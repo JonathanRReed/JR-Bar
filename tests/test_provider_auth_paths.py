@@ -4,12 +4,11 @@ from pathlib import Path
 
 import pytest
 
-from jrbar.provider_auth_paths import gemini_auth_path, grok_auth_path, kilo_auth_path, kimi_code_home
+from jrbar.provider_auth_paths import grok_auth_path, kilo_auth_path, kimi_code_home
 
 
 @pytest.mark.parametrize("variable,resolve,suffix", [
     ("GROK_HOME", grok_auth_path, "auth.json"),
-    ("GEMINI_CLI_HOME", gemini_auth_path, ".gemini/oauth_creds.json"),
     ("KIMI_CODE_HOME", kimi_code_home, "."),
     ("XDG_DATA_HOME", kilo_auth_path, "kilo/auth.json"),
 ])
@@ -60,17 +59,9 @@ def test_moved_grok_auth_drives_reader_status_and_change_watch(tmp_path, monkeyp
     assert grok_auth_status(tmp_path, 1000) == ("missing", None)
 
 
-def test_gemini_reader_and_kimi_reader_use_moved_roots(tmp_path, monkeypatch):
-    from jrbar.provider_usage_collectors import _read_gemini_oauth
+def test_kimi_reader_uses_moved_root(tmp_path, monkeypatch):
     from jrbar.provider_usage_kimi import _cli
 
-    monkeypatch.setenv("GEMINI_CLI_HOME", str(tmp_path / "gemini-alternate"))
-    gemini = gemini_auth_path(tmp_path)
-    gemini.parent.mkdir(parents=True)
-    gemini.write_text(json.dumps({"access_token": "synthetic-access", "email": "fixture@example.test"}))
-    payload, email = _read_gemini_oauth(tmp_path)
-    assert payload["access_token"] == "synthetic-access"
-    assert email == "fixture@example.test"
     monkeypatch.setenv("KIMI_CODE_HOME", str(tmp_path / "kimi-alternate"))
     kimi = kimi_code_home(tmp_path)
     (kimi / "credentials").mkdir(parents=True)
@@ -83,7 +74,6 @@ def test_gemini_reader_and_kimi_reader_use_moved_roots(tmp_path, monkeypatch):
 
 @pytest.mark.parametrize("app,provider,surface", [
     ("Cursor.app", "cursor", "ide"), ("OpenCode.app", "opencode", "desktop"),
-    ("Gemini.app", "google", "gemini-desktop"),
     ("Antigravity.app", "google", "antigravity-desktop"),
 ])
 def test_inventory_finds_user_applications(tmp_path, app, provider, surface):
@@ -155,7 +145,6 @@ def test_cli_mode_of_verified_antigravity_server_can_supply_same_quota_rpc(tmp_p
 
 @pytest.mark.parametrize("variable,resolve,relative", [
     ("GROK_HOME", grok_auth_path, ".grok/auth.json"),
-    ("GEMINI_CLI_HOME", gemini_auth_path, ".gemini/oauth_creds.json"),
     ("KIMI_CODE_HOME", kimi_code_home, ".kimi-code/credentials/kimi-code.json"),
     ("XDG_DATA_HOME", kilo_auth_path, ".local/share/kilo/auth.json"),
 ])

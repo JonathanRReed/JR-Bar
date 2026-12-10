@@ -860,7 +860,7 @@ struct UsageGraphFacts: View {
                     }
                     UsageIntegrationSourcesView(graph: document.graph)
                     sectionTitle("Source")
-                    Text("On-disk transcripts (Claude, Codex, opencode, Gemini, T3) plus the session ledger. Nothing leaves the Mac.")
+                    Text("On-disk transcripts (Claude, Codex, OpenCode, T3) plus the session ledger. Nothing leaves the Mac.")
                         .font(.system(size: 11))
                         .foregroundStyle(JRBarTokens.Ink.secondary)
                 } else if store.graphLoading {

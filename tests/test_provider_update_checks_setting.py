@@ -73,7 +73,7 @@ def test_the_daemon_asks_the_registry_only_after_set_setting_turns_the_switch_on
     assert len(started) == 1
     started[0]()
     assert sorted(requests) == sorted(
-        ["@anthropic-ai/claude-code", "@openai/codex", "@xai-official/grok", "@google/gemini-cli", "opencode-ai"]
+        ["@anthropic-ai/claude-code", "@openai/codex", "@xai-official/grok", "opencode-ai"]
     )
 
     # Turned off again, the next tick and the next Agents refresh ask nothing more.

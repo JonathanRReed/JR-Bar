@@ -15,7 +15,7 @@ struct EffectStudioAssignmentReplyTests {
             let old = try #require(store.commitAssignment())
             try await fixture.pending(1)
             store.windowDidClose()
-            store.beginAssigning(effect("second"), scope: .provider, target: "gemini")
+            store.beginAssigning(effect("second"), scope: .provider, target: "pi")
             let draft = try #require(store.draft)
             let current = try #require(store.commitAssignment())
             try await fixture.pending(2)
@@ -95,7 +95,7 @@ struct EffectStudioAssignmentReplyTests {
             let action = try #require(store.commitAssignment())
             try await fixture.pending(1)
             store.windowDidClose()
-            store.beginAssigning(effect("second"), scope: .provider, target: "gemini")
+            store.beginAssigning(effect("second"), scope: .provider, target: "pi")
             let replacement = store.draft
             try await fixture.release(error: "refused")
             await action.value
@@ -112,9 +112,9 @@ struct EffectStudioAssignmentReplyTests {
             let action = try #require(store.commitAssignment())
             try await fixture.pending(1)
             store.windowDidClose()
-            let external = EffectAssignment(effectID: "second", scope: .provider, targetID: "gemini")
+            let external = EffectAssignment(effectID: "second", scope: .provider, targetID: "pi")
             try await seed(fixture, store, assignments: [external], pending: 3)
-            store.beginAssigning(effect("second"), scope: .provider, target: "gemini")
+            store.beginAssigning(effect("second"), scope: .provider, target: "pi")
             let replacement = store.draft
             try await fixture.release(result: object(EffectAssignmentDocument(assignments: [draft])))
             await action.value
@@ -161,12 +161,12 @@ struct EffectStudioAssignmentReplyTests {
             let previous = try #require(store.commitAssignment())
             try await fixture.pending(1)
             store.assigning = false
-            store.beginAssigning(effect("second"), scope: .provider, target: "gemini")
+            store.beginAssigning(effect("second"), scope: .provider, target: "pi")
             #expect(store.assignmentSaving && !store.assignmentSavingThisDraft)
             try render("effect-assignment-previous-pending", store)
             try await fixture.release(result: object(EffectAssignmentDocument(assignments: [draft])))
             await previous.value
-            #expect(store.assigning && store.draftTarget == "gemini")
+            #expect(store.assigning && store.draftTarget == "pi")
         }
     }
 

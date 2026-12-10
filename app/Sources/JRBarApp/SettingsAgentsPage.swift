@@ -70,7 +70,7 @@ struct AgentRow: View {
                         .lineLimit(1)
                 }
                 statusLine
-                if !cliMissing, ProviderUpdateWords.isRelevant(provider) {
+                if !cliMissing, ProviderUpdateWords.hasUpdater(provider) {
                     ProviderUpdateLine(store: store, provider: provider, version: doctor?.version,
                                        versionShownAbove: versionShownByStatusLine)
                 }

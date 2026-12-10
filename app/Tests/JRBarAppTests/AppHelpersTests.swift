@@ -336,19 +336,19 @@ import JRBarUI
     }
 
     @Test func preferredOrdersButNeverFilters() {
-        // A gemini-only user with the stock claude/codex preference still
+        // A hermes-only user with the stock claude/codex preference still
         // gets their meter — the list orders, it does not hide.
         let shown = AppDelegate.meteredProviders(
             preferred: ["claude", "codex"],
-            usage: [usage("gemini"), usage("grok")])
-        #expect(shown.map(\.id) == ["gemini", "grok"])
+            usage: [usage("hermes"), usage("grok")])
+        #expect(shown.map(\.id) == ["hermes", "grok"])
     }
 
     @Test func preferredComeFirst() {
         let shown = AppDelegate.meteredProviders(
             preferred: ["codex", "claude"],
-            usage: [usage("gemini"), usage("claude"), usage("codex")])
-        #expect(shown.map(\.id) == ["codex", "claude", "gemini"])
+            usage: [usage("hermes"), usage("claude"), usage("codex")])
+        #expect(shown.map(\.id) == ["codex", "claude", "hermes"])
     }
 
     @Test func windowlessProvidersStayOut() {

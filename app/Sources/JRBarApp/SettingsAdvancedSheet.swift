@@ -894,7 +894,7 @@ struct SettingsPrivacyPage: View {
     var body: some View {
         SettingGroup("Transcripts") {
             Provided(store, "transcript_monitoring.claude", "transcript_monitoring.codex",
-                     "transcript_monitoring.gemini", "transcript_monitoring.pi") {
+                     "transcript_monitoring.pi") {
                 MultiSelectMenu(store, SettingsFormRows.watchTranscripts.title, keyPrefix: "transcript_monitoring",
                                 options: SettingsKey.transcriptProviders.map { ($0, ProviderStyle.style(for: $0).name) },
                                 providerTiles: true)

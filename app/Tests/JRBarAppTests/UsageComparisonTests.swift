@@ -8,12 +8,12 @@ import JRBarCore
         var graph = CoreUsageGraph()
         graph.days = 3
         graph.metric = metric
-        graph.providers = ["claude", "codex", "gemini", "factory"]
-        graph.partialProviderIds = ["gemini"]
+        graph.providers = ["claude", "codex", "pi", "factory"]
+        graph.partialProviderIds = ["pi"]
         graph.series = [
             .init(providerId: "claude", values: [10, 20, 30], hasPricedUsage: true),
             .init(providerId: "codex", values: [0, 10, -1], hasPricedUsage: true),
-            .init(providerId: "gemini", values: [0, 0, 0], hasPricedUsage: false),
+            .init(providerId: "pi", values: [0, 0, 0], hasPricedUsage: false),
         ]
         return graph
     }
@@ -21,7 +21,7 @@ import JRBarCore
     @Test func recordedTotalsSharesAndMissingDays() throws {
         let comparison = try #require(UsageComparison.make(graph()))
         #expect(comparison.total == 70)
-        #expect(comparison.providers.map(\.id) == ["claude", "codex", "gemini", "factory"])
+        #expect(comparison.providers.map(\.id) == ["claude", "codex", "pi", "factory"])
         #expect(comparison.providers[0].share == 60.0 / 70.0)
         #expect(comparison.providers[2].amount == .known(0))
         #expect(comparison.providers[2].partial)
@@ -36,10 +36,10 @@ import JRBarCore
 
     @Test func costNeverPricesUnknownUsageAsZero() throws {
         let comparison = try #require(UsageComparison.make(graph("cost")))
-        let unknown = try #require(comparison.providers.first { $0.id == "gemini" })
+        let unknown = try #require(comparison.providers.first { $0.id == "pi" })
         #expect(unknown.amount == .unpriced)
         #expect(unknown.share == nil)
-        #expect(comparison.days.allSatisfy { $0.unpriced == ["gemini"] })
+        #expect(comparison.days.allSatisfy { $0.unpriced == ["pi"] })
         #expect(comparison.total == 70)
         #expect(comparison.denominator == "known estimate")
     }
@@ -84,7 +84,7 @@ import JRBarCore
     }
     @Test func unpricedCostNeverAddsAZeroTrendPoint() {
         var source = graph("cost")
-        source.series = [.init(providerId: "gemini", values: [0, 0, 0], hasPricedUsage: false)]
+        source.series = [.init(providerId: "pi", values: [0, 0, 0], hasPricedUsage: false)]
         #expect(UsageGraphView.splitPoints(source).isEmpty)
         source.series = [.init(providerId: "codex", values: [0, 0, 0], hasPricedUsage: true)]
         #expect(UsageGraphView.splitPoints(source).count == 3)

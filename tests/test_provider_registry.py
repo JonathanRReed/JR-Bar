@@ -183,14 +183,6 @@ def test_static_registry_has_literal_deterministic_source_and_capability_order__
             ObservationAuthority.DIRECT_PROVIDER_OBSERVATION,
             ("live_agent_events",),
         ),
-        # Notification(ToolPermission) is a real ask.
-        (
-            "gemini",
-            "hooks",
-            "global",
-            ObservationAuthority.DIRECT_PROVIDER_OBSERVATION,
-            ("live_agent_events", "actionable_requests"),
-        ),
     )
 
     # --- scenario: each_hook_provider_has_exactly_one_registered_hook_source
@@ -213,7 +205,6 @@ def test_static_registry_has_literal_deterministic_source_and_capability_order__
         "antigravity",
         "kiro",
         "pi",
-        "gemini",
     )
     assert tuple(registration.provider_id.value for registration in hook_registrations) == (
         HOOK_PROVIDERS
@@ -225,7 +216,7 @@ def test_static_registry_has_literal_deterministic_source_and_capability_order__
     keys = tuple(row.source_key for row in rows)
 
     assert all(type(key) is SourceKey for key in keys)
-    assert len(keys) == len(set(keys)) == 22
+    assert len(keys) == len(set(keys)) == 20
     assert tuple(_row_identity(row) for row in rows[:4]) == (
         ("codex", "hooks", "global", "live_agent_events"),
         ("codex", "hooks", "global", "actionable_requests"),

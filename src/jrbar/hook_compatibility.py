@@ -10,7 +10,7 @@ is a neutral note ("newer than verified"), never a warning, because a new
 CLI release usually keeps its hooks.
 
 ``jrbar hooks doctor`` reads each CLI's version and adds it, with its
-compatibility, to every provider's row. A node CLI (Pi, Gemini CLI) is read
+compatibility, to every provider's row. A Node CLI such as Pi is read
 from its own ``package.json`` without running it; anything else answers
 ``--version`` in two seconds at most. Answers, and failed reads for a day,
 are cached by the binary's real path and modification time.
@@ -219,7 +219,7 @@ def node_package_version(real: str) -> str | None:
     """A node CLI's version from its own ``package.json``, without running it.
 
     ``pi --version`` with no terminal prints nothing and never exits, and
-    ``gemini --version`` can take seconds on a busy Mac. When the binary's
+    ``pi --version`` can take seconds on a busy Mac. When the binary's
     real path sits inside ``node_modules/<package>/`` (or
     ``node_modules/@scope/<package>/``) and that package's ``bin`` names
     this very file, the package's ``version`` is the CLI's version.

@@ -393,7 +393,7 @@ def test_manual_refresh_queues_once_and_never_bypasses_retry_after__and_2_more()
     # --- scenario: disabled_unsupported_and_unknown_sources_never_create_timers
     disabled = key("codex")
     unsupported = key("claude")
-    unknown = key("gemini")
+    unknown = key("unknown")
     refresh = CapacityRefreshCoordinator(
         (
             RefreshSourceRegistration(disabled, enabled=False, supported=True),

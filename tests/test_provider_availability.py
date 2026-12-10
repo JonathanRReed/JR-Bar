@@ -142,7 +142,6 @@ def test_claude_access_lost_button_rereads_instead_of_renewing_token(monkeypatch
 
 def test_installed_missing_sources_keep_their_own_reason_and_action():
     for provider, reason, action in (
-        ("gemini", "gemini_auth_missing", "Sign in to Gemini CLI"),
         ("grok", "grok_auth_missing", "Run grok login"),
     ):
         snapshot = replace(reading(provider=provider, reason=reason),

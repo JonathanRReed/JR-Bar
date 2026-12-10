@@ -74,7 +74,7 @@ struct WaitEffectsTests {
     // MARK: AgentActivity
 
     /// Every provider's own spelling of its tools, as the hook reports
-    /// them — Claude Code, Codex, Gemini CLI, OpenCode, Cursor, Devin,
+    /// them — Claude Code, Codex, OpenCode, Cursor, Devin,
     /// Kiro, and the daemon's own tables (`mailbox._*_TOOLS`) — by the
     /// activity the orb makes of them.
     static let searchingNames: [String] = [

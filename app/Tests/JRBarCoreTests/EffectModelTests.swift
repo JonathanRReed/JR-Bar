@@ -241,7 +241,7 @@ struct EffectModelTests {
 
         // A pair with no assignment returns the catalog defaults — not
         // values tuned for a different target.
-        #expect(document.draftParameters(for: chase, scope: .provider, targetID: "gemini") == chase.defaultParameters)
+        #expect(document.draftParameters(for: chase, scope: .provider, targetID: "pi") == chase.defaultParameters)
         #expect(document.draftParameters(for: chase, scope: .provider, targetID: "claude") == chase.defaultParameters)
 
         // Stored values are normalized into the effect's bounds; keys the

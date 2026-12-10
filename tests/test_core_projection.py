@@ -80,7 +80,7 @@ CLAUDE_SID = "fca1eb06-f6d1-413e-aa5f-dd19d8e05973"
 CLAUDE_ID = f"claude:session:{CLAUDE_SID}"
 CLAUDE_WORKER_ID = f"claude:agent:{CLAUDE_SID}-worker-1"
 CODEX_ID = "codex:session:0f3b2c9a-71d4-4e0e-9a8e-2c1d5f6a7b8c"
-GEMINI_ID = "gemini:session:8a1c2e3f-5b6d-4c7e-9f0a-1b2c3d4e5f6a"
+ANTIGRAVITY_ID = "antigravity:session:8a1c2e3f-5b6d-4c7e-9f0a-1b2c3d4e5f6a"
 
 
 def _at(offset: float) -> datetime:
@@ -141,9 +141,9 @@ def fixture_inputs() -> dict:
         tool_name=None,
         work_key="wk-claude-worker",
     )
-    gemini = _status(
-        provider="gemini",
-        agent_id=GEMINI_ID,
+    antigravity = _status(
+        provider="antigravity",
+        agent_id=ANTIGRAVITY_ID,
         display_name="docs-sweep",
         mode=AgentMode.COMPLETED,
         updated_at=_at(41.0),
@@ -153,7 +153,7 @@ def fixture_inputs() -> dict:
         tool_name=None,
         origin=None,
         stale=True,
-        work_key="wk-gemini",
+        work_key="wk-antigravity",
     )
     # The codex ask's answerability is decided off the provider's own
     # negotiated contract, so the fixture carries the real ``WorkKey`` and
@@ -182,7 +182,7 @@ def fixture_inputs() -> dict:
     snapshot = SimpleNamespace(
         aggregate=SimpleNamespace(mode=AgentMode.WAITING_FOR_INPUT),
         statuses=(claude, worker, codex),
-        stale_statuses=(gemini,),
+        stale_statuses=(antigravity,),
         collected_at=datetime.fromtimestamp(NOW, tz=timezone.utc),
     )
     operator_state = SimpleNamespace(
@@ -198,7 +198,7 @@ def fixture_inputs() -> dict:
         works=(
             SimpleNamespace(key="wk-claude", next_actor=SimpleNamespace(value="provider")),
             SimpleNamespace(key=codex_work_key, next_actor=SimpleNamespace(value="user")),
-            SimpleNamespace(key="wk-gemini", next_actor=SimpleNamespace(value="user")),
+            SimpleNamespace(key="wk-antigravity", next_actor=SimpleNamespace(value="user")),
         ),
     )
     usage_state = SimpleNamespace(
@@ -330,7 +330,7 @@ def fixture_inputs() -> dict:
         generation=4812,
         snapshot=snapshot,
         ask_statuses=[codex],
-        unseen_completion_ids=frozenset({GEMINI_ID}),
+        unseen_completion_ids=frozenset({ANTIGRAVITY_ID}),
         operator_state=operator_state,
         devices=devices,
         usage_state=usage_state,
@@ -370,7 +370,7 @@ def test_state_document_carries_the_deck_when_given__and_2_more() -> None:
     assert document["t"] == "state" and document["v"] == 1
     assert document["generation"] == 4812 and document["now"] == NOW
     sessions = {session["id"]: session for session in document["sessions"]}
-    assert set(sessions) == {CLAUDE_ID, CLAUDE_WORKER_ID, CODEX_ID, GEMINI_ID}
+    assert set(sessions) == {CLAUDE_ID, CLAUDE_WORKER_ID, CODEX_ID, ANTIGRAVITY_ID}
 
     claude = sessions[CLAUDE_ID]
     assert claude["kind"] == "main" and claude["parent"] is None
@@ -408,8 +408,8 @@ def test_state_document_carries_the_deck_when_given__and_2_more() -> None:
     # The origin comes from the hook annotation when the registry has none.
     assert codex["origin"]["label"] == "Codex CLI" and codex["origin"]["kind"] == "codex_cli"
 
-    gemini = sessions[GEMINI_ID]
-    assert gemini["stale"] is True and gemini["lifecycle"] == "completed"
+    antigravity = sessions[ANTIGRAVITY_ID]
+    assert antigravity["stale"] is True and antigravity["lifecycle"] == "completed"
 
     assert document["asks"] == [
         {
@@ -422,7 +422,7 @@ def test_state_document_carries_the_deck_when_given__and_2_more() -> None:
     assert document["aggregate"] == {
         "mode": "needs_you", "needs_you": 1, "active": 1, "ready": 1, "failed": 0, "total": 3,
     }
-    assert document["unseen_completions"] == [GEMINI_ID]
+    assert document["unseen_completions"] == [ANTIGRAVITY_ID]
 
     # --- scenario: state_document_projects_devices_usage_power_focus_and_health
     document = build_state_document(**fixture_inputs())
@@ -562,10 +562,10 @@ def test_state_document_focus_reads_off_when_idle_and_override_when_manual__and_
     """``snoozed_until`` lands on the row the family snooze covers --
     live and stale alike -- and is null elsewhere."""
     inputs = fixture_inputs()
-    inputs["snoozed_until_by_id"] = {CODEX_ID: NOW + 3600.0, GEMINI_ID: NOW + 120.0}
+    inputs["snoozed_until_by_id"] = {CODEX_ID: NOW + 3600.0, ANTIGRAVITY_ID: NOW + 120.0}
     rows = {row["id"]: row for row in build_state_document(**inputs)["sessions"]}
     assert rows[CODEX_ID]["snoozed_until"] == NOW + 3600.0
-    assert rows[GEMINI_ID]["snoozed_until"] == NOW + 120.0
+    assert rows[ANTIGRAVITY_ID]["snoozed_until"] == NOW + 120.0
     assert rows[CLAUDE_ID]["snoozed_until"] is None
 
     # --- scenario: state_document_tolerates_an_empty_world
@@ -645,7 +645,7 @@ def test_lights_and_settings_documents__and_2_more() -> None:
         last_seen_epoch=NOW - 1000.0,
         entries=(
             SimpleNamespace(kind=SimpleNamespace(value="completed"), occurred_at_epoch=NOW - 5.0, label="jr-bar-b7", provider="claude", subject_id=CLAUDE_ID, detail=None),
-            SimpleNamespace(kind=SimpleNamespace(value="blocked"), occurred_at_epoch=NOW - 2000.0, label="docs-sweep", provider="gemini", subject_id=GEMINI_ID, detail="rate limited"),
+            SimpleNamespace(kind=SimpleNamespace(value="blocked"), occurred_at_epoch=NOW - 2000.0, label="docs-sweep", provider="antigravity", subject_id=ANTIGRAVITY_ID, detail="rate limited"),
             SimpleNamespace(kind=SimpleNamespace(value="threshold_crossed"), occurred_at_epoch=NOW - 3000.0, label="Claude 5h at 90%", provider="claude", subject_id=None, detail="90%"),
         ),
     )
@@ -845,9 +845,9 @@ def test_why_detail_names_the_session_behind_the_light__and_2_more() -> None:
     working = why_detail("working", sessions=document["sessions"], asks=document["asks"], now=NOW)
     assert working["session"] == CLAUDE_ID and working["seconds_in_state"] == 1.4
     completed = why_detail(
-        "completed", sessions=document["sessions"], asks=(), unseen_completion_ids=(GEMINI_ID,), now=NOW
+        "completed", sessions=document["sessions"], asks=(), unseen_completion_ids=(ANTIGRAVITY_ID,), now=NOW
     )
-    assert completed["session"] == GEMINI_ID and completed["seconds_in_state"] == 41.0
+    assert completed["session"] == ANTIGRAVITY_ID and completed["seconds_in_state"] == 41.0
     idle = why_detail(
         "idle",
         sessions=document["sessions"],
@@ -1002,8 +1002,8 @@ def test_a_killed_session_reads_ended_in_the_document__and_2_more() -> None:
 
     # --- scenario: a_dead_process_is_ended_and_stale_in_the_document_not_done
     status = _status(
-        agent_id=GEMINI_ID,
-        provider="gemini",
+        agent_id=ANTIGRAVITY_ID,
+        provider="antigravity",
         mode=AgentMode.COMPLETED,
         event_name="Notification",
         session_id="8a1c2e3f-5b6d-4c7e-9f0a-1b2c3d4e5f6a",
@@ -1179,14 +1179,14 @@ def _visibility_inputs(**overrides) -> dict:
         work_key="wk-claude-worker",
     )
     fresh_completion = _status(
-        provider="gemini",
-        agent_id=GEMINI_ID,
+        provider="antigravity",
+        agent_id=ANTIGRAVITY_ID,
         session_id="8a1c2e3f-5b6d-4c7e-9f0a-1b2c3d4e5f6a",
         mode=AgentMode.COMPLETED,
         event_name="Stop",
         updated_at=_at(3.5 * 60.0),
         stale=True,
-        work_key="wk-gemini",
+        work_key="wk-antigravity",
     )
     aged_completion = _status(
         provider="codex",
@@ -1219,7 +1219,7 @@ def _visibility_inputs(**overrides) -> dict:
         generation=1,
         snapshot=snapshot,
         ask_statuses=[],
-        unseen_completion_ids=frozenset({GEMINI_ID, CODEX_ID}),
+        unseen_completion_ids=frozenset({ANTIGRAVITY_ID, CODEX_ID}),
     )
     inputs.update(overrides)
     return inputs
@@ -1232,12 +1232,12 @@ def test_state_sessions_hold_only_live_rows_and_fresh_completions__and_2_more() 
     assert [session["id"] for session in document["sessions"]] == [
         CLAUDE_ID,
         CLAUDE_WORKER_ID,
-        GEMINI_ID,
+        ANTIGRAVITY_ID,
     ]
     # Two main rows are older than their windows; History has them.
     assert document["hidden_count"] == 2
     # Only the completion still on screen counts as news.
-    assert document["unseen_completions"] == [GEMINI_ID]
+    assert document["unseen_completions"] == [ANTIGRAVITY_ID]
     assert document["aggregate"]["ready"] == 1
     assert document["aggregate"]["total"] == 2
 
@@ -1245,8 +1245,8 @@ def test_state_sessions_hold_only_live_rows_and_fresh_completions__and_2_more() 
     from jrbar.capacity_types import SourceKey
     from jrbar.clear_agents import CompletionPresentationKey
 
-    source = SourceKey("gemini", "hooks", "local", "agent_events")
-    acknowledged = (CompletionPresentationKey(source, GEMINI_ID, "Stop", NOW - 3.5 * 60.0),)
+    source = SourceKey("antigravity", "hooks", "local", "agent_events")
+    acknowledged = (CompletionPresentationKey(source, ANTIGRAVITY_ID, "Stop", NOW - 3.5 * 60.0),)
 
     cleared = build_state_document(**_visibility_inputs(acknowledged_keys=acknowledged))
     assert [session["id"] for session in cleared["sessions"]] == [CLAUDE_ID, CLAUDE_WORKER_ID]
@@ -1258,16 +1258,16 @@ def test_state_sessions_hold_only_live_rows_and_fresh_completions__and_2_more() 
     assert [session["id"] for session in restored["sessions"]] == [
         CLAUDE_ID,
         CLAUDE_WORKER_ID,
-        GEMINI_ID,
+        ANTIGRAVITY_ID,
     ]
 
     # --- scenario: a_completion_drops_out_when_the_clock_passes_twenty_minutes
     """A test clock, not twenty minutes of waiting."""
     listed = build_state_document(**_visibility_inputs(now=NOW + 16 * 60.0))
-    assert GEMINI_ID in {session["id"] for session in listed["sessions"]}
+    assert ANTIGRAVITY_ID in {session["id"] for session in listed["sessions"]}
 
     gone = build_state_document(**_visibility_inputs(now=NOW + 17.5 * 60.0))
-    assert GEMINI_ID not in {session["id"] for session in gone["sessions"]}
+    assert ANTIGRAVITY_ID not in {session["id"] for session in gone["sessions"]}
     assert gone["unseen_completions"] == [] and gone["aggregate"]["ready"] == 0
     # Three main rows are now only in History; the live pair, which the
     # collector still says is delivering, is untouched by the clock.
@@ -1551,7 +1551,7 @@ def _random_statuses(rng, count: int) -> tuple[list, list, list]:
     for index in range(count):
         mode = rng.choice(modes)
         is_stale = rng.random() < 0.4
-        provider = rng.choice(("claude", "codex", "gemini", "devin"))
+        provider = rng.choice(("claude", "codex", "antigravity", "devin"))
         status = _status(
             provider=provider,
             agent_id=f"{provider}:session:{index:04d}",

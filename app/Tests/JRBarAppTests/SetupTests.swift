@@ -283,9 +283,9 @@ import SwiftUI
         recorder.agents = [
             SetupAgent(id: "claude", name: "Claude", detected: true, hookStatus: "ok"),
             SetupAgent(id: "codex", name: "Codex", detected: false, hookStatus: "missing"),
-            SetupAgent(id: "gemini", name: "Gemini", detected: nil, hookStatus: nil),
+            SetupAgent(id: "pi", name: "Pi", detected: nil, hookStatus: nil),
         ]
-        #expect(store.agentRows.map(\.id) == ["claude", "codex", "gemini"])
+        #expect(store.agentRows.map(\.id) == ["claude", "codex", "pi"])
         #expect(store.agentRows[0].statusWord(monitorLive: true) == "Live")
         #expect(store.agentRows[1].statusWord(monitorLive: true) == "Not installed")
         #expect(store.agentRows[2].statusWord(monitorLive: true) == "Not reported")

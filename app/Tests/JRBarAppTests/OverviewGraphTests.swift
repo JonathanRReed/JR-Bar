@@ -69,7 +69,7 @@ import JRBarCore
             Self.node("busy", project: "api", .working, last: 800),
             Self.node("ask", project: "site", .waiting, provider: "codex", last: 100),
             Self.node("gone", project: nil, .done, last: 50),
-            Self.node("more", project: "api", .failed, provider: "gemini"),
+            Self.node("more", project: "api", .failed, provider: "pi"),
         ]
         let layout = Layout.make(nodes)
         #expect(layout.clusters.map(\.id) == ["api", "docs", "site", ""])
@@ -93,13 +93,13 @@ import JRBarCore
     func hubs() throws {
         let nodes = [
             Self.node("a", project: "api"), Self.node("b", project: "api", provider: "codex"),
-            Self.node("c", project: "docs", provider: "codex"), Self.node("d", project: "site", provider: "gemini"),
-            Self.node("w", parent: "a", provider: "gemini"),
+            Self.node("c", project: "docs", provider: "codex"), Self.node("d", project: "site", provider: "pi"),
+            Self.node("w", parent: "a", provider: "pi"),
         ]
         let layout = Layout.make(nodes)
-        // Workers join their session, not a hub: Gemini's hub serves "d" only.
-        #expect(layout.hubs.map(\.id).sorted() == ["claude", "codex", "gemini"])
-        #expect(layout.hubs.first { $0.id == "gemini" }?.sessionIDs == ["d"])
+        // Workers join their session, not a hub: Pi's hub serves "d" only.
+        #expect(layout.hubs.map(\.id).sorted() == ["claude", "codex", "pi"])
+        #expect(layout.hubs.first { $0.id == "pi" }?.sessionIDs == ["d"])
         #expect(Set(layout.hubs.flatMap(\.sessionIDs)) == ["a", "b", "c", "d"])
         #expect(layout.hubs.allSatisfy { $0.center.x == 0 })
         let ys = layout.hubs.map(\.center.y).sorted()

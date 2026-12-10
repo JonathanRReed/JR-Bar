@@ -19,21 +19,18 @@ for watch, answer, jump and usage support by agent.
 | OpenAI API | Admin API key in the Keychain | organization spend, tokens, requests, models, daily history for the last 30 days |
 | OpenCode | OpenCode Go usage API (requires usage consent and a Go key), local OpenCode database | rolling 5-hour, weekly and monthly Go windows, plus local token totals (see [usage sources](user/usage-sources.md#opencode-and-opencode-go)) |
 | Pi | lifecycle hooks only (`~/.pi/agent/extensions/jrbar.ts`, `jrbar agent-monitor install pi`); session logs under `~/.pi/agent/sessions` as transcript fallback | sessions, prompts, tool runs, turn ends; no asks (see below) and no quota source (pi bills through whichever model provider it is pointed at) |
-| Gemini CLI | lifecycle hooks only (`hooks` in `~/.gemini/settings.json`, `jrbar agent-monitor install gemini`); chat logs under `~/.gemini/tmp/*/chats` as transcript fallback | sessions, prompts, tool runs, ToolPermission asks, turn ends |
-| Gemini (quota) | `~/.gemini/oauth_creds.json` (in-memory token refresh), Code Assist `loadCodeAssist` and `retrieveUserQuota` | per-model quota and reset times for a provisioned project, plus tier and Google One AI credits when returned during project discovery |
 
 Unknown provider-owned quota lanes remain visible in detail views but cannot trigger hardware or interruption alerts until their effect is declared. Missing data, measured zero, stale data, last-known-good data, permission failures, and unsupported sources are separate states.
 
 ## What the CLIs actually emit
 
-`scripts/verify_providers_live.py` runs each installed CLI through one real turn against `scripts/mock_llm_server.py` -- a scripted local endpoint, no quota, no network -- in a scratch home, and checks what the daemon recorded. Last run on the owner's Mac, 2026-09-10, against Codex 0.153.4, pi 0.73.1, Claude Code 2.1.263 and Gemini CLI 0.46.0.
+`scripts/verify_providers_live.py` runs each installed CLI through one real turn against `scripts/mock_llm_server.py` -- a scripted local endpoint, no quota, no network -- in a scratch home, and checks what the daemon recorded. Last run on the owner's Mac, 2026-09-10, against Codex 0.153.4, Pi 0.73.1 and Claude Code 2.1.263.
 
 | Provider | One turn | Interrupted mid-tool | Tool permission |
 | --- | --- | --- | --- |
 | Codex | `SessionStart > UserPromptSubmit > PreToolUse > PostToolUse > Stop > SessionEnd` | `… > PreToolUse > Interrupt > SessionEnd` | `PermissionRequest` under `-a on-request`, listed in `state.asks` |
 | Claude Code | the same six. New task, model, teammate and quota hooks are unverified live. | not drilled | `PermissionRequest`, listed in `state.asks` |
 | Pi | the same six | not drilled | none: pi has no human permission event at all |
-| Gemini CLI | not exercised | not drilled | `Notification` with `notification_type: "ToolPermission"` |
 
 Two things worth knowing before reading a quiet menu bar as a bug.
 
@@ -77,10 +74,6 @@ When nothing comes forward the refusal says why instead of a generic line: the a
 
 **Every other provider still means switching to the terminal.** `answer_ask` replies `unsupported` for them, and the contract says so: only `codex/hooks` and `claude/hooks` declare `ProductCapability.ANSWERING`, so the Approve button is never offered where it would do nothing.
 
-**Gemini CLI could not be driven locally.** It refuses a base-URL override with "Invalid auth method selected" (exit 41), so its hook path is unverified against a scripted endpoint; it is exercised only by real use.
-
-**Gemini quota was certified live 2026-09-13** against `cloudcode-pa.googleapis.com` on the owner's account. The collector reads `~/.gemini/oauth_creds.json`, refreshes the access token in memory with the Gemini CLI's own public OAuth client (the file is never rewritten), discovers the Code Assist project through `loadCodeAssist` (or `--option project_id=...` / `GOOGLE_CLOUD_PROJECT`), then reads `retrieveUserQuota`. Verified failure shapes: an account that never onboarded gets `allowedTiers`/`ineligibleTiers` and no project — the free tier answers `UNSUPPORTED_CLIENT` ("migrate to the Antigravity suite"), and Google retired it for this client; `retrieveUserQuota` on an unprovisioned account answers `403 PERMISSION_DENIED` "no valid license", which is classified as a license state (`quota_license_required`), never as a sign-in failure. Buckets are per-model pools, so every Gemini lane is a non-bindable detail lane — none can pose as an account ceiling.
-
 ## Consent
 
 No provider's usage read runs until the person turns that provider on. The
@@ -119,7 +112,6 @@ jrbar providers enable claude
 jrbar providers enable cursor
 jrbar providers enable devin
 jrbar providers enable grok
-jrbar providers enable gemini
 jrbar providers enable antigravity
 jrbar providers enable opencode
 jrbar providers enable openai-api
@@ -131,7 +123,6 @@ Configure source and display policy:
 jrbar providers configure claude --reset-celebrations on
 jrbar providers configure claude --threshold-remaining 20
 jrbar providers configure devin --option organization=org_example
-jrbar providers configure gemini --option project_id=proj_example
 jrbar providers configure opencode --option go_usage=off
 ```
 

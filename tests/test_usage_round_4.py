@@ -1,4 +1,4 @@
-"""Offline quota account and Gemini resume regressions."""
+"""Offline quota account regressions."""
 
 import json
 import os

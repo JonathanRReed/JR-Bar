@@ -128,7 +128,6 @@ def test_doctor_says_whether_the_decide_lane_is_installed(tmp_path: Path, shim: 
     providers = {entry["provider"]: entry for entry in report["providers"]}
     assert providers["claude"]["decide"] == "installed"
     assert providers["codex"]["decide"] == "not_installed"
-    assert "decide" not in providers["gemini"]
     assert "decide=installed" in render_hook_doctor(report)
     # Content-free liveness for the Settings row: when the last event
     # arrived (the log's mtime) and how many are waiting to be drained.

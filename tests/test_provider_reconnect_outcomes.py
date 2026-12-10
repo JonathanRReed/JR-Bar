@@ -95,7 +95,7 @@ def test_a_grok_re_read_says_what_it_found(tmp_path) -> None:
 
 
 def test_the_other_providers_carry_no_outcome(tmp_path) -> None:
-    for provider in ("codex", "gemini", "opencode", "cursor"):
+    for provider in ("codex", "opencode", "cursor"):
         result = reconnect_provider(provider, credential_store=Store(), home=tmp_path, now=1_000.0)
         assert result.outcome is None, provider
 

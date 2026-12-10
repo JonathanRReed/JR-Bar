@@ -771,7 +771,7 @@ def _build_payload(
         else []
     )
     totals.records.extend(opencode_records)
-    # Pi, Grok, Gemini CLI and OpenClaw keep their own session files; each
+    # Pi, Grok and OpenClaw keep their own session files; each
     # record is that agent's own and never adds to Claude or Codex.
     from .local_token_history import LOCAL_HISTORY_PROVIDERS, scan_local_records
 
@@ -1097,12 +1097,10 @@ def _native_corpus_fingerprint(snapshot):
 def _local_history_fingerprint(provider_id: str, root: Path) -> dict:
     """What ``local_token_history`` reads for one agent, as stat tuples.
 
-    Gemini CLI keeps JSON and JSONL chats. OpenClaw's main store is one
+    OpenClaw's main store is one
     SQLite database per agent, where a new event can land in
     the write-ahead log without touching the database file itself.
     """
-    if provider_id == "gemini":
-        return _tree_fingerprint(root, suffix=(".json", ".jsonl"))
     fingerprint = _tree_fingerprint(root)
     if provider_id == "openclaw":
         agents = root / "agents"
@@ -1150,7 +1148,11 @@ def _corpus_fingerprint(
             for provider_id in sorted(providers - TRANSCRIPT_SESSION_PROVIDERS)
         }
         if "antigravity" in providers:
-            fingerprint["gemini"] = _tree_fingerprint(Path.home() / ".gemini")
+            summaries = Path.home() / ".gemini" / "antigravity-cli" / "conversation_summaries.db"
+            fingerprint["antigravity"] = {
+                "db": _file_fingerprint(summaries),
+                "wal": _file_fingerprint(summaries.with_name(summaries.name + "-wal")),
+            }
     if snapshot.usage_display_mode == "percent":
         percent_path = usage_percent_history.default_percent_history_path()
         fingerprint["percent"] = _file_fingerprint(percent_path)

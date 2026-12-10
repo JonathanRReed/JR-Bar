@@ -45,7 +45,7 @@ def test_opencode_bare_session_error_does_not_flash_failure(tmp_path, interrupte
     assert failure_signal_until(status) is None
 
 
-@pytest.mark.parametrize("provider", ["claude", "codex", "grok", "opencode", "cursor", "gemini", "hermes", "antigravity", "kiro"])
+@pytest.mark.parametrize("provider", ["claude", "codex", "grok", "opencode", "cursor", "hermes", "antigravity", "kiro"])
 @pytest.mark.parametrize(("cause", "expected"), [
     ("MessageAbortedError", "ended"),
     ("rate_limit", "capacity"),
@@ -77,7 +77,7 @@ def test_named_opencode_error_immediately_after_interrupt_stays_failed(tmp_path)
     assert signals_failure(status, now=NOW)
 
 
-@pytest.mark.parametrize("provider", ["claude", "opencode", "grok", "codex", "gemini", "kiro"])
+@pytest.mark.parametrize("provider", ["claude", "opencode", "grok", "codex", "kiro"])
 @pytest.mark.parametrize("error", ["AuthenticationError", "Connection reset by peer"])
 def test_distinct_failures_after_interrupt_are_visible(tmp_path, provider, error):
     status = _turn(

@@ -72,7 +72,6 @@ def test_the_launcher_exits_zero_once_the_bundle_is_gone(
     ("args", "out"),
     [
         (["--provider", "cursor"], b"{}\n"),
-        (["--provider", "gemini"], b"{}\n"),
         (["--provider", "claude", "--emit-empty-json"], b"{}\n"),
         (["--statusline", "--then", "/bin/cat"], b"sample status input\n"),
         (["--provider", "claude", "--then", "/bin/cat"], b""),

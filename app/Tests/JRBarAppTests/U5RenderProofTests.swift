@@ -46,7 +46,7 @@ struct U5RenderProofTests {
 
     @Test(.enabled(if: enabled))
     func groupedNotchStates() async throws {
-        let ids = ["claude:root", "codex:worker", "factory:worker", "gemini:worker", "claude:worker", "codex:native", "factory:native"]
+        let ids = ["claude:root", "codex:worker", "factory:worker", "pi:worker", "claude:worker", "codex:native", "factory:native"]
         let groupValue: JSONValue = .object(["id": .string("fixture-group"), "root_work_key": .string(ids[0]),
             "root_provider": .string("claude"), "members": .array(ids.map(JSONValue.string)), "lineage_evidence": .array([])])
         let group = try JSONDecoder().decode(CoreAgentGroup.self, from: JSONEncoder().encode(groupValue))
@@ -160,10 +160,10 @@ struct U5RenderProofTests {
                 .padding(24), name: "usage-cost", width: 720, dark: dark)
             var graph = CoreUsageGraph()
             graph.labels = Self.days.map(\.date)
-            graph.series = ["claude", "codex", "gemini"].enumerated().map { index, provider in
+            graph.series = ["claude", "codex", "pi"].enumerated().map { index, provider in
                 .init(providerId: provider, values: Self.days.map { Double($0.totalTokens) / Double(index + 1) })
             }
-            try await U5Proof.render(UsageOverviewChart(graph: graph, states: ["claude": "ready", "codex": "failed", "gemini": "disk_full"])
+            try await U5Proof.render(UsageOverviewChart(graph: graph, states: ["claude": "ready", "codex": "failed", "pi": "disk_full"])
                 .padding(24), name: "usage-overview-stale", width: 850, dark: dark)
             for mode in ["running", "paused", "done"] {
                 let directory = TestTemporaryDirectory.currentURL.appendingPathComponent(UUID().uuidString)
@@ -236,7 +236,7 @@ struct U5RenderProofTests {
                 summary: "JR-Bar asks Anthropic for quota using Claude Code's sign-in.", isOn: false)] }
             model.agents = { [SetupAgent(id: "claude", name: "Claude", detected: true, hookStatus: "ok"),
                               SetupAgent(id: "codex", name: "Codex", detected: true, hookStatus: "missing"),
-                              SetupAgent(id: "gemini", name: "Gemini", detected: false, hookStatus: nil)] }
+                              SetupAgent(id: "pi", name: "Pi", detected: false, hookStatus: nil)] }
             let store = SetupStore(model: model, load: { SetupState() }, persist: { _ in })
             for step in SetupStore.Step.allCases {
                 #expect(store.step == step)
@@ -246,7 +246,7 @@ struct U5RenderProofTests {
                 if step != .done { store.goNext() }
             }
             store.stopPermissionUpdates()
-            try await U5Proof.render(ToastView(text: "New provider found: Gemini", action: ("Open \(SettingsPageNames.agents)", {}), reduced: true).padding(24),
+            try await U5Proof.render(ToastView(text: "New provider found: Pi", action: ("Open \(SettingsPageNames.agents)", {}), reduced: true).padding(24),
                 name: "setup-new-provider", width: 500, dark: dark)
             try await U5Proof.render(WhatsNewView(entries: WhatsNewCatalog.entries, tryIt: { _ in nil }, onDone: {}),
                                      name: "whats-new", width: WhatsNewView.width, dark: dark)

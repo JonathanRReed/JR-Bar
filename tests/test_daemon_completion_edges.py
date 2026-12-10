@@ -76,7 +76,7 @@ def test_parent_completion_waits_for_workers_and_alerts_once(controller_clock, p
     controller.post_completion_notification.assert_called_once_with(finished)
 
 
-@pytest.mark.parametrize("provider", ["claude", "codex", "gemini", "opencode"])
+@pytest.mark.parametrize("provider", ["claude", "codex", "opencode"])
 @pytest.mark.parametrize("prompt_age", [30, 600])
 def test_completion_uses_prompt_time_for_sweep_and_unseen_marker(controller_clock, provider, prompt_age):
     from types import SimpleNamespace

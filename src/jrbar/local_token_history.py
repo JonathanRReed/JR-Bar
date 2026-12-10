@@ -1,7 +1,7 @@
-"""Local token history for Pi, Grok, Gemini CLI and OpenClaw.
+"""Local token history for Pi, Grok and OpenClaw.
 
 Claude, Codex, OpenCode and T3 already had a token history read from their
-own files; these four had none, so the usage graph and the Usage Center
+own files; these three had none, so the usage graph and the Usage Center
 showed them empty. Each reader here walks one agent's own session files,
 read-only and bounded, and yields the same record tuple the other scans
 do: ``(provider, session, model, epoch, input, cache_read, cache_write,
@@ -15,8 +15,6 @@ The formats come from ccusage's MIT adapters, read as documentation:
   session already recorded and are skipped.
 - Grok: ``$GROK_HOME`` or ``~/.grok/sessions/**/updates.jsonl``, only
   ``turn_completed`` updates, where ``inputTokens`` includes cached reads.
-- Gemini CLI: JSON and JSONL under ``~/.gemini/tmp/*/chats/``, messages of
-  type ``gemini`` with ``tokens.{input, output, cached, thoughts, tool}``.
 - OpenClaw: ``$OPENCLAW_DIR`` or ``~/.openclaw``, session JSONL and the
   per-agent ``agents/*/agent/openclaw-agent.sqlite`` ``transcript_events``,
   which win over a migrated JSONL copy of the same event.
@@ -47,17 +45,12 @@ PARSER_VERSION = 1
 #: What each reader makes of its files. A change to one reader bumps its
 #: entry, and the index drops that provider's stored rows and reads its files
 #: again, so a fix never leaves old rows beside new ones.
-#: 2 (2026-12-06): a timestamp without a zone is UTC, not local time, and
-#: Gemini's tool-use prompt tokens count as input.
-#: Gemini 3 reads the last version of each message in JSONL chats.
-PROVIDER_PARSER_VERSIONS = {"pi": 2, "grok": 2, "gemini": 3, "openclaw": 2}
+#: 2 (2026-12-06): interpret a timestamp without a zone as UTC.
+PROVIDER_PARSER_VERSIONS = {"pi": 2, "grok": 2, "openclaw": 2}
 
-LOCAL_HISTORY_PROVIDERS = ("pi", "grok", "gemini", "openclaw")
+LOCAL_HISTORY_PROVIDERS = ("pi", "grok", "openclaw")
 MAX_FILES = 4000
-#: A file read whole into one JSON document (Gemini CLI's chats).
-MAX_FILE_BYTES = 64 * 1024 * 1024
-#: A line-delimited file is streamed a line at a time, so only a pathological
-#: one is skipped; the 64 MiB limit above never applied to it by need.
+#: A file larger than this is skipped.
 MAX_STREAMED_FILE_BYTES = 8 * 1024 * 1024 * 1024
 #: A line past this is skipped as one unparseable record, never held whole.
 MAX_LINE_BYTES = 16 * 1024 * 1024
@@ -91,10 +84,6 @@ def grok_root(*, env=None, home=None) -> Path:
     return (_absolute(_environment(env).get("GROK_HOME")) or _home(home) / ".grok") / "sessions"
 
 
-def gemini_root(*, env=None, home=None) -> Path:
-    return (_absolute(_environment(env).get("GEMINI_DATA_DIR")) or _home(home) / ".gemini") / "tmp"
-
-
 def openclaw_root(*, env=None, home=None) -> Path:
     return _absolute(_environment(env).get("OPENCLAW_DIR")) or _home(home) / ".openclaw"
 
@@ -103,7 +92,6 @@ def roots(*, env=None, home=None) -> dict[str, Path]:
     return {
         "pi": pi_root(env=env, home=home),
         "grok": grok_root(env=env, home=home),
-        "gemini": gemini_root(env=env, home=home),
         "openclaw": openclaw_root(env=env, home=home),
     }
 
@@ -141,7 +129,7 @@ def _epoch(value: object) -> float | None:
 
 
 def _files(
-    root: Path, pattern: str, since_epoch: float, max_bytes: int = MAX_FILE_BYTES,
+    root: Path, pattern: str, since_epoch: float, max_bytes: int = MAX_STREAMED_FILE_BYTES,
 ) -> Iterator[Path]:
     """Regular files under ``root`` matching ``pattern`` changed since
     ``since_epoch``, never following a symlink, at most ``MAX_FILES``.
@@ -315,75 +303,6 @@ def scan_grok_records(root: Path, since_epoch: float, *, files=None) -> list[tup
     return records
 
 
-def _gemini_tokens(tokens: dict) -> tuple[int, int, int]:
-    """(uncached input, cached, output) from a Gemini ``tokens`` block.
-
-    When ``total`` shows the cached tokens were already inside ``input``,
-    they are taken out of it so no token counts twice. ``tool`` is the
-    prompt the model read back from tool results, billed as input, so it
-    joins the input; ``thoughts`` are billed as output."""
-    input_tokens = _number(tokens.get("input", tokens.get("prompt")))
-    output = _number(tokens.get("output", tokens.get("candidates")))
-    cached = _number(tokens.get("cached"))
-    thoughts = _number(tokens.get("thoughts"))
-    tool = _number(tokens.get("tool"))
-    total = tokens.get("total")
-    inclusive = input_tokens + output + thoughts + tool
-    if cached and isinstance(total, (int, float)) and int(total) == inclusive:
-        input_tokens = max(0, input_tokens - cached)
-    return input_tokens + tool, cached, output + thoughts
-
-
-def _gemini_record(message: dict, session: str, fallback: float | None, since_epoch: float, key: str) -> tuple | None:
-    tokens = message.get("tokens")
-    if message.get("type") != "gemini" or not isinstance(tokens, dict):
-        return None
-    epoch = _epoch(message.get("timestamp")) or fallback
-    if epoch is None or epoch < since_epoch:
-        return None
-    uncached, cached, output = _gemini_tokens(tokens)
-    model = message.get("model") if isinstance(message.get("model"), str) else "gemini"
-    return ("gemini", session, model[:128], epoch, uncached, cached, 0, output, key)
-
-
-def scan_gemini_records(root: Path, since_epoch: float, *, files=None) -> list[tuple]:
-    records = []
-    if not root.is_dir():
-        return records
-    if files is None:
-        files = (*_files(root, "*.json", since_epoch),
-                 *_files(root, "*.jsonl", since_epoch, MAX_STREAMED_FILE_BYTES))
-    for path in files:
-        if path.parent.name != "chats":
-            continue
-        jsonl = path.suffix == ".jsonl"
-        if jsonl:
-            messages = _json_lines(path)
-            document = next(messages, {})
-        else:
-            try:
-                document = json.loads(path.read_text(encoding="utf-8"))
-            except (OSError, UnicodeDecodeError, ValueError):
-                continue
-            if not isinstance(document, dict) or not isinstance(document.get("messages"), list):
-                continue
-            messages = document["messages"]
-        session = f"gemini:{document.get('sessionId') or path.stem}"
-        fallback = _epoch(document.get("startTime")) or _epoch(document.get("lastUpdated"))
-        by_message = {}
-        for index, message in enumerate(messages):
-            if not isinstance(message, dict):
-                continue
-            message_id = message.get("id")
-            key = message_id if jsonl and isinstance(message_id, str) and message_id else index
-            by_message.pop(key, None)
-            record = _gemini_record(message, session, fallback, since_epoch, f"gemini:{session}:{message_id or index}")
-            if record is not None:
-                by_message[key] = record
-        records.extend(by_message.values())
-    return records
-
-
 def _sqlite_events(path: Path) -> Iterator[tuple[str, int, dict]]:
     uri = f"file:{quote(str(path))}?mode=ro"
     try:
@@ -439,7 +358,6 @@ def scan_openclaw_records(root: Path, since_epoch: float, *, files=None) -> list
 _SCANNERS = {
     "pi": scan_pi_records,
     "grok": scan_grok_records,
-    "gemini": scan_gemini_records,
     "openclaw": scan_openclaw_records,
 }
 
@@ -476,7 +394,6 @@ __all__ = [
     "LOCAL_HISTORY_PROVIDERS",
     "PROVIDER_PARSER_VERSIONS",
     "roots",
-    "scan_gemini_records",
     "scan_grok_records",
     "scan_local_records",
     "scan_openclaw_records",

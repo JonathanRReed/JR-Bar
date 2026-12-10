@@ -1,6 +1,6 @@
 """Local token readers count each token once, at its true hour.
 
-Gemini dropped its tool-use prompt tokens, and a timestamp written without
+A timestamp written without
 a zone was read as local time, moving every such record by the Mac's
 offset. A reader fix now bumps that provider's parser version, so the token
 index drops the rows the old reader stored and reads the files again,
@@ -19,31 +19,7 @@ import pytest
 from jrbar import local_token_history as local
 from jrbar.token_history_index import TokenHistoryIndex
 
-# -- Gemini's tool tokens and zone-less timestamps ----------------------------------
-
-
-def _gemini_chat(root, timestamp: str, tokens: dict) -> None:
-    chats = root / "synthetic-project" / "chats"
-    chats.mkdir(parents=True, exist_ok=True)
-    (chats / "session-1.json").write_text(json.dumps({
-        "sessionId": "synthetic-session",
-        "messages": [{"id": "m1", "type": "gemini", "model": "gemini-3-flash",
-                      "timestamp": timestamp, "tokens": tokens}],
-    }), encoding="utf-8")
-
-
-def test_gemini_counts_tool_tokens_as_input(tmp_path) -> None:
-    _gemini_chat(tmp_path, "2026-12-01T10:00:00Z",
-                 {"input": 100, "output": 10, "tool": 40, "thoughts": 5, "cached": 0, "total": 155})
-    (record,) = local.scan_gemini_records(tmp_path, 0.0)
-    assert record[4:8] == (140, 0, 0, 15)
-
-
-def test_gemini_takes_inclusive_cache_out_and_keeps_tool_tokens(tmp_path) -> None:
-    _gemini_chat(tmp_path, "2026-12-01T10:00:00Z",
-                 {"input": 100, "output": 10, "tool": 40, "cached": 30, "total": 150})
-    (record,) = local.scan_gemini_records(tmp_path, 0.0)
-    assert record[4:8] == (110, 30, 0, 10)
+# Zone-less timestamps
 
 
 @pytest.mark.parametrize("stamp", ["2026-12-01T10:00:00", "2026-12-01T10:00:00Z", "2026-12-01T10:00:00+00:00"])
@@ -58,14 +34,21 @@ def test_a_reader_fix_replaces_stored_rows_instead_of_adding_to_them(tmp_path, m
     """Rows stored by the old reader are dropped and the file read again
     under the new one: the record moves to its true hour and is never
     counted twice."""
-    root = tmp_path / "gemini"
-    _gemini_chat(root, "2026-12-06T09:00:00", {"input": 100, "output": 10})
+    root = tmp_path / "pi"
+    root.mkdir()
+    (root / "session.jsonl").write_text(json.dumps({
+        "type": "message",
+        "message": {
+            "role": "assistant", "timestamp": "2026-12-06T09:00:00",
+            "model": "gpt-5.6", "usage": {"input": 100, "output": 10},
+        },
+    }) + "\n")
     # Built in this process, so the stand-in for the old reader is the one used.
     index = TokenHistoryIndex(tmp_path / "state" / "index.sqlite3", background_build=False)
-    roots = {"gemini": (root,)}
-    old_binding = {"gemini": {"provider_id": "gemini", "parser_version": 1}}
-    new_binding = {"gemini": {"provider_id": "gemini",
-                              "parser_version": local.PROVIDER_PARSER_VERSIONS["gemini"]}}
+    roots = {"pi": (root,)}
+    old_binding = {"pi": {"provider_id": "pi", "parser_version": 1}}
+    new_binding = {"pi": {"provider_id": "pi",
+                              "parser_version": local.PROVIDER_PARSER_VERSIONS["pi"]}}
     assert new_binding != old_binding
     real_epoch = local._epoch
     # The old reader: a zone-less stamp read three hours off.

@@ -424,8 +424,8 @@ def test_swift_roster_fixture_matches_the_document() -> None:
         "claude:agent:w1", provider="claude", session_id="run-9", work_id="w1"
     )
     aged = _status(
-        "gemini:session:old",
-        provider="gemini",
+        "pi:session:old",
+        provider="pi",
         mode=AgentMode.COMPLETED,
         event_name="Stop",
         minutes_ago=(COMPLETED_VISIBLE_SECONDS / 60) + 5,

@@ -292,7 +292,7 @@ struct ResignInButton: View {
             return "Re-import the consented browser session, then refresh"
         case "openai-api":
             return "Store a copied OpenAI Admin key (read only when you click), then refresh"
-        case "gemini", "antigravity", "opencode", "cursor":
+        case "antigravity", "opencode", "cursor":
             return "Re-check and refresh. The sign-in itself belongs to this provider's own app or CLI"
         default:
             return "Re-check this provider's sign-in and refresh its usage"

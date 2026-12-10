@@ -88,7 +88,6 @@ off and asks you to turn it on again.
 | Cursor | `cursor.com` | the sign-in the Cursor app already has |
 | Devin | `app.devin.ai` | a token you gave JR-Bar, or a browser session you approved |
 | Grok | `cli-chat-proxy.grok.com` | the sign-in in `~/.grok/auth.json` |
-| Gemini | `cloudcode-pa.googleapis.com`, `oauth2.googleapis.com` | the sign-in in `~/.gemini/oauth_creds.json` |
 | Antigravity | the running app on `127.0.0.1`, or Google's Antigravity service through `agy usage --json` | the app's local token or the CLI's sign-in, including a T3 Code Antigravity sign-in |
 | OpenCode | `opencode.ai` | your OpenCode Go key |
 | OpenAI API | `api.openai.com` | the Admin key you gave JR-Bar |
@@ -307,7 +306,7 @@ reads every one of them. Nothing is skipped for being big.
   the start and the end of the line, which is where the timestamp and the
   compaction id are, and counts the compaction once.
 
-## Token history for Pi, Grok, Gemini CLI and OpenClaw
+## Token history for Pi, Grok and OpenClaw
 
 The usage graph and the Usage Center read each agent's own session
 files, read-only:
@@ -316,13 +315,10 @@ files, read-only:
 | --- | --- |
 | Pi | `$PI_CODING_AGENT_DIR/sessions` (or `$PI_AGENT_DIR`), else `~/.pi/agent/sessions` |
 | Grok | `$GROK_HOME/sessions`, else `~/.grok/sessions` |
-| Gemini CLI | `~/.gemini/tmp` (`$GEMINI_DATA_DIR/tmp` when set) |
 | OpenClaw | `$OPENCLAW_DIR`, else `~/.openclaw` (its session files and agent database) |
 
 These session files are read a line at a time as well, so a large one is
-read, not skipped. A single line over 16 MiB is skipped by itself. Only
-Gemini CLI's chat files, which are one JSON document each, are left alone when
-they pass 64 MiB.
+read, not skipped. A single line over 16 MiB is skipped by itself.
 
 Each source counts once. Pi and OpenClaw can run on a Claude or Codex
 subscription, but their tokens stay Pi's and OpenClaw's. They are never
@@ -363,8 +359,7 @@ Incomplete local history is reported separately from missing prices.
 Each record is priced by the model it ran, not by the agent that wrote it.
 Pi, OpenClaw and OpenCode run models from several makers, so a GPT model
 takes OpenAI's prices, a Gemini model Google's, and a Claude model
-Anthropic's, whichever agent ran it. The Gemini CLI uses Google's and Codex
-OpenAI's. When the cost graph meets a model with no price, its summary line
+Anthropic's. Codex uses OpenAI's prices. When the cost graph meets a model with no price, its summary line
 says "No price for" and names it: those tokens are still counted, and only
 their dollars are left out.
 

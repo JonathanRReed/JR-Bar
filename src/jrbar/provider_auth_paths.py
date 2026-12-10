@@ -23,12 +23,6 @@ def grok_auth_path(home: Path) -> Path:
                                 home / ".grok" / "auth.json")
 
 
-def gemini_auth_path(home: Path) -> Path:
-    # GEMINI_CLI_HOME replaces the user home, not the .gemini directory.
-    return _existing_or_default(_override("GEMINI_CLI_HOME", home) / ".gemini" / "oauth_creds.json",
-                                home / ".gemini" / "oauth_creds.json")
-
-
 def kimi_code_home(home: Path) -> Path:
     override = _override("KIMI_CODE_HOME", home / ".kimi-code")
     credential = Path("credentials/kimi-code.json")

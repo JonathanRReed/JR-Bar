@@ -71,9 +71,9 @@ def test_reduction_maps_bounded_read_only_evidence_without_lifecycle_leakage__an
                 version="1.15.13",
             ),
             InstalledSurfaceEvidence(
-                key=InstalledSurfaceKey("google", "gemini-cli"),
+                key=InstalledSurfaceKey("google", "antigravity-cli"),
                 detector_kind=SurfaceDetectorKind.PATH_MARKER,
-                detector_id="gemini-cli",
+                detector_id="antigravity-cli",
                 detected=True,
                 configured=False,
                 migration_required=True,
@@ -89,7 +89,7 @@ def test_reduction_maps_bounded_read_only_evidence_without_lifecycle_leakage__an
         "live_agent_events",
         "actionable_requests",
     )
-    assert observations[InstalledSurfaceKey("google", "gemini-cli")].presence is SurfacePresence.MIGRATION_REQUIRED
+    assert observations[InstalledSurfaceKey("google", "antigravity-cli")].presence is SurfacePresence.MIGRATION_REQUIRED
     assert observations[InstalledSurfaceKey("codex", "cli")].presence is SurfacePresence.ABSENT
     assert reduction.provider_facts == ()
     assert reduction.canonical_events == ()
