@@ -146,6 +146,23 @@ public struct MenuBarTriggerRule: Equatable, Codable, Sendable, Identifiable {
         self.action = action
     }
 
+    private enum CodingKeys: String, CodingKey { case id, enabled, trigger, action }
+
+    public init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(String.self, forKey: .id)
+        enabled = try c.decode(Bool.self, forKey: .enabled)
+        let decodedTrigger = try c.decode(MenuBarTrigger.self, forKey: .trigger)
+        if case .timeOfDay(let hour, let minute) = decodedTrigger,
+           !((0...23).contains(hour) && (0...59).contains(minute)) {
+            throw DecodingError.dataCorruptedError(
+                forKey: .trigger, in: c,
+                debugDescription: "timeOfDay hour or minute out of range")
+        }
+        trigger = decodedTrigger
+        action = try c.decode(MenuBarTriggerAction.self, forKey: .action)
+    }
+
     /// The rule as the card would read it — one line, no formatting
     /// layer needed.
     public var summary: String {
@@ -154,7 +171,11 @@ public struct MenuBarTriggerRule: Equatable, Codable, Sendable, Identifiable {
         case .screenLocked: t = "when the screen locks"
         case .screenUnlocked: t = "when the screen unlocks"
         case .appActivated(let bundleID): t = "when \(bundleID) activates"
-        case .timeOfDay(let h, let m): t = "at \(UsageTime.clock(minutes: h * 60 + m))"
+        case .timeOfDay(let h, let m):
+            let hour = ((h % 24) + 24) % 24
+            let minute = ((m % 1440) + 1440) % 1440
+            let total = (hour * 60 + minute) % 1440
+            t = "at \(UsageTime.clock(minutes: total))"
         case .chargerConnected: t = "when the charger connects"
         case .chargerDisconnected: t = "when the charger disconnects"
         case .batteryBelow(let p): t = "when the battery falls to \(p)%"

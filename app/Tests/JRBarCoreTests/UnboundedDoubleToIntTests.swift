@@ -73,4 +73,29 @@ struct UnboundedDoubleToIntTests {
         #expect(KeepAwakeReading.minutes(61) == 2)
         #expect(AutoDimSettings.minutes(90.9, default: 0) == 90)
     }
+
+    @Test func malformedClockTriggerRuleDoesNotOverflowOrSurviveDecode() throws {
+        let huge = MenuBarTriggerRule(
+            id: "huge", enabled: false,
+            trigger: .timeOfDay(hour: 200_000_000_000_000_000, minute: 0),
+            action: .hideAll)
+        #expect(huge.summary.hasPrefix("at ") && huge.summary.hasSuffix("→ hide all items"))
+
+        let extreme = MenuBarTriggerRule(
+            id: "extreme", enabled: false,
+            trigger: .timeOfDay(hour: .min, minute: .max),
+            action: .showAll)
+        #expect(extreme.summary.hasPrefix("at ") && extreme.summary.hasSuffix("→ show all items"))
+
+        let badJSON = Data(#"{"id":"bad","enabled":false,"trigger":{"timeOfDay":{"hour":200000000000000000,"minute":0}},"action":{"hideAll":{}}}"#.utf8)
+        #expect(throws: DecodingError.self) {
+            try JSONDecoder().decode(MenuBarTriggerRule.self, from: badJSON)
+        }
+
+        let settingsJSON = Data(#"{"triggerRules":[{"id":"bad","enabled":false,"trigger":{"timeOfDay":{"hour":200000000000000000,"minute":0}},"action":{"hideAll":{}}},{"id":"good","enabled":true,"trigger":{"timeOfDay":{"hour":9,"minute":30}},"action":{"showAll":{}}}]}"#.utf8)
+        let settings = try JSONDecoder().decode(MenuBarSettings.self, from: settingsJSON)
+        #expect(settings.triggerRules.count == 1)
+        #expect(settings.triggerRules.first?.id == "good")
+        #expect(settings.triggerRules.first?.trigger == .timeOfDay(hour: 9, minute: 30))
+    }
 }

@@ -175,6 +175,21 @@ struct AskSurfacesTests {
         let rows = AppMenuPaletteSource.items(for: "untitled", entries: entries, app: app, press: { _, _ in })
         #expect(Set(rows.map(\.id)).count == rows.count)
         #expect(Set(rows.map(\.id)) == Set(ids))
+
+        let colliding = [
+            AppMenuEntry(indexPath: [5, 0], parents: ["Window"], title: "Untitled", shortcut: nil),
+            AppMenuEntry(indexPath: [5, 1], parents: ["Window"], title: "Untitled", shortcut: nil),
+            AppMenuEntry(indexPath: [5, 2], parents: ["Window"], title: "Untitled#2", shortcut: nil),
+        ]
+        let collidingIDs = AppMenuPaletteSource.rowIDs(for: colliding, app: app)
+        #expect(Set(collidingIDs).count == 3)
+        #expect(collidingIDs[0] == "menu.com.apple.Safari.Window/Untitled")
+        #expect(collidingIDs[2] == "menu.com.apple.Safari.Window/Untitled#2")
+
+        let reversed = [colliding[2], colliding[0], colliding[1]]
+        let reversedIDs = AppMenuPaletteSource.rowIDs(for: reversed, app: app)
+        #expect(Set(reversedIDs).count == 3)
+        #expect(reversedIDs[0] == "menu.com.apple.Safari.Window/Untitled#2")
     }
 
     @Test("slower sources land in source order as each answers; searching holds until the last")

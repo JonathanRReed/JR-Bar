@@ -744,6 +744,25 @@ public struct AlcoveMedia: Equatable, Sendable {
         return title
     }
 
+    /// Track length ceiling accepted from Now Playing sources (99h 59m 59s,
+    /// matching the Dock scrubber's display range).
+    public static let maxDuration: Double = 359_999
+
+    private static func boundedDuration(_ value: Double?) -> Double? {
+        guard let value, value.isFinite, value > 0, value <= maxDuration else { return nil }
+        return value
+    }
+
+    private static func boundedElapsed(_ value: Double?) -> Double? {
+        guard let value, value.isFinite, value >= 0, value <= maxDuration else { return nil }
+        return value
+    }
+
+    private static func boundedTimestamp(_ value: Double?) -> Double? {
+        guard let value, value.isFinite else { return nil }
+        return value
+    }
+
     /// nil when the info names no title — an empty now-playing dict is a
     /// player stopping, not a track. `isPlaying` is the caller's
     /// `MRMediaRemoteGetNowPlayingApplicationIsPlaying` answer when it
@@ -757,22 +776,19 @@ public struct AlcoveMedia: Equatable, Sendable {
         }
         guard let title = string("kMRMediaRemoteNowPlayingInfoTitle") else { return nil }
         let rate = (info["kMRMediaRemoteNowPlayingInfoPlaybackRate"] as? NSNumber)?.doubleValue
-        func seconds(_ key: String) -> Double? {
-            guard let value = (info[key] as? NSNumber)?.doubleValue, value > 0 else { return nil }
-            return value
-        }
-        let timestamp = (info["kMRMediaRemoteNowPlayingInfoTimestamp"] as? Date)?
+        let duration = boundedDuration((info["kMRMediaRemoteNowPlayingInfoDuration"] as? NSNumber)?.doubleValue)
+        let elapsed = boundedElapsed((info["kMRMediaRemoteNowPlayingInfoElapsedTime"] as? NSNumber)?.doubleValue)
+        let rawTimestamp = (info["kMRMediaRemoteNowPlayingInfoTimestamp"] as? Date)?
             .timeIntervalSinceReferenceDate
             ?? (info["kMRMediaRemoteNowPlayingInfoTimestamp"] as? NSNumber)?.doubleValue
         return AlcoveMedia(title: title,
                            artist: string("kMRMediaRemoteNowPlayingInfoArtist"),
                            album: string("kMRMediaRemoteNowPlayingInfoAlbum"),
-                           playing: isPlaying ?? (rate.map { $0 > 0 } ?? false),
+                           playing: isPlaying ?? (rate.map { $0.isFinite && $0 > 0 } ?? false),
                            artworkData: info["kMRMediaRemoteNowPlayingInfoArtworkData"] as? Data,
-                           duration: seconds("kMRMediaRemoteNowPlayingInfoDuration"),
-                           elapsed: (info["kMRMediaRemoteNowPlayingInfoElapsedTime"] as? NSNumber)?
-                               .doubleValue,
-                           timestamp: timestamp,
+                           duration: duration,
+                           elapsed: elapsed,
+                           timestamp: boundedTimestamp(rawTimestamp),
                            playbackRate: rate)
     }
 
@@ -787,15 +803,18 @@ public struct AlcoveMedia: Equatable, Sendable {
             return raw
         }
         guard let title = string("title") else { return nil }
+        let duration = boundedDuration((payload["duration"] as? NSNumber)?.doubleValue)
+        let elapsed = boundedElapsed((payload["elapsed"] as? NSNumber)?.doubleValue)
+        let timestamp = boundedTimestamp((payload["timestamp"] as? NSNumber)?.doubleValue)
         return AlcoveMedia(title: title,
                            artist: string("artist"),
                            album: string("album"),
                            playing: (payload["playing"] as? Bool) ?? false,
                            artworkData: (payload["artworkData"] as? String).flatMap { Data(base64Encoded: $0) },
                            bundleIdentifier: string("bundleIdentifier"),
-                           duration: (payload["duration"] as? NSNumber)?.doubleValue,
-                           elapsed: (payload["elapsed"] as? NSNumber)?.doubleValue,
-                           timestamp: (payload["timestamp"] as? NSNumber)?.doubleValue,
+                           duration: duration,
+                           elapsed: elapsed,
+                           timestamp: timestamp,
                            playbackRate: (payload["playbackRate"] as? NSNumber)?.doubleValue)
     }
 

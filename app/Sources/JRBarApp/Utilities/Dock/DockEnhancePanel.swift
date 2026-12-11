@@ -1972,7 +1972,9 @@ struct DockMediaRow: View {
     }
 
     @ViewBuilder private var progress: some View {
-        if let duration = media.duration, duration > 0, media.elapsed != nil {
+        if let duration = media.duration,
+           duration.isFinite, duration > 0, duration <= AlcoveMedia.maxDuration,
+           let elapsed = media.elapsed, elapsed.isFinite, elapsed >= 0 {
             DockMediaScrubber(media: media, duration: duration, showsTimes: previewSize == .large) { actions.onMediaSeek?($0) }
         }
     }

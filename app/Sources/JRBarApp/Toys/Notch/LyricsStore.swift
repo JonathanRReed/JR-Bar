@@ -298,6 +298,8 @@ final class LyricsStore {
         return components.url
     }
 
+    private static let maxResponseBytes = 512 * 1024
+
     private static func data(for url: URL,
                              session: URLSession, allowed: @MainActor () -> Bool) async -> LyricsResponse {
         guard !Task.isCancelled, allowed() else { return .failed }
@@ -311,7 +313,7 @@ final class LyricsStore {
               let http = response as? HTTPURLResponse
         else { return .failed }
         if http.statusCode == 404 { return .notFound }
-        guard (200..<300).contains(http.statusCode) else { return .failed }
+        guard (200..<300).contains(http.statusCode), data.count <= Self.maxResponseBytes else { return .failed }
         return .body(data)
     }
 }
@@ -338,13 +340,28 @@ final class LyricsDiskCache {
         var at: Date
 
         var isValid: Bool {
-            at.timeIntervalSince1970.isFinite
-                && (lines?.allSatisfy { $0.t.isFinite && $0.t >= 0 } ?? true)
+            guard at.timeIntervalSince1970.isFinite else { return false }
+            guard let lines else { return true }
+            guard lines.count <= LyricsDiskCache.maxEntryLines else { return false }
+            var totalBytes = 0
+            for line in lines {
+                guard line.t.isFinite, line.t >= 0 else { return false }
+                let bytes = line.s.utf8.count
+                guard bytes <= LyricsDiskCache.maxLineTextBytes else { return false }
+                totalBytes += bytes
+                guard totalBytes <= LyricsDiskCache.maxEntryTextBytes else { return false }
+            }
+            return true
         }
     }
 
     static let cap = 400
     static let missLife: TimeInterval = 7 * 24 * 3600
+    nonisolated static let maxFileBytes = 4 * 1024 * 1024
+    nonisolated static let maxKeyBytes = 1024
+    nonisolated static let maxEntryLines = SyncedLyrics.maxLines
+    nonisolated static let maxLineTextBytes = SyncedLyrics.maxLineBytes
+    nonisolated static let maxEntryTextBytes = SyncedLyrics.maxTotalTextBytes
 
     static func defaultURL() -> URL {
         let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
@@ -377,6 +394,7 @@ final class LyricsDiskCache {
     }
 
     func store(_ lyrics: SyncedLyrics?, for key: String, now: Date = Date()) {
+        guard key.utf8.count <= Self.maxKeyBytes else { return }
         let stored = Stored(lines: lyrics?.lines.map { Stored.Line(t: $0.time, s: $0.text) }, at: now)
         guard stored.isValid else { return }
         var all = load()
@@ -385,7 +403,18 @@ final class LyricsDiskCache {
             let oldest = all.sorted { $0.value.at < $1.value.at }.prefix(all.count - Self.cap)
             for (stale, _) in oldest { all.removeValue(forKey: stale) }
         }
-        guard let data = try? JSONEncoder().encode(all) else { return }
+        let encoder = JSONEncoder()
+        var encoded = try? encoder.encode(all)
+        while let current = encoded, current.count > Self.maxFileBytes, all.count > 1 {
+            let oldestKey = all
+                .filter { $0.key != key }
+                .min { $0.value.at < $1.value.at }?
+                .key
+            guard let oldestKey else { break }
+            all.removeValue(forKey: oldestKey)
+            encoded = try? encoder.encode(all)
+        }
+        guard let data = encoded, data.count <= Self.maxFileBytes else { return }
         entries = all
         try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(),
                                                  withIntermediateDirectories: true)
@@ -394,9 +423,24 @@ final class LyricsDiskCache {
 
     private func load() -> [String: Stored] {
         if let entries { return entries }
-        let read = (try? Data(contentsOf: url))
-            .flatMap { try? JSONDecoder().decode(LenientEntries<Stored>.self, from: $0) }
-            .map { $0.values.filter { $0.value.isValid } } ?? [:]
+        if let size = (try? FileManager.default.attributesOfItem(atPath: url.path)[.size] as? NSNumber)?.intValue,
+           size < 0 || size > Self.maxFileBytes {
+            entries = [:]
+            return [:]
+        }
+        let decoded = (try? Data(contentsOf: url))
+            .flatMap { data -> LenientEntries<Stored>? in
+                guard data.count <= Self.maxFileBytes else { return nil }
+                return try? JSONDecoder().decode(LenientEntries<Stored>.self, from: data)
+            }
+            .map { loaded in
+                loaded.values.filter { $0.key.utf8.count <= Self.maxKeyBytes && $0.value.isValid }
+            } ?? [:]
+        var read = decoded
+        if read.count > Self.cap {
+            let oldest = read.sorted { $0.value.at < $1.value.at }.prefix(read.count - Self.cap)
+            for (stale, _) in oldest { read.removeValue(forKey: stale) }
+        }
         entries = read
         return read
     }

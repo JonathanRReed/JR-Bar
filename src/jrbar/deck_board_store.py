@@ -74,37 +74,45 @@ class DeckBoardStore:
         threading.Thread(target=self._write, name="JRBarDeckSlots", daemon=False).start()
 
     def _write(self) -> None:
-        while True:
-            with self._lock:
-                payload, self._pending = self._pending, None
-                if payload is None:
-                    self._running = False
-                    self._lock.notify_all()
-                    return
-                if payload == self._last:
-                    continue
-            try:
-                atomic_private_write(self.path, payload)
-            except (OSError, ValueError):
+        try:
+            while True:
                 with self._lock:
-                    self.write_error = "Session-slot persistence failed; assignments remain in memory."
-                    self._failures += 1
-                    delay = min(
-                        WRITE_RETRY_CAP_SECONDS,
-                        WRITE_RETRY_SECONDS * 2 ** (self._failures - 1),
-                    )
-                    self._retry_at = self._monotonic() + delay
-                    # Forget the revision memo, so the retry serializes the
-                    # board again even when nothing has changed since. This
-                    # also repairs a newer payload dropped just below.
-                    self._last_board, self._last_revision = None, -1
+                    payload, self._pending = self._pending, None
+                    if payload is None:
+                        self._running = False
+                        self._lock.notify_all()
+                        return
+                    if payload == self._last:
+                        continue
+                try:
+                    atomic_private_write(self.path, payload)
+                except (OSError, ValueError):
+                    with self._lock:
+                        self.write_error = "Session-slot persistence failed; assignments remain in memory."
+                        self._failures += 1
+                        delay = min(
+                            WRITE_RETRY_CAP_SECONDS,
+                            WRITE_RETRY_SECONDS * (2 ** min(self._failures - 1, 30)),
+                        )
+                        self._retry_at = self._monotonic() + delay
+                        # Forget the revision memo, so the retry serializes the
+                        # board again even when nothing has changed since. This
+                        # also repairs a newer payload dropped just below.
+                        self._last_board, self._last_revision = None, -1
+                        self._running = False
+                        self._pending = None
+                        self._lock.notify_all()
+                    return
+                with self._lock:
+                    self._last = payload
+                    self._clear_write_failure()
+        finally:
+            with self._lock:
+                if self._running:
                     self._running = False
                     self._pending = None
+                    self._last_board, self._last_revision = None, -1
                     self._lock.notify_all()
-                return
-            with self._lock:
-                self._last = payload
-                self._clear_write_failure()
 
     def _clear_write_failure(self) -> None:
         # Called with the lock held.

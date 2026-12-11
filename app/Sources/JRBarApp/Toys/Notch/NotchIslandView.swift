@@ -719,7 +719,7 @@ struct NotchIslandView: View {
     /// Join (when the event carries a link). A tap off the buttons puts
     /// it away; the card's calendar row keeps Join after it goes.
     private func meetingFace(_ notice: AlcoveNotice) -> some View {
-        let meeting = toy.headsUpMeeting
+        let meeting = toy.headsUpMeeting(for: notice)
         return VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 7) {
                 NotchGlyph(symbol: notice.symbol, tint: noticeTint(notice), size: 11)
@@ -756,7 +756,7 @@ struct NotchIslandView: View {
                 if meeting?.url != nil {
                     NotchVerbButton(title: "Join", style: .island, prominent: true,
                                     systemImage: "video.fill") {
-                        toy.joinHeadsUpMeeting()
+                        toy.joinHeadsUpMeeting(for: notice)
                     }
                 }
             }
