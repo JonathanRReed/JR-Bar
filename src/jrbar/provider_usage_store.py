@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import fcntl
 import json
 import math
+import os
 from pathlib import Path
 
 from .provider_usage_platform import (
@@ -101,13 +103,30 @@ def save_provider_usage_state(
     target = default_provider_usage_state_path() if path is None else Path(path)
     from .private_io import atomic_private_write
 
+    lock_fd = None
     try:
-        stored_version = _read_document(target).get("schema_version")
-    except (FileNotFoundError, UnicodeError, ValueError, RecursionError):
-        stored_version = None
-    if type(stored_version) is int and stored_version > PROVIDER_USAGE_STORE_SCHEMA_VERSION:
-        return target
-    atomic_private_write(target, text)
+        if target.parent.is_dir():
+            lock_fd = os.open(target.parent, os.O_RDONLY)
+            fcntl.flock(lock_fd, fcntl.LOCK_EX)
+    except OSError:
+        if lock_fd is not None:
+            os.close(lock_fd)
+            lock_fd = None
+    try:
+        try:
+            stored_version = _read_document(target).get("schema_version")
+        except (FileNotFoundError, UnicodeError, ValueError, RecursionError):
+            stored_version = None
+        if type(stored_version) is int and stored_version > PROVIDER_USAGE_STORE_SCHEMA_VERSION:
+            return target
+        atomic_private_write(target, text)
+    finally:
+        if lock_fd is not None:
+            try:
+                fcntl.flock(lock_fd, fcntl.LOCK_UN)
+            except OSError:
+                pass
+            os.close(lock_fd)
     return target
 
 

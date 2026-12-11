@@ -1033,7 +1033,7 @@ final class UsageCenterStore {
         (burners[provider.identity] ?? []).map { burner in
             var value = burner
             if let session = core.allSessions.first(where: { $0.id == burner.id }) {
-                value.label = SessionLabel.contextual(session, sessions: core.allSessions, groups: core.state?.agentGroups ?? [])
+                value.label = SessionLabel.contextual(session, sessions: core.allSessions, groups: core.agentGroups)
             }
             return value
         }

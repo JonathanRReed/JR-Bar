@@ -2,6 +2,14 @@
 
 All notable changes to JR-Bar are documented here.
 
+## 0.14.0
+
+- Antigravity quota now reads from `agy usage --json` whenever Antigravity.app is closed, checking your default CLI sign-in and T3 Code usage homes. Turn Antigravity usage on once more in Settings > Agents to approve the request.
+- Removed the retired Gemini CLI and Gemini Code Assist providers from the background service, hook shim and app. Existing settings and history files that still mention Gemini load cleanly, and Antigravity's own paths and Gemini quota pools stay intact.
+- Desktop Macs without a battery stop spawning `ioreg` and `system_profiler` on every refresh. The app binary now builds with `-Osize` and `-dead_strip`, and the packaged helper strips local symbols from `libpython` and leaves out unused debugger and test modules.
+- Fixed several lifecycle and crash bugs across the app and background service, including Core Audio tap teardown on deallocation, a `jrbar://toggle/awake` confirmation gap, a hidden Screen Bar wing-dismiss crash, non-finite Notch frames on display changes, `FoldCapture` start races, and zombie timers across stores.
+- Hardened the daemon and packaging scripts so unstarted hooks spool on shutdown timeout, the lid watchdog keeps retrying if `pmset` fails, OpenCode graphs watch `opencode.db-wal`, settings and usage saves lock across processes, and failed package builds keep prior valid artifacts intact.
+
 ## 0.13.0
 
 - When an ask appears to have been answered in the terminal, JR-Bar stops alerting and keeps the card in Needs You for review. The session shows Working once the agent resumes. Quiet cards offer Approve and Deny only while JR-Bar still holds the permission hook.

@@ -10,6 +10,8 @@ set aside instead of destroyed.
 
 from __future__ import annotations
 
+import contextlib
+import fcntl
 import json
 import logging
 import os
@@ -3556,6 +3558,29 @@ def adopt_outside_edit(
     )
 
 
+@contextlib.contextmanager
+def _settings_process_lock(target: Path):
+    parent = target.parent
+    fd = None
+    try:
+        if parent.is_dir():
+            fd = os.open(parent, os.O_RDONLY)
+            fcntl.flock(fd, fcntl.LOCK_EX)
+    except OSError:
+        if fd is not None:
+            os.close(fd)
+            fd = None
+    try:
+        yield
+    finally:
+        if fd is not None:
+            try:
+                fcntl.flock(fd, fcntl.LOCK_UN)
+            except OSError:
+                pass
+            os.close(fd)
+
+
 def save_settings(
     settings,
     path: Path | None = None,
@@ -3563,7 +3588,7 @@ def save_settings(
     compatibility: SettingsCompatibility | None = None,
 ) -> Path:
     target = _settings_path(path)
-    with _STATE_LOCK:
+    with _STATE_LOCK, _settings_process_lock(target):
         tracked = target in _COMPATIBILITY_BY_PATH
         remembered_compatibility = _COMPATIBILITY_BY_PATH.get(target)
         source_document = dict(_SOURCE_DOCUMENT_BY_PATH.get(target, {}))

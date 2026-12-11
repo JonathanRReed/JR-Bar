@@ -2241,10 +2241,14 @@ def reduce_operator_state(
         freshness = work.source_freshness
         if uncertain and decision.clock_quarantine:
             freshness = SourceFreshness.TIMING_UNCERTAIN
-        elif not uncertain and freshness in {
-            SourceFreshness.TIMING_UNCERTAIN,
-            SourceFreshness.RESTORED,
-        }:
+        elif not uncertain and (
+            freshness is SourceFreshness.TIMING_UNCERTAIN
+            or (
+                freshness is SourceFreshness.RESTORED
+                and key.source_key == batch.source_key
+                and not restored_batch
+            )
+        ):
             freshness = SourceFreshness.FRESH
         if freshness is not work.source_freshness or uncertain is not work.timing_uncertain:
             edit_works()[key] = replace(

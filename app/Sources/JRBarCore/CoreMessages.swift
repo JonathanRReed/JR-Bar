@@ -3161,7 +3161,7 @@ public struct CoreCommand: Codable, Hashable, Sendable {
 /// One decoded daemon → app frame.
 public enum CoreMessage: Hashable, Sendable {
     case hello(CoreHello)
-    case state(CoreState)
+    indirect case state(CoreState)
     case stateDelta(CoreStateDelta)
     case lights(CoreLights)
     case event(CoreEvent)
