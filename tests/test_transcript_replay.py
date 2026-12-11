@@ -276,3 +276,40 @@ def test_failed_chunk_leaves_last_watermark_and_later_scans_run(replay_rig, monk
     assert controller.transcript_watermark == 3
     assert controller.transcript_fallback_signature == "newer"
     assert log == ["transcript fallback replay interrupted: RuntimeError"]
+
+
+def test_expanded_rows_and_repetitive_rewrites_stay_bounded(tmp_path):
+    from jrbar.transcript_tail import _MAX_EXPANDED_ROWS, TranscriptRow, _match_rewritten_rows
+
+    path = tmp_path / "expanded.jsonl"
+    messages = [{"id": "dup", "text": "x"}] * 2000
+    path.write_text(json.dumps({"messages": messages}) + "\n")
+
+    seen: dict[bytes, datetime] = {}
+    stamp = datetime(2026, 10, 25, tzinfo=timezone.utc)
+
+    def first_seen(digest, matched):
+        key = matched or digest
+        seen.setdefault(key, stamp)
+        return key, seen[key]
+
+    tail = TranscriptTail(1024 * 1024)
+    tail.first_seen = first_seen
+    tail.update(path)
+    rows = list(tail.parsed(
+        tail.lines(10),
+        identify=lambda row: (row.get("id"), False),
+        expand=lambda row: row.get("messages") if isinstance(row, dict) else None,
+    ))
+    assert len(rows) == _MAX_EXPANDED_ROWS
+    assert len(tail.replay_rows) == _MAX_EXPANDED_ROWS
+
+    # Repetitive keys with edits at both ends use the linear matcher without quadratic stalls.
+    same = b"a" * 16
+    old_map = {(index, 1): (same + index.to_bytes(4, "big"), False) for index in range(3000)}
+    new_items = {(index, 1): TranscriptRow(None, key=same) for index in range(3000)}
+    new_items[(0, 1)] = TranscriptRow(None, key=b"b" * 16)
+    new_items[(2999, 1)] = TranscriptRow(None, key=b"c" * 16)
+    matched = _match_rewritten_rows(old_map, new_items)
+    assert len(matched) == 2998
+    assert (0, 1) not in matched and (2999, 1) not in matched

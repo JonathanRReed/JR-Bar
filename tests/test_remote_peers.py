@@ -837,23 +837,25 @@ def test_required_post_quantum_ssh_reports_why_the_ledger_cannot_be_fetched(
 
     def fake_run(argv, **kwargs):
         calls.append(argv[0])
-        if argv[0] == "/usr/bin/ssh":
-            assert argv == ("/usr/bin/ssh", "-Q", "kex")
-            supported = "curve25519-sha256\n"
-            if has_hybrid:
-                supported += "sntrup761x25519-sha512@openssh.com\nmlkem768x25519-sha256\n"
-            return subprocess.CompletedProcess(argv, 0, supported)
+        assert argv == ("/usr/bin/ssh", "-Q", "kex")
+        supported = "curve25519-sha256\n"
+        if has_hybrid:
+            supported += "sntrup761x25519-sha512@openssh.com\nmlkem768x25519-sha256\n"
+        return subprocess.CompletedProcess(argv, 0, supported)
+
+    def fake_bounded(argv, **kwargs):
+        calls.append(argv[0])
         assert argv[0] == "/usr/bin/sftp"
         assert "-q" not in argv
-        assert kwargs["stderr"] is subprocess.PIPE
         options = [argv[i + 1] for i, value in enumerate(argv) if value == "-o"]
         assert [option for option in options if option.startswith("KexAlgorithms=")] == [
             "KexAlgorithms=mlkem768x25519-sha256,sntrup761x25519-sha512@openssh.com"
         ]
         assert "ControlPath=none" in options
-        return subprocess.CompletedProcess(argv, 255, "", diagnostic)
+        return 255, diagnostic
 
     monkeypatch.setattr(remote_peers.subprocess, "run", fake_run)
+    monkeypatch.setattr(remote_peers, "_run_with_bounded_stderr", fake_bounded)
     settings = remote_peers.RemotePeerSettings(enabled=True, require_pq_kex=required_at_start)
     result = remote_peers.collect_remote_ledgers(
         settings=settings, require_pq_kex_now=lambda: not required_at_start
@@ -864,6 +866,35 @@ def test_required_post_quantum_ssh_reports_why_the_ledger_cannot_be_fetched(
     assert not result.ledgers
     assert calls == (["/usr/bin/ssh", "/usr/bin/sftp"] if has_hybrid else ["/usr/bin/ssh"])
     assert "Their offer" not in repr(result)
+
+
+def test_strict_pq_sftp_bounds_peer_stderr_bytes(tmp_path, monkeypatch):
+    import sys
+
+    returncode, stderr_text = remote_peers._run_with_bounded_stderr(
+        (sys.executable, "-c", "import sys; sys.stderr.buffer.write(b'e' * (256 * 1024))"),
+        timeout=5.0,
+        env=remote_peers._child_environment(),
+        max_stderr_bytes=1024,
+    )
+    assert returncode != 0
+    assert len(stderr_text) == 1024
+
+    monkeypatch.setattr(remote_peers, "_validated_sftp_path", lambda path: path)
+    monkeypatch.setattr(
+        remote_peers.subprocess,
+        "run",
+        lambda argv, **kwargs: subprocess.CompletedProcess(argv, 0, "mlkem768x25519-sha256\n"),
+    )
+    monkeypatch.setattr(
+        remote_peers,
+        "_run_with_bounded_stderr",
+        lambda argv, **kwargs: (-1, "e" * remote_peers.MAX_STDERR_BYTES),
+    )
+    reader = remote_peers.SecureShellPeerReader(scratch_dir=tmp_path / "scratch", require_pq_kex=True)
+    with pytest.raises(remote_peers.RemotePeerError) as caught:
+        reader("mac-b", "/ledger.json", timeout=2.0, max_bytes=1024)
+    assert caught.value.failure == remote_peers.FAILURE_UNREACHABLE
 
 
 def test_the_child_environment_is_an_allowlist(monkeypatch):

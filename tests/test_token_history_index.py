@@ -957,3 +957,29 @@ def test_off_interrupts_the_writer_integrity_check(tmp_path, monkeypatch):
     with pytest.raises(sqlite3.OperationalError) as caught:
         index._connect()
     assert caught.value.sqlite_errorcode == sqlite3.SQLITE_INTERRUPT
+
+
+def test_oversized_token_counts_are_skipped_without_aborting_indexing(tmp_path):
+    root = tmp_path / ".claude/projects"
+    root.mkdir(parents=True)
+    oversized = json.dumps({
+        "type": "assistant",
+        "timestamp": "2000-01-01T00:00:00Z",
+        "sessionId": "bad-session",
+        "message": {
+            "id": "msg-bad",
+            "model": "claude-sonnet-5",
+            "usage": {"input_tokens": 1 << 63, "output_tokens": 10},
+        },
+    })
+    good = claude("good-session", "2026-10-25T01:00:00Z", inp=120)
+    (root / "mixed.jsonl").write_text(oversized + "\n" + good)
+
+    index = TokenHistoryIndex(tmp_path / "state/history.sqlite3")
+    summary = index.scan({"claude": (root,)})
+    assert summary.input_tokens == 120
+    assert summary.output_tokens == 30
+    # File progress committed cleanly so subsequent refresh succeeds too.
+    again = TokenHistoryIndex(index.path).scan({"claude": (root,)})
+    assert again.input_tokens == 120
+    assert again.output_tokens == 30

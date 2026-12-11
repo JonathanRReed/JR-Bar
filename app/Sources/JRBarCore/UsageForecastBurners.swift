@@ -24,11 +24,11 @@ public struct WindowBurner: Hashable, Sendable, Identifiable {
     /// `limit` of them, each with its share of the listed total.
     public static func rank(_ sessions: [(id: String, label: String, tokens: Int)], limit: Int = 5) -> [WindowBurner] {
         let spending = sessions.filter { $0.tokens > 0 }
-        let total = spending.reduce(0) { $0 + $1.tokens }
-        guard total > 0 else { return [] }
+        let total = spending.reduce(0.0) { $0 + Double($1.tokens) }
+        guard total > 0, total.isFinite else { return [] }
         return spending
             .sorted { $0.tokens != $1.tokens ? $0.tokens > $1.tokens : $0.label < $1.label }
             .prefix(limit)
-            .map { WindowBurner(id: $0.id, label: $0.label, tokens: $0.tokens, share: Double($0.tokens) / Double(total)) }
+            .map { WindowBurner(id: $0.id, label: $0.label, tokens: $0.tokens, share: Double($0.tokens) / total) }
     }
 }

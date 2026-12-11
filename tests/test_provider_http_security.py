@@ -109,3 +109,44 @@ def test_a_loopback_request_never_goes_through_a_configured_proxy(monkeypatch) -
     finally:
         proxy.shutdown()
         target.shutdown()
+
+
+def test_slow_drip_response_respects_overall_deadline(monkeypatch) -> None:
+    from jrbar import provider_usage_collectors
+
+    release = threading.Event()
+
+    class DripHandler(BaseHTTPRequestHandler):
+        def do_GET(self):
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", "10")
+            self.end_headers()
+            try:
+                self.wfile.write(b"{")
+                self.wfile.flush()
+                release.wait(5.0)
+            except OSError:
+                pass
+
+        def log_message(self, _format, *_args):
+            return
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), DripHandler)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    ticks = iter((100.0, 100.5, 105.0, 106.0))
+    monkeypatch.setattr(provider_usage_collectors.time, "monotonic", lambda: next(ticks, 106.0))
+    try:
+        with pytest.raises(ProviderHttpError) as error:
+            _default_http_json(
+                "GET",
+                f"http://127.0.0.1:{server.server_port}/drip",
+                timeout=2.0,
+            )
+        assert error.value.reason == "network_error"
+    finally:
+        release.set()
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=3.0)

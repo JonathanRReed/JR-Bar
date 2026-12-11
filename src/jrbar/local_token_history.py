@@ -55,6 +55,8 @@ MAX_STREAMED_FILE_BYTES = 8 * 1024 * 1024 * 1024
 #: A line past this is skipped as one unparseable record, never held whole.
 MAX_LINE_BYTES = 16 * 1024 * 1024
 MAX_SQLITE_ROWS = 200_000
+MAX_SQLITE_EVENT_BYTES = 512 * 1024
+MAX_SQLITE_TOTAL_BYTES = 16 * 1024 * 1024
 
 
 def _home(home: Path | str | None) -> Path:
@@ -305,27 +307,47 @@ def scan_grok_records(root: Path, since_epoch: float, *, files=None) -> list[tup
 
 def _sqlite_events(path: Path) -> Iterator[tuple[str, int, dict]]:
     uri = f"file:{quote(str(path))}?mode=ro"
+    connection = None
     try:
-        with sqlite3.connect(uri, uri=True, timeout=1.0) as connection:
-            connection.execute("PRAGMA query_only=ON")
-            present = connection.execute(
-                "SELECT 1 FROM sqlite_master WHERE type='table' AND name='transcript_events'"
-            ).fetchone()
-            if not present:
-                return
-            rows = connection.execute(
-                "SELECT session_id, seq, event_json FROM transcript_events ORDER BY session_id, seq LIMIT ?",
-                (MAX_SQLITE_ROWS,),
-            ).fetchall()
+        connection = sqlite3.connect(uri, uri=True, timeout=1.0)
+        if hasattr(connection, "setlimit") and hasattr(sqlite3, "SQLITE_LIMIT_LENGTH"):
+            connection.setlimit(sqlite3.SQLITE_LIMIT_LENGTH, MAX_SQLITE_EVENT_BYTES)
+        connection.execute("PRAGMA query_only=ON")
+        present = connection.execute(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='transcript_events'"
+        ).fetchone()
+        if not present:
+            return
+        columns = connection.execute("PRAGMA table_xinfo('transcript_events')").fetchall()
+        # Reject virtual generated columns (hidden == 2) that can expand tiny
+        # stored rows into large strings during scans.
+        if any(len(col) > 6 and col[1] in {"session_id", "seq", "event_json"} and col[6] == 2 for col in columns):
+            return
+        cursor = connection.execute(
+            "SELECT session_id, seq, event_json FROM transcript_events LIMIT ?",
+            (MAX_SQLITE_ROWS,),
+        )
+        total_bytes = 0
+        for session_id, seq, event_json in cursor:
+            if not isinstance(event_json, (str, bytes)):
+                continue
+            size = len(event_json.encode("utf-8", "replace")) if isinstance(event_json, str) else len(event_json)
+            if size > MAX_SQLITE_EVENT_BYTES:
+                continue
+            total_bytes += size
+            if total_bytes > MAX_SQLITE_TOTAL_BYTES:
+                break
+            try:
+                event = json.loads(event_json)
+            except (TypeError, ValueError, RecursionError):
+                continue
+            if isinstance(event, dict):
+                yield str(session_id), int(seq or 0), event
     except sqlite3.Error:
         return
-    for session_id, seq, event_json in rows:
-        try:
-            event = json.loads(event_json)
-        except (TypeError, ValueError):
-            continue
-        if isinstance(event, dict):
-            yield str(session_id), int(seq or 0), event
+    finally:
+        if connection is not None:
+            connection.close()
 
 
 def scan_openclaw_records(root: Path, since_epoch: float, *, files=None) -> list[tuple]:

@@ -180,6 +180,35 @@ def test_opencode_missing_parent_and_ambiguous_roster_stay_unlinked():
     assert resolve_agent_groups(matched, now=NOW).unlinked_workers == observed
 
 
+def test_opencode_matching_preserves_claude_and_devin_parent_links():
+    from jrbar.collector import _merged_status_candidates
+    from jrbar.lineage_adapters import claude_parent_links, match_opencode_roster
+    from jrbar.models import ParentLink
+
+    claude_root = row('claude:session:root-1')
+    claude_child = row('claude:agent:worker-1')
+    claude_links = claude_parent_links({'agent_id': 'worker-1', 'session_id': 'root-1'}, observed_at=NOW)
+    claude_lineage = row('claude:agent:worker-1', claude_links)
+
+    devin_root = row('devin:session:root-2')
+    devin_child = row('devin:agent:worker-2')
+    devin_links = (ParentLink('devin:agent:worker-2', 'devin:session:root-2', 'devin', NOW),)
+    devin_lineage = row('devin:agent:worker-2', devin_links)
+
+    observed = frozenset({
+        claude_root.agent_id, claude_child.agent_id,
+        devin_root.agent_id, devin_child.agent_id,
+    })
+    matched = match_opencode_roster((claude_lineage, devin_lineage), observed)
+    assert matched[0].parent_links[0].parent == 'claude:session:root-1'
+    assert matched[1].parent_links[0].parent == 'devin:session:root-2'
+
+    merged = _merged_status_candidates([claude_root, claude_child, devin_root, devin_child, *matched])
+    resolved = resolve_agent_groups(merged, now=NOW)
+    assert not resolved.unlinked_workers
+    assert sorted(len(group.members) for group in resolved.groups) == [2, 2]
+
+
 def test_openclaw_registry_recovers_newer_native_parent_id(tmp_path):
     from jrbar.lineage_adapters import LocalLineageReader
 

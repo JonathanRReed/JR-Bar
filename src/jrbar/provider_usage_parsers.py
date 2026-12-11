@@ -240,7 +240,7 @@ def parse_codex_usage(
             # Banked credits: a balance, not a window -- no lane.
             credits_remaining = balance
             continue
-        raw_label = str(entry.get("label") or f"limit-{index + 1}").strip()
+        raw_label = str(entry.get("label") or f"limit-{index + 1}").strip()[:64] or f"limit-{index + 1}"
         minutes = _number(entry.get("window_minutes"))
         normalized = raw_label.lower()
         limit_id = entry.get("limit_id")
@@ -302,6 +302,7 @@ def parse_codex_usage(
         else:
             lane_id = _slug(raw_label, f"limit-{index + 1}")
             label = raw_label
+        label = label.strip()[:64] or lane_id[:64]
         used = _number(entry.get("used_percent"))
         remaining = None if used is None else max(0.0, min(100.0, 100.0 - used))
         lane_source = entry.get("source_id")
@@ -801,9 +802,19 @@ def _openai_usage_rows(document: object) -> list[dict]:
     return rows
 
 
+_OPENAI_MAX_TOKEN_COUNT = 2**53
+_OPENAI_MAX_TOTAL_TOKENS = 2**63 - 1
+
+
 def _openai_token_count(value: object) -> int:
+    if isinstance(value, bool):
+        raise ValueError("invalid OpenAI API token count")
+    if isinstance(value, int):
+        if 0 <= value <= _OPENAI_MAX_TOKEN_COUNT:
+            return value
+        raise ValueError("invalid OpenAI API token count")
     number = _number(value)
-    if number is None or number < 0 or not number.is_integer():
+    if number is None or number < 0 or number > _OPENAI_MAX_TOKEN_COUNT or not number.is_integer():
         raise ValueError("invalid OpenAI API token count")
     return int(number)
 
@@ -829,6 +840,13 @@ def parse_openai_api_usage(
         input_tokens += total_input - cached_input
         cached_input_tokens += cached_input
         output_tokens += _openai_token_count(row.get("output_tokens"))
+        if (
+            input_tokens > _OPENAI_MAX_TOTAL_TOKENS
+            or cached_input_tokens > _OPENAI_MAX_TOTAL_TOKENS
+            or output_tokens > _OPENAI_MAX_TOTAL_TOKENS
+            or input_tokens + cached_input_tokens + output_tokens > _OPENAI_MAX_TOTAL_TOKENS
+        ):
+            raise ValueError("invalid OpenAI API token count")
         if isinstance(row.get("model"), str) and row["model"].strip():
             models.add(row["model"].strip())
     cost = 0.0

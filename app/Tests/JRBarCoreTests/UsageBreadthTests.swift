@@ -81,6 +81,13 @@ struct UsageBreadthTests {
         #expect(ranked.map(\.id) == ["a", "b"])
         #expect(ranked[0].share == 0.6)
         #expect(WindowBurner.rank([(id: "x", label: "x", tokens: 0)]).isEmpty)
+        let hugeRanked = WindowBurner.rank([
+            (id: "s1", label: "First", tokens: 5_000_000_000_000_000_000),
+            (id: "s2", label: "Second", tokens: 5_000_000_000_000_000_000),
+        ])
+        #expect(hugeRanked.count == 2)
+        #expect(abs(hugeRanked[0].share - 0.5) < 0.0001)
+        #expect(abs(hugeRanked[1].share - 0.5) < 0.0001)
     }
 
     @Test("the per-model split decodes and names models the way a person says them")

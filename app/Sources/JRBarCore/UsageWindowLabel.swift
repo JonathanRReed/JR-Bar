@@ -16,23 +16,30 @@ public enum UsageWindowLabel {
         return String(trimmed.prefix(6)).trimmingCharacters(in: .whitespaces)
     }
 
+    public static let maxColumnLength = 64
+
     /// Table headings keep the cadence beside a short model-pool name.
     public static func column(_ name: String) -> String {
-        let label = short(id: nil, name: name)
-        if let cadence = cadence(id: nil, name: name) { return "\(label) \(cadence)" }
-        for pool in ["Standard", "Core"] where name.hasPrefix(pool + " ") {
-            let suffix = String(name.dropFirst(pool.count + 1))
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        let bounded = trimmed.count > maxColumnLength
+            ? String(trimmed.prefix(maxColumnLength)).trimmingCharacters(in: .whitespaces)
+            : trimmed
+        let label = short(id: nil, name: bounded)
+        if let cadence = cadence(id: nil, name: bounded) { return "\(label) \(cadence)" }
+        for pool in ["Standard", "Core"] where bounded.hasPrefix(pool + " ") {
+            let suffix = String(bounded.dropFirst(pool.count + 1))
             let cadence = short(id: nil, name: suffix)
             if ["5h", "7d", "Monthly"].contains(cadence) { return "\(pool) \(cadence)" }
         }
-        let parts = name.split(separator: " ", maxSplits: 1)
+        let parts = bounded.split(separator: " ", maxSplits: 1)
         if parts.count == 2, ["5h", "7d"].contains(String(parts[0])) {
             return "\(short(id: nil, name: String(parts[1]))) \(parts[0])"
         }
-        return known(name) ?? name
+        return known(bounded) ?? bounded
     }
 
     private static func pool(_ raw: String) -> (label: String, cadence: String)? {
+        guard raw.utf8.count <= 128 else { return nil }
         let key = raw.lowercased().filter { $0.isLetter || $0.isNumber || $0 == "+" }
         let families = [("gemini4argon", "Argon"), ("geminiargon", "Argon"),
                         ("gemini", "Gemini"), ("claude+gpt", "Claude+GPT"), ("claudegpt", "Claude+GPT")]
@@ -77,6 +84,7 @@ public enum UsageWindowLabel {
     }
 
     static func known(_ raw: String) -> String? {
+        guard raw.utf8.count <= 128 else { return nil }
         if let pool = pool(raw) { return pool.label }
         let key = raw.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
             .replacingOccurrences(of: "-", with: "_").replacingOccurrences(of: " ", with: "_")

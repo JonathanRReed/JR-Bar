@@ -361,7 +361,8 @@ public enum UsageFormat {
     public static func tokens(_ reading: Double) -> String {
         guard reading.isFinite, reading >= 0 else { return "—" }
         if reading >= Double(Int.max) { return String(format: "%.3g", reading) }
-        return tokens(Int(saturating: reading))
+        guard let count = Int(clampingFinite: reading, to: 0...Int.max) else { return "—" }
+        return tokens(count)
     }
 
     /// 1234 → "1.2k", 4_560_000 → "4.6M".

@@ -887,14 +887,16 @@ def _token_counts(mapping: dict, keys: tuple[str, ...]) -> tuple[int, ...] | Non
         value = mapping.get(key, 0)
         # JSON token counts are normally small integers. They need neither a
         # float allocation nor the general numeric conversion below.
-        if type(value) is int and 0 <= value <= 2**63 - 1:
-            values.append(value)
-            continue
+        if type(value) is int:
+            if 0 <= value <= _CARD_COUNT_LIMIT:
+                values.append(value)
+                continue
+            return None
         if (
             isinstance(value, bool)
             or not isinstance(value, (int, float))
-            or not math.isfinite(float(value))
-            or value < 0
+            or not math.isfinite(value)
+            or not 0 <= value <= _CARD_COUNT_LIMIT
         ):
             return None
         values.append(int(value))
@@ -1546,7 +1548,7 @@ def _counts4(value: object) -> tuple[int, int, int, int] | None:
     if (
         isinstance(value, (list, tuple))
         and len(value) == 4
-        and all(type(item) is int and item >= 0 for item in value)
+        and all(type(item) is int and 0 <= item <= _CARD_COUNT_LIMIT for item in value)
     ):
         return (value[0], value[1], value[2], value[3])
     return None
@@ -1771,7 +1773,7 @@ def _scan_codex_lines(
             continue
         limits = payload.get("rate_limits") if isinstance(payload, dict) else None
         if isinstance(limits, dict):
-            rate_limit_windows = tuple(codex_windows_from_limits(limits))
+            rate_limit_windows = tuple(codex_windows_from_limits(limits, allow_inventory=False))
         if not isinstance(payload, dict) or payload.get("type") != "token_count":
             malformed_lines += 1
             continue
@@ -2026,7 +2028,49 @@ def _codex_limit_identity(payload: dict) -> tuple[str | None, str | None]:
     return text("limit_id", "limitId"), text("limit_name", "limitName")
 
 
-def codex_windows_from_limits(payload: object) -> list[dict]:
+def _sanitize_inventory_window(window: dict) -> dict:
+    cleaned: dict = {}
+    label = window.get("label")
+    cleaned["label"] = label.strip()[:64] if isinstance(label, str) and label.strip() else "limit"
+    percent = window.get("used_percent")
+    if percent is None:
+        cleaned["used_percent"] = None
+    elif not isinstance(percent, bool) and isinstance(percent, (int, float)) and math.isfinite(float(percent)):
+        cleaned["used_percent"] = max(0.0, min(100.0, float(percent)))
+    else:
+        cleaned["used_percent"] = None
+    minutes = window.get("window_minutes")
+    if (
+        not isinstance(minutes, bool)
+        and isinstance(minutes, (int, float))
+        and math.isfinite(float(minutes))
+        and float(minutes) > 0.0
+    ):
+        cleaned["window_minutes"] = max(1, min(366 * 1440, int(round(float(minutes)))))
+    else:
+        cleaned["window_minutes"] = None
+    reset_at = window.get("resets_at")
+    if isinstance(reset_at, str):
+        cleaned["resets_at"] = reset_at.strip()[:64] or None
+    elif not isinstance(reset_at, bool) and isinstance(reset_at, (int, float)) and math.isfinite(float(reset_at)):
+        cleaned["resets_at"] = reset_at
+    else:
+        cleaned["resets_at"] = None
+    for key in ("limit_id", "limit_name"):
+        value = window.get(key)
+        cleaned[key] = value.strip()[:128] if isinstance(value, str) and value.strip() else None
+    if isinstance(window.get("account_limit"), bool):
+        cleaned["account_limit"] = window["account_limit"]
+    balance = window.get("credits_balance")
+    if not isinstance(balance, bool) and isinstance(balance, (int, float)) and math.isfinite(float(balance)):
+        cleaned["credits_balance"] = float(balance)
+    source_id = window.get("source_id")
+    if isinstance(source_id, str) and source_id.strip():
+        cleaned["source_id"] = source_id.strip()[:64]
+    return cleaned
+
+
+def codex_windows_from_limits(payload: object, *, allow_inventory: bool = True) -> list[dict]:
     """Normalize embedded Codex limits without inventing window semantics.
 
     Each emitted window carries the family it came from, so a downstream lane
@@ -2038,9 +2082,13 @@ def codex_windows_from_limits(payload: object) -> list[dict]:
     """
     if not isinstance(payload, dict):
         return []
-    inventory_windows = payload.get("_inventory_windows")
+    inventory_windows = payload.get("_inventory_windows") if allow_inventory else None
     if isinstance(inventory_windows, list):
-        return [dict(window) for window in inventory_windows[:32] if isinstance(window, dict)]
+        return [
+            _sanitize_inventory_window(window)
+            for window in inventory_windows[:32]
+            if isinstance(window, dict)
+        ]
     windows: list[dict] = []
     family_id, family_name = _codex_limit_identity(payload)
     account_family = family_id is None or family_id in CODEX_ACCOUNT_LIMIT_IDS

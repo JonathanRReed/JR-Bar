@@ -107,6 +107,22 @@ struct WordingTests {
         #expect(UsageWindowLabel.column("Claude + GPT 5-Hour") == "Claude+GPT 5h")
     }
 
+    @Test func tokensFormatsLargeFiniteValuesWithoutClipping() {
+        #expect(UsageFormat.tokens(1e16) == "10000000.0B")
+        #expect(UsageFormat.tokens(1e18) == "1000000000.0B")
+        #expect(UsageFormat.tokens(Double(Int.max)) == String(format: "%.3g", Double(Int.max)))
+        #expect(UsageFormat.tokens(1_500_000.0) == "1.5M")
+        #expect(UsageFormat.tokens(-1.0) == "—")
+    }
+
+    @Test func columnBoundsUnboundedUnknownWindowNames() {
+        let huge = Array(repeating: "word", count: 20_000).joined(separator: " ")
+        let label = UsageWindowLabel.column(huge)
+        #expect(!label.isEmpty)
+        #expect(label.count <= UsageWindowLabel.maxColumnLength)
+        #expect(UsageWindowLabel.column("Claude + Fable (Thinking)") == "Claude + Fable (Thinking)")
+    }
+
     @Test func everyForecastBranchReportsUsed() {
         let now = Date(timeIntervalSince1970: 1_700_000_000)
         for verdict in [UsageForecast.Verdict.comfortable, .unknown, .guarded(reason: "insufficient_samples")] {

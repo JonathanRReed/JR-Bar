@@ -145,8 +145,8 @@ def renew(session, expected, credentials, http_json, *, now, source_instance_id=
             _backoff(session, expected, credentials, error, now=now, rejected=False)
             raise
     _check_current(credentials, expected)
-    # Version 2 consent includes this profile's three fields even when legacy
-    # access-only background repair is disabled. Never scan other profiles.
+    # Only re-read this profile's browser storage when background_repair is
+    # explicitly consented alongside version 2 refresh fields.
     if refresh_recovery_allowed(session, source_instance_id=source_instance_id):
         try:
             current = read_browser_session(session["browser"], session["profile"])

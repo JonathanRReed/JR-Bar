@@ -110,7 +110,7 @@ def remote():
             assert not thread.is_alive()
 
 
-def connect_refresh_only(home, store):
+def connect_refresh_only(home, store, *, background_repair=False):
     profile = browser_database(home)
     database = profile / "storage/default/https+++app.factory.ai/ls/data.sqlite"
     with sqlite3.connect(database) as db:
@@ -118,7 +118,7 @@ def connect_refresh_only(home, store):
         db.execute("INSERT INTO data VALUES ('factory:active-organization-id', 'synthetic-org', 0)")
     before = database.read_bytes()
     result = factory_session.import_session({"browser": "zen", "profile": profile.name,
-        "confirm": True, "allow_refresh": True}, store)
+        "confirm": True, "allow_refresh": True, "background_repair": background_repair}, store)
     assert result["provider"] == "factory"
     return database, before
 
@@ -360,7 +360,7 @@ def test_superseded_refresh_recovers_current_browser_once_without_writes(context
     caplog.set_level("DEBUG", logger="jrbar.factory_refresh")
     home, store = context
     state, http = remote
-    database, _ = connect_refresh_only(home, store)
+    database, _ = connect_refresh_only(home, store, background_repair=True)
     state["valid_refresh"] = "synthetic-new-browser-token"
     replace_browser_refresh(database, state["valid_refresh"])
     original = database.read_bytes()
@@ -386,7 +386,7 @@ def test_superseded_refresh_recovers_current_browser_once_without_writes(context
 def test_same_token_needs_reconnect_and_backoff_bounds_browser_reads(context, remote, monkeypatch):
     home, store = context
     state, http = remote
-    connect_refresh_only(home, store)
+    connect_refresh_only(home, store, background_repair=True)
     state["refresh_status"] = 400
     reader = factory_session.read_browser_session
     reads = []
@@ -407,7 +407,7 @@ def test_same_token_needs_reconnect_and_backoff_bounds_browser_reads(context, re
 def test_rejected_session_can_recover_after_backoff(context, remote):
     home, store = context
     state, http = remote
-    database, _ = connect_refresh_only(home, store)
+    database, _ = connect_refresh_only(home, store, background_repair=True)
     state["valid_refresh"] = "synthetic-future-browser-token"
     assert collect_factory(preference(), observed_at=1000, credentials=store, http_json=http).reason_code == "factory_refresh_invalid_grant"
     replace_browser_refresh(database, state["valid_refresh"])
@@ -419,7 +419,7 @@ def test_rejected_session_can_recover_after_backoff(context, remote):
 def test_browser_retry_rejection_keeps_class_and_never_reads_again_in_cycle(context, remote, monkeypatch):
     home, store = context
     state, http = remote
-    database, _ = connect_refresh_only(home, store)
+    database, _ = connect_refresh_only(home, store, background_repair=True)
     replace_browser_refresh(database, "synthetic-also-expired")
     state.update(refresh_status=401, refresh_error="invalid_request")
     reader = factory_session.read_browser_session
@@ -489,7 +489,7 @@ def test_recovery_requires_current_v2_profile_and_instance_consent(context, remo
 
     home, store = context
     state, http = remote
-    connect_refresh_only(home, store)
+    connect_refresh_only(home, store, background_repair=True)
     loaded = load_browser_consents()
     updated = loaded.store.revoke("factory", "zen", "synthetic.default")
     save_browser_consents(updated, loaded=loaded)
@@ -497,6 +497,22 @@ def test_recovery_requires_current_v2_profile_and_instance_consent(context, remo
     state["refresh_status"] = 400
     result = collect_factory(preference(), observed_at=1000, credentials=store, http_json=http)
     assert result.reason_code == "factory_refresh_invalid_grant"
+
+
+def test_recovery_blocked_without_background_repair_consent(context, remote, monkeypatch):
+    home, store = context
+    state, http = remote
+    database, _ = connect_refresh_only(home, store, background_repair=False)
+    state["valid_refresh"] = "synthetic-new-browser-token"
+    replace_browser_refresh(database, state["valid_refresh"])
+    saved_before = json.loads(store.get("factory", "web-session").secret)
+    assert not factory_session.background_repair_allowed(saved_before)
+    assert not factory_session.refresh_recovery_allowed(saved_before)
+    monkeypatch.setattr(factory_session, "read_browser_session", lambda *_a, **_k: pytest.fail("read without background_repair"))
+    result = collect_factory(preference(), observed_at=1000, credentials=store, http_json=http)
+    assert not result.lanes
+    assert result.reason_code == "factory_refresh_invalid_grant"
+    assert json.loads(store.get("factory", "web-session").secret)["refresh_token"] == "synthetic-refresh-token"
 
 
 def test_workos_reasons_sent_as_code_are_shown(context, remote):

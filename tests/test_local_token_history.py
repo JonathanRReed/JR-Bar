@@ -316,3 +316,30 @@ def test_nonfinite_counts_do_not_abort_the_history_scan(tmp_path: Path, bad: flo
     assert len(records) == 2
     assert _sums(records) == (100, 0, 30, 30)
     assert all(record[3] in (1800000000, 1800000001) for record in records)
+
+
+def test_openclaw_sqlite_rejects_virtual_generated_columns_and_bounds_bytes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from jrbar import local_token_history as subject
+
+    generated_db = tmp_path / "generated.sqlite"
+    with sqlite3.connect(generated_db) as conn:
+        conn.execute(
+            "CREATE TABLE transcript_events ("
+            "session_id TEXT, seq INTEGER, pad INTEGER, "
+            "event_json TEXT GENERATED ALWAYS AS ('{\"pad\":\"' || hex(zeroblob(pad)) || '\"}') VIRTUAL)"
+        )
+        conn.execute("INSERT INTO transcript_events (session_id, seq, pad) VALUES ('s1', 1, 200000)")
+    assert list(subject._sqlite_events(generated_db)) == []
+
+    bounded_db = tmp_path / "bounded.sqlite"
+    with sqlite3.connect(bounded_db) as conn:
+        conn.execute("CREATE TABLE transcript_events (session_id TEXT, seq INTEGER, event_json TEXT)")
+        for seq in range(10):
+            payload = json.dumps({"id": f"e{seq}", "pad": "x" * 200})
+            conn.execute("INSERT INTO transcript_events VALUES (?, ?, ?)", ("s1", seq, payload))
+    monkeypatch.setattr(subject, "MAX_SQLITE_EVENT_BYTES", 512)
+    monkeypatch.setattr(subject, "MAX_SQLITE_TOTAL_BYTES", 700)
+    yielded = list(subject._sqlite_events(bounded_db))
+    assert 1 <= len(yielded) <= 3

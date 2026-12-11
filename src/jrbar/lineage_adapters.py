@@ -472,18 +472,27 @@ def match_opencode_roster(rows: tuple[AgentStatus, ...], observed: frozenset[str
         return agent if agent in observed and key not in observed else key
     result = []
     for row in rows:
-        alias = row.agent_id.replace("opencode:session:", "opencode:agent:", 1)
-        if row.provider == "opencode" and row.agent_id in observed and alias in observed:
-            for key in (row.agent_id, alias):
-                result.append(replace(row, agent_id=key, parent_links=tuple(
-                    replace(link, child=key, parent=None) for link in row.parent_links)))
+        if row.provider != "opencode":
+            result.append(row)
             continue
+        if row.agent_id.startswith("opencode:session:"):
+            alias = row.agent_id.replace("opencode:session:", "opencode:agent:", 1)
+            if row.agent_id in observed and alias in observed:
+                for key in (row.agent_id, alias):
+                    result.append(replace(row, agent_id=key, parent_links=tuple(
+                        replace(link, child=key, parent=None) for link in row.parent_links)))
+                continue
         key = match(row.agent_id)
         evidence = []
         for link in row.parent_links:
             child, parent = match(link.child), match(link.parent)
             for native in (link.child, link.parent):
-                if native and native in observed and native.replace(":session:", ":agent:", 1) in observed:
+                if (
+                    native
+                    and native.startswith("opencode:session:")
+                    and native in observed
+                    and native.replace("opencode:session:", "opencode:agent:", 1) in observed
+                ):
                     parent = None
             evidence.append(replace(link, child=child, parent=parent))
         result.append(replace(row, agent_id=key, parent_links=tuple(evidence)))

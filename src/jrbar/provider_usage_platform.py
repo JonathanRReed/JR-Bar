@@ -549,11 +549,12 @@ def normalize_dynamic_lane(
     window_minutes: float | None = None,
 ) -> UsageLane:
     known = lane_id in known_lane_ids
-    inferred_model = model or _model_from_lane(lane_id, label)
+    clean_label = label.strip()[:64] or lane_id[:64]
+    inferred_model = model or _model_from_lane(lane_id, clean_label)
     return UsageLane(
         provider_id=provider_id,
         lane_id=lane_id,
-        label=label,
+        label=clean_label,
         remaining_percent=remaining_percent,
         reset_at=reset_at,
         scope=scope,

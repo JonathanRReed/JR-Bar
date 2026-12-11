@@ -16,6 +16,7 @@ import sqlite3
 import ssl
 import stat
 import subprocess
+import time
 from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 from datetime import datetime
@@ -138,6 +139,42 @@ def _http_error_reason(status: int, body: bytes) -> str:
     }.get(kind, "access_denied") if isinstance(kind, str) else "access_denied"
 
 
+def _response_socket(response: object) -> object | None:
+    current = response
+    for _ in range(6):
+        sock = getattr(current, "_sock", None)
+        if sock is not None and hasattr(sock, "settimeout"):
+            return sock
+        nxt = getattr(current, "raw", None) or getattr(current, "fp", None)
+        if nxt is None or nxt is current:
+            break
+        current = nxt
+    return None
+
+
+def _read_bounded_response(response: object, *, max_bytes: int, deadline: float) -> bytes:
+    """Read up to ``max_bytes + 1`` bytes while enforcing an overall deadline."""
+    limit = max_bytes + 1
+    buf = bytearray()
+    sock = _response_socket(response)
+    read_fn = getattr(response, "read1", None) or getattr(response, "read")
+    while len(buf) < limit:
+        remaining_time = deadline - time.monotonic()
+        if remaining_time <= 0:
+            raise TimeoutError("response_deadline_exceeded")
+        if sock is not None:
+            try:
+                sock.settimeout(remaining_time)
+            except OSError:
+                pass
+        to_read = min(16384, limit - len(buf))
+        chunk = read_fn(to_read)
+        if not chunk:
+            break
+        buf.extend(chunk)
+    return bytes(buf)
+
+
 def _default_http_json(
     method: str,
     url: str,
@@ -169,28 +206,32 @@ def _default_http_json(
         # the environment or the system settings.
         handlers.append(ProxyHandler({}))
     opener = build_opener(*handlers)
+    deadline = time.monotonic() + float(timeout)
     try:
         with opener.open(request, timeout=timeout) as response:
-            data = response.read(HTTP_MAX_BYTES + 1)
+            data = _read_bounded_response(response, max_bytes=HTTP_MAX_BYTES, deadline=deadline)
             status = int(getattr(response, "status", 200))
     except HTTPError as error:
         reason = "http_error"
         error_code = None
         if parsed.path == "/user_management/authenticate" and parsed.hostname in {"api.workos.com", "127.0.0.1", "localhost", "::1"}:
             try:
-                data = error.read(64 * 1024 + 1)
+                data = _read_bounded_response(error, max_bytes=64 * 1024, deadline=deadline)
                 payload = json.loads(data) if len(data) <= 64 * 1024 else None
                 candidate = None
                 if isinstance(payload, dict):
                     # OAuth-style replies say "error"; WorkOS API replies say "code".
                     candidate = payload.get("error") if _safe_error_code(payload.get("error")) else payload.get("code")
                 error_code = candidate if _safe_error_code(candidate) else "unknown_error"
-            except (OSError, ValueError):
+            except (OSError, TimeoutError, ValueError):
                 error_code = "unknown_error"
         elif error.code == 403:
             try:
-                reason = _http_error_reason(error.code, error.read(64 * 1024 + 1))
-            except (OSError, ValueError):
+                reason = _http_error_reason(
+                    error.code,
+                    _read_bounded_response(error, max_bytes=64 * 1024, deadline=deadline),
+                )
+            except (OSError, TimeoutError, ValueError):
                 pass
         raise ProviderHttpError(error.code, reason, error_code=error_code) from None
     except (URLError, OSError, TimeoutError, ValueError):

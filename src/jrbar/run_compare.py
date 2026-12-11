@@ -35,7 +35,8 @@ COMPARE_SCHEMA: Final = 1
 FILES_TOUCHED_MAX: Final = 200
 _CLAUDE_EDIT_TOOLS: Final = frozenset({"Edit", "Write", "MultiEdit", "NotebookEdit"})
 _CODEX_CALL_TYPES: Final = frozenset({"function_call", "custom_tool_call", "local_shell_call"})
-_PATCH_HEADER: Final = re.compile(r"^\*\*\* (?:Add|Update|Delete) File: (.+?)\s*$", re.MULTILINE)
+_PATCH_HEADER: Final = re.compile(r"^\*\*\* (?:Add|Update|Delete) File: ([^\r\n]+)", re.MULTILINE)
+_PATCH_PATH_MAX_CHARS: Final = 4096
 
 
 def _epoch(value: Any) -> float | None:
@@ -115,14 +116,15 @@ def _timeline_aggregate(
 
 
 def _strings(value: object) -> Iterator[str]:
-    if isinstance(value, str):
-        yield value
-    elif isinstance(value, dict):
-        for item in value.values():
-            yield from _strings(item)
-    elif isinstance(value, list):
-        for item in value:
-            yield from _strings(item)
+    stack: list[object] = [value]
+    while stack:
+        current = stack.pop()
+        if isinstance(current, str):
+            yield current
+        elif isinstance(current, dict):
+            stack.extend(reversed(tuple(current.values())))
+        elif isinstance(current, list):
+            stack.extend(reversed(current))
 
 
 def _claude_edits(row: dict[str, Any]) -> Iterator[tuple[str, int]]:
@@ -158,8 +160,12 @@ def _codex_edits(row: dict[str, Any]) -> Iterator[tuple[str, int]]:
             except ValueError:
                 pass
         for candidate in candidates:
+            if "*** " not in candidate:
+                continue
             for match in _PATCH_HEADER.finditer(candidate):
-                yield match.group(1), 1
+                path = match.group(1).strip()
+                if path and len(path) <= _PATCH_PATH_MAX_CHARS:
+                    yield path, 1
 
 
 def _display_path(raw: str, cwd: str | None) -> str:
