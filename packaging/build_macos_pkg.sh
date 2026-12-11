@@ -457,6 +457,20 @@ echo "==> daemon (PyInstaller $PINNED_PYINSTALLER, onedir app bundle)"
     --exclude-module WebKit \
     --exclude-module JavaScriptCore \
     --exclude-module EventKit \
+    --exclude-module pdb \
+    --exclude-module pydoc \
+    --exclude-module pydoc_data \
+    --exclude-module doctest \
+    --exclude-module unittest \
+    --exclude-module tkinter \
+    --exclude-module idlelib \
+    --exclude-module lib2to3 \
+    --exclude-module turtle \
+    --exclude-module curses \
+    --exclude-module xmlrpc \
+    --exclude-module ensurepip \
+    --exclude-module venv \
+    --exclude-module test \
     --collect-data jrbar.resources \
     --recursive-copy-metadata jrbar \
     --copy-metadata setuptools \
@@ -472,6 +486,10 @@ if [ ! -x "$CORE_APP/Contents/MacOS/jrbar-core" ]; then
 fi
 
 "$VENV_DIR/bin/python" "$ROOT_DIR/packaging/strip_build_origin.py" --core-app "$CORE_APP"
+if [ -x /usr/bin/strip ] && [ -f "$CORE_APP/Contents/Frameworks/libpython3.12.dylib" ] && \
+    /usr/bin/file -b "$CORE_APP/Contents/Frameworks/libpython3.12.dylib" | /usr/bin/grep -q "Mach-O"; then
+    /usr/bin/strip -x "$CORE_APP/Contents/Frameworks/libpython3.12.dylib"
+fi
 
 echo "==> assembling $APP_PATH"
 /bin/mkdir -p "$(/usr/bin/dirname "$APP_PATH")"
@@ -627,7 +645,6 @@ if [ "$NOTARIZE" = "1" ]; then
 fi
 
 echo "==> Sparkle archive $OUTPUT_ZIP"
-/bin/rm -f "$OUTPUT_ZIP"
 "$VENV_DIR/bin/python" "$ROOT_DIR/scripts/package_sparkle_archive.py" \
     --app "$APP_PATH" \
     --output "$OUTPUT_ZIP"

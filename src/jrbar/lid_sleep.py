@@ -506,9 +506,10 @@ def watchdog_script(renewal_path: Path, pid_path: Path | None = None) -> str:
         f"  age=$((now - mt))\n"
         f"  if [ \"$age\" -gt {RENEWAL_STALE_SECONDS} ]"
         f" || [ \"$age\" -lt -{RENEWAL_FUTURE_TOLERANCE_SECONDS} ]; then\n"
-        f"    /usr/bin/sudo -n /usr/bin/pmset -a disablesleep 0 2>/dev/null\n"
-        f"    rm -f {quoted} {pidfile}\n"
-        f"    exit 0\n"
+        f"    if /usr/bin/sudo -n /usr/bin/pmset -a disablesleep 0 2>/dev/null; then\n"
+        f"      rm -f {quoted} {pidfile}\n"
+        f"      exit 0\n"
+        f"    fi\n"
         f"  fi\n"
         f"done\n"
     )

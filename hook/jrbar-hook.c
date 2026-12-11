@@ -1017,14 +1017,28 @@ int main(int argc, char **argv) {
     if (cursor || statusline || decide) signal(SIGPIPE, SIG_IGN);
 
     size_t input_limit = MAX_PAYLOAD + (size_t)statusline;
-    char *payload = malloc(input_limit);
+    char stack_payload[16384];
+    char *payload = stack_payload;
+    size_t cap = sizeof stack_payload;
     size_t len = 0;
-    if (payload) {
-        while (len < input_limit) {
-            ssize_t n = read(STDIN_FILENO, payload + len, input_limit - len);
-            if (n <= 0) break;
-            len += (size_t)n;
+    while (len < input_limit) {
+        if (len == cap) {
+            size_t next_cap = input_limit;
+            char *grown = malloc(next_cap);
+            if (!grown) {
+                if (payload != stack_payload) free(payload);
+                payload = NULL;
+                break;
+            }
+            memcpy(grown, payload, len);
+            if (payload != stack_payload) free(payload);
+            payload = grown;
+            cap = next_cap;
         }
+        size_t want = cap < input_limit ? cap - len : input_limit - len;
+        ssize_t n = read(STDIN_FILENO, payload + len, want);
+        if (n <= 0) break;
+        len += (size_t)n;
     }
     if (payload && len == MAX_PAYLOAD && !statusline) {
         /* A complete object in the first MiB still goes through whole.
@@ -1033,7 +1047,7 @@ int main(int argc, char **argv) {
         enum metadata_result result = META_UNREADABLE;
         size_t meta_len = meta ? build_metadata(payload, len, meta, META_RECORD_BYTES, provider, &result) : 0;
         if (meta_len) {
-            free(payload);
+            if (payload != stack_payload) free(payload);
             payload = meta;
             len = meta_len;
         } else {
@@ -1056,7 +1070,7 @@ int main(int argc, char **argv) {
             if (payload && then && *then) run_then(then, payload, len, 1);
         }
         if (cursor) puts("{}");
-        free(payload);
+        if (payload != stack_payload) free(payload);
         return 0;
     }
     /* The budget starts once the payload is in hand. The time an agent
@@ -1072,7 +1086,7 @@ int main(int argc, char **argv) {
     if (!checked_state_dir(dir)) {
         if (statusline && then && *then) run_then(then, payload, len, 0);
         if (cursor) puts("{}");
-        free(payload);
+        if (payload != stack_payload) free(payload);
         return 0;
     }
     char logbuf[4096];
@@ -1084,7 +1098,7 @@ int main(int argc, char **argv) {
     size_t log_len = strnlen(log, 4096);
     char local_log[1024];
     char *escaped_log = log_len * 6 + 1 <= sizeof local_log ? local_log : malloc(log_len * 6 + 1);
-    if (!escaped_log) { if (cursor) puts("{}"); free(payload); return 0; }
+    if (!escaped_log) { if (cursor) puts("{}"); if (payload != stack_payload) free(payload); return 0; }
     json_escape(escaped_log, log, log_len);
     char header[8192];
     char decide_field[32] = "";
@@ -1122,7 +1136,7 @@ int main(int argc, char **argv) {
         free(frame);
         if (*dir) print_statusline_text(dir);
         if (then && *then) run_then(then, payload, len, 0);
-        free(payload);
+        if (payload != stack_payload) free(payload);
         return 0;
     }
     /* OpenCode's bridge retries refusals with an identifiers-only event. */

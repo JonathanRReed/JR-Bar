@@ -62,6 +62,8 @@ def _connect(path: Path, *, write: bool, recover: bool = False):
                 db.execute("PRAGMA cache_spill = ON")
                 page_bytes = db.execute("PRAGMA page_size").fetchone()[0]
                 db.execute(f"PRAGMA max_page_count = {_MAX_BYTES // page_bytes}")
+                if not db.execute("SELECT 1 FROM sqlite_schema WHERE name NOT LIKE 'sqlite_%' LIMIT 1").fetchone():
+                    db.execute("PRAGMA auto_vacuum = INCREMENTAL")
                 db.execute("BEGIN IMMEDIATE")
             schema = set(db.execute("SELECT type,name,sql FROM sqlite_schema WHERE name NOT LIKE 'sqlite_%'"))
             if write and not schema:
@@ -140,3 +142,5 @@ def _write_rows(path: Path, rows: list[tuple], *, cutoffs: dict | None, cap: int
             "SELECT provider,instance,epoch,lane,percent FROM samples ORDER BY epoch DESC LIMIT -1 OFFSET ?)",
             (cap,),
         )
+        if db.execute("PRAGMA auto_vacuum").fetchone()[0] == 2:
+            db.execute("PRAGMA incremental_vacuum(64)")

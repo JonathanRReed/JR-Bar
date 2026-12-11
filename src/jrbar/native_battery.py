@@ -43,7 +43,8 @@ def smart_battery_properties() -> dict[str, Any] | None:
         return None
     entry = io.IOServiceGetMatchingService(0, matching)
     if not entry:
-        return None
+        # IOKit succeeded and confirmed no AppleSmartBattery exists (desktop Mac).
+        return {}
     props = c.c_void_p()
     try:
         result = io.IORegistryEntryCreateCFProperties(entry, c.byref(props), None, 0)

@@ -2129,12 +2129,23 @@ class ProviderUsageService:
         force: bool = False,
     ) -> None:
         while True:
-            state, outcome = self._run_refresh(
-                providers=providers,
-                force=force,
-                generation=generation,
-                publish_partials=True,
-            )
+            try:
+                state, outcome = self._run_refresh(
+                    providers=providers,
+                    force=force,
+                    generation=generation,
+                    publish_partials=True,
+                )
+            except Exception:
+                with self._lock:
+                    if generation == self._refresh_generation:
+                        self._callbacks = [
+                            item for item in self._callbacks if item[0] != generation
+                        ]
+                        if self._pending_refresh is None:
+                            self._state = replace(self._state, refreshing=False)
+                    self._retire_worker_locked(threading.current_thread())
+                return
             with self._lock:
                 if self._closed or generation != self._refresh_generation:
                     self._retire_worker_locked(threading.current_thread())

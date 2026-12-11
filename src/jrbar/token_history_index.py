@@ -36,6 +36,7 @@ WRITER_CACHE_KIB = 6144
 BUILDER_CACHE_KIB = 65536
 TEMP_CACHE_KIB = 16384
 RECONCILE_KEYS = 4096
+_CHILD_IDLE_TIMEOUT_SECONDS = 300.0
 
 
 def _acquire_build_lock(path):
@@ -257,12 +258,19 @@ class TokenHistoryIndex:
             line, self.child_buffer = self.child_buffer.split(b"\n", 1)
             report = json.loads(line)
             self.child_result = report
+            self.child_deadline = time.monotonic() + _CHILD_IDLE_TIMEOUT_SECONDS
             if report.get("phase") == "done":
                 self.error = report.get("error")
             if report.get("error"):
                 self.error = report["error"]
                 self.retry_at = time.monotonic() + (3600 if self.error == "disk_full" else 60)
         if returncode is None:
+            deadline = getattr(self, "child_deadline", None)
+            if deadline is not None and time.monotonic() >= deadline:
+                self._stop_child()
+                self.error = "timeout"
+                self.retry_at = time.monotonic() + 60
+                return False
             return True
         if returncode and not self.error:
             self.error = "failed"
@@ -322,6 +330,7 @@ class TokenHistoryIndex:
             raise
         self.child_buffer = b""
         self.child_result = None
+        self.child_deadline = time.monotonic() + _CHILD_IDLE_TIMEOUT_SECONDS
         return True
 
     def _background_pass(self, roots, since_epoch, source_bindings):

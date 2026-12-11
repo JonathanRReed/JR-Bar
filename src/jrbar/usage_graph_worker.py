@@ -300,10 +300,16 @@ def _period_start(days: int, *, now: datetime | None = None) -> datetime:
 
 
 
-def _scan_opencode_records(db_path: Path, since_epoch: float) -> list[tuple]:
+def _scan_opencode_records(
+    db_path: Path,
+    since_epoch: float,
+    *,
+    failure_reporter: Callable[[], None] | None = None,
+) -> list[tuple]:
     if not db_path.is_file():
         return []
     records = []
+    con: sqlite3.Connection | None = None
     try:
         con = sqlite3.connect(f"file:{quote(str(db_path), safe='/')}?mode=ro", uri=True)
         cursor = con.execute(
@@ -327,9 +333,15 @@ def _scan_opencode_records(db_path: Path, since_epoch: float) -> list[tuple]:
                 records.append(("opencode", sid, model, epoch, inp, c_read, c_write, out, f"opencode:{mid}"))
             except Exception:
                 pass
-        con.close()
     except Exception:
-        pass
+        if failure_reporter is not None:
+            failure_reporter()
+    finally:
+        if con is not None:
+            try:
+                con.close()
+            except Exception:
+                pass
     return records
 
 
@@ -752,14 +764,24 @@ def _build_payload(
         since_epoch=period_start.timestamp(), provider_ids=provider_ids,
         budget=usage_stats.ScanBudget(GRAPH_PASS_SECONDS),
     )
-    opencode_records = (
-        _scan_opencode_records(
-            opencode_data_root() / "opencode.db",
-            period_start.timestamp(),
-        )
-        if "opencode" in provider_ids
-        else []
-    )
+    opencode_failed = False
+
+    def _mark_opencode_failed() -> None:
+        nonlocal opencode_failed
+        opencode_failed = True
+
+    if "opencode" in provider_ids:
+        opencode_db = opencode_data_root() / "opencode.db"
+        try:
+            opencode_records = _scan_opencode_records(
+                opencode_db,
+                period_start.timestamp(),
+                failure_reporter=_mark_opencode_failed,
+            )
+        except TypeError:
+            opencode_records = _scan_opencode_records(opencode_db, period_start.timestamp())
+    else:
+        opencode_records = []
     t3_coverage: list[str] = []
     t3code_records = (
         scan_t3_activity_statistics(
@@ -885,6 +907,8 @@ def _build_payload(
         if coverage.status == usage_stats.UsageSourceStatus.FAILED or coverage.unreadable_files
         or (coverage.root_present and not coverage.root_walked)
     }
+    if opencode_failed:
+        failed_source_ids.add("opencode")
     supplemented_providers = {record[0] for record in t3_included}
     partial_provider_ids = tuple(
         provider_id
@@ -902,7 +926,7 @@ def _build_payload(
     model = {
         **model, "partial_provider_ids": partial_provider_ids, "reading_files": reading_files,
         "source_statistics": source_statistics,
-        "_cache_retry_required": t3_status in {"partial", "failed"} or any(
+        "_cache_retry_required": opencode_failed or t3_status in {"partial", "failed"} or any(
             coverage.status in {usage_stats.UsageSourceStatus.PARTIAL, usage_stats.UsageSourceStatus.FAILED}
             for provider, coverage in totals.source_coverage.items() if provider in provider_ids
         ),
@@ -1127,7 +1151,11 @@ def _corpus_fingerprint(
     providers = set(snapshot.usage_graph_providers)
     fingerprint: dict[str, object] = _native_corpus_fingerprint(snapshot)
     if "opencode" in providers:
-        fingerprint["opencode"] = _file_fingerprint(opencode_data_root() / "opencode.db")
+        opencode_db = opencode_data_root() / "opencode.db"
+        fingerprint["opencode"] = {
+            "db": _file_fingerprint(opencode_db),
+            "wal": _file_fingerprint(opencode_db.with_name(opencode_db.name + "-wal")),
+        }
     if t3_policy is not None and t3_policy.may_scan_activity_statistics:
         database = t3_database_path(t3_policy.base_dir)
         fingerprint["t3"] = {

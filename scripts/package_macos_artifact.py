@@ -143,7 +143,8 @@ def assemble_package(request: PackageRequest) -> Path:
     request.component_pkg.parent.mkdir(parents=True, exist_ok=True)
     request.output_pkg.parent.mkdir(parents=True, exist_ok=True)
     request.component_pkg.unlink(missing_ok=True)
-    request.output_pkg.unlink(missing_ok=True)
+    staged_pkg = request.output_pkg.with_name(f".{request.output_pkg.name}.staging-{os.getpid()}")
+    staged_pkg.unlink(missing_ok=True)
 
     _run(
         "pkgbuild",
@@ -193,20 +194,25 @@ def assemble_package(request: PackageRequest) -> Path:
     ]
     if request.installer_sign_identity:
         product_command.extend(["--sign", request.installer_sign_identity, "--timestamp"])
-    product_command.append(str(request.output_pkg))
-    _run("productbuild", product_command)
-    if not request.output_pkg.is_file():
-        raise PackageAssemblyError(f"productbuild reported success without creating: {request.output_pkg}")
+    product_command.append(str(staged_pkg))
+    try:
+        _run("productbuild", product_command)
+        if not staged_pkg.is_file():
+            raise PackageAssemblyError(f"productbuild reported success without creating: {staged_pkg}")
 
-    if request.installer_sign_identity:
-        _run(
-            "pkgutil signature verification",
-            [
-                str(request.toolchain.pkgutil),
-                "--check-signature",
-                str(request.output_pkg),
-            ],
-        )
+        if request.installer_sign_identity:
+            _run(
+                "pkgutil signature verification",
+                [
+                    str(request.toolchain.pkgutil),
+                    "--check-signature",
+                    str(staged_pkg),
+                ],
+            )
+        os.replace(staged_pkg, request.output_pkg)
+    except BaseException:
+        staged_pkg.unlink(missing_ok=True)
+        raise
     return request.output_pkg
 
 

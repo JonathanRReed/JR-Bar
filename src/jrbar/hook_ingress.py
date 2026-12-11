@@ -836,8 +836,14 @@ class HookIngressService:
             drained = worker is None or not worker.is_alive()
 
         timeout_receipts: list[HookIngressReceipt] = []
+        unstarted_requests: tuple[HookIngressRequest, ...] = ()
         if not drained:
             with self._condition:
+                unstarted_requests = tuple(
+                    command.request
+                    for command in self._pending
+                    if command.sequence not in self._timed_out_sequences
+                )
                 unfinished = tuple(
                     command
                     for command in (
@@ -859,6 +865,16 @@ class HookIngressService:
                         )
                     )
                 self._condition.notify_all()
+        if unstarted_requests:
+            from .hook_pending import spool_failed_hook
+
+            spool_dir = self.socket_path.parent if self.socket_path is not None else default_state_dir()
+            now_epoch = time.time()
+            for req in unstarted_requests:
+                try:
+                    spool_failed_hook(req, spool_dir, now=now_epoch)
+                except Exception:
+                    pass
         for receipt in timeout_receipts:
             self._publish(receipt)
 

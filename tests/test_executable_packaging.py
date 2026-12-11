@@ -84,13 +84,15 @@ def test_unsigned_pkg_assembly_executes_tools_and_creates_exact_pkg(
     assert output == tmp_path / "JR-Bar-0.5.0.pkg"
     assert output.is_file()
     distribution = request.component_pkg.with_suffix(".dist.xml")
+    staged = request.output_pkg.with_name(f".{request.output_pkg.name}.staging-{os.getpid()}")
+    assert not staged.exists()
     assert log.read_text(encoding="utf-8").splitlines() == [
         "pkgbuild:--component "
         f"{request.app_path} --install-location /Applications --identifier "
         "com.jonathanreed.jrbar --version 0.5.0 --scripts "
         f"{request.scripts_dir} {request.component_pkg}",
         f"productbuild:--synthesize --package {request.component_pkg} {distribution}",
-        f"productbuild:--distribution {distribution} --package-path {request.component_pkg.parent} {request.output_pkg}",
+        f"productbuild:--distribution {distribution} --package-path {request.component_pkg.parent} {staged}",
     ]
     # The distribution lets `installer -target CurrentUserHomeDirectory` install
     # into ~/Applications without a password, and keeps the system install.
@@ -116,11 +118,13 @@ def test_signed_pkg_assembly_verifies_the_created_package(
     package_macos_artifact.assemble_package(signed)
 
     distribution = request.component_pkg.with_suffix(".dist.xml")
+    staged = request.output_pkg.with_name(f".{request.output_pkg.name}.staging-{os.getpid()}")
+    assert not staged.exists()
     assert log.read_text(encoding="utf-8").splitlines()[-2:] == [
         f"productbuild:--distribution {distribution} --package-path {request.component_pkg.parent} --sign "
         "Developer ID Installer: Test (TEAMID) --timestamp "
-        f"{request.output_pkg}",
-        f"pkgutil:--check-signature {request.output_pkg}",
+        f"{staged}",
+        f"pkgutil:--check-signature {staged}",
     ]
 
 

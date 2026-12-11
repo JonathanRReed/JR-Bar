@@ -202,7 +202,12 @@ def read_battery_snapshot(
             props = smart_battery_properties()
         except (AttributeError, OSError, ValueError, plistlib.InvalidFileException):
             props = None
-        if props:
+        if props is not None:
+            if not props:
+                return BatterySnapshot(
+                    battery_present=False,
+                    full_charge_watts=100.0 if full_charge_watts is None else full_charge_watts,
+                )
             snapshot = snapshot_from_ioreg_props(props)
             return snapshot_with_full_charge_watts(snapshot, full_charge_watts)
 

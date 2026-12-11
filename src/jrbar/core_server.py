@@ -592,9 +592,9 @@ class CoreServer:
                 )
                 for lane in (_SCAN_LANE, _READ_LANE, _ACTION_LANE, _DECK_LANE)
             ]
-            self._accept_thread.start()
-            self._flusher.start()
             try:
+                self._accept_thread.start()
+                self._flusher.start()
                 for worker in self._slow_workers:
                     worker.start()
             except RuntimeError:
@@ -638,7 +638,7 @@ class CoreServer:
         # never did. It sees the server stopped when the scan ends, and the
         # reply goes nowhere.
         for thread in (self._accept_thread, self._flusher):
-            if thread is not None and thread is not threading.current_thread():
+            if thread is not None and thread.is_alive() and thread is not threading.current_thread():
                 thread.join(timeout_seconds)
         if server is not None:
             try:

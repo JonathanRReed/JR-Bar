@@ -589,9 +589,11 @@ class _PendingDrain:
             if not adopted
             else path.name
         )
+        renamed = adopted
         try:
             if not adopted:
                 path.rename(draining)
+                renamed = True
             if not _settle(draining):
                 # Owner zero is discoverable on the next pass even though
                 # this process remains alive. The writer retains its inode.
@@ -612,7 +614,11 @@ class _PendingDrain:
             with _deferred_files_lock:
                 _deferred_files.discard(draining)
             text, head_bytes = _read_newest(draining, MAX_PENDING_FILE_BYTES)
-        except OSError:
+        except OSError as exc:
+            if renamed and draining.exists():
+                with _deferred_files_lock:
+                    _deferred_files.add(draining)
+                self._log(f"hook_pending read failed for {draining.name} ({exc}); retained for retry")
             return None
         return _SpoolFile(draining, spool_lines(text), head_bytes)
 
