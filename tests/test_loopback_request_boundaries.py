@@ -31,7 +31,7 @@ def _handler(headers: list[tuple[str, str]], *, body: bytes = b"", path: str = "
     handler.server = SimpleNamespace(
         serve_configuration=serve.ServeConfiguration(status_access_token=TOKEN),
         server_address=("127.0.0.1", 8737),
-        deadlines=SimpleNamespace(disarm=lambda request: None),
+        deadlines=SimpleNamespace(arm=lambda request: None, disarm=lambda request: None),
     )
     handler.request = object()
     return handler

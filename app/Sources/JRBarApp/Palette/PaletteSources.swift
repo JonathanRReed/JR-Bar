@@ -95,10 +95,12 @@ enum AgentPaletteRows {
         // A field is only worth opening where the words can land: the
         // panel's own reply row asks the same of the ask.
         if !row.isRemote, AskVerbs.replies(ask), ask.session?.isEmpty == false {
+            let replyIdentity = ask.request ?? "\(ask.openedAt ?? -1)|\(ask.summary ?? "")"
             actions.append(PaletteAction(
                 id: "reply", title: "Reply…", symbol: "text.bubble", shortcut: approveChord,
                 input: PaletteInput(
                     prompt: "Reply to \(row.label)…", submitTitle: "Send reply",
+                    identity: replyIdentity,
                     initial: { verbs.replyDraft(ask) },
                     onChange: { verbs.setReplyDraft(ask, $0) },
                     submit: { words in
@@ -108,7 +110,7 @@ enum AgentPaletteRows {
         }
         if approves {
             actions.append(PaletteAction(id: "approve", title: "Approve", symbol: "checkmark.circle",
-                                         shortcut: approveChord) {
+                                         shortcut: approveChord, requiresExplicitVerb: true) {
                 verbs.approve(ask)
                 return nil
             })
@@ -213,7 +215,7 @@ enum AgentPaletteRows {
         if choices.count == 1, let choice = choices.first, !choice.multi {
             for (index, label) in choice.options.enumerated() {
                 actions.append(PaletteAction(id: "answer.\(index)", title: "Answer “\(label)”",
-                                             symbol: "checkmark.bubble") {
+                                             symbol: "checkmark.bubble", requiresExplicitVerb: true) {
                     verbs.pick(label, choice, ask)
                     return nil
                 })
@@ -235,7 +237,8 @@ enum AgentPaletteRows {
             }
         }
         if picks.isComplete(choices) {
-            actions.append(PaletteAction(id: "sendAnswers", title: "Send Answers", symbol: "paperplane") {
+            actions.append(PaletteAction(id: "sendAnswers", title: "Send Answers", symbol: "paperplane",
+                                         requiresExplicitVerb: true) {
                 verbs.sendPicks(ask)
                 return nil
             })

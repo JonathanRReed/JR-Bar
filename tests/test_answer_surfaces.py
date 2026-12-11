@@ -244,10 +244,11 @@ def test_session_start_records_the_ghostty_terminal__and_4_more(tmp_path: Path) 
         )
 
     # --- scenario: the host app and the focused terminal in the session's directory are recorded, and kept
-    runner = FakeRunner(focused="T7\t/Users/me/repo")
+    runner = FakeRunner(focused="T7\t/Users/me/repo", ghostty_terminals="T7\t/Users/me/repo\tcodex\n")
     assert recorder(runner).note_session_start("codex", _start(), 500)
     reloaded = recorder(FakeRunner())
     assert reloaded.recorded("codex", "s-1") == "T7"
+    assert reloaded.recorded_proven("codex", "s-1") == "T7"
     assert reloaded.recorded_host("codex", "s-1") == "com.mitchellh.ghostty"
     assert oct(path.stat().st_mode & 0o777) == "0o600"
 
@@ -289,16 +290,33 @@ def test_session_start_records_the_ghostty_terminal__and_4_more(tmp_path: Path) 
     assert runner.calls == []
 
     # --- scenario: old records age out on load
-    recorder(FakeRunner(focused="T7\t/Users/me/repo")).note_session_start("codex", _start(), 500)
+    recorder(
+        FakeRunner(focused="T7\t/Users/me/repo", ghostty_terminals="T7\t/Users/me/repo\tcodex\n")
+    ).note_session_start("codex", _start(), 500)
     later = recorder(FakeRunner(), clock=lambda: 1_000.0 + surfaces.RECORDED_SURFACE_TTL_SECONDS + 1)
     assert later.recorded("codex", "s-1") is None and later.recorded_host("codex", "s-1") is None
 
 
-def _recorded(tmp_path: Path, terminal_id: str | None, *, provider: str = "codex", session_id: str = "s-1", cwd: str = "/Users/me/repo"):
+def _recorded(
+    tmp_path: Path,
+    terminal_id: str | None,
+    *,
+    provider: str = "codex",
+    session_id: str = "s-1",
+    cwd: str = "/Users/me/repo",
+    proven: bool = True,
+):
     """A recorder whose SessionStart for ``provider``/``session_id`` found
     ``terminal_id`` (``None``: Ghostty, but no surface proven)."""
     recorder = SurfaceRecorder(path=tmp_path / f"surfaces-{terminal_id}.json", runner=FakeRunner(), synchronous=True)
-    recorder._store(provider, session_id, host_bundle="com.mitchellh.ghostty", terminal_id=terminal_id, cwd=cwd)
+    recorder._store(
+        provider,
+        session_id,
+        host_bundle="com.mitchellh.ghostty",
+        terminal_id=terminal_id,
+        cwd=cwd,
+        surface_proven=bool(terminal_id) and proven,
+    )
     return recorder
 
 
@@ -319,7 +337,9 @@ def test_only_a_start_the_owner_made_records_the_surface__and_4_more(tmp_path: P
         )
 
     # --- scenario: a compaction with a sibling split focused in the same repo keeps the session's own terminal
-    recorder(FakeRunner(focused="T1\t/Users/me/repo")).note_session_start("claude", _start_from("startup"), 500)
+    recorder(
+        FakeRunner(focused="T1\t/Users/me/repo", ghostty_terminals="T1\t/Users/me/repo\tclaude\n")
+    ).note_session_start("claude", _start_from("startup"), 500)
     clock[0] = 2_000.0
     sibling = FakeRunner(focused="T2\t/Users/me/repo")
     subject = recorder(sibling)
@@ -340,12 +360,17 @@ def test_only_a_start_the_owner_made_records_the_surface__and_4_more(tmp_path: P
 
     # --- scenario: resume, clear, fork -- and a CLI that sends no source -- record where they are typed
     for index, source in enumerate(("resume", "clear", "fork", None)):
-        subject = recorder(FakeRunner(focused=f"T{index + 5}\t/Users/me/repo"))
+        tid = f"T{index + 5}"
+        subject = recorder(
+            FakeRunner(focused=f"{tid}\t/Users/me/repo", ghostty_terminals=f"{tid}\t/Users/me/repo\tcodex\n")
+        )
         subject.note_session_start("codex", _start_from(source), 500)
-        assert subject.recorded("codex", "s-1") == f"T{index + 5}", source
+        assert subject.recorded("codex", "s-1") == tid, source
 
     # --- scenario: a resume this cannot place (inside tmux) forgets the old surface and keeps the app
-    recorder(FakeRunner(focused="T1\t/Users/me/repo")).note_session_start("claude", _start_from("startup"), 500)
+    recorder(
+        FakeRunner(focused="T1\t/Users/me/repo", ghostty_terminals="T1\t/Users/me/repo\tclaude\n")
+    ).note_session_start("claude", _start_from("startup"), 500)
     tmux = _table(
         _entry(500, 400, "/Users/me/.local/share/claude/versions/2.1.280"),
         _entry(400, 350, "/bin/zsh"),
@@ -357,7 +382,9 @@ def test_only_a_start_the_owner_made_records_the_surface__and_4_more(tmp_path: P
     assert subject.recorded_host("claude", "s-1") == "com.mitchellh.ghostty"
 
     # --- scenario: a resume whose probe proves no surface (Ghostty not in front) replaces the old one too
-    recorder(FakeRunner(focused="T1\t/Users/me/repo")).note_session_start("claude", _start_from("startup"), 500)
+    recorder(
+        FakeRunner(focused="T1\t/Users/me/repo", ghostty_terminals="T1\t/Users/me/repo\tclaude\n")
+    ).note_session_start("claude", _start_from("startup"), 500)
     subject = recorder(FakeRunner(focused="T1\t/Users/me/repo", frontmost="com.apple.Safari"))
     subject.note_session_start("claude", _start_from("resume"), 500)
     assert subject.recorded("claude", "s-1") is None
@@ -387,7 +414,10 @@ def test_an_agent_younger_than_the_cached_table_is_found__and_4_more(monkeypatch
     # --- scenario: a SessionStart for a just-started agent records its host and surface
     reads = _TableReads(before, GHOSTTY_CODEX)
     recorder = SurfaceRecorder(
-        path=tmp_path / "s.json", runner=FakeRunner(focused="T1\t/Users/me/repo"), process_table=reads, synchronous=True
+        path=tmp_path / "s.json",
+        runner=FakeRunner(focused="T1\t/Users/me/repo", ghostty_terminals="T1\t/Users/me/repo\tcodex\n"),
+        process_table=reads,
+        synchronous=True,
     )
     recorder.note_session_start("codex", _start(), 500)
     assert (recorder.recorded_host("codex", "s-1"), recorder.recorded("codex", "s-1")) == ("com.mitchellh.ghostty", "T1")
@@ -1239,7 +1269,7 @@ def test_a_start_that_lands_as_the_recorder_sleeps_is_probed_at_once__and_1_more
     stored.clear()
     fresh = Late(
         path=tmp_path / "fresh.json",
-        runner=FakeRunner(focused="T7\t/Users/me/repo"),
+        runner=FakeRunner(focused="T7\t/Users/me/repo", ghostty_terminals="T7\t/Users/me/repo\tcodex\n"),
         process_table=lambda: GHOSTTY_CODEX,
         monotonic=lambda: next(readings),
     )

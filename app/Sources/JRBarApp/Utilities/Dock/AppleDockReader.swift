@@ -289,19 +289,28 @@ enum AppleDockReader {
         return (uniqueWindowsByIdentity(windows), false)
     }
 
+    /// True only for a minimized-window Dock tile, the sole element for which
+    /// `AXPress` is an expected restoration fallback.
+    static func isMinimizedWindowDockTile(role: String?, subrole: String?) -> Bool {
+        role == "AXDockItem" && subrole == "AXMinimizedWindowDockItem"
+    }
+
     /// Click a preview card: un-minimize if needed, raise the window,
     /// make it main. The writes alone, so a card's click and a ⌘⇥ commit
     /// run them on a `DockAXWorker` lane and bring the app forward from
-    /// main after. A card backed by a minimized-window Dock *tile* (its
-    /// window never matched an AX row) answers only `AXPress` — the
-    /// system's own restore — so the press goes out too; on a real window
-    /// the action is unsupported.
+    /// main after. A card backed by a verified minimized-window Dock tile
+    /// (its window never matched an AX row) restores via `AXPress` only when
+    /// `AXMinimized=false` does not succeed.
     static func raiseWindow(_ window: DockPreviewWindow) {
         guard let element = window.element else { return }
         if window.minimized {
-            AXUIElementSetAttributeValue(element, kAXMinimizedAttribute as CFString,
-                                         false as CFTypeRef)
-            AXUIElementPerformAction(element, kAXPressAction as CFString)
+            let cleared = AXUIElementSetAttributeValue(
+                element, kAXMinimizedAttribute as CFString, false as CFTypeRef) == .success
+            if !cleared,
+               isMinimizedWindowDockTile(role: axString(element, kAXRoleAttribute),
+                                         subrole: axString(element, kAXSubroleAttribute)) {
+                AXUIElementPerformAction(element, kAXPressAction as CFString)
+            }
         }
         AXUIElementPerformAction(element, "AXRaise" as CFString)
         AXUIElementSetAttributeValue(element, kAXMainAttribute as CFString, true as CFTypeRef)

@@ -68,6 +68,13 @@ final class PaletteModel {
     struct InputTarget: Equatable {
         let rowID: String
         let actionID: String
+        let identity: String?
+
+        init(rowID: String, actionID: String, identity: String? = nil) {
+            self.rowID = rowID
+            self.actionID = actionID
+            self.identity = identity
+        }
     }
 
     private(set) var inputTarget: InputTarget?
@@ -243,7 +250,7 @@ final class PaletteModel {
     func beginInput(_ action: PaletteAction, of item: PaletteItem) -> Bool {
         guard let input = action.input else { return false }
         closeActions()
-        inputTarget = InputTarget(rowID: item.id, actionID: action.id)
+        inputTarget = InputTarget(rowID: item.id, actionID: action.id, identity: input.identity)
         inputText = input.initial()
         selectedID = item.id
         return true
@@ -265,7 +272,10 @@ final class PaletteModel {
 
     var inputAction: PaletteAction? {
         guard let target = inputTarget else { return nil }
-        return inputItem?.actions.first { $0.id == target.actionID && $0.input != nil }
+        return inputItem?.actions.first { action in
+            guard action.id == target.actionID, let input = action.input else { return false }
+            return input.identity == target.identity
+        }
     }
 
     // MARK: Helpers

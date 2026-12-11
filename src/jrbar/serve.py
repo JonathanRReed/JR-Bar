@@ -497,7 +497,7 @@ class _ServeHandler(BaseHTTPRequestHandler):
     def _answer_source(self):
         """The wired answer source when this request may use it, after
         sending the refusal itself when it may not. Never anonymous."""
-        from .serve_answers import ServeAnswerRefused
+        from .serve_answers import ServeAnswerRefused, require_serve_answer_enabled
 
         configuration = self._configuration()
         if configuration.answers is None:
@@ -507,19 +507,12 @@ class _ServeHandler(BaseHTTPRequestHandler):
             self._send_authentication_required()
             return None
         try:
-            enabled = bool(configuration.answers.enabled())
+            require_serve_answer_enabled(configuration.answers.enabled())
         except ServeAnswerRefused as refusal:
             self._send_json(refusal.http_status, refusal.document())
             return None
         except Exception:
             refusal = ServeAnswerRefused("unavailable", "the monitor could not be reached")
-            self._send_json(refusal.http_status, refusal.document())
-            return None
-        if not enabled:
-            refusal = ServeAnswerRefused(
-                "answering_off",
-                "Answering from serve is off -- turn on serve_answer_enabled.",
-            )
             self._send_json(refusal.http_status, refusal.document())
             return None
         return configuration.answers
@@ -565,7 +558,14 @@ class _ServeHandler(BaseHTTPRequestHandler):
             return
         length = int(digits)
         try:
-            raw = self.rfile.read(length) if length else b""
+            deadlines = getattr(self.server, "deadlines", None)
+            if length and deadlines is not None:
+                deadlines.arm(self.request)
+            try:
+                raw = self.rfile.read(length) if length else b""
+            finally:
+                if length and deadlines is not None:
+                    deadlines.disarm(self.request)
             if len(raw) != length:
                 raise ServeAnswerRefused("invalid_args", "the body is incomplete")
             body = decode_answer_body(raw)

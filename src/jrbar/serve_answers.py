@@ -105,6 +105,20 @@ def _refuse(message: str) -> ServeAnswerRefused:
     return ServeAnswerRefused("invalid_args", message)
 
 
+def require_serve_answer_enabled(enabled: object) -> None:
+    """Raise ``answering_off`` unless ``serve_answer_enabled`` is on."""
+    if not bool(enabled):
+        raise ServeAnswerRefused(
+            "answering_off",
+            "Answering from serve is off -- turn on serve_answer_enabled.",
+        )
+
+
+def _settings_answer_enabled(settings: Mapping[str, Any]) -> bool:
+    document = settings.get("document") if isinstance(settings.get("document"), dict) else settings
+    return document.get("serve_answer_enabled") is True
+
+
 def parse_answer_target(query: Mapping[str, str], body: object) -> dict[str, Any]:
     """One validated answer from a query string and/or a JSON object body.
 
@@ -311,6 +325,7 @@ class ControllerAnswers:
     def answer(self, target: Mapping[str, Any]) -> dict[str, Any]:
         from .core_server import CommandError
 
+        require_serve_answer_enabled(self.enabled())
         refuse_a_slot_that_just_changed(target, self._state(), now=self._clock())
         name, args = _command_for(target)
         dispatch = getattr(self._controller, "_core_dispatch", None)
@@ -377,8 +392,7 @@ class CoreSocketAnswers:
             settings, _state = self._documents()
         except ControlError as error:
             raise ServeAnswerRefused("unavailable", str(error)) from None
-        document = settings.get("document") if isinstance(settings.get("document"), dict) else settings
-        return document.get("serve_answer_enabled") is True
+        return _settings_answer_enabled(settings)
 
     def asks(self) -> list[dict[str, Any]]:
         from .cli_control import ControlError
@@ -400,6 +414,14 @@ class CoreSocketAnswers:
             # surface has said what happened, and a timeout here would call
             # a delivered answer a refusal.
             with self._connection(ANSWER_SOCKET_TIMEOUT_SECONDS) as core:
+                # Revalidate the HTTP-specific switch against live daemon
+                # settings rather than the cached read, so revocation takes
+                # effect immediately for in-flight requests.
+                live_enabled = _settings_answer_enabled(core.document("settings"))
+                if not live_enabled:
+                    with self._read_lock:
+                        self._read = None
+                require_serve_answer_enabled(live_enabled)
                 if "slot" in target and "request" not in target:
                     # The state this connection opened with, not a cached
                     # one: the ask that just replaced the key's must count.
@@ -424,4 +446,5 @@ __all__ = [
     "public_asks",
     "receipt_document",
     "refuse_a_slot_that_just_changed",
+    "require_serve_answer_enabled",
 ]

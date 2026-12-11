@@ -665,14 +665,20 @@ def _command_journal(self):
     return journal
 
 
-def _ask_event_identity(status) -> str | None:
+def _ask_event_identity(status, operator_state: object = None) -> str | None:
     """The episode identity the ask diff and events are keyed on.
 
-    The canonical request key's announcer identity when the status
-    carries one; ``None`` when it does not (a legacy-path ask). ``None``
-    is the honest "cannot prove replacement": the diff then falls back to
-    session presence, exactly as before this field existed.
+    The canonical request's episode identity when the status carries one;
+    ``None`` when it does not (a legacy-path ask). ``None`` is the honest
+    "cannot prove replacement": the diff then falls back to session presence,
+    exactly as before this field existed.
     """
+    if operator_state is not None:
+        from .core_projection import _request_for_status, ask_request_identity
+
+        request = _request_for_status(operator_state, status)
+        if request is not None:
+            return ask_request_identity(request)
     request_key = getattr(status, "request_key", None)
     if request_key is None:
         return None
@@ -798,6 +804,12 @@ def _cmd_answer_ask(self, args):
     status = _find_status(self, args.get("session"))
     if getattr(status, "restored_ask", False) is True:
         raise CommandError("stale_request", "This ask was restored after a restart. Answer it in the agent's session.")
+    backlog_gate = getattr(self, "_core_backlog_gate", None)
+    if backlog_gate is not None and not backlog_gate.is_set():
+        raise CommandError(
+            "stale_ask",
+            "JR-Bar is still catching up on earlier hook events; answer in the agent's window or wait a moment.",
+        )
     # The decide lane first: a PermissionRequest the agent's own hook is
     # holding for JR-Bar is answered by replying to that hook, from any
     # terminal, with nothing typed (answer_decisions.py). ``None`` is "not
@@ -825,22 +837,28 @@ def _cmd_answer_ask(self, args):
                 "invalid_args", "reply_text must be non-empty printable text"
             )
         reply_text = normalized
-    from .core_projection import _request_for_status
+    from .core_projection import (
+        _request_for_status,
+        ask_request_identity,
+        request_lacks_call_identity,
+    )
 
     state = getattr(self, "current_operator_state", None)
     request = _request_for_status(state, status)
     if request is None:
         raise CommandError("not_found", "no live ask for that session")
+    if request_lacks_call_identity(request):
+        raise CommandError(
+            "unsupported",
+            "This oversized ask lacks a unique call identity; answer it in the agent's own window.",
+        )
     # A card pinned to one request must never answer its replacement: when
     # the caller names the ask it is looking at, a different live request
     # refuses BEFORE anything is armed or typed (T07). An identity the
     # daemon cannot even compute cannot verify — same refusal.
     expected_request = args.get("request")
     if expected_request is not None:
-        try:
-            live_identity = str(announcer_alert_identity(request.key).value)
-        except Exception:
-            live_identity = None
+        live_identity = ask_request_identity(request)
         if expected_request != live_identity:
             raise CommandError(
                 "stale_request",
@@ -1912,6 +1930,8 @@ def _effect_packs(self) -> tuple:
         packs = tuple(store.list())
     except EffectPackStoreError as exc:
         self._core_log(f"core: effect packs unavailable: {exc.__class__.__name__}")
+        if isinstance(exc.__cause__, OSError):
+            return ()
         packs = ()
     except Exception as exc:
         self._core_log(f"core: effect packs unavailable: {exc.__class__.__name__}")
@@ -4177,7 +4197,7 @@ def _cmd_audit_export(self, args):
     knows (spec S7.4/T36).
     """
     from .agent_roster import ROSTER_MAX_LIMIT, ROSTER_SCOPES
-    from .audit_export import audit_export_document, audit_export_markdown
+    from .audit_export import _redact_text, audit_export_document, audit_export_markdown
     from .core_projection import history_rows
     from .core_usage_history import SCANNED_PROVIDERS
 
@@ -4213,7 +4233,9 @@ def _cmd_audit_export(self, args):
             "sessions": [row for row in roster.get("sessions") or [] if row.get("id") in wanted],
         }
         rows = [row for row in rows if row.get("session") in wanted]
-        view = str(args.get("view") or "the current view")[:200]
+        home_dir = str(Path.home())
+        raw_view = str(args.get("view") or "the current view")
+        view = str(_redact_text(raw_view, home=home_dir))[:200]
         gaps.append(
             f"Exported the {len(roster['sessions'])} sessions in {view}; "
             f"the roster retains {retained}."
@@ -6397,8 +6419,9 @@ def build_headless_controller_class() -> type:
             if getattr(self, "_core", None) is None:
                 return result
             self._core_reconcile_liveness_deadline()
+            operator_for_asks = getattr(self, "current_operator_state", None)
             asks = {
-                status.agent_id: (status, _ask_event_identity(status))
+                status.agent_id: (status, _ask_event_identity(status, operator_for_asks))
                 for status in self._core_ask_statuses()
             }
             reopened = []

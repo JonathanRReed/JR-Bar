@@ -764,6 +764,18 @@ class SurfaceRecorder:
         """The Ghostty terminal the session started in, if one was proven."""
         return self._field(provider, session_id, "ghostty_terminal")
 
+    def recorded_proven(self, provider: object, session_id: object) -> str | None:
+        """The Ghostty terminal the session started in, only when recording
+        proved it was the unique Ghostty terminal in the session's directory."""
+        if type(provider) is not str or type(session_id) is not str:
+            return None
+        with self._lock:
+            record = self._loaded().get(_surface_key(provider, session_id))
+        if not isinstance(record, dict) or record.get("ghostty_surface_proven") is not True:
+            return None
+        value = record.get("ghostty_terminal")
+        return value if type(value) is str and value else None
+
     def recorded_host(self, provider: object, session_id: object) -> str | None:
         """The bundle id of the terminal app the session started in."""
         return self._field(provider, session_id, "host_bundle")
@@ -875,13 +887,20 @@ class SurfaceRecorder:
         # Probed late, the focused terminal proves nothing: the record says
         # where the session runs, and "unproven" is the safe answer.
         terminal_id = None if late else self._ghostty_surface(bundle, cwd)
-        self._store(provider, session_id, host_bundle=bundle, terminal_id=terminal_id, cwd=cwd)
+        self._store(
+            provider,
+            session_id,
+            host_bundle=bundle,
+            terminal_id=terminal_id,
+            cwd=cwd,
+            surface_proven=terminal_id is not None,
+        )
 
     def _ghostty_surface(self, bundle: str, cwd: str) -> str | None:
         """The focused Ghostty terminal, when it is provably this session's:
-        Apple events already allowed, Ghostty in front, and its focused
-        terminal in the session's directory -- the one the command was just
-        typed into."""
+        Apple events already allowed, Ghostty in front, its focused terminal
+        in the session's directory, and no other Ghostty terminal sharing or
+        hiding that directory at start time."""
         if bundle != GHOSTTY_BUNDLE_ID:
             return None
         runner = self._runner
@@ -893,9 +912,29 @@ class SurfaceRecorder:
         if code != 0:
             return None
         terminal_id, _sep, working_directory = output.partition(_SEP)
-        if not terminal_id.strip() or not _same_directory(working_directory.strip(), cwd):
+        terminal_id = terminal_id.strip()
+        working_directory = working_directory.strip()
+        if not terminal_id or not _same_directory(working_directory, cwd):
             return None
-        return terminal_id.strip()
+        list_code, list_output = runner.osascript(_GHOSTTY_LIST_TERMINALS)
+        if list_code != 0:
+            return None
+        terminals = parse_ghostty_terminals(list_output)
+        if not any(
+            terminal.id == terminal_id and _same_directory(terminal.working_directory, working_directory)
+            for terminal in terminals
+        ):
+            return None
+        for terminal in terminals:
+            if terminal.id == terminal_id:
+                continue
+            if (
+                terminal.working_directory is None
+                or _same_directory(terminal.working_directory, cwd)
+                or _same_directory(terminal.working_directory, working_directory)
+            ):
+                return None
+        return terminal_id
 
     # -- persistence --
 
@@ -922,11 +961,20 @@ class SurfaceRecorder:
                         and now - float(row["recorded_at"]) < RECORDED_SURFACE_TTL_SECONDS
                     ):
                         continue
-                    kept = {
+                    kept: dict[str, Any] = {
                         name: row[name]
-                        for name in ("host_bundle", "ghostty_terminal", "cwd")
+                        for name in ("host_bundle", "cwd")
                         if type(row.get(name)) is str and row[name]
                     }
+                    # Drop previously unproven Ghostty surface ids on load;
+                    # only records proven unique at recording time are trusted.
+                    if (
+                        row.get("ghostty_surface_proven") is True
+                        and type(row.get("ghostty_terminal")) is str
+                        and row["ghostty_terminal"]
+                    ):
+                        kept["ghostty_terminal"] = row["ghostty_terminal"]
+                        kept["ghostty_surface_proven"] = True
                     if "host_bundle" in kept or "ghostty_terminal" in kept:
                         records[key] = {**kept, "recorded_at": float(row["recorded_at"])}
         self._records = records
@@ -940,10 +988,13 @@ class SurfaceRecorder:
         host_bundle: str,
         terminal_id: str | None,
         cwd: str,
+        surface_proven: bool = False,
     ) -> None:
         row: dict[str, Any] = {"host_bundle": host_bundle, "cwd": cwd, "recorded_at": self._wall()}
         if terminal_id:
             row["ghostty_terminal"] = terminal_id
+            if surface_proven:
+                row["ghostty_surface_proven"] = True
         # Every start the owner made replaces the record: a session resumed
         # in another terminal must not be raised in the one it left.
         self._update(provider, session_id, lambda _old: row)
@@ -964,9 +1015,13 @@ class SurfaceRecorder:
         """Drop the recorded Ghostty surface, keeping the host app."""
 
         def forget(old: dict[str, Any] | None) -> dict[str, Any] | None:
-            if old is None or "ghostty_terminal" not in old:
+            if old is None or ("ghostty_terminal" not in old and "ghostty_surface_proven" not in old):
                 return old
-            kept = {name: value for name, value in old.items() if name != "ghostty_terminal"}
+            kept = {
+                name: value
+                for name, value in old.items()
+                if name not in ("ghostty_terminal", "ghostty_surface_proven")
+            }
             return kept if "host_bundle" in kept else None
 
         self._update(provider, session_id, forget)
@@ -1029,13 +1084,23 @@ def default_surface_recorder() -> SurfaceRecorder:
 
 
 def recorded_ghostty_surface(
-    recorder: object, provider: object, session_id: object
+    recorder: object,
+    provider: object,
+    session_id: object,
+    *,
+    require_proven: bool = False,
 ) -> tuple[str | None, str | None]:
     """``(terminal id, the directory the session started in)`` when the
     session's SessionStart recorded a Ghostty surface, else ``(None,
-    None)`` -- the evidence ``ghostty_focus_verdict`` needs for a yes."""
+    None)`` -- the evidence ``ghostty_focus_verdict`` needs for a yes.
+
+    When ``require_proven`` is set (terminal input delivery), only records
+    proven unique at recording time are accepted."""
     try:
-        terminal_id = recorder.recorded(provider, session_id)  # type: ignore[attr-defined]
+        if require_proven:
+            terminal_id = recorder.recorded_proven(provider, session_id)  # type: ignore[attr-defined]
+        else:
+            terminal_id = recorder.recorded(provider, session_id)  # type: ignore[attr-defined]
         if not terminal_id:
             return None, None
         return terminal_id, recorder.recorded_cwd(provider, session_id)  # type: ignore[attr-defined]
