@@ -134,5 +134,28 @@ struct ComposerTests {
         let dot = try Self.sampler(composed.text, leds: 2)
         #expect(dot.codes(atMilliseconds: 150) == [Self.white, Self.blue])
         #expect(dot.codes(atMilliseconds: 450) == [Self.blue, Self.white])
+        #expect(dot.cycleDuration == 2.4)
+    }
+
+    @Test func accentCadenceHoldsFullSafeCycleOnTwoLedDot() throws {
+        for leftward in [false, true] {
+            let quick = LEDSComposer.compose(LEDSComposition(
+                base: .solid(Self.blue),
+                accent: .init(color: Self.white, stepMs: 20, leftward: leftward)))
+            let dotQuick = try Self.sampler(quick.text, leds: 2)
+            let quickCycle = try #require(dotQuick.cycleDuration)
+            #expect(quickCycle >= 0.5)
+            let compiledQuick = LEDSPresentationCompiler.compile(quick.text, ledCount: 2)
+            #expect(compiledQuick.accepted && !compiledQuick.transformed)
+
+            let red = LEDSComposer.compose(LEDSComposition(
+                base: .solid(Self.blue),
+                accent: .init(color: Self.red, stepMs: 20, leftward: leftward)))
+            let dotRed = try Self.sampler(red.text, leds: 2)
+            let redCycle = try #require(dotRed.cycleDuration)
+            #expect(redCycle >= 1.0)
+            let compiledRed = LEDSPresentationCompiler.compile(red.text, ledCount: 2)
+            #expect(compiledRed.accepted && !compiledRed.transformed)
+        }
     }
 }

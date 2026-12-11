@@ -170,9 +170,9 @@
  {
   "program": "#202020\n0:#ff0000 150ms ease 0ms; 1:#ff8000 150ms ease 50ms; 2:#ffff00 150ms ease 100ms; 3:#00ff00 150ms ease 150ms\n4:#00ccff 150ms ease 0ms; 5:#004cff 150ms ease 50ms; 6:#8800ff 150ms ease 100ms; 7:#ff00cc 150ms ease 150ms\n3:#ffffff 80ms none\n0:#000000 400ms pulse; 0:#00ffff 900ms linear; 9:#ffffff 5s\nrepeat",
   "led_count": 8,
-  "hertz": 0.17543859649122806,
+  "hertz": 0.625,
   "flashes": 1,
-  "span_ms": 5700,
+  "span_ms": 1600,
   "peak_area": 1.0
  },
  {
@@ -202,9 +202,9 @@
  {
   "program": "#ff0000\n0:#00ff00 100ms; 5:#0000ff 1000ms\n#ffffff 400ms linear\n0:#ff00ff 1400ms pulse 0ms; 1:#ff00ff 1400ms pulse 480ms\nrepeat",
   "led_count": 2,
-  "hertz": 0.6060606060606061,
+  "hertz": 0.8333333333333334,
   "flashes": 2,
-  "span_ms": 3300,
+  "span_ms": 2400,
   "peak_area": 1.0
  },
  {
@@ -534,5 +534,21 @@
   "flashes": 1,
   "span_ms": 540,
   "peak_area": 0.25
+ },
+ {
+  "program": "#FF0000 100ms none\noff 100ms none\n2:#000000 5s\nrepeat",
+  "led_count": 2,
+  "hertz": 5.0,
+  "flashes": 1,
+  "span_ms": 200,
+  "peak_area": 1.0
+ },
+ {
+  "program": "0:#FFFFFF 1:#FFFFFF 2:#FFFFFF 3:#FFFFFF 4:#FFFFFF 5:#FFFFFF 6:#FFFFFF 7:#FFFFFF\n#FFFFFF 83ms none\n0:#000000 1:#000000 2:#000000 3:#000000 4:#000000 5:#000000 6:#000000 7:#000000\n#000000 83ms none\n9:#000000 1s\nrepeat",
+  "led_count": 8,
+  "hertz": 4.166666666666667,
+  "flashes": 1,
+  "span_ms": 240,
+  "peak_area": 1.0
  }
 ]

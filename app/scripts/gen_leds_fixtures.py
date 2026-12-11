@@ -369,6 +369,15 @@ SUSTAINED_FLASH_PROGRAMS: list[tuple[str, int]] = [
     (_alternating("#FFFFFF", 100, 3), 8),
     # Untimed named-LED lines inside a loop that already clears the floor.
     ("0:#FFFFFF\n1:#00FF00\n#000000 500ms\nrepeat", 8),
+    # Out-of-range LED assignments take no time in firmware and must not pad cycle timing.
+    ("#FF0000 100ms none\noff 100ms none\n2:#000000 5s\nrepeat", 2),
+    (
+        " ".join(f"{i}:#FFFFFF" for i in range(8))
+        + "\n#FFFFFF 83ms none\n"
+        + " ".join(f"{i}:#000000" for i in range(8))
+        + "\n#000000 83ms none\n9:#000000 1s\nrepeat",
+        8,
+    ),
 ]
 
 

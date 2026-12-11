@@ -70,4 +70,18 @@ import Testing
         let rendered = LEDSFlashAnalysis.renderLuminance(program.steps, ledCount: 8, passes: 2)
         #expect(rendered.frames.count <= LEDSFlashAnalysis.maxSamples)
     }
+
+    @Test func ignoredLedAssignmentsDoNotInflateSpan() throws {
+        let dot = try LEDSProgram.parse("#FF0000 100ms none\noff 100ms none\n2:#000000 5s\nrepeat", ledCount: 2)
+        let dotResult = LEDSFlashAnalysis.analyse(dot.steps, ledCount: 2)
+        #expect(dotResult.spanMs == 200)
+        #expect(dotResult.hertz >= 4.9)
+
+        let on = (0..<8).map { "\($0):#FFFFFF" }.joined(separator: " ")
+        let off = (0..<8).map { "\($0):#000000" }.joined(separator: " ")
+        let strip = try LEDSProgram.parse("\(on)\n#FFFFFF 83ms none\n\(off)\n#000000 83ms none\n9:#000000 1s\nrepeat", ledCount: 8)
+        let stripResult = LEDSFlashAnalysis.analyse(strip.steps, ledCount: 8)
+        #expect(stripResult.spanMs < 500)
+        #expect(stripResult.hertz > 4.0)
+    }
 }

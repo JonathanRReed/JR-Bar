@@ -628,5 +628,25 @@
   "transformed": false,
   "reasons": [],
   "output": "0:#FFFFFF\n1:#00FF00\n#000000 500ms\nrepeat"
+ },
+ {
+  "program": "#FF0000 100ms none\noff 100ms none\n2:#000000 5s\nrepeat",
+  "led_count": 2,
+  "accepted": true,
+  "transformed": true,
+  "reasons": [
+   "loop_cadence_clamped"
+  ],
+  "output": "#FF0000 500ms none\noff 500ms none\n2:#000000 25s\nrepeat"
+ },
+ {
+  "program": "0:#FFFFFF 1:#FFFFFF 2:#FFFFFF 3:#FFFFFF 4:#FFFFFF 5:#FFFFFF 6:#FFFFFF 7:#FFFFFF\n#FFFFFF 83ms none\n0:#000000 1:#000000 2:#000000 3:#000000 4:#000000 5:#000000 6:#000000 7:#000000\n#000000 83ms none\n9:#000000 1s\nrepeat",
+  "led_count": 8,
+  "accepted": true,
+  "transformed": true,
+  "reasons": [
+   "loop_cadence_clamped"
+  ],
+  "output": "0:#FFFFFF 1:#FFFFFF 2:#FFFFFF 3:#FFFFFF 4:#FFFFFF 5:#FFFFFF 6:#FFFFFF 7:#FFFFFF 48ms\n#FFFFFF 249ms none\n0:#000000 1:#000000 2:#000000 3:#000000 4:#000000 5:#000000 6:#000000 7:#000000 48ms\n#000000 249ms none\n9:#000000 3s\nrepeat"
  }
 ]

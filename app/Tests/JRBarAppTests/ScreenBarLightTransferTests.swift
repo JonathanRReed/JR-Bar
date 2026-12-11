@@ -49,4 +49,14 @@ struct ScreenBarLightTransferTests {
         }
     }
 
+    @Test func dotMirrorRejectsIgnoredLedTimingPadding() throws {
+        let text = "#FF0000 100ms none\noff 100ms none\n2:#000000 5s\nrepeat"
+        let decision = ScreenBarController.programDecision(text, sourceLedCount: 2, fallback: "off")
+        let program = try #require(decision.program)
+        #expect(decision.rejection == nil)
+        let bar = LEDSSampler(program: program, ledCount: 2, outputLedCount: 8)
+        let cycle = try #require(bar.cycleDuration)
+        #expect(cycle >= 1.0)
+    }
+
 }

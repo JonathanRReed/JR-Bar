@@ -43,6 +43,20 @@ enum ScreenBarBlend {
         return CGFloat(floor) / peak
     }
 
+    /// Applies the post-compiler display floor (`minGlow`) to one LED frame,
+    /// matching `columnSamples` and `stops`.
+    static func applyDisplayFloor(_ colors: [RGB], displayFloor: Double) -> [RGB] {
+        guard displayFloor > 0 else { return colors }
+        let peak = framePeak(colors)
+        guard peak > Double(litThreshold), peak < displayFloor else { return colors }
+        let gain = displayFloor / peak
+        return colors.map { color in
+            RGB(r: min(1.0, color.r * gain),
+                g: min(1.0, color.g * gain),
+                b: min(1.0, color.b * gain))
+        }
+    }
+
     struct Sample: Equatable {
         var r: CGFloat, g: CGFloat, b: CGFloat, a: CGFloat
         var maxComponent: CGFloat { max(max(r, g), max(b, a)) }
