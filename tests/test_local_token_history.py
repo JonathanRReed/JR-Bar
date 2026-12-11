@@ -338,6 +338,21 @@ def test_openclaw_reads_recent_usage_before_old_events_exhaust_the_budget(tmp_pa
     assert _sums(records) == (50, 0, 0, 5)
 
 
+@pytest.mark.parametrize("as_blob", [False, True])
+def test_openclaw_skips_oversized_events_and_continues_reading(tmp_path: Path, as_blob: bool) -> None:
+    from jrbar import local_token_history as subject
+
+    db = tmp_path / "history.sqlite"
+    oversized = json.dumps({"text": "x" * (600 * 1024)})
+    with sqlite3.connect(db) as conn:
+        conn.execute("CREATE TABLE transcript_events (session_id TEXT, seq INTEGER, event_json TEXT)")
+        conn.executemany(
+            "INSERT INTO transcript_events VALUES ('s', ?, ?)",
+            [(1, '{"id":"first"}'), (2, oversized.encode() if as_blob else oversized), (3, '{"id":"last"}')],
+        )
+    assert [event["id"] for _, _, event in subject._sqlite_events(db)] == ["last", "first"]
+
+
 def test_openclaw_still_reads_tables_without_rowids(tmp_path: Path) -> None:
     from jrbar import local_token_history as subject
 

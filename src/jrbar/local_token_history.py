@@ -329,10 +329,15 @@ def _sqlite_events(path: Path) -> Iterator[tuple[str, int, dict]]:
         # sorting the entire transcript, including on layouts without rowids.
         table = connection.execute("PRAGMA table_list('transcript_events')").fetchone()
         has_rowid = table and not table[4] and all(col[1].lower() != "_rowid_" for col in columns)
-        query = "SELECT session_id, seq, event_json FROM transcript_events"
+        # Check the stored size before SQLite materializes the value. Otherwise
+        # one large message trips the allocation limit and ends the whole scan.
+        query = (
+            "SELECT session_id, seq, CASE WHEN octet_length(event_json) <= ? THEN event_json END "
+            "FROM transcript_events"
+        )
         if has_rowid:
             query += " ORDER BY _rowid_ DESC"
-        cursor = connection.execute(query + " LIMIT ?", (MAX_SQLITE_ROWS,))
+        cursor = connection.execute(query + " LIMIT ?", (MAX_SQLITE_EVENT_BYTES, MAX_SQLITE_ROWS))
         total_bytes = 0
         for session_id, seq, event_json in cursor:
             if not isinstance(event_json, (str, bytes)):
