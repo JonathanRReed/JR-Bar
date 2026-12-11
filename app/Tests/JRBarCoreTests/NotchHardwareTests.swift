@@ -141,6 +141,8 @@ struct NotchHardwareTests {
             CGRect(x: 663.5 + 1e-12, y: 950, width: 185 - 2e-12, height: 32), scale: 2)
         #expect(grid == CGRect(x: 663.5, y: 950, width: 185, height: 32))
         #expect(NotchPixelGrid.snapOut(grid, scale: 2) == grid)
+        #expect(NotchPixelGrid.snapOut(.null, scale: 2) == .zero)
+        #expect(NotchPixelGrid.snapOut(.infinite, scale: 2) == .zero)
     }
 
     @Test func aDepthWithoutAGapIsNotANotch() {

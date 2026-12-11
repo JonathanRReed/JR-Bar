@@ -740,7 +740,8 @@ public enum NotchStage {
         // AppKit's y runs up: the top edge is maxY, which does not move.
         var stage = CGRect(x: both.minX - air, y: both.minY - air,
                            width: both.width + 2 * air, height: both.height + air)
-        stage = stage.intersection(screen)
+        let clipped = stage.intersection(screen)
+        stage = (clipped.isNull || clipped.isEmpty) ? both : clipped
         return NotchPixelGrid.snapOut(stage, scale: scale)
     }
 

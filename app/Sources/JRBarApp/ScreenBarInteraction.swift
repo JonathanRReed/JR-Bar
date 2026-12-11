@@ -423,10 +423,16 @@ final class ScreenBarInteraction {
         if parked {
             if started { pointerMoved() }
             disarmPointerWatch()
+            swipeStart = nil
+            swipeFired = false
+            scrollLive = false
+            scrollFired = false
         } else if started {
             armPointerWatch()
         }
     }
+
+    isolated deinit { stop() }
 
     func stop() {
         peekShowWork?.cancel(); peekShowWork = nil

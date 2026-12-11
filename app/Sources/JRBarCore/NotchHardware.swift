@@ -58,6 +58,9 @@ public enum NotchPixelGrid {
     }
 
     public static func snapOut(_ rect: CGRect, scale: CGFloat) -> CGRect {
+        guard !rect.isNull, !rect.isInfinite,
+              rect.origin.x.isFinite, rect.origin.y.isFinite,
+              rect.size.width.isFinite, rect.size.height.isFinite else { return .zero }
         let scale = sanitized(scale)
         // A tolerance so a coordinate that is a whole pixel up to float
         // noise (663.5 * 2 = 1327.0000000001) does not grow a pixel.

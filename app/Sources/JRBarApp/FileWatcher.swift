@@ -23,6 +23,9 @@ final class FileWatcher {
     }
 
     var isActive: Bool { source != nil }
+    var isWatching: Bool { source != nil || opening != nil }
+
+    isolated deinit { stop() }
 
     /// Schedules the open. A missing path stays inactive; a late open is closed.
     @discardableResult
@@ -32,13 +35,15 @@ final class FileWatcher {
         let path = self.path
         opening = Task { [weak self] in
             let opened = await Self.opens.resolve(OpenRequest(path: path, generation: UUID()))
+            guard let self, self.generation == current, !Task.isCancelled else { opened?.discard(); return }
+            self.opening = nil
             guard let opened else { return }
-            guard let self, self.generation == current, !Task.isCancelled else { opened.discard(); return }
             let fd = opened.take()
             guard fd >= 0 else { return }
             let source = DispatchSource.makeFileSystemObjectSource(fileDescriptor: fd, eventMask: self.mask, queue: .main)
             let handler = self.handler
-            source.setEventHandler { [source] in
+            source.setEventHandler { [weak source] in
+                guard let source else { return }
                 let event = source.data
                 MainActor.assumeIsolated { handler(event) }
             }

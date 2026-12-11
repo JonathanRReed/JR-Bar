@@ -97,6 +97,8 @@ final class DockMusicPreview {
         soundVolume = nil
     }
 
+    isolated deinit { stop() }
+
     func tick() {
         guard visible else { return }
         now = clock()

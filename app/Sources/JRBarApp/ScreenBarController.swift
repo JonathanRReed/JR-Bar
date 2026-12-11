@@ -1339,7 +1339,7 @@ final class ScreenBarController {
     func dismissWing(_ side: ScreenBarWingSide) {
         guard effectiveWings[side] != nil else { return }
         NotchCardModel.wingGesturesUsed = true
-        if let viewRect = side == .left ? view.leftWingRect : view.rightWingRect {
+        if let panel, let viewRect = side == .left ? view.leftWingRect : view.rightWingRect {
             dismissedWingRects[side] = panel.convertToScreen(view.convert(viewRect, to: nil))
         }
         dismissedWings.insert(side)

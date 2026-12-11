@@ -70,6 +70,8 @@ final class AudioLevelTap {
     private var retryAfter: TimeInterval = 0
     private static let retrySeconds: TimeInterval = 30
 
+    isolated deinit { stop() }
+
     /// Push the gating facts. Any change re-evaluates the state table;
     /// a false verdict tears the tap down immediately (well inside the
     /// one-second budget — `stop` is synchronous), a true one starts it
@@ -316,6 +318,7 @@ final class CoreAudioTapEngine: AudioTapEngine, @unchecked Sendable {
 
     private let buffer = TapSampleBuffer()
     private let workQueue = DispatchQueue(label: "jrbar.audio.tap", qos: .utility)
+    private let workQueueKey = DispatchSpecificKey<UInt8>()
     // `workQueue` only, from here down.
     private var isRunning = false
     /// The target the queue builds around — a device-change rebuild
@@ -329,6 +332,14 @@ final class CoreAudioTapEngine: AudioTapEngine, @unchecked Sendable {
     private var lastPublish = CFAbsoluteTimeGetCurrent()
     private lazy var deviceListeners = HALPropertyListeners(queue: workQueue) { [weak self] _ in
         self?.noteDeviceChange()
+    }
+
+    init() {
+        workQueue.setSpecific(key: workQueueKey, value: 1)
+    }
+
+    deinit {
+        stop()
     }
 
     func start(processes: [pid_t]?,
@@ -352,16 +363,21 @@ final class CoreAudioTapEngine: AudioTapEngine, @unchecked Sendable {
     }
 
     func stop() {
-        // A build already queued runs to the end first, and this item
-        // then tears it down, so a stop can never leave a tap behind.
-        // No work-queue item ever blocks on the main actor — the hops
-        // are `Task` posts — so `sync` cannot deadlock.
-        workQueue.sync {
-            isRunning = false
-            timer?.cancel()
-            timer = nil
-            disarmDeviceChangeListener()
-            teardown()
+        let stopOnQueue = {
+            self.isRunning = false
+            self.timer?.cancel()
+            self.timer = nil
+            self.disarmDeviceChangeListener()
+            self.teardown()
+        }
+        if DispatchQueue.getSpecific(key: workQueueKey) != nil {
+            stopOnQueue()
+        } else {
+            // A build already queued runs to the end first, and this item
+            // then tears it down, so a stop can never leave a tap behind.
+            // No work-queue item ever blocks on the main actor — the hops
+            // are `Task` posts — so `sync` cannot deadlock.
+            workQueue.sync(execute: stopOnQueue)
         }
     }
 

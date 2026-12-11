@@ -284,7 +284,7 @@ final class LEDFeed {
             if event.contains(.delete) || event.contains(.rename) || event.contains(.revoke) {
                 self.resolve()
             } else {
-                if self.fileWatcher?.isActive != true { self.fileWatcher?.start() }
+                if self.fileWatcher?.isWatching != true { self.fileWatcher?.start() }
                 self.scheduleRead()
             }
         }

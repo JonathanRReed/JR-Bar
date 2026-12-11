@@ -320,6 +320,8 @@ final class HistoryStore {
         return reload()
     }
 
+    isolated deinit { clock?.invalidate() }
+
     /// A queued tick may reach the main actor after the window closed.
     @discardableResult
     func refreshOnClockTick() -> Task<Void, Never>? {

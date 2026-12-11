@@ -73,6 +73,8 @@ final class NotchSensorMonitor {
         listeners.count
     }
 
+    isolated deinit { stop() }
+
     func start() {
         guard !running else { return }
         running = true

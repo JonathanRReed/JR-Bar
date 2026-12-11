@@ -227,6 +227,10 @@ struct NotchMotionTests {
         let stage = NotchStage.frame(presented: edge, target: edge.offsetBy(dx: -6, dy: 0),
                                      motion: NotchMotion.open, within: screen, scale: 2)
         #expect(screen.contains(stage))
+        let disjoint = CGRect(x: 5000, y: 5000, width: 400, height: 400)
+        let fallback = NotchStage.frame(presented: edge, target: edge,
+                                        motion: NotchMotion.open, within: disjoint, scale: 2)
+        #expect(!fallback.isNull && fallback.origin.x.isFinite && fallback.size.width.isFinite)
     }
 
     @Test("the shape in the stage's own coordinates: top-left origin, y down")

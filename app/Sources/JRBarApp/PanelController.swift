@@ -159,7 +159,9 @@ final class PanelController {
         WindowPresenter.automatic.order(panel, as: .key)
         installMonitors()
         openedAt = Date()
+        #if DEBUG
         logFrame("t=0 (target)", frame)
+        #endif
 
         let reduced = store.reduceMotion
         let duration = reduced ? PanelMotion.reducedDuration : PanelMotion.unfoldDuration
@@ -180,12 +182,14 @@ final class PanelController {
                 self.store.animationsArmed = true
             }
         })
+        #if DEBUG
         frameLogTask = Task { @MainActor [weak self] in
             do { try await Task.sleep(for: .seconds(1)) } catch { return }
             guard let self, self.isOpen, self.openedAt == opened else { return }
             self.frameLogTask = nil
             self.logFrame("t=1s", self.panel.frame)
         }
+        #endif
     }
 
     /// One line per open on stdout ("panel frame t=0 (target): …", then

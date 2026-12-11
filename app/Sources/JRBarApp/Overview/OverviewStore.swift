@@ -477,6 +477,8 @@ final class OverviewStore {
     /// Whether the window is on screen — the Graph animates only then.
     private(set) var windowOpen = false
 
+    isolated deinit { clock?.invalidate() }
+
     func windowDidOpen(selectingLink id: String? = nil) {
         windowOpen = true
         now = Date()

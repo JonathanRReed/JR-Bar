@@ -100,7 +100,6 @@ final class UsageCenterStore {
                     self.pendingRange?.accepted = true
                     self.pendingRange?.generation = reply.result?["generation"]?.intValue
                     self.settlePendingChoices()
-                    self.loadAll()
                 }
             } catch {
                 guard self.pendingRange?.request == choice.request else { return }
@@ -376,6 +375,8 @@ final class UsageCenterStore {
     }
 
     @ObservationIgnored private var ticker: Timer?
+
+    isolated deinit { ticker?.invalidate() }
     @ObservationIgnored private var lastEventSequence = 0
     @ObservationIgnored private var gapSeenWhileClosed = false
     @ObservationIgnored private var observing = false
@@ -1066,11 +1067,11 @@ final class UsageCenterStore {
         let identity = provider.identity
         if !force, let at = burnersFetchedAt[identity], now.timeIntervalSince(at) < Self.burnersInterval { return nil }
         let sessions = Self.localQuotaSessions(provider: provider.id, core: core)
+        burnersFetchedAt[identity] = now
         guard !sessions.isEmpty else {
-            burners[identity] = []
+            if burners[identity]?.isEmpty != true { burners[identity] = [] }
             return nil
         }
-        burnersFetchedAt[identity] = now
         let since = resetsAt - span
         let labels = Dictionary(sessions.map { ($0.id, $0.displayLabel) }, uniquingKeysWith: { first, _ in first })
         return Task { [weak self] in

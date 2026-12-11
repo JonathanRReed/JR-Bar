@@ -230,17 +230,26 @@ final class DeckStore {
 
     /// The rail needs the clock too while it is on screen.
     func railDidChange(shown: Bool) {
-        if shown { startTicker() } else if !isWindowOpen { stopTicker() }
+        if shown {
+            if !flashes.isEmpty { startTicker() }
+        } else if !isWindowOpen {
+            stopTicker()
+        }
     }
 
+    isolated deinit { stopTicker() }
+
     private func startTicker() {
-        guard ticker == nil else { return }
+        guard ticker == nil, !flashes.isEmpty else { return }
         ticker = Timer.scheduledTimer(withTimeInterval: 0.25, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated {
                 guard let self else { return }
-                self.now = Date().timeIntervalSince1970
-                self.reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
-                if !self.flashes.isEmpty { self.flashes.expire(at: self.now) }
+                let now = Date().timeIntervalSince1970
+                self.now = now
+                let reduce = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+                if self.reduceMotion != reduce { self.reduceMotion = reduce }
+                if !self.flashes.isEmpty { self.flashes.expire(at: now) }
+                if self.flashes.isEmpty { self.stopTicker() }
             }
         }
     }

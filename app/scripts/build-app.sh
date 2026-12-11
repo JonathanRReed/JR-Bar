@@ -43,7 +43,7 @@ SPARKLE_PUBLIC_KEY="$(tr -d '[:space:]' < "$APP_DIR/../packaging/sparkle_public_
 SPARKLE_FEED_URL="https://github.com/JonathanRReed/JR-Bar/releases/download/updates/appcast.xml"
 
 METADATA_PROCESSOR="$(xcrun --find appintentsmetadataprocessor 2>/dev/null || true)"
-SWIFT_BUILD_ARGS=(-c release)
+SWIFT_BUILD_ARGS=(-c release -Xswiftc -Osize -Xlinker -dead_strip)
 if [[ -n "$METADATA_PROCESSOR" ]]; then
     SWIFT_BUILD_ARGS+=(--build-system swiftbuild)
 fi

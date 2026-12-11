@@ -213,6 +213,12 @@ final class FoldCapture {
     private var farDelivery: FoldFrameDelivery?
     private var fullStream: SCStream?
     private var farStream: SCStream?
+    private var isStarting = false
+    private var startGeneration: UInt64 = 0
+
+    isolated deinit {
+        layoutTimer?.invalidate()
+    }
     /// Set by `stop` while `start` is still suspended inside an await —
     /// the start re-checks it before keeping the streams it just opened,
     /// so a pause can't orphan a live capture on a dropped FoldCapture.
@@ -308,13 +314,17 @@ final class FoldCapture {
 
     /// Starts both streams. Safe to call again while running.
     func start() async throws {
-        guard fullStream == nil, !stillTaken else { return }
+        guard !isStarting, fullStream == nil, !stillTaken else { return }
+        isStarting = true
+        startGeneration &+= 1
+        let generation = startGeneration
+        defer { isStarting = false }
         stopRequested = false
         farStreamFailed = false
         lastError = nil
         let content = try await SCShareableContent.excludingDesktopWindows(
             false, onScreenWindowsOnly: false)
-        guard !stopRequested else { return }
+        guard !stopRequested, startGeneration == generation else { return }
         guard let display = content.displays.first(where: { CGDisplayIsBuiltin($0.displayID) != 0 })
         else { throw FoldCaptureError.noBuiltinDisplay }
         let ownPID = ProcessInfo.processInfo.processIdentifier
@@ -349,7 +359,7 @@ final class FoldCapture {
             // pyramid from it once, and the fold folds a held picture.
             let sample = try await SCScreenshotManager.captureSampleBuffer(
                 contentFilter: fullFilter, configuration: config)
-            guard !stopRequested else { return }
+            guard !stopRequested, startGeneration == generation else { return }
             guard let image = CMSampleBufferGetImageBuffer(sample) else {
                 throw FoldCaptureError.noStillImage
             }
@@ -372,17 +382,18 @@ final class FoldCapture {
             far = stream
         }
         try await full.startCapture()
-        guard !stopRequested else {
+        guard !stopRequested, startGeneration == generation else {
             try? await full.stopCapture()
             return
         }
-        if let far {
+        if let farStreamCandidate = far {
             do {
-                try await far.startCapture()
+                try await farStreamCandidate.startCapture()
             } catch {
                 // The far wall is the nice-to-have half: if its stream
                 // refuses (some systems balk at an empty application set)
                 // the full texture stands in and the fold still runs.
+                far = nil
                 noteFarStartFailure(error)
             }
         }
@@ -391,7 +402,7 @@ final class FoldCapture {
         } else {
             FoldLog.log.notice("capture: stream started (60fps, one picture, \(barWindows.count, privacy: .public) bar windows kept)")
         }
-        if stopRequested {
+        if stopRequested || startGeneration != generation {
             // A stop landed while start was suspended: close what just
             // opened instead of storing it where nobody can reach it.
             try? await full.stopCapture()
@@ -471,6 +482,7 @@ final class FoldCapture {
 
     func stop() async {
         stopRequested = true
+        startGeneration &+= 1
         fullDelivery?.discard()
         farDelivery?.discard()
         layoutTimer?.invalidate()
@@ -491,6 +503,8 @@ final class FoldCapture {
     /// Polls the on-screen window list on the main actor — a
     /// sub-millisecond CGWindowList read — and emits only on change.
     private func startLayoutPolling() {
+        layoutTimer?.invalidate()
+        layoutTimer = nil
         pollWindowLayout()
         let timer = Timer(timeInterval: 0.25, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.pollWindowLayout() }

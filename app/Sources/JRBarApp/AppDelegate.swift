@@ -232,10 +232,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         let cardTimers = ShelfTimerModel(storeURL: isolatedPreview?.file("shelf-timers.json"),
                                          schedulingEnabled: isolatedPreview == nil)
         let cardTray = ShelfTrayModel()
+        let cardUtility = isolatedPreview == nil
+            ? ShelfUtilityModel()
+            : ShelfUtilityModel(power: AlcovePowerState(
+                hasBattery: false, onAC: true, charging: false, percent: nil, fullyCharged: false))
         let toysStore = ToysStore(core: core, settings: settingsStore, state: appState.toys,
                                   cardModel: NotchCardModel(timers: cardTimers, tray: cardTray,
-                                      utility: isolatedPreview == nil ? nil : ShelfUtilityModel(power: AlcovePowerState(
-                                          hasBattery: false, onAC: true, charging: false, percent: nil, fullyCharged: false)),
+                                      utility: cardUtility,
                                       runtimeEnabled: isolatedPreview == nil),
                                   nativeSourcesEnabled: isolatedPreview == nil,
                                   aquariumSave: isolatedPreview.map { AquariumSaveFile(url: $0.file("aquarium.json")) } ?? AquariumSaveFile())
@@ -375,8 +378,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         // be up. It hangs under the band, else the notch itself.
         let notchCard = NotchCardPresenter(
             model: NotchCardModel(timers: cardTimers, tray: cardTray,
-                                      utility: isolatedPreview == nil ? nil : ShelfUtilityModel(power: AlcovePowerState(
-                                          hasBattery: false, onAC: true, charging: false, percent: nil, fullyCharged: false)),
+                                      utility: cardUtility,
                                       runtimeEnabled: isolatedPreview == nil))
         notchCard.model.core = core
         // The Dock's player row borrows the Shelf's synced line — one
@@ -1237,17 +1239,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             }
             Self.coreLog.notice("\(stream, privacy: .public): \(line, privacy: .public)")
         }
-        supervisor.onStateChange = { [weak self, weak core, weak store] state in
-            Task { @MainActor [weak self, weak core, weak store] in
-                store?.supervisorState = state
-                core?.supervisorState = state
-                Self.updateCoreConnection(for: state, start: {
-                    core?.start()
-                    core?.retryNow()
-                }, stop: {
-                    core?.stop()
-                })
-                self?.coreDidChange()
+        supervisor.onStateChange = { [weak self, weak supervisor, weak core, weak store] _ in
+            DispatchQueue.main.async {
+                MainActor.assumeIsolated {
+                    guard let self, !self.isQuitting, let supervisor else { return }
+                    let current = supervisor.state
+                    store?.supervisorState = current
+                    core?.supervisorState = current
+                    Self.updateCoreConnection(for: current, start: {
+                        core?.start()
+                        core?.retryNow()
+                    }, stop: {
+                        core?.stop()
+                    })
+                    self.coreDidChange()
+                }
             }
         }
         let restart: @MainActor () -> Void = { [weak self, weak supervisor] in

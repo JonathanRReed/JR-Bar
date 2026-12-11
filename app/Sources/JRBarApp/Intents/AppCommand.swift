@@ -208,7 +208,8 @@ enum AppCommand: Equatable, Sendable {
                 return ["end", "stop", "off"].contains(object.lowercased()) ? .endQuiet : nil
             }
             if let raw = query["until"] {
-                guard query["for"] == nil, let seconds = secondsUntil(raw, now: now, calendar: calendar) else { return nil }
+                guard query["for"] == nil, let seconds = secondsUntil(raw, now: now, calendar: calendar),
+                      seconds >= 60 else { return nil }
                 return .deepWork(seconds: seconds)
             }
             guard let raw = query["for"] else { return .deepWork(seconds: DeepWork.defaultSeconds) }
@@ -274,7 +275,9 @@ enum AppCommand: Equatable, Sendable {
             case .micMute:
                 // On is muted: a link that does not say "on" may unmute it.
                 return on == true ? nil : ("toggle.micMute", "unmute the microphone")
-            case .keepAwake, .darkMode, .mute: return nil
+            case .keepAwake:
+                return on == false ? nil : ("keepAwake.open", "keep the Mac awake until you turn it off")
+            case .darkMode, .mute: return nil
             }
         case .keepAwake(let seconds):
             return seconds == nil ? ("keepAwake.open", "keep the Mac awake until you turn it off") : nil

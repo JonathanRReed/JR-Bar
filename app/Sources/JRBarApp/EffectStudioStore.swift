@@ -267,9 +267,12 @@ final class EffectStudioStore {
         }
     }
 
+    isolated deinit { ticker?.invalidate() }
+
     private func tick() {
         now = Date()
-        reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        let reduce = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        if reduceMotion != reduce { reduceMotion = reduce }
         if let until = hardwarePreviewUntil, until <= now { hardwarePreviewUntil = nil }
     }
 

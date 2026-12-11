@@ -283,6 +283,20 @@ final class BuddyPanel: NSPanel {
     override var canBecomeMain: Bool { false }
     override func constrainFrameRect(_ frameRect: NSRect, to screen: NSScreen?) -> NSRect { frameRect }
 
+    override func orderOut(_ sender: Any?) {
+        endStroll(reframe: false)
+        beat?.invalidate()
+        beat = nil
+        super.orderOut(sender)
+    }
+
+    override func close() {
+        endStroll(reframe: false)
+        beat?.invalidate()
+        beat = nil
+        super.close()
+    }
+
     /// Who lives here — set once, by the HUD's buddy handoff.
     func host(_ toy: NotchBuddyToy?) {
         model.toy = toy

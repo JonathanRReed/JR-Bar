@@ -681,10 +681,16 @@ final class NotchIslandWindow: NSPanel {
     }
 
     override func orderOut(_ sender: Any?) {
+        cancelSpring()
         visibility = nil
         shadowPanel?.lift(immediately: true)
         super.orderOut(sender)
         NotificationCenter.default.post(name: Self.didChangeOrderingNotification, object: self)
+    }
+
+    override func close() {
+        cancelSpring()
+        super.close()
     }
 
     /// The grown card's content height at `width`, measured off a probe

@@ -15,19 +15,15 @@ public enum UsageSparkline {
         var byDay: [String: Double] = [:]
         for day in history.days { byDay[day.date, default: 0] += Double(day.totalTokens) }
         let today = calendar.startOfDay(for: end)
-        let formatter = DateFormatter()
         // The daemon writes Gregorian keys whatever calendar the person
         // reads in; a Buddhist or Japanese year would match none of them.
-        formatter.calendar = HistoryDayParse.wireCalendar(timeZone: calendar.timeZone)
-        // The calendar's zone, not the process's: the daemon's dates are in
-        // its own local calendar and a formatter left on the default zone
-        // shifts every day by one on a machine that disagrees.
-        formatter.timeZone = calendar.timeZone
-        formatter.locale = Locale(identifier: "en_US_POSIX")
-        formatter.dateFormat = "yyyy-MM-dd"
+        let wire = HistoryDayParse.wireCalendar(timeZone: calendar.timeZone)
         return (0..<count).reversed().map { back -> Double in
             guard let date = calendar.date(byAdding: .day, value: -back, to: today) else { return 0 }
-            return byDay[formatter.string(from: date)] ?? 0
+            let c = wire.dateComponents([.year, .month, .day], from: date)
+            guard let y = c.year, let m = c.month, let d = c.day else { return 0 }
+            let key = String(format: "%04d-%02d-%02d", y, m, d)
+            return byDay[key] ?? 0
         }
     }
 

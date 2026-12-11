@@ -535,10 +535,21 @@ import Testing
         #expect(AppCommand.parse(URL(string: "jrbar://toggle/mic")!)?.linkConfirmation != nil, "a bare toggle may unmute")
         #expect(AppCommand.parse(URL(string: "jrbar://toggle/mic?on=1")!)?.linkConfirmation == nil, "muting is harmless")
         #expect(AppCommand.parse(URL(string: "jrbar://awake")!)?.linkConfirmation != nil, "no end")
+        #expect(AppCommand.parse(URL(string: "jrbar://toggle/awake")!)?.linkConfirmation?.trustKey == "keepAwake.open")
+        #expect(AppCommand.parse(URL(string: "jrbar://toggle/awake?on=1")!)?.linkConfirmation?.trustKey == "keepAwake.open")
+        #expect(AppCommand.parse(URL(string: "jrbar://toggle/awake?on=0")!)?.linkConfirmation == nil)
         #expect(AppCommand.parse(URL(string: "jrbar://awake?for=1h")!)?.linkConfirmation == nil)
         #expect(AppCommand.parse(URL(string: "jrbar://quiet/end")!)?.linkConfirmation != nil)
         #expect(AppCommand.parse(URL(string: "jrbar://settings/sounds")!)?.linkConfirmation == nil)
         #expect(AppCommand.parse(URL(string: "jrbar://toggle/dark")!)?.linkConfirmation == nil)
+    }
+
+    @Test func untilLinksRespectDurationBounds() {
+        var utc = Calendar(identifier: .gregorian)
+        utc.timeZone = TimeZone(secondsFromGMT: 0)!
+        let now = Date(timeIntervalSince1970: 1_767_225_600) // 2026-01-01 00:00:00 UTC
+        let thirtySecondsBefore = now.addingTimeInterval(-30)
+        #expect(AppCommand.parse(URL(string: "jrbar://deepwork?until=00:00")!, now: thirtySecondsBefore, calendar: utc) == nil)
     }
 
     @MainActor @Test func aCancelledLinkRunsNothingAndAnAllowedOneRunsOnce() async throws {

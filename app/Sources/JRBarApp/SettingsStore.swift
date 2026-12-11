@@ -476,7 +476,14 @@ final class SettingsStore {
         get { providerList.preferences }
         set {
             let choices = newValue
-            Task { try? await providerList.setPreferences(choices) }
+            _ = Task { [weak self] in
+                guard let self else { return }
+                do {
+                    try await self.providerList.setPreferences(choices)
+                } catch {
+                    self.report(error: error.localizedDescription)
+                }
+            }
         }
     }
 

@@ -425,6 +425,7 @@ final class PanelStore {
     var whyRowFrame: CGRect = .zero
 
     @ObservationIgnored private var clock: Timer?
+    @ObservationIgnored private var accessibilityObserver: NSObjectProtocol?
     var readoutClockIsRunning: Bool { clock?.isValid == true }
     @ObservationIgnored private var brightnessFlush: DispatchWorkItem?
     @ObservationIgnored private var brightnessSentAt = Date.distantPast
@@ -452,7 +453,7 @@ final class PanelStore {
         self.mediaFeed = mediaFeed
         self.screenBarShown = screenBarShown
         self.replyDrafts = loadReplyDrafts()
-        NSWorkspace.shared.notificationCenter.addObserver(
+        accessibilityObserver = NSWorkspace.shared.notificationCenter.addObserver(
             forName: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification, object: nil, queue: .main
         ) { [weak self] _ in
             Task { @MainActor [weak self] in
@@ -520,6 +521,9 @@ final class PanelStore {
 
     isolated deinit {
         if let mediaReader { mediaFeed.unsubscribe(mediaReader) }
+        if let accessibilityObserver {
+            NSWorkspace.shared.notificationCenter.removeObserver(accessibilityObserver)
+        }
         clock?.invalidate()
         brightnessFlush?.cancel()
         toastClear?.cancel()
