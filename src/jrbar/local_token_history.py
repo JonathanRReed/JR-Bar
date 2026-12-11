@@ -46,7 +46,8 @@ PARSER_VERSION = 1
 #: entry, and the index drops that provider's stored rows and reads its files
 #: again, so a fix never leaves old rows beside new ones.
 #: 2 (2026-12-06): interpret a timestamp without a zone as UTC.
-PROVIDER_PARSER_VERSIONS = {"pi": 2, "grok": 2, "openclaw": 2}
+#: OpenClaw 3 reads the newest appended events first within the byte budget.
+PROVIDER_PARSER_VERSIONS = {"pi": 2, "grok": 2, "openclaw": 3}
 
 LOCAL_HISTORY_PROVIDERS = ("pi", "grok", "openclaw")
 MAX_FILES = 4000
@@ -323,10 +324,15 @@ def _sqlite_events(path: Path) -> Iterator[tuple[str, int, dict]]:
         # stored rows into large strings during scans.
         if any(len(col) > 6 and col[1] in {"session_id", "seq", "event_json"} and col[6] == 2 for col in columns):
             return
-        cursor = connection.execute(
-            "SELECT session_id, seq, event_json FROM transcript_events LIMIT ?",
-            (MAX_SQLITE_ROWS,),
-        )
+        # OpenClaw appends across sessions. Walk the table backwards so old
+        # conversations cannot consume the budget before today's usage. Avoid
+        # sorting the entire transcript, including on layouts without rowids.
+        table = connection.execute("PRAGMA table_list('transcript_events')").fetchone()
+        has_rowid = table and not table[4] and all(col[1].lower() != "_rowid_" for col in columns)
+        query = "SELECT session_id, seq, event_json FROM transcript_events"
+        if has_rowid:
+            query += " ORDER BY _rowid_ DESC"
+        cursor = connection.execute(query + " LIMIT ?", (MAX_SQLITE_ROWS,))
         total_bytes = 0
         for session_id, seq, event_json in cursor:
             if not isinstance(event_json, (str, bytes)):
