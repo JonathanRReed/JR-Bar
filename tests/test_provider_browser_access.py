@@ -21,6 +21,9 @@ class FakeStore:
     def set(self, provider_id, account, secret):
         self.saved[(provider_id, account)] = secret
 
+    def set_for_instance(self, key, account, secret):
+        self.saved[(key.provider_id.value, key.source_instance_id.value, account)] = secret
+
 
 def test_failed_keychain_write_does_not_claim_browser_sign_in(monkeypatch) -> None:
     class FailingStore:
@@ -226,3 +229,20 @@ def test_failed_named_grok_repair_does_not_direct_a_default_cli_login(monkeypatc
     )
     assert "profile" in message
     assert "grok login" not in message
+
+
+def test_secondary_openai_admin_key_action_stores_for_that_instance_only():
+    store = FakeStore()
+    store.set("openai-api", "admin-key", "sk-admin-default-synthetic-00000000000000")
+
+    message = handle_provider_usage_action(
+        "openai-api",
+        "Add OpenAI Admin key",
+        credential_store=store,
+        clipboard_reader=lambda: "sk-admin-work-synthetic-1111111111111111",
+        source_instance_id="work",
+    )
+
+    assert "stored" in message
+    assert store.saved[("openai-api", "admin-key")] == "sk-admin-default-synthetic-00000000000000"
+    assert store.saved[("openai-api", "work", "admin-key")] == "sk-admin-work-synthetic-1111111111111111"

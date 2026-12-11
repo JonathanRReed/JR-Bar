@@ -119,3 +119,37 @@ def test_repeated_stop_does_not_discard_a_completion_held_for_a_worker(controlle
     tick(controller, [finished, _status("claude", AgentMode.COMPLETED, "Stop", worker=True)])
     tick(controller, [finished])
     controller.post_completion_notification.assert_called_once_with(original_stop)
+
+
+def test_completion_batch_log_uses_agent_id_not_prompt_display_name(controller_clock, monkeypatch):
+    logged: list[str] = []
+    monkeypatch.setattr(daemon_controller, "log_status_bar", logged.append)
+    controller = _controller()
+    controller.settings.completion_notification_enabled = False
+    controller.webhook_event_enabled.return_value = False
+    tick = daemon_controller.StatusBarController.track_completions
+
+    secret_title = "Use the deployment passphrase SyntheticMango47"
+    working = AgentStatus(
+        provider="claude",
+        agent_id="claude:session:abc",
+        display_name=secret_title,
+        mode=AgentMode.WORKING,
+        updated_at=NOW - timedelta(seconds=10),
+        event_name="UserPromptSubmit",
+        session_id="abc",
+    )
+    finished = AgentStatus(
+        provider="claude",
+        agent_id="claude:session:abc",
+        display_name=secret_title,
+        mode=AgentMode.COMPLETED,
+        updated_at=NOW,
+        event_name="Stop",
+        session_id="abc",
+    )
+    tick(controller, [working])
+    tick(controller, [finished])
+
+    assert any("completion batch: claude:session:abc" in line for line in logged)
+    assert all("SyntheticMango47" not in line for line in logged)

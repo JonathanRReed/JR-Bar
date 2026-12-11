@@ -428,6 +428,7 @@ class _Daemon:
         self.calls: list[tuple[str, dict[str, Any]]] = []
         self.logs: list[str] = []
         self.waits: list[float] = []
+        self.serve_answer_enabled = False
         router = CommandRouter()
 
         def record(name: str):
@@ -452,7 +453,7 @@ class _Daemon:
             dispatch=router,
             initial_documents=lambda: [
                 {"t": "state", "generation": 1, "sessions": [], "asks": []},
-                {"t": "settings", "generation": 1, "document": {"serve_answer_enabled": False}},
+                {"t": "settings", "generation": 1, "document": {"serve_answer_enabled": self.serve_answer_enabled}},
             ],
             socket_path=sock_dir / "core.sock",
             core_version="0.0.0-test",
@@ -845,6 +846,13 @@ def test_a_standalone_serve_reads_status_over_the_socket_but_its_answers_are_ref
 
     assert answers.enabled() is False
     assert answers.asks() == []
+    with pytest.raises(ServeAnswerRefused) as disabled:
+        answers.answer({"session": "claude:synthetic", "decision": "approve"})
+    assert disabled.value.code == "answering_off"
+    assert disabled.value.http_status == 403
+
+    # Once the feature is enabled, the standalone client still lacks app authority.
+    daemon.serve_answer_enabled = True
     with pytest.raises(ServeAnswerRefused) as refused:
         answers.answer({"session": "claude:synthetic", "decision": "approve"})
     assert refused.value.code == "unauthenticated"
@@ -922,3 +930,9 @@ def test_supervised_serve_token_is_read_from_the_pipe_only():
         os.close(read)
     assert not env
     assert token not in repr(authority) + repr(logs)
+
+
+def test_list_focuses_requires_the_authenticated_app() -> None:
+    assert privilege_of("list_focuses") == "privileged"
+    assert COMMAND_PRIVILEGE["list_focuses"] == "privileged"
+    assert requires_app("list_focuses", {}) is True

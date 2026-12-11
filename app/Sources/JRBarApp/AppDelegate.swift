@@ -1902,7 +1902,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         // The state is the source of truth for the stage-2 pulse (an app
         // launched mid-escalation never saw the event).
         if core.isLive, let state = core.state {
-            let ceiling = EventPolicy.escalationCeiling(document?.string("escalation_tier"))
+            let askProvider = EventPolicy.oldestAlertingAskProvider(in: state)
+            let effectiveTier = EventPolicy.effectiveEscalationTier(settings: document, provider: askProvider)
+            let ceiling = EventPolicy.escalationCeiling(effectiveTier)
             let stage = min(state.escalation?.stageNumber ?? 0, ceiling)
             let asksOpen = state.hasAlertingAsks
             statusItem.setEscalation(stage: stage, asksOpen: asksOpen)

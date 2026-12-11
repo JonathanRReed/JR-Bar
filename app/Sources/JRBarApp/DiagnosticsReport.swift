@@ -127,11 +127,18 @@ enum DiagnosticsReport {
 
     // MARK: Redaction
 
-    /// `serve_token: abc…`, `"password": "…"`, `api_key=…` — the value
-    /// after a secret-sounding key, also inside a JSON string that was
-    /// itself logged (`{\"serve_token\":\"abc…\"}`).
+    /// Quoted secret values after a secret-sounding key (`"password": "my multi word pass"`,
+    /// `password: 'long secret passphrase'`, `{\"serve_token\":\"my secret\"}`) — redacted in
+    /// full, including whitespace and short leading words.
+    private static let escapedQuotedSecretPair = try! NSRegularExpression(
+        pattern: #"(?i)(\w*(?:token|secret|password|passwd|passphrase|api[_-]?key|cookie)\w*)(\\*["']?\s*[:=]\s*\\")((?:\\[^"\r\n]|[^"\\\r\n])+)(\\")"#)
+    private static let doubleQuotedSecretPair = try! NSRegularExpression(
+        pattern: #"(?i)(\w*(?:token|secret|password|passwd|passphrase|api[_-]?key|cookie)\w*)(["']?\s*[:=]\s*")([^"\r\n]+)(")"#)
+    private static let singleQuotedSecretPair = try! NSRegularExpression(
+        pattern: #"(?i)(\w*(?:token|secret|password|passwd|passphrase|api[_-]?key|cookie)\w*)(["']?\s*[:=]\s*')([^'\r\n]+)(')"#)
+    /// `serve_token: abc…`, `api_key=…` — unquoted value after a secret-sounding key.
     private static let secretPair = try! NSRegularExpression(
-        pattern: #"(?i)(\w*(?:token|secret|password|passwd|api[_-]?key|cookie)\w*)(\\*["']?\s*[:=]\s*\\*["']?)([^\s"',;}\\]{6,})"#)
+        pattern: #"(?i)(\w*(?:token|secret|password|passwd|passphrase|api[_-]?key|cookie)\w*)(\\*["']?\s*[:=]\s*\\*["']?)([^\s"',;}\\]{6,})"#)
     /// `Bearer abc…` / `Authorization: Basic abc…`.
     private static let scheme = try! NSRegularExpression(
         pattern: #"(?i)\b(bearer|basic)(\s+)([A-Za-z0-9._~+/=-]{8,})"#)
@@ -152,6 +159,9 @@ enum DiagnosticsReport {
             out = out.replacingOccurrences(of: NSRegularExpression.escapedPattern(for: home) + #"(?![A-Za-z0-9._-])"#,
                                            with: "~", options: .regularExpression)
         }
+        out = replace(escapedQuotedSecretPair, in: out, with: "$1$2<redacted>$4")
+        out = replace(doubleQuotedSecretPair, in: out, with: "$1$2<redacted>$4")
+        out = replace(singleQuotedSecretPair, in: out, with: "$1$2<redacted>$4")
         out = replace(secretPair, in: out, with: "$1$2<redacted>")
         out = replace(scheme, in: out, with: "$1$2<redacted>")
         out = replace(email, in: out, with: "<email>")

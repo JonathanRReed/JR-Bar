@@ -425,3 +425,39 @@ def test_a_superscript_is_not_a_duration() -> None:
     with pytest.raises(ControlError) as raised:
         parse_duration("\u00b2")
     assert raised.value.status == 2
+
+
+def test_status_output_strips_terminal_escape_sequences_from_session_labels(core, capsys) -> None:
+    osc52 = "\x1b]52;c;U1lOVEhFVElDX1BST09G\x07"
+    csi = "\x1b[2J\x1b[H"
+    core.state = {
+        "t": "state",
+        "v": 1,
+        "aggregate": {"needs_you": 1},
+        "sessions": [
+            {
+                "id": "claude:session:1",
+                "provider": "claude",
+                "label": f"Fix bug {osc52} now\nfake-line",
+                "mode": "waiting",
+            }
+        ],
+        "asks": [
+            {
+                "session": "claude:session:1",
+                "summary": f"Run {csi}command{osc52}",
+            }
+        ],
+        "focus": {"mode": "pause", "summary": f"Focus {osc52}"},
+    }
+    assert run(["status"], core) == 0
+    out = capsys.readouterr().out
+    assert "\x1b" not in out
+    assert "\x07" not in out
+    assert "U1lOVEhFVElDX1BST09G" not in out
+    assert "Fix bug  now fake-line" in out
+    assert "Run command" in out
+
+    assert run(["status", "--json"], core) == 0
+    json_out = capsys.readouterr().out
+    assert "\\u001b" in json_out

@@ -81,7 +81,6 @@ _OPEN_COMMANDS: Final = (
     "list_scene_packs",
     "list_cues",
     "what_plays",
-    "list_focuses",
     "list_light_log",
     "usage_history",
     "usage_graph",
@@ -116,6 +115,8 @@ _PRIVILEGED_COMMANDS: Final = (
     # Consent to a provider request leaving the Mac: only a person in the app.
     "set_provider_usage_consent",
     "set_provider_options",
+    # Reads macOS Full Disk Access protected Focus files: only the app.
+    "list_focuses",
     # Hides a pending ask from the person: only the person, in the app.
     "dismiss_ask",
     # Answers, approvals, typing into an agent, raising or starting sessions.

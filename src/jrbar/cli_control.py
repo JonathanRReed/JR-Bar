@@ -31,6 +31,8 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import quote, urlencode
 
+from .terminal_text import sanitize_terminal_text
+
 VERBS = frozenset(
     {"status", "quiet", "snooze", "set", "get", "confetti", "toggle", "awake", "deepwork", "open"}
 )
@@ -302,12 +304,14 @@ def _setting_at(document: Any, path: str) -> Any:
 
 
 def _session_line(session: dict[str, Any], asks: dict[str, dict[str, Any]]) -> str:
-    provider = str(session.get("provider") or "?")
-    label = str(session.get("label") or session.get("short_id") or session.get("id") or "?")
-    mode = str(session.get("mode") or session.get("lifecycle") or "")
+    provider = sanitize_terminal_text(session.get("provider") or "?") or "?"
+    label = sanitize_terminal_text(
+        session.get("label") or session.get("short_id") or session.get("id") or "?"
+    ) or "?"
+    mode = sanitize_terminal_text(session.get("mode") or session.get("lifecycle") or "")
     ask = asks.get(str(session.get("id")))
     if ask is not None:
-        summary = str(ask.get("summary") or ask.get("kind") or "waiting")
+        summary = sanitize_terminal_text(ask.get("summary") or ask.get("kind") or "waiting") or "waiting"
         return f"  ! needs you  {provider:<8} {label} -- {summary}"
     return f"  - {mode or 'idle':<10}{provider:<8} {label}"
 
@@ -320,7 +324,8 @@ def render_status(state: dict[str, Any], hello: dict[str, Any] | None = None) ->
         for ask in state.get("asks") or []
         if isinstance(ask, dict) and ask.get("session")
     }
-    version = (hello or {}).get("core_version")
+    raw_version = (hello or {}).get("core_version")
+    version = sanitize_terminal_text(raw_version) if raw_version else ""
     head = f"JR-Bar core {version}" if version else "JR-Bar core"
     needs = int(aggregate.get("needs_you") or len(asks))
     lines = [
@@ -331,8 +336,9 @@ def render_status(state: dict[str, Any], hello: dict[str, Any] | None = None) ->
     lines.extend(_session_line(row, asks) for row in ordered)
     focus = state.get("focus") or {}
     if isinstance(focus, dict) and focus.get("mode") not in (None, "", "off", "none"):
-        summary = focus.get("summary") or focus.get("mode")
-        lines.append(f"quiet: {summary}")
+        summary = sanitize_terminal_text(focus.get("summary") or focus.get("mode"))
+        if summary:
+            lines.append(f"quiet: {summary}")
     power = state.get("power") or {}
     if isinstance(power, dict) and power.get("keep_awake"):
         lines.append("keep awake: held while agents work")

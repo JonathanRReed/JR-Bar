@@ -922,3 +922,37 @@ def test_kiro_generic_reconnect_falls_through_to_fixed_login_without_credential_
     assert result.outcome == "opened_terminal"
     assert result.command == "kiro-cli login"
     assert terminal.calls == [(str(tmp_path), shlex.quote(executable) + " login", None)]
+
+
+def test_secondary_openai_sign_in_does_not_overwrite_default_admin_key(tmp_path: Path) -> None:
+    class ScopedStore:
+        def __init__(self) -> None:
+            self.default: dict[tuple[str, str], str] = {
+                ("openai-api", "admin-key"): "sk-admin-default-synthetic-00000000000000"
+            }
+            self.instances: dict[tuple[str, str, str], str] = {}
+
+        def set(self, provider: str, account: str, secret: str) -> None:
+            self.default[(provider, account)] = secret
+
+        def set_for_instance(self, key, account: str, secret: str) -> None:
+            self.instances[(key.provider_id.value, key.source_instance_id.value, account)] = secret
+
+    store = ScopedStore()
+    fixer = ProviderSignIn(
+        locate=lambda _binary: None,
+        open_terminal=Terminal(),
+        reconnect=lambda *_a, **_k: pytest.fail("staged action should store the key without falling through"),
+        credential_store=store,
+        clipboard_reader=lambda: "sk-admin-work-synthetic-1111111111111111",
+        home=lambda: tmp_path,
+    )
+    result = fixer.sign_in(
+        "openai-api",
+        "work",
+        signed_out=True,
+        action_label="Add OpenAI Admin key",
+    )
+    assert result.outcome == "staged"
+    assert store.default[("openai-api", "admin-key")] == "sk-admin-default-synthetic-00000000000000"
+    assert store.instances[("openai-api", "work", "admin-key")] == "sk-admin-work-synthetic-1111111111111111"

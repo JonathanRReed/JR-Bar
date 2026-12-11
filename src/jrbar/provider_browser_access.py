@@ -386,7 +386,16 @@ def handle_provider_usage_action(
         clipboard = clipboard_reader()
         if plausible_token(clipboard):
             try:
-                credential_store.set("openai-api", "admin-key", clipboard.strip())
+                if source_instance_id == "default":
+                    credential_store.set("openai-api", "admin-key", clipboard.strip())
+                else:
+                    from .provider_instances import ProviderInstanceKey
+
+                    credential_store.set_for_instance(
+                        ProviderInstanceKey("openai-api", source_instance_id),
+                        "admin-key",
+                        clipboard.strip(),
+                    )
             except Exception as exc:
                 return f"Could not store the OpenAI Admin key: {exc}"
             return "OpenAI Admin key stored — refreshing usage now."

@@ -605,9 +605,8 @@ final class EventCoordinator {
     }
 
     private func eventSummary(_ event: CoreEvent) -> String {
-        let session = event.session.flatMap { core.state?.session(withID: $0) }
-        let label = SessionLabel.eventTitle(event, session: session)
-        return "event \(event.kind)" + (label.map { " · \($0)" } ?? "")
+        let subject = event.session ?? event.provider
+        return "event \(event.kind)" + (subject.map { " · \($0)" } ?? "")
     }
 
     private func deliver(_ event: CoreEvent) {

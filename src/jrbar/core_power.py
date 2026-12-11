@@ -488,26 +488,30 @@ def in_meeting(controller: Any, *, now: float | None = None) -> bool:
 def escalation_stage(controller: Any, stage: int, *, now: float | None = None) -> int:
     """The ladder's stage adjusted for whose ask it is and for presence: a
     per-provider ceiling first, then held at the light on a call, past the
-    invisible menu-bar pulse while the screen is locked."""
+    invisible menu-bar pulse while the screen is locked without exceeding
+    the provider's ceiling."""
     settings = getattr(controller, "settings", None)
     tiers = getattr(settings, "escalation_tier_by_provider", None)
+    provider: str | None = None
     if isinstance(tiers, dict) and tiers:
         oldest = getattr(controller, "_core_oldest_ask", None)
         status = oldest() if callable(oldest) else None
-        stage = provider_escalation_stage(
-            stage, provider=getattr(status, "provider", None), tiers=tiers
-        )
+        provider = getattr(status, "provider", None)
+        stage = provider_escalation_stage(stage, provider=provider, tiers=tiers)
     facts = presence_facts(controller)
     if facts is None:
         return stage
     current = time.time() if now is None else now
     call_mode, _meeting_mode, _away_mode = _quiet_modes(controller)
-    return presence_escalation_stage(
+    stage = presence_escalation_stage(
         stage,
         tier=str(getattr(getattr(controller, "settings", None), "escalation_tier", "menu_bar")),
         call_ceiling=presence_escalation_ceiling(facts, now=current, call_quiet_mode=call_mode),
         away=facts.away(current),
     )
+    if isinstance(tiers, dict) and tiers:
+        stage = provider_escalation_stage(stage, provider=provider, tiers=tiers)
+    return stage
 
 
 def _apply_presence(controller: Any, facts: PresenceFacts | None) -> None:

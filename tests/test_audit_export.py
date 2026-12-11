@@ -209,3 +209,44 @@ def test_a_home_path_inside_a_sentence_is_collapsed_too():
     # contains the text deeper in, are not this home.
     assert _redact_text("/Users/jsmith2/a", home=home) == "/Users/jsmith2/a"
     assert _redact_text("/mnt/Users/jsmith/a", home=home) == "/mnt/Users/jsmith/a"
+
+
+def test_scoped_view_labels_and_gaps_redact_secrets_and_home_paths(tmp_path, monkeypatch):
+    from jrbar import core_runtime
+    from jrbar.activity_ledger import ActivityLedger
+    from jrbar.audit_export import audit_export_document, audit_export_markdown
+
+    token = "sk-" + "fixture" * 5
+    home = "/Users/tester"
+    doc = audit_export_document(
+        roster={"sessions": [], "counts": {}, "coverage": {}},
+        history_rows=[],
+        gaps=[f"Exported view Deploy {token} at {home}/work/repo"],
+        generated_at=1_790_000_000.0,
+        core_version="0.9.9",
+        home=home,
+    )
+    md = audit_export_markdown(doc)
+    assert token not in doc["gaps"][0]
+    assert home not in doc["gaps"][0]
+    assert "[redacted]" in doc["gaps"][0]
+    assert "~/work/repo" in doc["gaps"][0]
+    assert token not in md and home not in md
+
+    class Controller:
+        last_snapshot = object()
+
+        def ensure_activity_ledger(self):
+            return ActivityLedger()
+
+    monkeypatch.setattr(core_runtime, "_roster_document", lambda *_a, **_k: {"sessions": [], "counts": {}, "coverage": {}})
+    monkeypatch.setattr(core_runtime, "_usage_history_service", lambda *_a, **_k: (_ for _ in ()).throw(RuntimeError("offline")))
+    monkeypatch.setattr(core_runtime.Path, "home", classmethod(lambda cls: tmp_path))
+    long_view = ("x " * 95) + token
+    reply = core_runtime._cmd_audit_export(
+        Controller(),
+        {"scope": "all", "ids": [], "view": long_view, "format": "markdown"},
+    )
+    assert token[:16] not in reply["document"]["gaps"][0]
+    assert token[:16] not in reply["text"]
+    assert "[redacted]" in reply["document"]["gaps"][0]

@@ -204,3 +204,42 @@ def test_only_a_reference_only_window_is_called_detail() -> None:
     fable, monthly = render_lines(document, now=now)
     assert "detail" not in fable, "a model's own cap is a real limit on that model"
     assert monthly.endswith("detail")
+
+
+def test_usage_cli_strips_terminal_escape_sequences_from_provider_and_window_names() -> None:
+    from jrbar.usage_cli import render_brief, render_lines
+
+    osc52 = "\x1b]52;c;U1lOVEhFVElDX1BST09G\x07"
+    csi = "\x1b[31m"
+    document = {
+        "refreshed_at": NOW,
+        "providers": [
+            {
+                "id": "gemini",
+                "instance": f"work{csi}",
+                "state": "ready",
+                "quota_source": True,
+                "windows": [
+                    {"id": "model", "name": f"gemini{osc52}", "used_pct": 42.0, "resets_at": NOW + 3600},
+                ],
+            },
+            {
+                "id": "claude",
+                "state": "error",
+                "action": f"retry{osc52}\nspoofed line",
+                "windows": [],
+            },
+        ],
+    }
+    lines = render_lines(document, now=NOW)
+    brief = render_brief(document, now=NOW)
+    for rendered in ("\n".join(lines), brief):
+        assert "\x1b" not in rendered
+        assert "\x07" not in rendered
+        assert "U1lOVEhFVElDX1BST09G" not in rendered
+        assert "gemini" in rendered
+    assert len(lines) == 2
+
+    code, json_out, _ = run("--json", usage=document)
+    assert code == 1
+    assert "\\u001b" in json_out
