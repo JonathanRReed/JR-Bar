@@ -383,9 +383,14 @@ def test_quiet_card_without_a_held_hook_refuses_terminal_answers(tmp_path, monke
     session.send("PreToolUse", tool_name="Bash", tool_use_id="second")
     session.at(3.3)
     session.ask("pwd")
-    document, _ = publish()
+    document, fresh_controller = publish()
     (fresh,) = document["asks"]
-    assert fresh["request"] == card["request"] and not fresh.get("quieted", False)
+    assert fresh["request"] != card["request"] and not fresh.get("quieted", False)
+    with pytest.raises(CommandError) as stale:
+        _cmd_answer_ask(
+            fresh_controller, {"session": fresh["session"], "request": card["request"], "decision": "approve"},
+        )
+    assert stale.value.code == "stale_request"
     assert fresh["answerable"] and public_asks(document)[0]["decisions"] == ["approve", "deny"]
 
 

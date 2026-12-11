@@ -565,4 +565,13 @@ import Testing
         #expect(SettingsBundle.travels(SoundPreferences.volumeKey))
         #expect(SettingsBundle.travels(SoundPreferences.choiceKey(.completion)))
     }
+
+    @Test func anImportDoesNotSilentlyEnableNamedFocusRules() {
+        var bundle = SettingsBundle()
+        bundle.monitor = ["focus_named_rules_enabled": .bool(true)]
+        let current: JSONValue = .object(["focus_named_rules_enabled": .bool(false)])
+        let plan = bundle.monitorWrites(against: current)
+        #expect(plan.writes.isEmpty)
+        #expect(plan.needsYourOK == ["Named Focus rules"])
+    }
 }

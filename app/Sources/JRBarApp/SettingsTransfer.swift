@@ -300,6 +300,7 @@ struct SettingsBundle: Equatable, Sendable {
             "provider_extra_homes.claude": "Extra agent homes",
             "provider_extra_homes.codex": "Extra agent homes",
             "claude_statusline_source": "Claude status line",
+            "focus_named_rules_enabled": "Named Focus rules",
         ]
 
         /// How private a dashboard privacy is: higher shows less. Anything

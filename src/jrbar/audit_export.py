@@ -104,7 +104,7 @@ def audit_export_document(
         "scope": {"roster": scope, "since": since},
         "counts": roster.get("counts") or {},
         "coverage": roster.get("coverage") or {},
-        "gaps": [str(gap) for gap in (gaps or [])],
+        "gaps": [str(_redact_text(str(gap), home=home)) for gap in (gaps or [])],
         "sessions": sessions,
         "activity": activity,
         "redaction": {

@@ -266,12 +266,24 @@ final class AppMenuPaletteSource: PaletteSource {
     /// over every entry, not a query's matches, so an id never changes
     /// with the words typed.
     static func rowIDs(for entries: [AppMenuEntry], app: MenuApp) -> [String] {
-        var seen: [String: Int] = [:]
-        return entries.map { entry in
-            let base = "menu.\(app.bundleID ?? app.name).\(entry.path)/\(entry.title)"
-            let count = (seen[base] ?? 0) + 1
-            seen[base] = count
-            return count == 1 ? base : "\(base)#\(count)"
+        let appID = app.bundleID ?? app.name
+        let bases = entries.map { "menu.\(appID).\($0.path)/\($0.title)" }
+        let literalBases = Set(bases)
+        var used: Set<String> = []
+        var nextSuffix: [String: Int] = [:]
+        return bases.map { base in
+            if used.insert(base).inserted {
+                return base
+            }
+            var suffix = max(2, nextSuffix[base] ?? 2)
+            while true {
+                let candidate = "\(base)#\(suffix)"
+                suffix += 1
+                if !literalBases.contains(candidate), used.insert(candidate).inserted {
+                    nextSuffix[base] = suffix
+                    return candidate
+                }
+            }
         }
     }
 }

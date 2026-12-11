@@ -1595,12 +1595,9 @@ def answer_through_decision_lane(
         return None
     expected_request = args.get("request")
     if expected_request is not None:
-        try:
-            from .announcer_stack import announcer_alert_identity
+        from .core_projection import ask_request_identity
 
-            live_identity = str(announcer_alert_identity(request.key).value)  # type: ignore[union-attr]
-        except Exception:
-            live_identity = None
+        live_identity = ask_request_identity(request)
         if expected_request != live_identity:
             raise CommandError(
                 "stale_request",

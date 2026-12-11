@@ -58,6 +58,7 @@ import json
 import math
 import os
 import re
+import selectors
 import shutil
 import socket as socket
 import stat
@@ -954,6 +955,72 @@ def _validated_sftp_path(sftp_path: Path) -> Path:
     return sftp_path
 
 
+MAX_STDERR_BYTES: Final = 16 * 1024
+
+
+def _run_with_bounded_stderr(
+    argv: tuple[str, ...],
+    *,
+    timeout: float,
+    env: Mapping[str, str],
+    max_stderr_bytes: int = MAX_STDERR_BYTES,
+) -> tuple[int, str]:
+    """Run ``argv`` while capping captured stderr bytes and total wall time."""
+    process = subprocess.Popen(  # fixed absolute argv, shell=False, no remote command
+        argv,
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.PIPE,
+        env=env,
+    )
+    assert process.stderr is not None
+    deadline = time.monotonic() + float(timeout)
+    captured = bytearray()
+    exceeded = False
+    fd = process.stderr.fileno()
+    os.set_blocking(fd, False)
+    try:
+        selector = selectors.DefaultSelector()
+        try:
+            selector.register(fd, selectors.EVENT_READ)
+            while True:
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    raise subprocess.TimeoutExpired(argv, timeout)
+                events = selector.select(timeout=remaining)
+                if not events:
+                    raise subprocess.TimeoutExpired(argv, timeout)
+                try:
+                    chunk = os.read(fd, 4096)
+                except BlockingIOError:
+                    continue
+                if not chunk:
+                    break
+                room = max_stderr_bytes - len(captured)
+                if room > 0:
+                    captured.extend(chunk[:room])
+                if len(chunk) > room:
+                    exceeded = True
+                    break
+        finally:
+            selector.close()
+            process.stderr.close()
+        if exceeded:
+            process.kill()
+            process.wait()
+            return -1, captured.decode("utf-8", errors="replace")
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            raise subprocess.TimeoutExpired(argv, timeout)
+        returncode = process.wait(timeout=remaining)
+        return returncode, captured.decode("utf-8", errors="replace")
+    except BaseException:
+        if process.poll() is None:
+            process.kill()
+            process.wait()
+        raise
+
+
 @dataclass(frozen=True, slots=True)
 class SecureShellPeerReader:
     """The default reader: one file, over SFTP, with no remote command.
@@ -1019,23 +1086,31 @@ class SecureShellPeerReader:
                 require_pq_kex=require_pq_kex,
             )
             try:
-                completed = subprocess.run(  # fixed absolute argv, shell=False, no remote command
-                    argv,
-                    stdin=subprocess.DEVNULL,
-                    stdout=subprocess.DEVNULL,
-                    stderr=subprocess.PIPE if require_pq_kex else subprocess.DEVNULL,
-                    text=True,
-                    errors="replace",
-                    timeout=transfer_timeout,
-                    check=False,
-                    env=_child_environment(),
-                )
+                if require_pq_kex:
+                    returncode, stderr_text = _run_with_bounded_stderr(
+                        argv,
+                        timeout=transfer_timeout,
+                        env=_child_environment(),
+                    )
+                else:
+                    completed = subprocess.run(  # fixed absolute argv, shell=False, no remote command
+                        argv,
+                        stdin=subprocess.DEVNULL,
+                        stdout=subprocess.DEVNULL,
+                        stderr=subprocess.DEVNULL,
+                        text=True,
+                        errors="replace",
+                        timeout=transfer_timeout,
+                        check=False,
+                        env=_child_environment(),
+                    )
+                    returncode, stderr_text = completed.returncode, ""
             except subprocess.TimeoutExpired as error:
                 raise RemotePeerError(FAILURE_TIMED_OUT) from error
             except (OSError, ValueError) as error:
                 raise RemotePeerError(FAILURE_NO_TRANSPORT) from error
-            if completed.returncode != 0:
-                if require_pq_kex and is_kex_mismatch(completed.stderr):
+            if returncode != 0:
+                if require_pq_kex and is_kex_mismatch(stderr_text):
                     raise RemotePeerError(FAILURE_PQ_KEX_MISMATCH)
                 raise RemotePeerError(FAILURE_UNREACHABLE)
             try:

@@ -113,16 +113,28 @@ enum DockRemoteWindows {
         return data
     }
 
+    /// The AX role of `element`, or nil when the attribute cannot be read.
+    static func role(of element: AXUIElement) -> String? {
+        var value: AnyObject?
+        guard AXUIElementCopyAttributeValue(element, kAXRoleAttribute as CFString, &value) == .success else {
+            return nil
+        }
+        return value as? String
+    }
+
     /// The AX window of `pid` whose native id is `windowID`, wherever it
-    /// lives, or nil.
+    /// lives, or nil. Only verified `AXWindow` elements are returned so a
+    /// descendant button or control sharing the window id is never selected.
     static func element(pid: pid_t, windowID: CGWindowID) -> AXUIElement? {
         element(pid: pid, windowID: windowID, create: resolver?.create,
-                windowIDOf: { DockWindowIdentity.windowID(of: $0) })
+                windowIDOf: { DockWindowIdentity.windowID(of: $0) },
+                roleOf: { Self.role(of: $0) })
     }
 
     /// The seam: `create` nil models a macOS without the symbol.
     static func element(pid: pid_t, windowID: CGWindowID, create: CreateFunction?,
                         windowIDOf: (AXUIElement) -> CGWindowID?,
+                        roleOf: (AXUIElement) -> String? = { DockRemoteWindows.role(of: $0) },
                         budget: UInt64 = idBudget) -> AXUIElement? {
         guard let create else { return nil }
         let start = CACurrentMediaTime()
@@ -131,7 +143,9 @@ enum DockRemoteWindows {
             guard let element = create(token(pid: pid, elementID: id) as CFData)?
                 .takeRetainedValue() else { continue }
             AXUIElementSetMessagingTimeout(element, probeTimeout)
-            if windowIDOf(element) == windowID { return element }
+            if windowIDOf(element) == windowID, roleOf(element) == kAXWindowRole {
+                return element
+            }
         }
         return nil
     }

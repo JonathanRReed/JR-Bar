@@ -166,9 +166,11 @@ public enum EventPolicy {
         let soundsSuppressed = soundsHeld(by: state?.focus)
         let chimeSuppressed = focusMode == "pause"
         let notify = event.notify ?? true
-        let tierCeiling = escalationCeiling(settings?.string("escalation_tier"))
         let session = event.session.flatMap { state?.session(withID: $0) }
         let provider = event.provider ?? session?.provider
+        let escalationProvider = provider ?? oldestAlertingAskProvider(in: state)
+        let effectiveTier = effectiveEscalationTier(settings: settings, provider: escalationProvider)
+        let tierCeiling = escalationCeiling(effectiveTier)
         let providerName = provider.map(LightExplainer.providerName) ?? "An agent"
         let quotaProviderName = QuotaAccountCaption.provider(provider, instance: event.instance,
                                                            label: event.instanceLabel, privacyMode: state?.usage?.privacyMode)
@@ -273,7 +275,7 @@ public enum EventPolicy {
             // picture, not a sound, so dim/dark leave it standing; a
             // paused Mac and a watched pane do not get it.
             delivery.takeover = stage >= 3 && !askingFrontmost && !chimeSuppressed
-                && isTakeoverTier(settings?.string("escalation_tier"))
+                && isTakeoverTier(effectiveTier)
             return delivery
 
         case "device_connected":
@@ -301,6 +303,35 @@ public enum EventPolicy {
         let base = "quota:\(provider ?? event.id)"
         let instance = event.instance?.trimmingCharacters(in: .whitespacesAndNewlines) ?? "default"
         return instance.isEmpty || instance == "default" ? base : "\(base):\(instance)"
+    }
+
+    /// The effective escalation tier for `provider` (or the global tier when
+    /// nil). A per-provider ceiling in `escalation_tier_by_provider` can only
+    /// lower the global tier, never raise it.
+    public static func effectiveEscalationTier(settings: SettingsDocument?, provider: String?) -> String? {
+        let global = settings?.string("escalation_tier")
+        guard let provider, !provider.isEmpty,
+              let providerTier = settings?.object("escalation_tier_by_provider")?[provider]?.stringValue else {
+            return global
+        }
+        let globalCeiling = escalationCeiling(global)
+        let providerCeiling = escalationCeiling(providerTier)
+        if providerCeiling < globalCeiling {
+            return providerTier
+        }
+        if providerCeiling == globalCeiling, isTakeoverTier(global), !isTakeoverTier(providerTier) {
+            return providerTier
+        }
+        return global
+    }
+
+    /// The provider owning the oldest unquieted open ask in `state`, if known.
+    public static func oldestAlertingAskProvider(in state: CoreState?) -> String? {
+        guard let state else { return nil }
+        let openAsks = state.asks.filter { !$0.isQuieted }
+        let oldest = openAsks.min { ($0.openedAt ?? .infinity) < ($1.openedAt ?? .infinity) }
+        guard let sessionID = oldest?.session else { return nil }
+        return state.session(withID: sessionID)?.provider
     }
 
     /// The highest stage the user allows (`escalation_tier`): light 1,

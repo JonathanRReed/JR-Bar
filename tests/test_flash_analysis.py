@@ -118,3 +118,22 @@ def test_the_idle_breath_is_not_a_flash__and_2_more() -> None:
 
 def test_brightness_alone_never_reverses_the_field() -> None:
     assert hertz("brightness 20\n#FFFFFF 600ms none\nrepeat") == 0.0
+
+
+def test_ignored_led_assignments_do_not_pad_flash_span() -> None:
+    # Row 48: Dot ignores LED 2, so the red blink still runs at 5 Hz.
+    dot_program = "#FF0000 100ms none\noff 100ms none\n2:#000000 5s\nrepeat"
+    assert hertz(dot_program, led_count=2) == pytest.approx(5.0, abs=0.2)
+
+    # Row 79: 8-LED strip ignores LED 9, so the white blink is > 2 Hz.
+    on = " ".join(f"{index}:#FFFFFF" for index in range(8))
+    off = " ".join(f"{index}:#000000" for index in range(8))
+    strip_program = (
+        f"{on}\n#FFFFFF 83ms none\n{off}\n#000000 83ms none\n9:#000000 1s\nrepeat"
+    )
+    assert hertz(strip_program, led_count=8) > 4.0
+    # Overwritten segment on the same LED cannot pad the line either.
+    overwritten = (
+        "0:#FFFFFF 5s; #FFFFFF 100ms none\noff 100ms none\nrepeat"
+    )
+    assert hertz(overwritten, led_count=8) == pytest.approx(5.0, abs=0.2)

@@ -151,3 +151,33 @@ def test_knight_rider_is_never_touched__and_2_more() -> None:
     assert first == second
     assert compile_presentation_program(program, led_count=2) != first
 
+
+def test_skipped_led_steps_do_not_bypass_flash_safety() -> None:
+    from jrbar.flash_analysis import analyse, effective_loop_duration_ms
+
+    # Row 48: Dot ignores LED 2; saturated-red blink stretches to 1 Hz.
+    dot_program = "#FF0000 100ms none\noff 100ms none\n2:#000000 5s\nrepeat"
+    dot_compiled = compile_presentation_program(dot_program, led_count=2)
+    assert dot_compiled.accepted is True
+    assert dot_compiled.transformed is True
+    assert "loop_cadence_clamped" in dot_compiled.reasons
+    dot_anim = parse_animation(dot_compiled.program)
+    assert effective_loop_duration_ms(dot_anim, led_count=2) >= MIN_SATURATED_RED_CYCLE_MS
+    assert analyse(dot_anim, led_count=2).hertz <= 1.0
+    assert compile_presentation_program(dot_compiled.program, led_count=2).program == dot_compiled.program
+
+    # Row 79: 8-LED strip ignores LED 9; crafted loop stretches under 2 Hz.
+    on = " ".join(f"{index}:#FFFFFF" for index in range(8))
+    off = " ".join(f"{index}:#000000" for index in range(8))
+    strip_program = (
+        f"{on}\n#FFFFFF 83ms none\n{off}\n#000000 83ms none\n9:#000000 1s\nrepeat"
+    )
+    strip_compiled = compile_presentation_program(strip_program, led_count=8)
+    assert strip_compiled.accepted is True
+    assert strip_compiled.transformed is True
+    assert "loop_cadence_clamped" in strip_compiled.reasons
+    strip_anim = parse_animation(strip_compiled.program)
+    assert effective_loop_duration_ms(strip_anim, led_count=8) >= MIN_PRESENTATION_CYCLE_MS
+    assert analyse(strip_anim, led_count=8).hertz <= 2.0
+    assert compile_presentation_program(strip_compiled.program, led_count=8).program == strip_compiled.program
+

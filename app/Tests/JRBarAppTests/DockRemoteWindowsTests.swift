@@ -26,7 +26,7 @@ struct DockRemoteWindowsTests {
         #expect(Array(token[12..<20]) == [0x88, 0x77, 0x66, 0x55, 0x44, 0x33, 0x22, 0x11])
     }
 
-    @Test("the walk keeps only the element whose native id is the row's")
+    @Test("the walk keeps only the AXWindow element whose native id is the row's")
     func findsByWindowID() {
         let hit = DockRemoteWindows.element(
             pid: 42, windowID: 777, create: fakeCreate,
@@ -35,10 +35,48 @@ struct DockRemoteWindowsTests {
                 AXUIElementGetPid(element, &pid)
                 return pid == 900_000 + 37 ? 777 : 1
             },
+            roleOf: { _ in kAXWindowRole },
             budget: 100)
         var pid: pid_t = 0
         if let hit { AXUIElementGetPid(hit, &pid) }
         #expect(pid == 900_037)
+    }
+
+    @Test("a descendant control with a matching window id is skipped until the AXWindow is found")
+    func skipsNonWindowControls() {
+        let hit = DockRemoteWindows.element(
+            pid: 42, windowID: 777, create: fakeCreate,
+            windowIDOf: { element in
+                var pid: pid_t = 0
+                AXUIElementGetPid(element, &pid)
+                return (pid == 900_000 + 12 || pid == 900_000 + 44) ? 777 : 1
+            },
+            roleOf: { element in
+                var pid: pid_t = 0
+                AXUIElementGetPid(element, &pid)
+                if pid == 900_000 + 12 { return kAXButtonRole }
+                if pid == 900_000 + 44 { return kAXWindowRole }
+                return kAXUnknownRole
+            },
+            budget: 100)
+        var pid: pid_t = 0
+        if let hit { AXUIElementGetPid(hit, &pid) }
+        #expect(pid == 900_044)
+
+        let buttonOnly = DockRemoteWindows.element(
+            pid: 42, windowID: 777, create: fakeCreate,
+            windowIDOf: { _ in 777 },
+            roleOf: { _ in kAXButtonRole },
+            budget: 20)
+        #expect(buttonOnly == nil)
+    }
+
+    @Test("AXPress fallback is restricted to verified minimized-window Dock tiles")
+    func dockTileFallbackCheck() {
+        #expect(AppleDockReader.isMinimizedWindowDockTile(role: "AXDockItem", subrole: "AXMinimizedWindowDockItem"))
+        #expect(!AppleDockReader.isMinimizedWindowDockTile(role: kAXButtonRole, subrole: nil))
+        #expect(!AppleDockReader.isMinimizedWindowDockTile(role: kAXWindowRole, subrole: "AXStandardWindow"))
+        #expect(!AppleDockReader.isMinimizedWindowDockTile(role: "AXDockItem", subrole: "AXApplicationDockItem"))
     }
 
     @Test("no match inside the budget, or no symbol at all, is nil — activation stays the fallback")

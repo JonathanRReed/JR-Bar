@@ -50,6 +50,26 @@ public struct GitWorkspace: Hashable, Sendable {
         "\(repositoryName) · \(headLabel ?? "no HEAD")"
     }
 
+    private static let maxMetadataBytes = 4096
+    private static let maxBranchLength = 256
+
+    /// Reads one small regular Git metadata file without following symlinks
+    /// or blocking on non-regular entries.
+    private static func readBoundedMetadata(at url: URL) -> String? {
+        let descriptor = open(url.path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC)
+        guard descriptor >= 0 else { return nil }
+        let handle = FileHandle(fileDescriptor: descriptor, closeOnDealloc: true)
+        defer { try? handle.close() }
+        var info = stat()
+        guard fstat(descriptor, &info) == 0,
+              (info.st_mode & S_IFMT) == S_IFREG,
+              info.st_size >= 0,
+              info.st_size <= Int64(maxMetadataBytes),
+              let data = try? handle.read(upToCount: maxMetadataBytes + 1),
+              data.count <= maxMetadataBytes else { return nil }
+        return String(data: data, encoding: .utf8)
+    }
+
     /// Walks up from `cwd` to the first directory holding `.git`, at most
     /// `maxDepth` levels, and reads HEAD. Nil outside a repository or when
     /// the files cannot be read.
@@ -67,10 +87,11 @@ public struct GitWorkspace: Hashable, Sendable {
                 // A linked worktree, a submodule or a clone whose git dir
                 // lives elsewhere: `.git` is "gitdir: <path>". `read`
                 // tells them apart by the git dir itself.
-                guard let text = try? String(contentsOf: dotGit, encoding: .utf8),
+                guard let text = readBoundedMetadata(at: dotGit),
                       let line = text.split(separator: "\n").first,
                       line.hasPrefix("gitdir:") else { return nil }
                 let raw = line.dropFirst("gitdir:".count).trimmingCharacters(in: .whitespaces)
+                guard !raw.isEmpty else { return nil }
                 let gitDir = raw.hasPrefix("/") ? URL(fileURLWithPath: raw)
                     : directory.appendingPathComponent(raw).standardizedFileURL
                 return read(root: directory.path, gitDir: gitDir, canRead: canRead)
@@ -83,7 +104,8 @@ public struct GitWorkspace: Hashable, Sendable {
     }
 
     private static func read(root: String, gitDir: URL, canRead: (URL) -> Bool) -> GitWorkspace? {
-        guard canRead(gitDir.appendingPathComponent("HEAD")), let head = try? String(contentsOf: gitDir.appendingPathComponent("HEAD"), encoding: .utf8) else {
+        let headURL = gitDir.appendingPathComponent("HEAD")
+        guard canRead(headURL), let head = readBoundedMetadata(at: headURL) else {
             return nil
         }
         var workspace = GitWorkspace(root: root)
@@ -107,7 +129,7 @@ public struct GitWorkspace: Hashable, Sendable {
     /// when the file is absent or empty.
     private static func commonDirectory(of gitDir: URL, canRead: (URL) -> Bool) -> URL? {
         let file = gitDir.appendingPathComponent("commondir")
-        guard canRead(file), let text = try? String(contentsOf: file, encoding: .utf8) else { return nil }
+        guard canRead(file), let text = readBoundedMetadata(at: file) else { return nil }
         let raw = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !raw.isEmpty else { return nil }
         if raw.hasPrefix("/") { return URL(fileURLWithPath: raw).standardizedFileURL }
@@ -116,11 +138,16 @@ public struct GitWorkspace: Hashable, Sendable {
 
     /// `ref: refs/heads/main` → branch "main"; a bare hash → detached.
     public static func parseHead(_ text: String) -> (branch: String?, detached: String?) {
+        guard text.utf8.count <= maxMetadataBytes else { return (nil, nil) }
         let line = text.trimmingCharacters(in: .whitespacesAndNewlines)
         if line.hasPrefix("ref:") {
             let ref = line.dropFirst(4).trimmingCharacters(in: .whitespaces)
             let prefix = "refs/heads/"
-            return (ref.hasPrefix(prefix) ? String(ref.dropFirst(prefix.count)) : ref, nil)
+            let branch = ref.hasPrefix(prefix) ? String(ref.dropFirst(prefix.count)) : ref
+            guard !branch.isEmpty,
+                  branch.count <= maxBranchLength,
+                  !branch.contains(where: { $0.isNewline }) else { return (nil, nil) }
+            return (branch, nil)
         }
         let hex = line.prefix(40)
         guard hex.count >= 7, hex.allSatisfy(\.isHexDigit) else { return (nil, nil) }

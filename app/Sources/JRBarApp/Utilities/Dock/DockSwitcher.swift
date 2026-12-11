@@ -2175,9 +2175,15 @@ final class DockSwitcherPanel: NSPanel {
     private let container: NSView
     /// The card's spacing scale, asked at each present.
     private let spacing: () -> Double
+    /// Whether window thumbnails are currently allowed and enabled.
+    private let thumbnailsEnabled: () -> Bool
 
     init(controller: DockSwitcherController) {
         spacing = { [weak controller] in controller?.spacing() ?? 1 }
+        thumbnailsEnabled = { [weak controller] in
+            guard let controller else { return false }
+            return controller.thumbsAllowed() && controller.stillsWanted()
+        }
         model.onPick = { [weak controller] index in
             controller?.pick(index: index)
         }
@@ -2223,9 +2229,14 @@ final class DockSwitcherPanel: NSPanel {
         model.selection = source.selection
         model.query = source.query
         // A closed or rebuilt window's still is dead weight — the
-        // card falls back to its icon without it.
-        let live = Set(source.allItems.map(\.id))
-        model.thumbnails = model.thumbnails.filter { live.contains($0.key) }
+        // card falls back to its icon without it. When thumbnails are
+        // disabled, clear cached captures before presenting.
+        if thumbnailsEnabled() {
+            let live = Set(source.allItems.map(\.id))
+            model.thumbnails = model.thumbnails.filter { live.contains($0.key) }
+        } else {
+            model.thumbnails.removeAll()
+        }
         refit()
         if !isVisible {
             alphaValue = 0
@@ -2250,11 +2261,20 @@ final class DockSwitcherPanel: NSPanel {
     }
 
     /// The async capture pass hands its batch over — merge and grow
-    /// the cards around the arriving stills.
+    /// the cards around the arriving stills. An empty dictionary clears
+    /// cached stills when thumbnails are turned off.
     func apply(thumbnails: [String: NSImage]) {
+        if thumbnails.isEmpty {
+            guard !model.thumbnails.isEmpty else { return }
+            model.thumbnails.removeAll()
+            refit()
+            return
+        }
         model.thumbnails.merge(thumbnails) { _, new in new }
-        if !thumbnails.isEmpty { refit() }
+        refit()
     }
+
+    var cachedThumbnailIDs: Set<String> { Set(model.thumbnails.keys) }
 
     /// Resize around whatever the cards are now — icons or stills —
     /// keeping the strip centered on the pointer's screen.

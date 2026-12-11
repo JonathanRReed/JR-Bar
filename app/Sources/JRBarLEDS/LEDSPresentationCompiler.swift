@@ -113,6 +113,49 @@ public enum LEDSPresentationCompiler {
         return max(1, cycleFactor, flashFactor)
     }
 
+    /// Scales every step before the first `repeat` by `factor`, throwing when
+    /// any scaled timing overflows or exceeds the firmware limit.
+    public static func scaleLoop(_ steps: [LEDSStep], factor: Int) throws(SafetyError) -> [LEDSStep] {
+        guard factor > 1,
+              let repeatIndex = steps.firstIndex(where: { if case .repeat = $0 { return true } else { return false } })
+        else { return steps }
+        var scaled: [LEDSStep] = []
+        for (index, step) in steps.enumerated() {
+            if index >= repeatIndex { scaled.append(step); continue }
+            switch step {
+            case .paint(let segments):
+                var safeSegments: [LEDSSegment] = []
+                for segment in segments {
+                    let timing = segment.timing
+                    let baseDuration = timing.durationMs ?? timing.effectiveDurationMs
+                    let (duration, durationOverflow) = baseDuration.multipliedReportingOverflow(by: factor)
+                    if durationOverflow || duration > LEDSLimits.maxTimeMs {
+                        throw SafetyError(message: "safe loop timing exceeds firmware limit")
+                    }
+                    var delay: Int? = nil
+                    if let rawDelay = timing.delayMs {
+                        let (scaledDelay, delayOverflow) = rawDelay.multipliedReportingOverflow(by: factor)
+                        if delayOverflow || scaledDelay > LEDSLimits.maxTimeMs {
+                            throw SafetyError(message: "safe loop timing exceeds firmware limit")
+                        }
+                        delay = scaledDelay
+                    }
+                    safeSegments.append(LEDSSegment(kind: segment.kind, timing: LEDSTiming(durationMs: duration, easing: timing.easing, delayMs: delay)))
+                }
+                scaled.append(.paint(safeSegments))
+            case .roll(let roll):
+                let (duration, overflow) = roll.durationMs.multipliedReportingOverflow(by: factor)
+                if overflow || duration > LEDSLimits.maxTimeMs {
+                    throw SafetyError(message: "safe loop timing exceeds firmware limit")
+                }
+                scaled.append(.roll(LEDSRoll(durationMs: duration, direction: roll.direction, easing: roll.easing)))
+            default:
+                scaled.append(step)
+            }
+        }
+        return scaled
+    }
+
     /// Python `_safe_animation`.
     public static func safeSteps(_ steps: [LEDSStep], ledCount: Int = 8) throws(SafetyError) -> (steps: [LEDSStep], reasons: [String]) {
         var reasons: [String] = []
@@ -153,41 +196,17 @@ public enum LEDSPresentationCompiler {
             }
         }
 
-        if let repeatIndex {
+        if repeatIndex != nil {
             let required = sawRed ? minSaturatedRedCycleMs : minPresentationCycleMs
             let factor = slowdownFactor(
                 transformed,
-                loopMs: loopDurationMs(transformed),
+                loopMs: LEDSFlashAnalysis.loopDurationMs(transformed, ledCount: ledCount),
                 requiredCycleMs: required,
                 ledCount: ledCount,
                 saturatedRed: sawRed
             )
             if factor > 1 {
-                var scaled: [LEDSStep] = []
-                for (index, step) in transformed.enumerated() {
-                    if index >= repeatIndex { scaled.append(step); continue }
-                    switch step {
-                    case .paint(let segments):
-                        var safeSegments: [LEDSSegment] = []
-                        for segment in segments {
-                            let timing = segment.timing
-                            let duration = (timing.durationMs ?? timing.effectiveDurationMs) * factor
-                            let delay = timing.delayMs.map { $0 * factor }
-                            if duration > LEDSLimits.maxTimeMs || (delay ?? 0) > LEDSLimits.maxTimeMs {
-                                throw SafetyError(message: "safe loop timing exceeds firmware limit")
-                            }
-                            safeSegments.append(LEDSSegment(kind: segment.kind, timing: LEDSTiming(durationMs: duration, easing: timing.easing, delayMs: delay)))
-                        }
-                        scaled.append(.paint(safeSegments))
-                    case .roll(let roll):
-                        let duration = roll.durationMs * factor
-                        if duration > LEDSLimits.maxTimeMs { throw SafetyError(message: "safe loop timing exceeds firmware limit") }
-                        scaled.append(.roll(LEDSRoll(durationMs: duration, direction: roll.direction, easing: roll.easing)))
-                    default:
-                        scaled.append(step)
-                    }
-                }
-                transformed = scaled
+                transformed = try scaleLoop(transformed, factor: factor)
                 reasons.append("loop_cadence_clamped")
             }
         }

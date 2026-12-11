@@ -164,6 +164,9 @@ struct PaletteInput {
     let prompt: String
     /// Return's name in the footer: "Send reply".
     let submitTitle: String
+    /// Request-scoped token tying an open draft field to one specific prompt
+    /// episode, so a replacement ask on the same session row closes the draft.
+    var identity: String? = nil
     /// What the field starts with, read when the verb opens — a draft
     /// some other surface kept — so a builder never reads it under the
     /// palette's observation.
@@ -194,6 +197,9 @@ struct PaletteAction: Identifiable {
     /// action panel (Always Allow): a query still finds the row through
     /// it, but typed words never lift it onto Return.
     var promotable = true
+    /// True for approval/answer verbs that may promote onto Return only when
+    /// the query explicitly begins with the verb's own word and a target.
+    var requiresExplicitVerb = false
     /// A verb about the palette itself (pin a favorite): it runs with
     /// the palette still up, and the list redraws around it.
     var keepsOpen = false
@@ -207,14 +213,15 @@ struct PaletteAction: Identifiable {
     let run: @MainActor () -> String?
 
     init(id: String, title: String, symbol: String, shortcut: PaletteShortcut? = nil,
-         isDestructive: Bool = false, promotable: Bool = true, keepsOpen: Bool = false,
-         run: @escaping @MainActor () -> String?) {
+         isDestructive: Bool = false, promotable: Bool = true, requiresExplicitVerb: Bool = false,
+         keepsOpen: Bool = false, run: @escaping @MainActor () -> String?) {
         self.id = id
         self.title = title
         self.symbol = symbol
         self.shortcut = shortcut
         self.isDestructive = isDestructive
         self.promotable = promotable
+        self.requiresExplicitVerb = requiresExplicitVerb
         self.keepsOpen = keepsOpen
         self.run = run
     }

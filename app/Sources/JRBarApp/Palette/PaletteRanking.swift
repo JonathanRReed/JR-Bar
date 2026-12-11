@@ -121,7 +121,7 @@ enum PaletteRanking {
             var total = found.score + boost(usage.score(for: item.id, at: now))
             if item.urgent { total += urgencyBonus }
             if usage.isFavorite(item.id) { total += favoriteBonus }
-            scored.append((promoting(found.verbID, in: item), total, offset))
+            scored.append((promoting(found.verbID, in: item, query: query), total, offset))
         }
         scored.sort { a, b in a.score != b.score ? a.score > b.score : a.offset < b.offset }
         return scored.map { $0.item }
@@ -226,9 +226,13 @@ enum PaletteRanking {
     /// must never turn Return into a no. Nor into a lasting yes: a verb
     /// marked not `promotable` (Always Allow) runs only when picked by
     /// name, so "allow fix" meaning once never remembers a rule.
-    static func promoting(_ verbID: String?, in item: PaletteItem) -> PaletteItem {
+    static func promoting(_ verbID: String?, in item: PaletteItem, query: String? = nil) -> PaletteItem {
         guard let verbID, let index = item.actions.firstIndex(where: { $0.id == verbID }),
               !item.actions[index].isDestructive, item.actions[index].promotable else {
+            return item
+        }
+        if item.actions[index].requiresExplicitVerb,
+           !hasExplicitVerb(item.actions[index].title, in: query) {
             return item
         }
         var promoted = item
@@ -238,6 +242,15 @@ enum PaletteRanking {
         }
         promoted.opensActions = false
         return promoted
+    }
+
+    private static func hasExplicitVerb(_ verbTitle: String, in query: String?) -> Bool {
+        guard let query else { return false }
+        let queryWords = query.lowercased().split(whereSeparator: \.isWhitespace)
+        guard queryWords.count >= 2 else { return false }
+        let verbWords = verbTitle.lowercased().split(whereSeparator: \.isWhitespace)
+        guard let leadVerb = verbWords.first else { return false }
+        return queryWords[0] == leadVerb
     }
 
     /// Frecency's lift: logarithmic, so the tenth run of something adds

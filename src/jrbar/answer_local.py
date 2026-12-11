@@ -833,6 +833,7 @@ def ghostty_focused_surface_proven(
             recorder if recorder is not None else default_surface_recorder(),
             str(provider).lower(),
             session_id,
+            require_proven=True,
         )
         if session_id is not None
         else (None, None)

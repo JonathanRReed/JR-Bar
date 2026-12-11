@@ -15,6 +15,7 @@ from .private_io import (
     _private_parent,
     _require_leaf_identity,
     _require_opened_leaf,
+    _require_owner_writable_directory,
     _require_private_leaf,
     atomic_private_write,
     ensure_private_directory,
@@ -83,8 +84,16 @@ class HookEventDeduplicator:
 
     def _open_lock(self) -> int:
         lock_path = self.path.with_name(self.path.name + ".lock")
-        ensure_private_directory(lock_path.parent, tighten_existing=self._managed)
-        with _private_parent(lock_path, tighten=self._managed) as (target, parent, name):
+        ensure_private_directory(
+            lock_path.parent,
+            tighten_existing=self._managed,
+            require_safe_existing=not self._managed,
+        )
+        with _private_parent(
+            lock_path,
+            tighten=self._managed,
+            require_safe_parent=not self._managed,
+        ) as (target, parent, name):
             expected = _require_private_leaf(target, parent, name)
             fd = os.open(name, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600, dir_fd=parent)
             try:
@@ -161,7 +170,7 @@ class HookEventDeduplicator:
         try:
             text, at = read_private_log_slice(
                 self._log_path, cursor=cursor, max_bytes=RECOVERY_READ_BYTES,
-                tighten_parent=self._managed, sync_read=True,
+                tighten_parent=self._managed, require_safe_parent=not self._managed, sync_read=True,
             )
         except FileNotFoundError:
             return None
@@ -216,7 +225,11 @@ class HookEventDeduplicator:
         if len(payload) > _MAX_STATE_BYTES:
             raise OSError("hook dedupe state exceeds size limit")
         atomic_private_write(
-            self.path, payload, tighten_parent=self._managed, durable_directory=self._durable_directory,
+            self.path,
+            payload,
+            tighten_parent=self._managed,
+            require_safe_parent=not self._managed,
+            durable_directory=self._durable_directory,
             durable_file=self._durable_directory or cursor is None,
         )
 
@@ -321,6 +334,14 @@ class ResidentHookDeduplicator(HookEventDeduplicator):
     @contextmanager
     def _locked(self):
         with self._mutex:
+            if not self._managed and self._lock_fd is not None:
+                try:
+                    parent_info = self.path.parent.lstat()
+                    _require_owner_writable_directory(self.path.parent, parent_info)
+                except OSError:
+                    os.close(self._lock_fd)
+                    self._lock_fd = None
+                    raise
             if self._lock_fd is not None and self._named_lock_identity() != self._lock_identity:
                 os.close(self._lock_fd)
                 self._lock_fd = None

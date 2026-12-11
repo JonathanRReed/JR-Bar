@@ -6,6 +6,7 @@ import hashlib
 import json
 import os
 import re
+from collections import Counter, deque
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -32,7 +33,7 @@ class TranscriptRow:
         if not self.loaded:
             try:
                 self.decoded = json.loads(self.text) if self.text is not None else None
-            except ValueError:
+            except (ValueError, RecursionError):
                 self.decoded = None
             self.loaded = True
             self.retained_bytes = None
@@ -209,18 +210,27 @@ class TranscriptTail:
         if not positions:
             positions = [(-index - 1, 0) for index in range(len(lines))]
         retained = {}
-        for position, line in zip(positions, lines, strict=True):
-            item = self.rows.get(position) or TranscriptRow(line)
-            item.text = line
-            if expand is None:
+        if expand is None:
+            for position, line in zip(positions, lines, strict=True):
+                item = self.rows.get(position) or TranscriptRow(line)
+                item.text = line
                 retained[position] = item
-            else:
+        else:
+            expanded: list[tuple[tuple[int, ...], TranscriptRow]] = []
+            for position, line in zip(positions, lines, strict=True):
+                item = self.rows.get(position) or TranscriptRow(line)
+                item.text = line
                 values = expand(item.value)
                 if values:
-                    for index, value in enumerate(values):
-                        retained[(*position, index)] = TranscriptRow(line, decoded=value, loaded=True)
+                    start_index = max(0, len(values) - _MAX_EXPANDED_ROWS)
+                    for index in range(start_index, len(values)):
+                        expanded.append(((*position, index), TranscriptRow(line, decoded=values[index], loaded=True)))
                 else:
-                    retained[position] = TranscriptRow(line, loaded=True)
+                    expanded.append((position, TranscriptRow(line, loaded=True)))
+            row_limit = max(len(lines), _MAX_EXPANDED_ROWS)
+            if len(expanded) > row_limit:
+                expanded = expanded[-row_limit:]
+            retained = dict(expanded)
         for item in retained.values():
             if item.key is None:
                 row = item.value
@@ -229,7 +239,10 @@ class TranscriptTail:
                 if row_id:
                     content = "\0" + row_id
                 elif expand is not None and item.decoded is not None:
-                    content = json.dumps(item.decoded, sort_keys=True)
+                    try:
+                        content = json.dumps(item.decoded, sort_keys=True)
+                    except RecursionError:
+                        content = item.text or ""
                 else:
                     content = item.text
                 item.key = _digest(content.encode("utf-8", "surrogatepass"))
@@ -257,6 +270,57 @@ class TranscriptTail:
         self.rows = retained
 
 
+_MATCH_PAIR_BUDGET = 16_384
+_MAX_EXPANDED_ROWS = 512
+
+
+def _match_sequence(old_keys: list[bytes], new_keys: list[bytes]) -> list[tuple[int, int]]:
+    if not old_keys or not new_keys:
+        return []
+    old_len, new_len = len(old_keys), len(new_keys)
+    prefix = 0
+    limit = min(old_len, new_len)
+    while prefix < limit and old_keys[prefix] == new_keys[prefix]:
+        prefix += 1
+    suffix = 0
+    remaining = limit - prefix
+    while suffix < remaining and old_keys[old_len - 1 - suffix] == new_keys[new_len - 1 - suffix]:
+        suffix += 1
+
+    pairs = [(index, index) for index in range(prefix)]
+    old_mid_end = old_len - suffix
+    new_mid_end = new_len - suffix
+    if prefix < old_mid_end and prefix < new_mid_end:
+        mid_old = old_keys[prefix:old_mid_end]
+        mid_new = new_keys[prefix:new_mid_end]
+        old_counts = Counter(mid_old)
+        new_counts = Counter(mid_new)
+        work = sum(old_counts[key] * count for key, count in new_counts.items() if key in old_counts)
+        if work <= _MATCH_PAIR_BUDGET:
+            matcher = SequenceMatcher(None, mid_old, mid_new, autojunk=False)
+            for old_idx, new_idx, size in matcher.get_matching_blocks():
+                for offset in range(size):
+                    pairs.append((prefix + old_idx + offset, prefix + new_idx + offset))
+        else:
+            old_positions: dict[bytes, deque[int]] = {}
+            for offset, key in enumerate(mid_old):
+                old_positions.setdefault(key, deque()).append(offset)
+            last_old = -1
+            for new_offset, key in enumerate(mid_new):
+                positions = old_positions.get(key)
+                if not positions:
+                    continue
+                while positions and positions[0] <= last_old:
+                    positions.popleft()
+                if positions:
+                    old_offset = positions.popleft()
+                    pairs.append((prefix + old_offset, prefix + new_offset))
+                    last_old = old_offset
+    for offset in range(suffix):
+        pairs.append((old_mid_end + offset, new_mid_end + offset))
+    return pairs
+
+
 def _match_rewritten_rows(previous, retained):
     if not previous or not retained:
         return {}
@@ -266,21 +330,19 @@ def _match_rewritten_rows(previous, retained):
     new_keys = [item.key for item in retained.values()]
     old_turns = [index for index, (_, starts_turn) in enumerate(old_rows) if starts_turn]
     new_turns = [index for index, item in enumerate(retained.values()) if item.starts_turn]
-    turns = SequenceMatcher(None, [old_keys[index] for index in old_turns],
-                            [new_keys[index] for index in new_turns], autojunk=False)
-    boundaries = [(old_turns[old + offset], new_turns[new + offset])
-                  for old, new, size in turns.get_matching_blocks() for offset in range(size)]
+    turn_matches = _match_sequence(
+        [old_keys[index] for index in old_turns],
+        [new_keys[index] for index in new_turns],
+    )
+    boundaries = [(old_turns[old], new_turns[new]) for old, new in turn_matches]
     boundaries.append((len(old_rows), len(new_positions)))
 
     # Repeated replies or ignored lines cannot match across a surviving turn.
     matched = {}
     old_start = new_start = 0
     for old_end, new_end in boundaries:
-        span = SequenceMatcher(None, old_keys[old_start:old_end],
-                               new_keys[new_start:new_end], autojunk=False)
-        for old, new, size in span.get_matching_blocks():
-            for offset in range(size):
-                matched[new_positions[new_start + new + offset]] = old_rows[old_start + old + offset][0]
+        for old, new in _match_sequence(old_keys[old_start:old_end], new_keys[new_start:new_end]):
+            matched[new_positions[new_start + new]] = old_rows[old_start + old][0]
         if old_end < len(old_rows):
             matched[new_positions[new_end]] = old_rows[old_end][0]
         old_start, new_start = old_end + 1, new_end + 1

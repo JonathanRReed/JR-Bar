@@ -26,6 +26,7 @@ from pathlib import Path
 from typing import Any, TextIO
 
 from .duration_words import duration
+from .terminal_text import sanitize_terminal_text
 
 USAGE_JSON_SCHEMA = 1
 
@@ -57,11 +58,14 @@ _SOURCE_WORDS = {"claude-statusline": "via Claude Code", "cliproxy": "via CLIPro
 
 
 def provider_name(provider_id: str, instance: str | None = None) -> str:
-    name = _PROVIDER_NAMES.get(provider_id, provider_id.replace("-", " ").title())
+    clean_id = sanitize_terminal_text(provider_id)
+    name = _PROVIDER_NAMES.get(clean_id, clean_id.replace("-", " ").title())
     if instance and instance != "default":
-        if instance.startswith("cliproxy:"):
+        clean_instance = sanitize_terminal_text(instance)
+        if clean_instance.startswith("cliproxy:"):
             return f"{name} (CLIProxyAPI)"
-        return f"{name} ({instance})"
+        if clean_instance:
+            return f"{name} ({clean_instance})"
     return name
 
 
@@ -96,15 +100,15 @@ def _source_note(provider: dict[str, Any]) -> str | None:
 
 
 def _why_empty(provider: dict[str, Any]) -> str:
-    state = str(provider.get("state") or "")
+    state = sanitize_terminal_text(provider.get("state") or "")
     if provider.get("reason") == "usage_not_turned_on":
         words = "off (not turned on)"
     elif provider.get("quota_source") is False:
         words = "no quota source"
     else:
         words = _STATE_WORDS.get(state, state.replace("_", " ") or "no windows")
-    action = provider.get("action")
-    return f"{words}: {action}" if isinstance(action, str) and action else words
+    action = sanitize_terminal_text(provider.get("action")) if isinstance(provider.get("action"), str) else ""
+    return f"{words}: {action}" if action else words
 
 
 def render_lines(document: dict[str, Any], *, now: float) -> list[str]:
@@ -128,7 +132,8 @@ def render_lines(document: dict[str, Any], *, now: float) -> list[str]:
         if isinstance(credits, int) and not isinstance(credits, bool) and credits > 0:
             suffix.append("1 reset credit" if credits == 1 else f"{credits} reset credits")
         for window in windows:
-            parts = [f"{window.get('name') or window.get('id') or '?'} {_used(window)}"]
+            window_label = sanitize_terminal_text(window.get("name") or window.get("id") or "?") or "?"
+            parts = [f"{window_label} {_used(window)}"]
             reset = reset_words(window.get("resets_at"), now)
             if reset:
                 parts.append(reset)
@@ -151,10 +156,11 @@ def render_brief(document: dict[str, Any], *, now: float) -> str:
             continue
         for window in windows:
             reset = reset_words(window.get("resets_at"), now) or "-"
+            window_label = sanitize_terminal_text(window.get("name") or window.get("id") or "?") or "?"
             rows.append(
                 (
                     name,
-                    str(window.get("name") or window.get("id") or "?"),
+                    window_label,
                     _used(window).replace(" used", ""),
                     reset.removeprefix("resets in ").removeprefix("resets "),
                 )

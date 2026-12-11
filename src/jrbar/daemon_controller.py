@@ -5395,7 +5395,7 @@ class StatusBarController(NSObject):
         )
         log_status_bar(
             "completion batch: "
-            + ", ".join(status.display_name for status in batch.statuses)
+            + ", ".join(status.agent_id for status in batch.statuses)
         )
         ordered_ids = sorted(current_modes)
         # Brand-anchored like the mailbox dots and the strip (audit V3):
@@ -5435,7 +5435,7 @@ class StatusBarController(NSObject):
                 except Exception as exc:
                     log_status_bar(
                         "completion notification routing failed "
-                        f"({status.display_name}): {exc}"
+                        f"({status.agent_id}): {exc}"
                     )
 
         if getattr(self.settings, "ntfy_enabled", False) is True and batch.statuses:
@@ -5458,7 +5458,7 @@ class StatusBarController(NSObject):
                 except Exception as exc:
                     log_status_bar(
                         "completion webhook routing failed "
-                        f"({status.display_name}): {exc}"
+                        f"({status.agent_id}): {exc}"
                     )
 
         if not self.settings.completion_sweep_enabled:
@@ -6679,7 +6679,7 @@ class StatusBarController(NSObject):
         self.record_activity_entries(entries)
         for status in expired:
             log_status_bar(
-                f"asks: expired unanswered {status.display_name}"
+                f"asks: expired unanswered {status.agent_id}"
             )
 
     def pollLiveness_(self, _timer):
@@ -7436,13 +7436,26 @@ class StatusBarController(NSObject):
         The request needs a live phase and current attention. Recheck it
         before typing in case the prompt was replaced or quieted after dispatch.
         """
+        from .core_projection import request_lacks_call_identity
+
+        backlog_gate = getattr(self, "_core_backlog_gate", None)
+        if backlog_gate is not None and not backlog_gate.is_set():
+            return False
         state = getattr(self, "current_operator_state", None)
         if state is None or getattr(state, "generation", -1) < generation:
             return False
         key = getattr(request, "key", None)
+        expected_semantic = getattr(request, "semantic_event_key", None)
         for candidate in getattr(state, "requests", ()):
             if candidate.key != key:
                 continue
+            if request_lacks_call_identity(candidate):
+                return False
+            if (
+                expected_semantic is not None
+                and getattr(candidate, "semantic_event_key", None) != expected_semantic
+            ):
+                return False
             return str(candidate.phase.value).startswith("live") and not getattr(candidate, "quieted", False)
         return False
 

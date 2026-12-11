@@ -281,12 +281,21 @@ def _is_hook_queue_or_quarantine(name: str) -> bool:
     )
 
 
-def compact_jsonl_file(path: Path, *, tighten_parent: bool = True) -> bool:
+def compact_jsonl_file(
+    path: Path,
+    *,
+    tighten_parent: bool = True,
+    require_safe_parent: bool = False,
+) -> bool:
     """Atomically bound one active JSONL file to its newest useful tail."""
     info = path.lstat()
     if not stat.S_ISREG(info.st_mode) or info.st_size <= TRIM_THRESHOLD_BYTES:
         return False
-    with _private_parent(path, tighten=tighten_parent) as (target, parent, name):
+    with _private_parent(
+        path,
+        tighten=tighten_parent,
+        require_safe_parent=require_safe_parent,
+    ) as (target, parent, name):
         expected = _require_private_leaf(target, parent, name)
         if expected is None:
             return False
@@ -312,7 +321,12 @@ def compact_jsonl_file(path: Path, *, tighten_parent: bool = True) -> bool:
                 payload = payload[first + 1:]
             lines = payload.decode("utf-8", errors="replace").splitlines(keepends=True)
             _require_leaf_identity(target, parent, name, opened)
-            atomic_private_write(target, "".join(_bounded_tail(lines)), tighten_parent=tighten_parent)
+            atomic_private_write(
+                target,
+                "".join(_bounded_tail(lines)),
+                tighten_parent=tighten_parent,
+                require_safe_parent=require_safe_parent,
+            )
             return True
         finally:
             os.close(fd)

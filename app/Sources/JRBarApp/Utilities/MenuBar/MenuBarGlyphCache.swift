@@ -331,8 +331,8 @@ final class MenuBarGlyphCache {
             // The item grew text since its last photograph: the icon on
             // disk is not what it shows any more, and the new face is
             // not for disk at all.
-            if let previous, Self.persists(width: previous.width), let file = glyphFile(previous.file) {
-                try? FileManager.default.removeItem(at: file)
+            if let previous, Self.persists(width: previous.width) {
+                removeGlyphFile(previous.file)
             }
             writeIndex()
         }
@@ -381,7 +381,7 @@ final class MenuBarGlyphCache {
         // the key), but a collision must not delete the survivor's PNG.
         guard !index.values.contains(where: { $0.file == entry.file && Self.persists(width: $0.width) })
         else { return }
-        if let file = glyphFile(entry.file) { try? FileManager.default.removeItem(at: file) }
+        removeGlyphFile(entry.file)
     }
 
     /// The part of the index that is written down: the icon-sized
@@ -406,6 +406,20 @@ final class MenuBarGlyphCache {
               file.deletingLastPathComponent().standardizedFileURL.path == directory.standardizedFileURL.path
         else { return nil }
         return file
+    }
+
+    /// Unlink one verified regular PNG directly inside a real cache directory.
+    /// Never follows a symlinked cache directory and never recursively removes
+    /// a directory or symlink entry.
+    private func removeGlyphFile(_ name: String) {
+        guard glyphFile(name) != nil else { return }
+        let dirFD = open(directory.path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
+        guard dirFD >= 0 else { return }
+        defer { close(dirFD) }
+        var info = stat()
+        guard fstatat(dirFD, name, &info, AT_SYMLINK_NOFOLLOW) == 0,
+              (info.st_mode & S_IFMT) == S_IFREG else { return }
+        _ = unlinkat(dirFD, name, 0)
     }
 
     nonisolated static func fileName(for key: Key) -> String {

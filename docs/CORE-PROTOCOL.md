@@ -291,7 +291,7 @@ leaves the connection open.
 Open commands: `ping`, `list_commands`, `replay_events`, `doctor`,
 `hooks_doctor`, `list_history`, `list_roster`, `list_providers`,
 `list_effects`, `list_assignments`, `list_lid_presets`, `list_finish_looks`,
-`list_scene_packs`, `list_cues`, `what_plays`, `list_focuses`, `list_light_log`,
+`list_scene_packs`, `list_cues`, `what_plays`, `list_light_log`,
 `usage_history`, `usage_graph`, `usage_hooks_status`, `session_energy`,
 `session_timeline`, `compare_sessions`, `session_usage`, `dashboard_feed`, `firmware_status`,
 `quiet`, `quiet_lease`, `scene_lease`, `snooze`, `confetti`, `hold_awake`, `release_awake`, `refresh_usage`, `set_brightness`,
@@ -334,7 +334,7 @@ approves, denies or types into an agent (`answer_ask`, `deck_answer`,
 `usage_hooks_test`, the provider and consent commands (`set_provider_enabled`,
 `provider_consent`, `provider_add_instance`, `provider_action`,
 `provider_sign_in`, `provider_update`, `provider_update_check`),
-`set_closed_lid_policy`, `presence`, `clear_completed`, `undo_clear`,
+`set_closed_lid_policy`, `list_focuses`, `presence`, `clear_completed`, `undo_clear`,
 `dismiss_session`, `mark_history_seen`, `reset_receipt`, `reset_status`, `audit_export`,
 `t3code_integration`, `adopt_seal`, `keep_protected_change`, `quit`, the LED,
 calibration, effect, scene-pack and cue writers, the SidePulse protection
@@ -375,7 +375,7 @@ capability are **sealed**.
   `claude_plan_limits_consent_version`, `claude_statusline_source`,
   `provider_status_feeds_enabled`, `provider_update_checks_enabled`,
   `cliproxy_hub`, `provider_extra_homes`, `closed_lid_awake_policy`,
-  `closed_lid_grace_minutes`, `global_action_shortcuts` and
+  `closed_lid_grace_minutes`, `focus_named_rules_enabled`, `global_action_shortcuts` and
   `companion_seals` (the consent files' seals, below). None of them is a
   display preference (`OPEN_SETTING_ROOTS`), so an unauthenticated
   `set_setting` never reaches them either. The serve and cloud-ingest access

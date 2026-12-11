@@ -66,11 +66,26 @@ enum SingleInstanceLock {
         try? FileManager.default.createDirectory(atPath: stateDirectory,
                                                  withIntermediateDirectories: true,
                                                  attributes: [.posixPermissions: 0o700])
+        let dirFD = open(stateDirectory, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
+        guard dirFD >= 0 else {
+            onUnavailable(errno)
+            return -1
+        }
+        defer { close(dirFD) }
+        var dirStat = stat()
+        if fstat(dirFD, &dirStat) == 0, dirStat.st_uid == geteuid(), (dirStat.st_mode & 0o777) != 0o700 {
+            _ = fchmod(dirFD, 0o700)
+        }
         let path = stateDirectory + "/app.lock"
         // O_CLOEXEC: a spawned daemon or helper must not inherit the
         // fd and keep the lock alive past the app's own death.
-        var fd = open(path, O_RDWR | O_CREAT | O_NOFOLLOW | O_CLOEXEC, 0o644)
-        if fd < 0 {
+        var fd = open(path, O_RDWR | O_CREAT | O_NOFOLLOW | O_CLOEXEC, 0o600)
+        if fd >= 0 {
+            var lockStat = stat()
+            if fstat(fd, &lockStat) == 0, lockStat.st_uid == geteuid(), (lockStat.st_mode & 0o777) != 0o600 {
+                _ = fchmod(fd, 0o600)
+            }
+        } else {
             let openError = errno
             // A lock file a sudo run left root-owned is still readable, and
             // `flock` needs no write access, so the guard can still hold.

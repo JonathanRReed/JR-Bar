@@ -23,6 +23,12 @@ public struct SyncedLyrics: Equatable, Sendable {
         self.lines = lines
     }
 
+    public static let maxInputBytes = 256 * 1024
+    public static let maxLines = 2_000
+    public static let maxTagsPerLine = 16
+    public static let maxLineBytes = 512
+    public static let maxTotalTextBytes = 64 * 1024
+
     /// Parse an LRC payload. Every `[mm:ss.xx]` (or `mm:ss.xxx` /
     /// `mm:ss`) tag on a line starts a lyric entry — a line with two
     /// tags (rare, but legal) yields two entries at the shared text.
@@ -30,30 +36,56 @@ public struct SyncedLyrics: Equatable, Sendable {
     /// blank lyric lines (a breath between verses) are kept, they
     /// mark a gap the selector should show as nothing.
     public static func parse(_ lrc: String) -> SyncedLyrics {
+        guard lrc.utf8.count <= maxInputBytes else { return SyncedLyrics(lines: []) }
         var parsed: [Line] = []
+        var totalTextBytes = 0
         for raw in lrc.components(separatedBy: .newlines) {
+            guard parsed.count < maxLines else { break }
             var rest = raw[...]
             var times: [Double] = []
             while rest.hasPrefix("["),
                   let close = rest.firstIndex(of: "]") {
-                let tag = rest[rest.index(after: rest.startIndex)..<close]
-                if let t = Self.stamp(String(tag)) {
-                    times.append(t)
+                if times.count < maxTagsPerLine {
+                    let tag = rest[rest.index(after: rest.startIndex)..<close]
+                    if let t = Self.stamp(String(tag)) {
+                        times.append(t)
+                    }
                 }
                 rest = rest[rest.index(after: close)...]
             }
             guard !times.isEmpty else { continue }
             // Per-word `<mm:ss.xx>` tags are karaoke furniture — the
             // line reads without them.
-            let text = rest
+            let cleaned = rest
                 .replacingOccurrences(
                     of: "<\\d{1,2}:\\d{2}(\\.\\d{1,3})?>",
                     with: "",
                     options: .regularExpression)
                 .trimmingCharacters(in: .whitespaces)
-            for t in times { parsed.append(Line(time: t, text: text)) }
+            let text = boundedUTF8(cleaned, maxBytes: maxLineBytes)
+            let textBytes = text.utf8.count
+            for t in times {
+                guard parsed.count < maxLines,
+                      totalTextBytes + textBytes <= maxTotalTextBytes else { break }
+                parsed.append(Line(time: t, text: text))
+                totalTextBytes += textBytes
+            }
         }
         return SyncedLyrics(lines: parsed.sorted { $0.time < $1.time })
+    }
+
+    private static func boundedUTF8(_ text: String, maxBytes: Int) -> String {
+        guard text.utf8.count > maxBytes else { return text }
+        var used = 0
+        var end = text.startIndex
+        for index in text.indices {
+            let next = text.index(after: index)
+            let step = text[index..<next].utf8.count
+            if used + step > maxBytes { break }
+            used += step
+            end = next
+        }
+        return String(text[..<end]).trimmingCharacters(in: .whitespaces)
     }
 
     /// `mm:ss`, `mm:ss.x`, `mm:ss.xx`, `mm:ss.xxx` → seconds. nil for

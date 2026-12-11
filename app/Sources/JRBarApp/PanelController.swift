@@ -29,7 +29,6 @@ final class PanelController {
     private var whyHide: DispatchWorkItem?
     private var frameLogTask: Task<Void, Never>?
     private var openedAt = Date.distantPast
-    private var navigatingControls = false
     var onOpenStateChange: (@MainActor (Bool) -> Void)?
     private(set) var isOpen = false {
         didSet {
@@ -146,7 +145,6 @@ final class PanelController {
         guard !isOpen else { return }
         presentationRevision &+= 1
         isOpen = true
-        navigatingControls = false
         store.panelDidOpen()
         // Size once, from the content, before anything is on screen.
         let screen = screenForAnchor()
@@ -381,6 +379,8 @@ final class PanelController {
                     if anchor.contains(point) { return event }
                 }
                 close()
+            } else {
+                store.navigatingControls = false
             }
             return event
         case .keyDown:
@@ -414,8 +414,8 @@ final class PanelController {
                 return nil
             }
             if Self.controlsKeepKey(keyCode: event.keyCode, flags: flags,
-                                    navigatingControls: navigatingControls) {
-                navigatingControls = true
+                                    navigatingControls: store.navigatingControls) {
+                store.navigatingControls = true
                 return event
             }
             // A reply field keeps the keys that edit or submit its text:

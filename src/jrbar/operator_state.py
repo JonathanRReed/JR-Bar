@@ -2152,7 +2152,6 @@ def reduce_operator_state(
             owner = previous_works.get(fact.key.work_key)
             if (
                 replay
-                and _replay.failed_live_write
                 and fact.state is ProviderRequestState.LIVE
                 and owner is not None
                 and (
@@ -2162,10 +2161,10 @@ def reduce_operator_state(
                 )
                 and compare_watermarks(fact.watermark, owner.watermark) is WatermarkOrder.OLDER
             ):
-                # This session's turn ended while its ask was on disk for
-                # retry, so the ask cannot open a prompt for that turn. A
-                # later event that leaves the turn running does not close
-                # the ask: the person still has to answer it.
+                # This session's turn ended or moved on while its ask was
+                # queued on disk, so the older replay cannot reopen a prompt
+                # for that earlier turn. A later event that leaves the turn
+                # running does not close the ask.
                 continue
             if (
                 (

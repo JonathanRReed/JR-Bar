@@ -62,6 +62,14 @@ public enum LEDSFlashAnalysis {
         return red + green + blue
     }
 
+    /// IEC 61966-2-1 relative luminance of one float sRGB colour in 0...1.
+    public static func relativeLuminance(rgb color: RGB) -> Double {
+        let red = 0.2126 * LEDSTransfer.srgbToLinear(max(0.0, min(1.0, color.r)))
+        let green = 0.7152 * LEDSTransfer.srgbToLinear(max(0.0, min(1.0, color.g)))
+        let blue = 0.0722 * LEDSTransfer.srgbToLinear(max(0.0, min(1.0, color.b)))
+        return red + green + blue
+    }
+
     // MARK: Easing
 
     /// Where a transition has got to, as a fraction of the way to its target.
@@ -168,6 +176,34 @@ public enum LEDSFlashAnalysis {
         return transitions
     }
 
+    /// Effective duration of one step on a device with `ledCount` LEDs.
+    /// Segments addressing only out-of-range LEDs or overwritten by a later
+    /// segment for the same LED contribute no time.
+    public static func stepDurationMs(_ step: LEDSStep, ledCount: Int) -> Int {
+        switch step {
+        case .paint(let segments):
+            let count = max(1, ledCount)
+            var resolved: [Int: Int] = [:]
+            for segment in segments {
+                let span = segment.timing.spanMs
+                for index in segmentTargets(segment, ledCount: count).keys {
+                    resolved[index] = span
+                }
+            }
+            return resolved.values.max() ?? 0
+        case .roll(let roll):
+            return max(0, roll.durationMs)
+        default:
+            return 0
+        }
+    }
+
+    /// Effective duration of the repeating section for `ledCount` LEDs.
+    public static func loopDurationMs(_ steps: [LEDSStep], ledCount: Int) -> Int? {
+        guard let repeatAt = steps.firstIndex(where: { if case .repeat = $0 { return true } else { return false } }) else { return nil }
+        return steps[..<repeatAt].map { stepDurationMs($0, ledCount: ledCount) }.reduce(0, +)
+    }
+
     /// The steps that play over and over, or every step when none repeat.
     static func loopSteps(_ steps: [LEDSStep]) -> [LEDSStep] {
         for (index, step) in steps.enumerated() {
@@ -185,10 +221,10 @@ public enum LEDSFlashAnalysis {
                 // program uniformly and cannot by itself reverse the field.
                 continue
             }
-            let span = LEDSPresentationCompiler.stepDurationMs(step)
             switch step {
             case .paint(let segments):
                 let transitions = paintTransitions(segments, state: state, ledCount: state.count)
+                let span = transitions.values.map { $0.delayMs + $0.durationMs }.max() ?? 0
                 var offset = 0
                 while offset < span, budget > 0 {
                     var frame = state
@@ -198,7 +234,8 @@ public enum LEDSFlashAnalysis {
                     offset += interval
                 }
                 for (index, transition) in transitions { state[index] = transition.resting }
-            case .roll:
+            case .roll(let roll):
+                let span = max(0, roll.durationMs)
                 // A roll translates the field and never reverses it, so it is
                 // held at the pre-roll state. It still costs its duration.
                 let held = state.map(relativeLuminance)
@@ -213,6 +250,57 @@ public enum LEDSFlashAnalysis {
             }
             if budget <= 0 { break }
         }
+    }
+
+    /// One pass of the loop returning raw 8-bit LED frames.
+    private static func playedFrames(_ steps: [LEDSStep], state: inout [RGB8], interval: Int, frames: inout [[RGB8]]) {
+        var budget = maxSamples
+        for step in steps {
+            if case .brightness = step { continue }
+            switch step {
+            case .paint(let segments):
+                let transitions = paintTransitions(segments, state: state, ledCount: state.count)
+                let span = transitions.values.map { $0.delayMs + $0.durationMs }.max() ?? 0
+                var offset = 0
+                while offset < span, budget > 0 {
+                    var frame = state
+                    for (index, transition) in transitions { frame[index] = transition.at(offset) }
+                    frames.append(frame)
+                    budget -= 1
+                    offset += interval
+                }
+                for (index, transition) in transitions { state[index] = transition.resting }
+            case .roll(let roll):
+                let span = max(0, roll.durationMs)
+                let held = state
+                var offset = 0
+                while offset < span, budget > 0 {
+                    frames.append(held)
+                    budget -= 1
+                    offset += interval
+                }
+            default:
+                break
+            }
+            if budget <= 0 { break }
+        }
+    }
+
+    /// Per-LED 8-bit colour frames through the repeating section, steady-state
+    /// on the final pass, matching `renderLuminance` sampling.
+    public static func renderFrames(_ steps: [LEDSStep], ledCount: Int, passes: Int = 2) -> (frames: [[RGB8]], interval: Int) {
+        let loop = loopSteps(steps)
+        var state = [RGB8](repeating: .black, count: max(1, ledCount))
+        let interval = max(1, sampleMs)
+        var discarded: [[RGB8]] = []
+        for _ in 0..<max(0, max(1, passes) - 1) {
+            discarded.removeAll(keepingCapacity: true)
+            playedFrames(loop, state: &state, interval: interval, frames: &discarded)
+        }
+        var frames: [[RGB8]] = []
+        playedFrames(loop, state: &state, interval: interval, frames: &frames)
+        if frames.isEmpty { frames.append(state) }
+        return (frames, interval)
     }
 
     /// Per-LED relative luminance through the repeating section, and the
@@ -275,23 +363,19 @@ public enum LEDSFlashAnalysis {
         return total
     }
 
-    /// How many general flashes a second this program sustains. A flash is
-    /// counted only when the field reverses: the strip's mean luminance turns
-    /// around with at least `contrast`, and at least `areaFraction` of the LEDs
-    /// individually moved by `luminanceDelta` or more out of a state darker than
-    /// `darkCeiling`. Two reversals make one flash.
-    public static func analyse(_ steps: [LEDSStep], ledCount: Int) -> Result {
-        let count = max(1, ledCount)
-        let rendered = renderLuminance(steps, ledCount: count, passes: 2)
-        var frames = rendered.frames
-        let interval = rendered.interval
-        let spanMs = max(interval, frames.count * interval)
-        if frames.count < 3 { return Result(hertz: 0.0, flashes: 0, spanMs: spanMs, peakArea: 0.0) }
-        let repeats = steps.contains { if case .repeat = $0 { return true } else { return false } }
-        if repeats, let first = frames.first {
+    /// Measures general flash rate across precomputed per-LED luminance frames.
+    public static func measureLuminance(frames rawFrames: [[Double]], spanMs: Int, repeats: Bool) -> Result {
+        var frames = rawFrames
+        let durationMs = max(1, spanMs)
+        guard let firstFrame = frames.first, !firstFrame.isEmpty else {
+            return Result(hertz: 0.0, flashes: 0, spanMs: durationMs, peakArea: 0.0)
+        }
+        let count = firstFrame.count
+        if frames.count < 3 { return Result(hertz: 0.0, flashes: 0, spanMs: durationMs, peakArea: 0.0) }
+        if repeats {
             // The loop seam is a transition like any other: for a two-phase
             // blink it is half the flashes.
-            frames.append(first)
+            frames.append(firstFrame)
         }
         let means = frames.map { pythonSum($0) / Double($0.count) }
         let turns = extrema(means)
@@ -323,13 +407,27 @@ public enum LEDSFlashAnalysis {
             peakArea = max(peakArea, area)
             if area >= areaFraction { reversals += 1 }
         }
-        let seconds = Double(spanMs) / 1000.0
+        let seconds = Double(durationMs) / 1000.0
         let flashes = reversals / 2
         var hertz = 0.0
         if seconds > 0 {
             let flashPairs = Double(reversals) / 2.0
             hertz = flashPairs / seconds
         }
-        return Result(hertz: hertz, flashes: flashes, spanMs: spanMs, peakArea: peakArea)
+        return Result(hertz: hertz, flashes: flashes, spanMs: durationMs, peakArea: peakArea)
+    }
+
+    /// How many general flashes a second this program sustains. A flash is
+    /// counted only when the field reverses: the strip's mean luminance turns
+    /// around with at least `contrast`, and at least `areaFraction` of the LEDs
+    /// individually moved by `luminanceDelta` or more out of a state darker than
+    /// `darkCeiling`. Two reversals make one flash.
+    public static func analyse(_ steps: [LEDSStep], ledCount: Int) -> Result {
+        let count = max(1, ledCount)
+        let rendered = renderLuminance(steps, ledCount: count, passes: 2)
+        let interval = rendered.interval
+        let spanMs = max(interval, rendered.frames.count * interval)
+        let repeats = steps.contains { if case .repeat = $0 { return true } else { return false } }
+        return measureLuminance(frames: rendered.frames, spanMs: spanMs, repeats: repeats)
     }
 }

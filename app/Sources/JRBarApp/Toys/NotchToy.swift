@@ -235,9 +235,37 @@ final class NotchToy: Toy {
     /// The calendar's background heads-up and live-meeting reader —
     /// only while the island is shown with `meetingAlerts` on.
     @ObservationIgnored let meetingWatch = ShelfMeetingWatch()
+    /// Meetings keyed by their notice key so a queued heads-up never replaces
+    /// the visible alert's countdown or Join target.
+    @ObservationIgnored private var headsUpMeetings: [String: ShelfCalendarModel.Event] = [:]
+
     /// The meeting the heads-up on screen is about — its face reads the
     /// times and the link off it.
-    @ObservationIgnored private(set) var headsUpMeeting: ShelfCalendarModel.Event?
+    var headsUpMeeting: ShelfCalendarModel.Event? {
+        guard let notice = activeCapsule, notice.kind == .meeting else { return nil }
+        return headsUpMeetings[notice.key]
+    }
+
+    func headsUpMeeting(for notice: AlcoveNotice) -> ShelfCalendarModel.Event? {
+        guard notice.kind == .meeting else { return nil }
+        return headsUpMeetings[notice.key]
+    }
+
+    func pruneHeadsUpMeetings() {
+        let candidates: [AlcoveNotice?] = [
+            activeCapsule,
+            capsuleQueue.current,
+            capsuleQueue.pending,
+            shelvedCapsule?.notice,
+        ]
+        var live: Set<String> = []
+        for notice in candidates {
+            if let notice, notice.kind == .meeting {
+                live.insert(notice.key)
+            }
+        }
+        headsUpMeetings = headsUpMeetings.filter { live.contains($0.key) }
+    }
     /// What the idle face reads for its privacy dots — quiet while the
     /// monitor is off or nothing is live.
     private(set) var sensorState = NotchSensorState()
@@ -1770,6 +1798,7 @@ final class NotchToy: Toy {
         overlayWork = nil
         askTrack.removeAll()
         capsuleQueue.clear()
+        headsUpMeetings.removeAll()
         desiredFrame = nil
         lastFace = .idle
         stage.noticeMorph = nil
@@ -2169,16 +2198,30 @@ final class NotchToy: Toy {
         let s = settings
         guard s.enabled, s.provider == .jrbar, s.islandEnabled, s.meetingAlerts,
               islandVisible, !islandExpanded else { return }
-        headsUpMeeting = event
         let key = "meeting:\(ShelfMeetingWatch.key(event))"
-        offer(AlcoveNotice(id: key, kind: .meeting, title: event.title,
-                           subtitle: ShelfMeetingWatch.detail(event), key: key))
+        if headsUpMeetings[key] == nil {
+            headsUpMeetings[key] = event
+        }
+        let notice = AlcoveNotice(id: key, kind: .meeting, title: event.title,
+                                  subtitle: ShelfMeetingWatch.detail(event), key: key)
+        _ = offer(notice)
+        pruneHeadsUpMeetings()
     }
+
+    /// Sink for opening a meeting's join URL; tests override it to capture the target.
+    @ObservationIgnored var openMeetingURL: @MainActor (URL) -> Void = { _ = DesktopServices.automatic.open($0) }
 
     /// The heads-up's Join: the link opens in the browser (only an
     /// http(s) one ever reaches here) and the heads-up steps down.
-    func joinHeadsUpMeeting() {
-        if let url = headsUpMeeting?.url { DesktopServices.automatic.open(url) }
+    func joinHeadsUpMeeting(for notice: AlcoveNotice? = nil) {
+        let target: ShelfCalendarModel.Event?
+        if let notice {
+            guard activeCapsule?.key == notice.key else { return }
+            target = headsUpMeeting(for: notice)
+        } else {
+            target = headsUpMeeting
+        }
+        if let url = target?.url { openMeetingURL(url) }
         dismissCapsule()
     }
 

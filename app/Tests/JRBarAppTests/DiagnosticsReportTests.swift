@@ -111,4 +111,28 @@ import Testing
         #expect(clean.contains("<redacted>"))
         #expect(clean.contains("ok"))
     }
+
+    @Test("quoted multiword passwords and passphrases are redacted in full")
+    func quotedMultiwordPasswords() {
+        let raw = #"""
+        password: 'long secret passphrase'
+        password: 'correct horse battery staple'
+        "password": "my multi word secret"
+        passphrase: 'synthetic mango forty seven'
+        core: {\"password\":\"alpha beta gamma\",\"ok\":true}
+        """#
+        let clean = DiagnosticsReport.redact(raw, home: "/Users/j")
+        #expect(!clean.contains("long secret passphrase"))
+        #expect(!clean.contains("horse"))
+        #expect(!clean.contains("battery"))
+        #expect(!clean.contains("staple"))
+        #expect(!clean.contains("multi word"))
+        #expect(!clean.contains("mango"))
+        #expect(!clean.contains("alpha beta gamma"))
+        #expect(clean.contains("password: '<redacted>'"))
+        #expect(clean.contains(#""password": "<redacted>""#))
+        #expect(clean.contains("passphrase: '<redacted>'"))
+        #expect(clean.contains(#"\"password\":\"<redacted>\""#))
+        #expect(clean.contains(#"\"ok\":true"#))
+    }
 }

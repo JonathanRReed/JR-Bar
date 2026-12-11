@@ -364,6 +364,9 @@ final class PanelStore {
     /// The selection came from ↑/↓/Tab, not the pointer: the selected row
     /// gets an extra accent stroke so a keyboard pick reads as a pick.
     var selectionByKeyboard = false
+    /// Tab moved keyboard focus into individual controls rather than the list
+    /// selection; selection-based approval chords stay off while active.
+    var navigatingControls = false
     @ObservationIgnored let readoutClock = WindowReadoutClock()
     @ObservationIgnored var now = Date() {
         didSet { readoutClock.now = now }
@@ -567,6 +570,7 @@ final class PanelStore {
         // Nothing is selected until an arrow key says so.
         selectedID = nil
         selectionByKeyboard = false
+        navigatingControls = false
         now = Date()
         clock?.invalidate()
         let generation = panelGeneration
@@ -597,6 +601,7 @@ final class PanelStore {
         animationsArmed = false
         selectedID = nil
         selectionByKeyboard = false
+        navigatingControls = false
         findQuery = ""
         clock?.invalidate()
         clock = nil
@@ -1376,6 +1381,7 @@ final class PanelStore {
         findQuery = ""
         selectedID = nil
         selectionByKeyboard = false
+        navigatingControls = false
         return true
     }
 
@@ -2267,8 +2273,9 @@ final class PanelStore {
     /// keys. `askRows` are only the asks the list is showing, so a query
     /// that filtered a card out cannot let a chord answer it unseen.
     nonisolated static func chordTarget(_ chord: AskChord, typingInField: Bool, selectedID: String?,
-                                        askRows: [SessionRow], now: Date = Date()) -> AskChordTarget {
-        if typingInField { return .none }
+                                        askRows: [SessionRow], now: Date = Date(),
+                                        navigatingControls: Bool = false) -> AskChordTarget {
+        if typingInField || navigatingControls { return .none }
         if let selectedID, askRows.contains(where: { $0.id == selectedID }) { return .ask(id: selectedID) }
         var candidates: [String] = []
         for row in askRows where !row.isRemote {
@@ -2291,15 +2298,17 @@ final class PanelStore {
     /// none of them, so no card advertises it; selecting a card (↑ ↓) makes it
     /// the owner, and its selection is the indication.
     nonisolated static func chordOwner(_ chord: AskChord, selectedID: String?, askRows: [SessionRow],
-                                       now: Date = Date()) -> String? {
-        if case .ask(let id) = chordTarget(chord, typingInField: false, selectedID: selectedID, askRows: askRows, now: now) {
+                                       now: Date = Date(), navigatingControls: Bool = false) -> String? {
+        if case .ask(let id) = chordTarget(chord, typingInField: false, selectedID: selectedID, askRows: askRows,
+                                           now: now, navigatingControls: navigatingControls) {
             return id
         }
         return nil
     }
 
     func chordOwner(_ chord: AskChord) -> String? {
-        Self.chordOwner(chord, selectedID: selectedID, askRows: visibleAskRows)
+        Self.chordOwner(chord, selectedID: selectedID, askRows: visibleAskRows,
+                        navigatingControls: navigatingControls)
     }
 
     /// How long a freshly opened panel waits before a chord can answer.
@@ -2339,7 +2348,8 @@ final class PanelStore {
 
     private func answerFromKeyboard(_ chord: AskChord, typingInField: Bool, armed: Bool) -> Bool {
         let askRows = visibleAskRows
-        let target = Self.chordTarget(chord, typingInField: typingInField, selectedID: selectedID, askRows: askRows)
+        let target = Self.chordTarget(chord, typingInField: typingInField, selectedID: selectedID,
+                                      askRows: askRows, navigatingControls: navigatingControls)
         if case .option(let index) = chord, case .ask(let id) = target {
             // The selected card may be an ask with no option at that number.
             guard let ask = askRows.first(where: { $0.id == id })?.ask,
@@ -2661,6 +2671,7 @@ final class PanelStore {
     func moveSelection(by delta: Int) {
         let ids = panelSelectionIDs
         guard !ids.isEmpty else { return }
+        navigatingControls = false
         selectionByKeyboard = true
         let current = ids.firstIndex { $0 == selectedID } ?? (delta > 0 ? -1 : ids.count)
         let next = min(ids.count - 1, max(0, current + delta))

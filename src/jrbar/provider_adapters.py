@@ -1140,17 +1140,20 @@ _REQUEST_SIGNATURE_IGNORED_ANSWERS: Final = {"AskUserQuestion": frozenset({"answ
 
 
 def _derived_request_identifier(record: HookEvent) -> RequestIdentifier | None:
-    """Name an unkeyed ask from its turn and input, even if the shim truncated it."""
+    """Name an unkeyed ask from its turn, working directory and input, even if the shim truncated it."""
     raw = record.raw if type(record.raw) is dict else {}
     tool_name = raw.get("tool_name")
     if type(tool_name) is not str or not tool_name:
         tool_name = record.tool_name
     tool_input = raw.get("tool_input")
+    unfingerprinted_truncated = False
     if type(tool_input) is not dict and raw.get(PAYLOAD_TRUNCATED_FIELD) is True:
         tool_input = {PAYLOAD_TRUNCATED_FIELD: True}
         fingerprint = raw.get(PAYLOAD_FINGERPRINT_FIELD)
         if type(fingerprint) is str and _PAYLOAD_FINGERPRINT.fullmatch(fingerprint):
             tool_input[PAYLOAD_FINGERPRINT_FIELD] = fingerprint
+        else:
+            unfingerprinted_truncated = True
     if type(tool_name) is not str or not tool_name or type(tool_input) is not dict:
         return None
     scope = raw.get("turn_id")
@@ -1158,6 +1161,9 @@ def _derived_request_identifier(record: HookEvent) -> RequestIdentifier | None:
         scope = record.turn_id
     if type(scope) is not str or not scope:
         scope = record.session_id if type(record.session_id) is str else ""
+    cwd = raw.get("cwd")
+    if type(cwd) is not str or not cwd:
+        cwd = record.cwd if type(record.cwd) is str and record.cwd else None
     ignored_answers = _REQUEST_SIGNATURE_IGNORED_ANSWERS.get(tool_name, frozenset())
     signature = {
         key: value
@@ -1166,14 +1172,18 @@ def _derived_request_identifier(record: HookEvent) -> RequestIdentifier | None:
         and key not in _REQUEST_SIGNATURE_IGNORED_INPUT
         and key not in ignored_answers
     }
+    components: list[object] = [scope, tool_name, signature]
+    if cwd is not None:
+        components.append(cwd)
     try:
         encoded = json.dumps(
-            [scope, tool_name, signature], sort_keys=True, separators=(",", ":"), default=str
+            components, sort_keys=True, separators=(",", ":"), default=str
         )
     except (TypeError, ValueError):
         return None
     digest = hashlib.sha256(encoded.encode("utf-8")).hexdigest()[:32]
-    return _request_identifier(f"derived:{digest}")
+    prefix = "derived:truncated:" if unfingerprinted_truncated else "derived:"
+    return _request_identifier(f"{prefix}{digest}")
 
 
 def _record_request_identifier(record: HookEvent) -> RequestIdentifier | None:

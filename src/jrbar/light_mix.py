@@ -537,7 +537,9 @@ def _cycle(agents, settings, count, warnings):
     from . import colors as c
     from .motion_shapes import _number, _whole, shade
 
+    max_step_lines = max(1, c.MAX_LED_LINES - 2)
     turns = []
+    stretched = False
     for agent in agents:
         if settings.agent_animation(agent.provider) == "kitt" and count > 2:
             # A compact pass in each direction leaves room for every colour.
@@ -558,14 +560,34 @@ def _cycle(agents, settings, count, warnings):
             body = _body(agent, settings, count, compact=True)
         animation, _ = read_program("\n".join(body))
         duration = sum(step_duration_ms(step) for step in animation.steps)
+        extra = len(_handover_steps(animation.steps)) - len(animation.steps)
+        step_count = max(1, len(animation.steps))
         repeats = max(1, round(4000 / max(1, duration)))
-        turns.append((animation.steps, duration, repeats))
+        max_repeats = max(1, (max_step_lines - extra) // step_count)
+        if repeats > max_repeats:
+            repeats = max_repeats
+            stretched = True
+        turns.append((animation.steps, duration, repeats, extra))
+
+    min_lines = sum(len(steps) + extra for steps, _duration, _repeats, extra in turns)
+    if min_lines > max_step_lines:
+        raise CannotFit("the program exceeds 512 bytes or 20 lines")
+    total_lines = sum(len(steps) * repeats + extra for steps, _duration, repeats, extra in turns)
+    while total_lines > max_step_lines:
+        candidates = [index for index, (_steps, _duration, repeats, _extra) in enumerate(turns) if repeats > 1]
+        if not candidates:
+            raise CannotFit("the program exceeds 512 bytes or 20 lines")
+        index = max(candidates, key=lambda index: turns[index][2])
+        steps, duration, repeats, extra = turns[index]
+        turns[index] = steps, duration, repeats - 1, extra
+        total_lines -= len(steps)
+        stretched = True
 
     def render_turns():
         from .linked_sync import playback_span_ms
 
         lines = []
-        for steps, duration, repeats in turns:
+        for steps, duration, repeats, _extra in turns:
             turn = _handover_steps(steps * repeats)
             # The entry fade belongs to the four-second hold. Reserve its
             # time and the firmware frames consumed by later seed paints.
@@ -598,7 +620,6 @@ def _cycle(agents, settings, count, warnings):
                 lines.append(render_step(step))
         return _checked(lines, count)
 
-    stretched = False
     while True:
         try:
             program = render_turns()
@@ -606,12 +627,12 @@ def _cycle(agents, settings, count, warnings):
                 warnings.append("One at a time stretches fewer cycles to four seconds to fit the device.")
             return program
         except CannotFit:
-            candidates = [index for index, (_steps, _duration, repeats) in enumerate(turns) if repeats > 1]
+            candidates = [index for index, (_steps, _duration, repeats, _extra) in enumerate(turns) if repeats > 1]
             if not candidates:
                 raise
             index = max(candidates, key=lambda index: turns[index][2])
-            steps, duration, repeats = turns[index]
-            turns[index] = steps, duration, repeats - 1
+            steps, duration, repeats, extra = turns[index]
+            turns[index] = steps, duration, repeats - 1, extra
             stretched = True
 
 

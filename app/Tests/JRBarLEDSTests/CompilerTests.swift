@@ -50,4 +50,28 @@ import Testing
             #expect(twice.program == once.program, Comment(rawValue: "\(fixture.program.debugDescription) is not stable under a second compile"))
         }
     }
+
+    @Test func skippedLedStepsCannotPadLoopCadence() throws {
+        let on = (0..<8).map { "\($0):#FFFFFF" }.joined(separator: " ")
+        let off = (0..<8).map { "\($0):#000000" }.joined(separator: " ")
+        let stripText = "\(on)\n#FFFFFF 83ms none\n\(off)\n#000000 83ms none\n9:#000000 1s\nrepeat"
+        let stripCompiled = LEDSPresentationCompiler.compile(stripText, ledCount: 8)
+        #expect(stripCompiled.accepted)
+        #expect(stripCompiled.transformed)
+        #expect(stripCompiled.reasons.contains("loop_cadence_clamped"))
+        let stripProgram = try LEDSProgram.parse(stripCompiled.program, ledCount: 8)
+        let stripSampler = LEDSSampler(program: stripProgram, ledCount: 8)
+        let stripCycle = try #require(stripSampler.cycleDuration)
+        #expect(stripCycle >= 0.5)
+
+        let dotText = "#FF0000 100ms none\noff 100ms none\n2:#000000 5s\nrepeat"
+        let dotCompiled = LEDSPresentationCompiler.compile(dotText, ledCount: 2)
+        #expect(dotCompiled.accepted)
+        #expect(dotCompiled.transformed)
+        #expect(dotCompiled.reasons.contains("loop_cadence_clamped"))
+        let dotProgram = try LEDSProgram.parse(dotCompiled.program, ledCount: 2)
+        let dotSampler = LEDSSampler(program: dotProgram, ledCount: 2, outputLedCount: 8)
+        let dotCycle = try #require(dotSampler.cycleDuration)
+        #expect(dotCycle >= 1.0)
+    }
 }

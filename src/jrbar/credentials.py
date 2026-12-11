@@ -98,6 +98,21 @@ class KeychainItem:
 CLAUDE_CODE_KEYCHAIN = KeychainItem(service="Claude Code-credentials")
 
 
+def _finite_timestamp(value: object) -> float | None:
+    if type(value) not in {int, float}:
+        return None
+    try:
+        stamp = float(value)
+    except OverflowError:
+        return None
+    return stamp if math.isfinite(stamp) else None
+
+
+def _positive_timestamp(value: object) -> float | None:
+    stamp = _finite_timestamp(value)
+    return stamp if stamp is not None and stamp > 0.0 else None
+
+
 class KeychainConsentLedger:
     """Remembers denials so a refused prompt is not asked again on a timer."""
 
@@ -116,11 +131,8 @@ class KeychainConsentLedger:
         entry = self._read().get(service)
         if not isinstance(entry, dict):
             return None
-        try:
-            deadline = float(entry.get("retry_at", 0.0))
-        except (TypeError, ValueError):
-            return None
-        return deadline if deadline > now else None
+        deadline = _finite_timestamp(entry.get("retry_at"))
+        return deadline if deadline is not None and deadline > now else None
 
     def record_denial(self, service: str, now: float) -> float:
         payload = self._read()
@@ -153,8 +165,10 @@ class KeychainConsentLedger:
         if not isinstance(old, dict):
             old = {}
         entry = {"granted_at": float(now)}
-        security_stamp = old.get("security_granted_at") if security is None else (
-            float(now) if security else None
+        security_stamp = (
+            _positive_timestamp(old.get("security_granted_at"))
+            if security is None
+            else (float(now) if security else None)
         )
         if security_stamp is not None:
             entry["security_granted_at"] = security_stamp
@@ -168,17 +182,13 @@ class KeychainConsentLedger:
         entry = self._read().get(service)
         if not isinstance(entry, dict):
             return False
-        try:
-            return float(entry.get("granted_at", 0.0)) > 0.0
-        except (TypeError, ValueError):
-            return False
+        return _positive_timestamp(entry.get("granted_at")) is not None
 
     def security_grant(self, service: str) -> bool:
         entry = self._read().get(service, {})
         if not isinstance(entry, dict):
             return False
-        stamp = entry.get("security_granted_at")
-        return type(stamp) in {int, float} and math.isfinite(stamp) and stamp > 0
+        return _positive_timestamp(entry.get("security_granted_at")) is not None
 
     def access_lost(self, service: str) -> bool:
         entry = self._read().get(service)
@@ -190,8 +200,9 @@ class KeychainConsentLedger:
         deadline = now + _ACCESS_LOST_RETRY_SECONDS
         entry = {"access_lost_at": float(now), "retry_at": deadline}
         # Losing the direct reader's ACL does not revoke the system tool.
-        if not revoke_security and isinstance(old, dict) and old.get("security_granted_at"):
-            entry["security_granted_at"] = old["security_granted_at"]
+        old_security = _positive_timestamp(old.get("security_granted_at")) if isinstance(old, dict) else None
+        if not revoke_security and old_security is not None:
+            entry["security_granted_at"] = old_security
         payload[service] = entry
         try:
             atomic_private_write(self.path, json.dumps(payload, separators=(",", ":")))

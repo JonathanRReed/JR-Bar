@@ -322,3 +322,38 @@ def test_a_new_daemon_releases_a_hold_the_last_one_left_behind(tmp_path) -> None
     # Once per process: later idle ticks do not ask again.
     controller.update(CLOSED_LID_AWAKE_AGENTS, agents_active=False)
     assert calls == [False]
+
+
+@needs_sh
+def test_watchdog_pidfile_symlink_does_not_clobber_target(tmp_path) -> None:
+    renewal = tmp_path / "lid-hold-renewal"
+    renewal.touch()
+    protected = tmp_path / "protected.txt"
+    protected.write_text("keep-intact\n")
+    pidfile = tmp_path / WATCHDOG_PID_FILE_NAME
+    pidfile.symlink_to(protected)
+
+    watchdog = _spawn_watchdog(_fast_watchdog_script(renewal, pidfile))
+    try:
+        assert _wait_for(lambda: not pidfile.is_symlink() and _pidfile_names(pidfile, watchdog.pid))
+        assert protected.read_text() == "keep-intact\n"
+    finally:
+        if watchdog.poll() is None:
+            watchdog.terminate()
+
+
+def test_renewal_heartbeat_refuses_symlinked_marker(tmp_path) -> None:
+    protected = tmp_path / "protected-renewal.txt"
+    protected.write_text("do-not-touch")
+    old_mtime = time.time() - 3600
+    os.utime(protected, (old_mtime, old_mtime))
+    renewal = tmp_path / "lid-hold-renewal"
+    renewal.symlink_to(protected)
+
+    spawned: list[FakeProcess] = []
+    controller = _controller(tmp_path, spawned)
+    controller.update(CLOSED_LID_AWAKE_AGENTS, agents_active=True)
+
+    assert not any(p.argv[0] == "/bin/sh" for p in spawned)
+    assert protected.read_text() == "do-not-touch"
+    assert int(protected.stat().st_mtime) == int(old_mtime)

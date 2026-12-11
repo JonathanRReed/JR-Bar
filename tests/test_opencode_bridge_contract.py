@@ -57,7 +57,12 @@ from jrbar.providers import (
     OPENCODE_EVENTS,
     OPENCODE_PLUGIN_MARKER,
     _opencode_plugin_v1_source_for_arguments,
+    _opencode_plugin_v2_ask_source_for_arguments,
+    _opencode_plugin_v2_initial_source_for_arguments,
     _opencode_plugin_v2_source_for_arguments,
+    _opencode_plugin_v3_initial_source_for_arguments,
+    _opencode_plugin_v3_source_for_arguments,
+    _opencode_plugin_v4_initial_source_for_arguments,
     default_opencode_plugin_path,
     detect_opencode_plugin,
     legacy_opencode_plugin_source_for_arguments,
@@ -108,6 +113,54 @@ def test_earlier_generations_keep_their_exact_ownership() -> None:
     assert old != current and _v1(log) != current
     assert managed_opencode_plugin_log_path(old) == log
     assert managed_opencode_plugin_log_path(old + "// edited") is None
+
+
+@pytest.mark.parametrize(
+    "builder",
+    (
+        _opencode_plugin_v2_initial_source_for_arguments,
+        _opencode_plugin_v2_ask_source_for_arguments,
+        _opencode_plugin_v2_source_for_arguments,
+        _opencode_plugin_v3_initial_source_for_arguments,
+        _opencode_plugin_v3_source_for_arguments,
+        _opencode_plugin_v4_initial_source_for_arguments,
+    ),
+    ids=["v2-initial", "v2-ask", "v2-subagents", "v3-initial", "v3-spool", "v4-initial"],
+)
+def test_historical_v2_v3_and_v4_templates_remain_owned_upgradable_and_removable(
+    home: Path,
+    builder,
+) -> None:
+    plugin = default_opencode_plugin_path(home)
+    log = home / ".local" / "state" / "jrbar" / "opencode.jsonl"
+    historical = builder(_arguments(log))
+    current = opencode_plugin_source(log, python_executable=sys.executable)
+    assert historical != current
+
+    plugin.write_text(historical)
+    detected = detect_opencode_plugin(home)
+    assert detected.exists and detected.hooks_enabled
+    assert detected.log_paths == (log,)
+    assert managed_opencode_plugin_log_path(historical) == log
+    assert managed_opencode_plugin_log_path(historical + "// edited") is None
+
+    refreshed = refresh_managed_hooks(
+        home=home,
+        state_dir=home / ".local" / "state" / "jrbar",
+        python_executable=sys.executable,
+    )["opencode"]
+    assert not isinstance(refreshed, Exception), refreshed
+    assert refreshed.changed
+    assert plugin.read_text() == current
+
+    plugin.write_text(historical)
+    installed = install_opencode_plugin(log, plugin_path=plugin, python_executable=sys.executable)
+    assert installed.changed
+    assert plugin.read_text() == current
+
+    plugin.write_text(historical)
+    removed = uninstall_opencode_plugin(log, plugin_path=plugin)
+    assert removed.changed and not plugin.exists()
 
 
 def test_the_pre_rename_generator_derives_from_the_frozen_v1_body() -> None:

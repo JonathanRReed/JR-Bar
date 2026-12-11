@@ -129,12 +129,15 @@ extension NotchToy {
         switch capsuleQueue.finish(at: capsuleClock()) {
         case .idle:
             activeCapsule = nil
+            pruneHeadsUpMeetings()
             settleToRest()
         case .now:
             activeCapsule = nil
             showCurrentCapsule()
+            pruneHeadsUpMeetings()
         case .after(let delay, _):
             activeCapsule = nil
+            pruneHeadsUpMeetings()
             settleToRest()
             // The settle may have grown the card — `expand` shelved the
             // promoted capsule (it stays `current`; the shelf IS the
@@ -164,6 +167,7 @@ extension NotchToy {
         capsuleQueue.cancel(at: capsuleClock())
         activeCapsule = nil
         shelvedCapsule = nil
+        pruneHeadsUpMeetings()
         hoverHeld = false
         peekWork?.cancel()
         peekWork = nil

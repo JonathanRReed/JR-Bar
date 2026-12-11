@@ -499,3 +499,49 @@ def test_codex_account_caption_uses_email_or_name_and_never_the_subject(tmp_path
         tokens = read_codex_tokens(target)
         assert tokens.account_label == expected
         assert tokens.account_id == 'synthetic-account'
+
+
+def test_oversized_consent_timestamps_do_not_break_claude_credential_recovery(tmp_path):
+    import subprocess
+
+    from jrbar.credentials import (
+        CLAUDE_CODE_KEYCHAIN,
+        CredentialOutcome,
+        KeychainConsentLedger,
+        read_keychain_secret,
+    )
+
+    ledger_path = tmp_path / "keychain-consent.json"
+    huge = 10**400
+    ledger_path.write_text(
+        json.dumps(
+            {
+                CLAUDE_CODE_KEYCHAIN.service: {
+                    "granted_at": huge,
+                    "security_granted_at": huge,
+                    "retry_at": huge,
+                }
+            }
+        ),
+        encoding="utf-8",
+    )
+    ledger = KeychainConsentLedger(ledger_path)
+
+    assert ledger.security_grant(CLAUDE_CODE_KEYCHAIN.service) is False
+    assert ledger.standing_grant(CLAUDE_CODE_KEYCHAIN.service) is False
+    assert ledger.retry_at(CLAUDE_CODE_KEYCHAIN.service, 1_000.0) is None
+
+    def fake_security(*_args, **_kwargs):
+        return subprocess.CompletedProcess(
+            ["security"], 0, stdout='{"claudeAiOauth":{"accessToken":"synthetic-token"}}\n', stderr=""
+        )
+
+    result = read_keychain_secret(
+        CLAUDE_CODE_KEYCHAIN,
+        ledger=ledger,
+        allow_prompt=True,
+        now=1_000.0,
+        security_runner=fake_security,
+    )
+    assert result.outcome is CredentialOutcome.OK
+    assert ledger.security_grant(CLAUDE_CODE_KEYCHAIN.service) is True

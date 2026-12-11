@@ -111,7 +111,13 @@ public enum LEDSComposer {
             lines.append("\(paint(held)) \(time); \(order[0]):\(accent.color.hex) \(time)")
             for position in 1..<order.count {
                 let index = order[position], previous = order[position - 1]
-                lines.append("\(index):\(accent.color.hex) \(time); \(previous):\(held[previous].hex) \(time)")
+                var pairs = ["\(index):\(accent.color.hex)", "\(previous):\(held[previous].hex)"]
+                // Keep a no-op anchor on LED 0 when both targets sit past the
+                // two-LED Dot so the Dot holds the same eight-step cadence.
+                if index >= 2 && previous >= 2 {
+                    pairs.append("0:\(held[0].hex)")
+                }
+                lines.append("\(pairs.joined(separator: " ")) \(time)")
             }
             lines.append("repeat")
 

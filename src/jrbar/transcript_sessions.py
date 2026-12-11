@@ -183,7 +183,7 @@ def _header_row(first: str | bytes) -> dict[str, Any] | None:
         first = first.decode("utf-8", errors="replace")
     try:
         row = json.loads(first)
-    except ValueError:
+    except (ValueError, RecursionError):
         return None
     return row if isinstance(row, dict) else None
 

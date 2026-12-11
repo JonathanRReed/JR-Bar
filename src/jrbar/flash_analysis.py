@@ -49,7 +49,6 @@ from .animation import (
     RepeatStep,
     RollStep,
     WholeBar,
-    step_duration_ms,
 )
 
 #: The accessibility thresholds, named so a reader can check them against the
@@ -221,6 +220,45 @@ def _paint_transitions(
     return transitions
 
 
+def effective_step_duration_ms(step: object, *, led_count: int) -> int:
+    """How long one step runs on a device with ``led_count`` LEDs.
+
+    Matches the firmware sampler: segments addressing only out-of-range LEDs
+    or overwritten by a later segment for the same LED contribute no time.
+    """
+    if type(step) is PaintStep:
+        count = max(1, int(led_count))
+        resolved: dict[int, int] = {}
+        for segment in step.segments:
+            span = segment.timing.span_ms
+            for index in _segment_targets(segment, count):
+                resolved[index] = span
+        return max(resolved.values(), default=0)
+    if type(step) is RollStep:
+        return max(0, step.duration_ms)
+    return 0
+
+
+def effective_loop_duration_ms(
+    animation: Animation, *, led_count: int
+) -> int | None:
+    """Effective length of the repeating section for ``led_count`` LEDs."""
+    repeat_at = next(
+        (
+            index
+            for index, step in enumerate(animation.steps)
+            if type(step) is RepeatStep
+        ),
+        None,
+    )
+    if repeat_at is None:
+        return None
+    return sum(
+        effective_step_duration_ms(step, led_count=led_count)
+        for step in animation.steps[:repeat_at]
+    )
+
+
 def loop_steps(animation: Animation) -> tuple[object, ...]:
     """The steps that play over and over, or every step when none repeat."""
     for index, step in enumerate(animation.steps):
@@ -242,9 +280,15 @@ def _played(
             # Global and last-one-wins in the firmware, so it scales the whole
             # program uniformly and cannot by itself reverse the field.
             continue
-        span = step_duration_ms(step)
         if type(step) is PaintStep:
             transitions = _paint_transitions(step, state, len(state))
+            span = max(
+                (
+                    transition.delay_ms + transition.duration_ms
+                    for transition in transitions.values()
+                ),
+                default=0,
+            )
             offset = 0
             while offset < span and budget > 0:
                 frame = list(state)
@@ -256,6 +300,7 @@ def _played(
             for index, transition in transitions.items():
                 state[index] = transition.resting
         elif type(step) is RollStep:
+            span = max(0, step.duration_ms)
             # A roll TRANSLATES the field; it never reverses it. No LED is
             # repainted -- the arrangement slides one full wraparound and ends
             # exactly where it started -- so a roll cannot be a flash however
@@ -393,6 +438,8 @@ __all__ = (
     "FLASH_SAMPLE_MS",
     "FlashAnalysis",
     "analyse",
+    "effective_loop_duration_ms",
+    "effective_step_duration_ms",
     "loop_steps",
     "relative_luminance",
     "render_luminance",

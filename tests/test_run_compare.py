@@ -183,6 +183,29 @@ def test_files_touched_reads_codex_patch_headers(tmp_path):
     assert files_touched("grok", path, "/w") is None
 
 
+def test_codex_patch_header_handles_long_whitespace_linearly(tmp_path):
+    from jrbar.run_compare import files_touched
+
+    long_spaces = "*** Update File: " + (" " * 40_000) + "x\n*** Add File: src/clean.py   \n"
+    rows = [
+        {
+            "type": "response_item",
+            "payload": {"type": "custom_tool_call", "name": "apply_patch", "input": long_spaces},
+        }
+    ]
+    path = tmp_path / "rollout.jsonl"
+    _write(path, rows)
+    result = files_touched("codex", path, "/w")
+    assert result == {
+        "files": [
+            {"path": "src/clean.py", "edits": 1},
+            {"path": "x", "edits": 1},
+        ],
+        "total": 2,
+        "truncated": False,
+    }
+
+
 def test_command_not_found_for_unknown_id():
     controller = SimpleNamespace(
         last_snapshot=SimpleNamespace(statuses=[], stale_statuses=[]),

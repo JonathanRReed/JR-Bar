@@ -575,6 +575,34 @@ struct DockSwitcherTests {
         panel.close()
     }
 
+    @MainActor
+    @Test("disabling thumbnails clears cached captures on apply and present")
+    func disablingThumbnailsClearsCachedCaptures() {
+        let controller = DockSwitcherController()
+        var allowThumbs = true
+        controller.thumbsAllowed = { allowThumbs }
+        controller.stillsWanted = { true }
+        let panel = DockSwitcherPanel(controller: controller)
+        defer { panel.close() }
+
+        let sample = NSImage(size: NSSize(width: 16, height: 16))
+        panel.apply(thumbnails: ["win-1": sample])
+        #expect(panel.cachedThumbnailIDs == ["win-1"])
+
+        panel.apply(thumbnails: [:])
+        #expect(panel.cachedThumbnailIDs.isEmpty)
+
+        panel.apply(thumbnails: ["win-1": sample])
+        #expect(panel.cachedThumbnailIDs == ["win-1"])
+        allowThumbs = false
+        var source = SwitcherModel()
+        source.open(with: [SwitcherItem(id: "win-1", pid: 42, appName: "App", icon: nil,
+                                        title: "Window", minimized: false, onScreen: true,
+                                        element: nil, windowID: nil)])
+        panel.present(model: source)
+        #expect(panel.cachedThumbnailIDs.isEmpty)
+    }
+
     // MARK: The side-by-side reads
 
     @Test("each app's windows are read side by side — the open waits for the slowest, not the sum")

@@ -316,3 +316,78 @@ def test_nonfinite_counts_do_not_abort_the_history_scan(tmp_path: Path, bad: flo
     assert len(records) == 2
     assert _sums(records) == (100, 0, 30, 30)
     assert all(record[3] in (1800000000, 1800000001) for record in records)
+
+
+def test_openclaw_reads_recent_usage_before_old_events_exhaust_the_budget(tmp_path: Path, monkeypatch) -> None:
+    from jrbar import local_token_history as subject
+
+    root = _openclaw_tree(tmp_path)
+    db = root / "agents" / "main" / "agent" / "openclaw-agent.sqlite"
+    with sqlite3.connect(db) as conn:
+        conn.execute("DELETE FROM transcript_events")
+        old = json.dumps({"type": "message", "message": {"role": "user", "content": "x" * 240}})
+        conn.executemany("INSERT INTO transcript_events VALUES ('old', ?, ?, 0)", [(seq, old) for seq in range(10)])
+        recent = json.dumps({
+            "type": "message", "id": "new", "timestamp": "2026-09-20T09:10:00.000Z",
+            "message": {"role": "assistant", "modelId": "claude-opus-5", "usage": {"input": 50, "output": 5}},
+        })
+        conn.execute("INSERT INTO transcript_events VALUES ('new', 1, ?, 1)", (recent,))
+    monkeypatch.setattr(subject, "MAX_SQLITE_TOTAL_BYTES", 700)
+    records = scan_openclaw_records(root, 0.0, files=[db])
+    assert [record[8] for record in records] == ["openclaw:new"]
+    assert _sums(records) == (50, 0, 0, 5)
+
+
+@pytest.mark.parametrize("as_blob", [False, True])
+def test_openclaw_skips_oversized_events_and_continues_reading(tmp_path: Path, as_blob: bool) -> None:
+    from jrbar import local_token_history as subject
+
+    db = tmp_path / "history.sqlite"
+    oversized = json.dumps({"text": "x" * (600 * 1024)})
+    with sqlite3.connect(db) as conn:
+        conn.execute("CREATE TABLE transcript_events (session_id TEXT, seq INTEGER, event_json TEXT)")
+        conn.executemany(
+            "INSERT INTO transcript_events VALUES ('s', ?, ?)",
+            [(1, '{"id":"first"}'), (2, oversized.encode() if as_blob else oversized), (3, '{"id":"last"}')],
+        )
+    assert [event["id"] for _, _, event in subject._sqlite_events(db)] == ["last", "first"]
+
+
+def test_openclaw_still_reads_tables_without_rowids(tmp_path: Path) -> None:
+    from jrbar import local_token_history as subject
+
+    db = tmp_path / "history.sqlite"
+    with sqlite3.connect(db) as conn:
+        conn.execute(
+            "CREATE TABLE transcript_events (session_id TEXT, seq INTEGER, event_json TEXT, "
+            "PRIMARY KEY(session_id, seq)) WITHOUT ROWID"
+        )
+        conn.execute("INSERT INTO transcript_events VALUES ('session', 3, '{}')")
+    assert list(subject._sqlite_events(db)) == [("session", 3, {})]
+
+
+def test_openclaw_sqlite_rejects_virtual_generated_columns_and_bounds_bytes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from jrbar import local_token_history as subject
+
+    generated_db = tmp_path / "generated.sqlite"
+    with sqlite3.connect(generated_db) as conn:
+        conn.execute(
+            "CREATE TABLE transcript_events ("
+            "session_id TEXT, seq INTEGER, pad INTEGER, "
+            "event_json TEXT GENERATED ALWAYS AS ('{\"pad\":\"' || hex(zeroblob(pad)) || '\"}') VIRTUAL)"
+        )
+        conn.execute("INSERT INTO transcript_events (session_id, seq, pad) VALUES ('s1', 1, 200000)")
+    assert list(subject._sqlite_events(generated_db)) == []
+
+    bounded_db = tmp_path / "bounded.sqlite"
+    with sqlite3.connect(bounded_db) as conn:
+        conn.execute("CREATE TABLE transcript_events (session_id TEXT, seq INTEGER, event_json TEXT)")
+        for seq in range(10):
+            payload = json.dumps({"id": f"e{seq}", "pad": "x" * 200})
+            conn.execute("INSERT INTO transcript_events VALUES (?, ?, ?)", ("s1", seq, payload))
+    monkeypatch.setattr(subject, "MAX_SQLITE_EVENT_BYTES", 512)
+    monkeypatch.setattr(subject, "MAX_SQLITE_TOTAL_BYTES", 700)
+    yielded = list(subject._sqlite_events(bounded_db))
+    assert 1 <= len(yielded) <= 3

@@ -8,7 +8,7 @@ import threading
 import time
 from collections import deque
 from collections.abc import Callable
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from enum import Enum
 from pathlib import Path
 
@@ -425,6 +425,17 @@ class _RefreshBooks:
         self.incident_decisions: dict[str, str | None] = {}
 
 
+@dataclass(slots=True)
+class _LiveCollector:
+    provider_id: str
+    thread: threading.Thread
+    done: threading.Event = field(default_factory=threading.Event)
+    timed_out: bool = False
+
+    def is_active(self) -> bool:
+        return not self.done.is_set() and self.thread.is_alive()
+
+
 class _CollectionRound:
     """Asks a refresh's providers a few at a time, each under a deadline.
 
@@ -455,15 +466,21 @@ class _CollectionRound:
         deadline_seconds: float,
         monotonic: Callable[[], float],
         poll_seconds: float = SUPERSESSION_POLL_SECONDS,
+        live_collectors: list[_LiveCollector] | None = None,
+        live_lock: threading.RLock | None = None,
     ) -> None:
         self._pending: deque[_CollectJob] = deque(jobs)
         #: slot -> (job, monotonic time its deadline passes)
         self._running: dict[int, tuple[_CollectJob, float]] = {}
-        #: slot -> the thread running it, while it is running.
-        self._threads: dict[int, threading.Thread] = {}
-        #: (provider id, thread) for collectors given up on or abandoned
-        #: whose thread has not ended yet.
-        self._given_up: list[tuple[str, threading.Thread]] = []
+        #: slot -> the live collector token running it, while it is running.
+        self._tokens: dict[int, _LiveCollector] = {}
+        #: Service-wide (or round-local) live collector threads, retained until
+        #: each collector exits so timed-out or abandoned threads still count
+        #: against concurrency limits and per-provider exclusion.
+        self._live_collectors: list[_LiveCollector] = (
+            [] if live_collectors is None else live_collectors
+        )
+        self._live_lock = live_lock
         self._results: queue.SimpleQueue[tuple[int, ProviderUsageSnapshot]] = (
             queue.SimpleQueue()
         )
@@ -497,7 +514,7 @@ class _CollectionRound:
         """
         self._pending.clear()
         for slot in tuple(self._running):
-            self._give_up_on(slot)
+            self._give_up_on(slot, timed_out=False)
 
     def settled_all(self, provider_id: str) -> bool:
         """True when no job for ``provider_id`` is waiting or running."""
@@ -519,7 +536,15 @@ class _CollectionRound:
         """
         self._start_eligible()
         if not self._running:
-            return []
+            if not self._pending:
+                return []
+            # No pending job could start because surviving threads already
+            # occupy every concurrency slot or every pending provider is stuck.
+            unrunnable: list[tuple[_CollectJob, ProviderUsageSnapshot]] = []
+            while self._pending:
+                job = self._pending.popleft()
+                unrunnable.append((job, self._unanswered(job, "response_timed_out")))
+            return unrunnable
         wake = min(deadline for _job, deadline in self._running.values())
         if wake_at is not None:
             wake = min(wake, wake_at)
@@ -543,12 +568,12 @@ class _CollectionRound:
         for slot, candidate in outcomes:
             entry = self._running.pop(slot, None)
             if entry is not None:
-                self._threads.pop(slot, None)
+                self._tokens.pop(slot, None)
                 finished.append((entry[0], candidate))
         now = self._monotonic()
         for slot, (job, deadline) in tuple(self._running.items()):
             if deadline <= now:
-                self._give_up_on(slot)
+                self._give_up_on(slot, timed_out=True)
                 finished.append((job, self._unanswered(job, "response_timed_out")))
         # A job whose provider still has a collector that was given up on, and
         # none running, will not get a turn this round: that provider is not
@@ -561,29 +586,55 @@ class _CollectionRound:
                 self._pending.remove(job)
                 finished.append((job, self._unanswered(job, "response_timed_out")))
         self._start_eligible()
+        if not self._running and self._pending:
+            while self._pending:
+                job = self._pending.popleft()
+                finished.append((job, self._unanswered(job, "response_timed_out")))
         return finished
 
-    def _give_up_on(self, slot: int) -> None:
-        """Stop counting ``slot`` as running; remember its thread until it ends."""
-        job, _deadline = self._running.pop(slot)
-        thread = self._threads.pop(slot, None)
-        if thread is not None:
-            self._given_up.append((job.provider_id, thread))
+    def _active_live(self) -> list[_LiveCollector]:
+        if self._live_lock is not None:
+            with self._live_lock:
+                self._live_collectors[:] = [
+                    entry for entry in self._live_collectors if entry.is_active()
+                ]
+                return list(self._live_collectors)
+        self._live_collectors[:] = [
+            entry for entry in self._live_collectors if entry.is_active()
+        ]
+        return list(self._live_collectors)
+
+    def _register_live(self, token: _LiveCollector) -> None:
+        if self._live_lock is not None:
+            with self._live_lock:
+                self._live_collectors.append(token)
+        else:
+            self._live_collectors.append(token)
+
+    def _give_up_on(self, slot: int, *, timed_out: bool = True) -> None:
+        """Stop counting ``slot`` as running; its live token stays tracked until exit."""
+        self._running.pop(slot)
+        token = self._tokens.pop(slot, None)
+        if token is not None and timed_out:
+            token.timed_out = True
 
     def _stuck_providers(self) -> set[str]:
-        """Providers with a collector, given up on, whose thread still runs."""
-        self._given_up = [
-            (provider_id, thread)
-            for provider_id, thread in self._given_up
-            if thread.is_alive()
-        ]
-        return {provider_id for provider_id, _thread in self._given_up}
+        """Providers with a surviving timed-out collector thread."""
+        running = {job.provider_id for job, _deadline in self._running.values()}
+        return {
+            entry.provider_id for entry in self._active_live() if entry.timed_out
+        } - running
 
     def _start_eligible(self) -> None:
-        while self._pending and len(self._running) < self._max_concurrent:
+        while self._pending:
+            active = self._active_live()
+            if len(active) >= self._max_concurrent:
+                return
             busy = {
+                entry.provider_id for entry in active if entry.timed_out
+            } | {
                 job.provider_id for job, _deadline in self._running.values()
-            } | self._stuck_providers()
+            }
             chosen = next(
                 (job for job in self._pending if job.provider_id not in busy),
                 None,
@@ -595,30 +646,39 @@ class _CollectionRound:
                 chosen,
                 self._monotonic() + self._deadline_seconds,
             )
+            token: _LiveCollector | None = None
             try:
+                done = threading.Event()
                 thread = threading.Thread(
                     target=self._collect,
-                    args=(chosen,),
+                    args=(chosen, done),
                     name=f"JRBarProviderCollect-{chosen.provider_id}",
                     daemon=True,
                 )
-                self._threads[chosen.slot] = thread
+                token = _LiveCollector(chosen.provider_id, thread, done)
+                self._tokens[chosen.slot] = token
+                self._register_live(token)
                 thread.start()
             except Exception:
-                self._threads.pop(chosen.slot, None)
+                self._tokens.pop(chosen.slot, None)
+                if token is not None:
+                    token.done.set()
                 # No thread to run it on: a failure for this provider now,
                 # not a wait for a deadline that nothing is counting down to.
                 self._results.put(
                     (chosen.slot, self._unanswered(chosen, "collector_failed"))
                 )
 
-    def _collect(self, job: _CollectJob) -> None:
+    def _collect(self, job: _CollectJob, done: threading.Event | None = None) -> None:
         try:
             candidate = self._run(job)
         except BaseException:
             # `run` answers its own failures; this is the thread's last
             # resort so the round is never left waiting for a deadline.
             candidate = self._unanswered(job, "collector_failed")
+        finally:
+            if done is not None:
+                done.set()
         self._results.put((job.slot, candidate))
 
 
@@ -711,6 +771,7 @@ class ProviderUsageService:
         ] = []
         self._worker: threading.Thread | None = None
         self._workers: set[threading.Thread] = set()
+        self._live_collectors: list[_LiveCollector] = []
         self._pending_refresh: tuple[
             int, tuple[ProviderRefreshScope, ...] | None, bool
         ] | None = None
@@ -1347,6 +1408,8 @@ class ProviderUsageService:
             max_concurrent=self._max_concurrent_collectors,
             deadline_seconds=self._collector_deadline_seconds,
             monotonic=self._monotonic,
+            live_collectors=self._live_collectors,
+            live_lock=self._lock,
         )
         partial_due = (
             self._monotonic() + self._partial_publish_after

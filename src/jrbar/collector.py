@@ -287,9 +287,13 @@ def _transcript_event_fingerprint(record: HookEvent) -> bytes:
     # Fingerprint the event without the path or inherited session context.
     raw = {key: value for key, value in record.raw.items()
            if key not in {"transcript_path", "cwd", "turn_id", "session_id", "source"}}
-    payload = (record.logged_at.astimezone(timezone.utc).isoformat(), record.event_name,
-               record.message, record.tool_name, record.agent_id, record._terminal_provenance is not None, raw)
-    return hashlib.blake2b(json.dumps(payload, sort_keys=True).encode(), digest_size=16).digest()
+    base = (record.logged_at.astimezone(timezone.utc).isoformat(), record.event_name,
+            record.message, record.tool_name, record.agent_id, record._terminal_provenance is not None)
+    try:
+        encoded = json.dumps((*base, raw), sort_keys=True).encode()
+    except RecursionError:
+        encoded = json.dumps((*base, sorted(raw)), sort_keys=True).encode()
+    return hashlib.blake2b(encoded, digest_size=16).digest()
 
 
 def _transcript_cached_bytes(
@@ -311,28 +315,59 @@ def _transcript_cached_bytes(
 def _transcript_context_bytes(value: object) -> int:
     # Cached events are counted in records. Include the parser's surrounding
     # state without charging a second copy of the same event bodies.
-    if isinstance(value, HookEvent):
-        return 0
-    if isinstance(value, tuple):
-        return sys.getsizeof(value) + sum(_transcript_context_bytes(item) for item in value)
-    return _transcript_object_bytes(value, {})
+    total = 0
+    sizes: dict[int, int] = {}
+    stack: list[object] = [value]
+    while stack:
+        current = stack.pop()
+        if isinstance(current, HookEvent):
+            continue
+        if isinstance(current, tuple):
+            total += sys.getsizeof(current)
+            stack.extend(current)
+            continue
+        total += _transcript_object_bytes(current, sizes)
+    return total
 
 
 def _transcript_object_bytes(value: object, sizes: dict[int, int]) -> int:
-    identity = id(value)
-    cached = sizes.get(identity)
+    root_id = id(value)
+    cached = sizes.get(root_id)
     if cached is not None:
         return cached
-    total = sys.getsizeof(value)
-    if isinstance(value, dict):
-        total += sum(_transcript_object_bytes(key, sizes) + _transcript_object_bytes(item, sizes)
-                     for key, item in value.items())
-    elif isinstance(value, (tuple, list)):
-        total += sum(_transcript_object_bytes(item, sizes) for item in value)
-    elif isinstance(value, HookEvent):
-        total += _transcript_object_bytes(vars(value), sizes)
-    sizes[identity] = total
-    return total
+    active: set[int] = set()
+    stack: list[tuple[object, list[object] | None]] = [(value, None)]
+    while stack:
+        current, children = stack.pop()
+        identity = id(current)
+        if children is None:
+            if identity in sizes or identity in active:
+                continue
+            next_children: list[object] = []
+            if isinstance(current, dict):
+                for key, item in current.items():
+                    next_children.append(key)
+                    next_children.append(item)
+            elif isinstance(current, (tuple, list)):
+                next_children.extend(current)
+            elif isinstance(current, HookEvent):
+                next_children.append(vars(current))
+            if not next_children:
+                sizes[identity] = sys.getsizeof(current)
+                continue
+            active.add(identity)
+            stack.append((current, next_children))
+            for child in next_children:
+                child_id = id(child)
+                if child_id not in sizes and child_id not in active:
+                    stack.append((child, None))
+        else:
+            active.discard(identity)
+            total = sys.getsizeof(current)
+            for child in children:
+                total += sizes.get(id(child), 0)
+            sizes[identity] = total
+    return sizes.get(root_id, 0)
 
 
 @dataclass(frozen=True)

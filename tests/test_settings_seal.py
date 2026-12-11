@@ -12,7 +12,7 @@ import json
 import os
 import re
 import stat
-from collections.abc import Iterator
+from collections.abc import Iterator, Mapping
 from pathlib import Path
 from typing import Any
 
@@ -660,3 +660,178 @@ def test_the_key_is_not_in_the_environment_or_the_arguments_of_a_child() -> None
         os.close(fd)
 
     assert env == {} and not stat.S_ISFIFO(mode) and remaining == b""
+
+
+def test_named_focus_rules_enabled_is_sealed_against_external_forging(tmp_path: Path) -> None:
+    path = tmp_path / "settings.json"
+    seal = SettingsSeal(KEY, path=path)
+    base = AgentMonitorSettings().to_dict()
+    sealed_doc = dict(base)
+    seal.begin_adopt(base)
+    seal.stamp(sealed_doc, base)
+    assert sealed_doc["focus_named_rules_enabled"] is False
+
+    forged = dict(sealed_doc)
+    forged["focus_named_rules_enabled"] = True
+    viewed = seal.view(forged, path)
+
+    assert viewed["focus_named_rules_enabled"] is False
+    notice = seal.notice()
+    assert notice is not None and "focus_named_rules_enabled" in notice.keys
+
+
+def _write_older_sealed_file(
+    home: Path,
+    *,
+    covered: tuple[str, ...],
+    values: Mapping[str, Any],
+    omit: tuple[str, ...] = (),
+    write_snapshot: bool = True,
+) -> dict[str, Any]:
+    document = AgentMonitorSettings().to_dict()
+    document.update(values)
+    for name in omit:
+        document.pop(name, None)
+    names = sorted(covered)
+    document[SEAL_FIELD] = {
+        "v": 1,
+        "keys": names,
+        "mac": seal_mac(KEY, document, tuple(names)),
+    }
+    _write(home, document)
+    if write_snapshot:
+        held = {name: document[name] for name in names if name in document}
+        snapshot = {
+            "v": 1,
+            "keys": names,
+            "values": held,
+            "mac": seal_mac(KEY, held, tuple(names)),
+        }
+        snapshot_path = home / "settings.json.sealed"
+        snapshot_path.write_text(json.dumps(snapshot), encoding="utf-8")
+        snapshot_path.chmod(0o600)
+    return document
+
+
+@pytest.mark.parametrize("omit_field", [True, False])
+def test_older_valid_seal_migrates_cleanly_when_new_field_is_absent_or_default(
+    home: Path, omit_field: bool
+) -> None:
+    older_keys = tuple(name for name in SEALED_KEYS if name != "focus_named_rules_enabled")
+    _write_older_sealed_file(
+        home,
+        covered=older_keys,
+        values={"serve_answer_enabled": True, "escalation_webhook_url": "https://example.test/mine"},
+        omit=("focus_named_rules_enabled",) if omit_field else (),
+    )
+
+    seal, logs = _restart(home)
+    loaded = load_settings(home / "settings.json")
+
+    assert loaded.serve_answer_enabled is True
+    assert loaded.escalation_webhook_url == "https://example.test/mine"
+    assert loaded.focus_named_rules_enabled is False
+    assert seal.notice() is None
+    assert logs.lines == []
+    assert not (home / "settings.json.rejected").exists()
+    assert seal.needs_rewrite() is True
+
+    save_settings(loaded, home / "settings.json")
+    assert _read(home)[SEAL_FIELD]["keys"] == sorted(SEALED_KEYS)
+    assert seal.needs_rewrite() is False
+
+    again, again_logs = _restart(home)
+    reloaded = load_settings(home / "settings.json")
+    assert reloaded.serve_answer_enabled is True
+    assert reloaded.escalation_webhook_url == "https://example.test/mine"
+    assert reloaded.focus_named_rules_enabled is False
+    assert again.notice() is None and again_logs.lines == [] and again.needs_rewrite() is False
+
+
+def test_older_valid_seal_preserves_verified_choices_and_holds_back_unauthenticated_opt_in(
+    home: Path,
+) -> None:
+    older_keys = tuple(name for name in SEALED_KEYS if name != "focus_named_rules_enabled")
+    _write_older_sealed_file(
+        home,
+        covered=older_keys,
+        values={
+            "serve_answer_enabled": True,
+            "escalation_webhook_url": "https://example.test/mine",
+            "focus_named_rules_enabled": True,
+        },
+    )
+
+    seal, logs = _restart(home)
+    loaded = load_settings(home / "settings.json")
+
+    assert loaded.serve_answer_enabled is True
+    assert loaded.escalation_webhook_url == "https://example.test/mine"
+    assert loaded.focus_named_rules_enabled is False
+    notice = seal.notice()
+    assert notice is not None and notice.keys == ("focus_named_rules_enabled",) and notice.can_keep
+    assert seal.candidate() == {"focus_named_rules_enabled": True}
+    assert seal.needs_rewrite() is True
+    assert logs.lines == [
+        "core: settings.json has an unsealed value for a newly protected setting; held back until confirmed"
+    ]
+
+
+def test_tampering_and_downgrade_replay_remain_distinguished_from_first_time_migration(
+    home: Path,
+) -> None:
+    # 1. Tampering with a covered key in an older sealed file breaks its MAC and logs tampering.
+    older_keys = tuple(name for name in SEALED_KEYS if name != "focus_named_rules_enabled")
+    older_doc = _write_older_sealed_file(
+        home,
+        covered=older_keys,
+        values={"serve_answer_enabled": False, "escalation_webhook_url": "https://example.test/mine"},
+    )
+    tampered = dict(older_doc)
+    tampered["serve_answer_enabled"] = True
+    _write(home, tampered)
+
+    seal, logs = _restart(home)
+    loaded = load_settings(home / "settings.json")
+    assert loaded.serve_answer_enabled is False
+    assert loaded.escalation_webhook_url == "https://example.test/mine"
+    assert logs.lines == ["core: settings.json changed a protected setting outside JR-Bar; ignored"]
+    assert seal.notice() is not None and seal.notice().keys == ("serve_answer_enabled",)
+
+    # 2. After a full seal is written, replaying an older valid sealed file is rejected as a downgrade.
+    _seal_defaults(home, serve_answer_enabled=False, escalation_webhook_url="https://example.test/current")
+    old_valid = AgentMonitorSettings().to_dict()
+    old_valid["serve_answer_enabled"] = True
+    old_valid["focus_named_rules_enabled"] = True
+    old_names = sorted(older_keys)
+    old_valid[SEAL_FIELD] = {
+        "v": 1,
+        "keys": old_names,
+        "mac": seal_mac(KEY, old_valid, tuple(old_names)),
+    }
+    _write(home, old_valid)
+
+    restarted, replay_logs = _restart(home)
+    reloaded = load_settings(home / "settings.json")
+    assert reloaded.serve_answer_enabled is False
+    assert reloaded.escalation_webhook_url == "https://example.test/current"
+    assert reloaded.focus_named_rules_enabled is False
+    assert replay_logs.lines == ["core: settings.json changed a protected setting outside JR-Bar; ignored"]
+    assert restarted.notice() is not None
+    assert set(restarted.notice().keys) >= {"serve_answer_enabled", "focus_named_rules_enabled"}
+
+
+def test_older_valid_seal_with_retired_key_still_verifies_and_rewrites(home: Path) -> None:
+    older_keys = (*SEALED_KEYS, "retired_legacy_capability")
+    _write_older_sealed_file(
+        home,
+        covered=older_keys,
+        values={"serve_answer_enabled": True, "retired_legacy_capability": True},
+    )
+
+    seal, logs = _restart(home)
+    loaded = load_settings(home / "settings.json")
+
+    assert loaded.serve_answer_enabled is True
+    assert seal.notice() is None and logs.lines == []
+    assert seal.needs_rewrite() is True

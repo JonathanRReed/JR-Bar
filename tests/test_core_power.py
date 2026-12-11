@@ -453,3 +453,24 @@ def test_expired_named_focus_is_not_published_as_a_current_observation(powered) 
     focus = controller._core_build_state()["focus"]
     assert focus["observed_active"] is None
     assert focus["observed_identifiers"] == []
+
+
+def test_away_mode_promotion_respects_per_provider_escalation_ceiling(powered) -> None:
+    from types import SimpleNamespace
+
+    from jrbar import core_power
+    from jrbar.presence import PresenceFacts
+
+    controller = powered
+    now = 1_790_000_000.0
+    controller.settings = replace(
+        controller.settings,
+        escalation_tier="chime",
+        escalation_tier_by_provider={"codex": "menu_bar"},
+    )
+    controller._core_presence = PresenceFacts(received_at=now, locked=True)
+    controller._core_oldest_ask = lambda: SimpleNamespace(provider="codex")
+    assert core_power.escalation_stage(controller, 2, now=now) == 2
+
+    controller._core_oldest_ask = lambda: SimpleNamespace(provider="claude")
+    assert core_power.escalation_stage(controller, 2, now=now) == 3

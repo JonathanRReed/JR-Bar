@@ -458,4 +458,29 @@ struct EventPolicyTests {
         #expect(event2.provider == "codex")
         #expect(event2.detail == "x")
     }
+
+    @Test("per-provider escalation ceiling caps stage-3 chime and takeover under a louder global tier")
+    func perProviderEscalationCeilingCapsStage3() {
+        let chimeWithCodexCap = Self.settings([
+            "escalation_tier": .string("chime"),
+            "escalation_tier_by_provider": .object(["codex": .string("menu_bar")]),
+        ])
+        let codexStage3 = CoreEvent(id: "e3", kind: "escalation_stage", provider: "codex", stage: 3)
+        let codexDelivery = EventPolicy.delivery(for: codexStage3, state: Self.state(sessions: [Self.codex]), settings: chimeWithCodexCap)
+        #expect(codexDelivery.statusPulse == true)
+        #expect(codexDelivery.chime == .stop)
+        #expect(codexDelivery.takeover == false)
+
+        let claudeStage3 = CoreEvent(id: "e4", kind: "escalation_stage", provider: "claude", stage: 3)
+        let claudeDelivery = EventPolicy.delivery(for: claudeStage3, state: Self.state(sessions: [Self.codex]), settings: chimeWithCodexCap)
+        #expect(claudeDelivery.chime == .start)
+
+        let takeoverWithChimeCap = Self.settings([
+            "escalation_tier": .string("takeover"),
+            "escalation_tier_by_provider": .object(["codex": .string("chime")]),
+        ])
+        let takeoverCapped = EventPolicy.delivery(for: codexStage3, state: Self.state(sessions: [Self.codex]), settings: takeoverWithChimeCap)
+        #expect(takeoverCapped.chime == .start)
+        #expect(takeoverCapped.takeover == false)
+    }
 }

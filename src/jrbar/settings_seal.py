@@ -66,13 +66,14 @@ SEALED_KEYS: Final[tuple[str, ...]] = (
     "cliproxy_hub",
     "provider_extra_homes",
     "claude_statusline_source",
-    # Consent to a provider request leaving the Mac.
+    # Consent to a provider request leaving the Mac or protected system reads.
     "claude_plan_limits_enabled",
     "claude_plan_limits_consent_version",
     "provider_status_feeds_enabled",
     "provider_update_checks_enabled",
     "closed_lid_awake_policy",
     "closed_lid_grace_minutes",
+    "focus_named_rules_enabled",
     # The seals of the three consent files beside settings.json
     # (``companion_seal.py``): a daemon fact, not a preference.
     "companion_seals",
@@ -115,7 +116,6 @@ UNSEALED_PRIVILEGED: Final[Mapping[str, str]] = {
             "calendar_lead_minutes",
             "reminder_alerts_enabled",
             "focus_sync_enabled",
-            "focus_named_rules_enabled",
             "presence_enabled",
             "completion_notification_enabled",
             "notification_policy_version",
@@ -270,9 +270,9 @@ def _record_of(document: Mapping[str, Any]) -> Mapping[str, Any] | None:
 
 def _covered_of(record: Mapping[str, Any]) -> tuple[str, ...] | None:
     keys = record.get("keys")
-    if not isinstance(keys, list) or not all(isinstance(name, str) for name in keys):
+    if not isinstance(keys, list) or not keys or not all(isinstance(name, str) for name in keys):
         return None
-    return tuple(name for name in keys if name in SEALED_KEYS)
+    return tuple(keys)
 
 
 class SettingsSeal:
@@ -303,6 +303,9 @@ class SettingsSeal:
         #: The protected values this daemon trusts, or None before it has seen
         #: a sealed file (then the defaults stand in).
         self._trusted: dict[str, Any] | None = None
+        #: The currently-sealed keys already vouched for by this run or its
+        #: snapshot, so a first-time upgrade can be told from a downgraded seal.
+        self._covered_keys: set[str] = set()
         #: What the last foreign edit tried to set, for "Keep the change".
         self._candidate: dict[str, Any] = {}
         self._notice: tuple[tuple[str, ...], float] | None = None
@@ -408,14 +411,32 @@ class SettingsSeal:
             # app could not record it. Trust it from here on.
             self._state = SealState.SEALED
             self.revision += 1
-        verified = set(covered) if valid and covered is not None else set()
         base = self._base_locked()
+        already_covered = set(self._covered_keys)
+        verified = (set(covered) & set(SEALED_KEYS)) if valid and covered is not None else set()
+        if valid and (already_covered - verified):
+            # A seal that drops keys already covered by this run or its
+            # snapshot is a downgrade, not an upgrade.
+            valid = False
+            verified = set()
+        uncovered = tuple(name for name in SEALED_KEYS if name not in verified)
+        defaults = _defaults() if valid and uncovered else None
         accepted: dict[str, Any] = {}
         foreign: dict[str, Any] = {}
         for name in SEALED_KEYS:
             raw = document.get(name, _ABSENT)
             if name in verified:
                 accepted[name] = raw
+            elif (
+                valid
+                and defaults is not None
+                and raw is _ABSENT
+                and _canonical_or_absent(base.get(name, _ABSENT))
+                == _canonical_or_absent(defaults.get(name, _ABSENT))
+            ):
+                # A newly covered key absent from a genuinely older sealed file
+                # stands at its default, not an outside edit.
+                continue
             elif _canonical_or_absent(raw) != _canonical_or_absent(base.get(name, _ABSENT)):
                 foreign[name] = raw
         if valid:
@@ -426,15 +447,17 @@ class SettingsSeal:
                 else:
                     held[name] = raw
             self._trusted = held
+            self._covered_keys.update(verified)
             base = held
             self._restore_notice(record)
+        migration_only = bool(valid and foreign and not (set(foreign) & already_covered))
         if foreign:
-            self._note_foreign(document, foreign)
+            self._note_foreign(document, foreign, migration_only=migration_only)
         else:
-            # A seal that does not check out is replaced on the next save,
-            # even when the values it should cover are the ones we hold.
-            self._needs_rewrite = not valid
-        if not foreign and valid:
+            # A seal that does not check out, or an older seal whose covered
+            # key set differs from SEALED_KEYS, is replaced on the next save.
+            self._needs_rewrite = (not valid) or covered is None or set(covered) != set(SEALED_KEYS)
+        if not foreign and valid and not uncovered:
             return document
         view = dict(document)
         for name in SEALED_KEYS:
@@ -495,11 +518,13 @@ class SettingsSeal:
         if not hmac.compare_digest(expected.encode("ascii"), claimed.encode("utf-8", "replace")):
             return None
         values = _defaults()
-        for name in covered:
+        snapshot_covered = set(covered) & set(SEALED_KEYS)
+        for name in snapshot_covered:
             if name in record["values"]:
                 values[name] = record["values"][name]
             else:
                 values.pop(name, None)
+        self._covered_keys.update(snapshot_covered)
         return values
 
     def _restore_notice(self, record: Mapping[str, Any] | None) -> None:
@@ -522,7 +547,13 @@ class SettingsSeal:
         self._candidate = {name: rejected[name] for name in names if name in rejected}
         self.revision += 1
 
-    def _note_foreign(self, document: Mapping[str, Any], foreign: Mapping[str, Any]) -> None:
+    def _note_foreign(
+        self,
+        document: Mapping[str, Any],
+        foreign: Mapping[str, Any],
+        *,
+        migration_only: bool = False,
+    ) -> None:
         digest = hashlib.sha256(
             _canonical({name: _canonical_or_absent(value) for name, value in foreign.items()}).encode("ascii")
         ).hexdigest()
@@ -530,7 +561,13 @@ class SettingsSeal:
         if digest == self._noticed:
             return
         self._noticed = digest
-        self._log("core: settings.json changed a protected setting outside JR-Bar; ignored")
+        if migration_only:
+            self._log(
+                "core: settings.json has an unsealed value for a newly protected setting; "
+                "held back until confirmed"
+            )
+        else:
+            self._log("core: settings.json changed a protected setting outside JR-Bar; ignored")
         keys = tuple(sorted(set(foreign) | set(self._notice[0] if self._notice else ())))
         self._candidate.update({name: value for name, value in foreign.items() if value is not _ABSENT})
         self._notice = (keys, self._clock())
@@ -586,6 +623,7 @@ class SettingsSeal:
                 record["notice"] = {"keys": list(self._notice[0]), "at": self._notice[1]}
             document[SEAL_FIELD] = record
             self._trusted = held
+            self._covered_keys = set(SEALED_KEYS)
             self._needs_rewrite = False
             self._write_snapshot(held)
 
@@ -600,6 +638,7 @@ class SettingsSeal:
             before = (
                 self._state,
                 self._trusted,
+                set(self._covered_keys),
                 dict(self._candidate),
                 self._notice,
                 self._noticed,
@@ -607,6 +646,7 @@ class SettingsSeal:
             )
             self._state = SealState.SEALED
             self._trusted = sealed_values(encoded)
+            self._covered_keys = set(SEALED_KEYS)
             self._candidate = {}
             self._notice = None
             self._needs_rewrite = False
@@ -618,6 +658,7 @@ class SettingsSeal:
             (
                 self._state,
                 self._trusted,
+                self._covered_keys,
                 self._candidate,
                 self._notice,
                 self._noticed,

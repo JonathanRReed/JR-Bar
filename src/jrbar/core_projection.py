@@ -878,6 +878,37 @@ def _extras_host_bundle_ids(extras: SessionExtras | None) -> frozenset[str]:
     return frozenset(ids)
 
 
+def request_lacks_call_identity(request: object) -> bool:
+    """True when an oversized ask fell back to a shared truncated placeholder
+    with no collision-resistant call identity. Such asks stay visible, but
+    never authorize terminal keystroke approval."""
+    request_id = getattr(getattr(getattr(request, "key", None), "request_id", None), "value", None)
+    return type(request_id) is str and request_id.startswith("derived:truncated:")
+
+
+def ask_request_identity(request: object) -> str | None:
+    """The episode-pinned request identity carried on ask documents and verified
+    when answering. Unkeyed derived requests append their opening admission
+    token so a repeated call with the same derived id cannot accept a stale
+    approval from an earlier invocation."""
+    request_key = getattr(request, "key", None)
+    if request_key is None:
+        return None
+    try:
+        from .announcer_stack import announcer_alert_identity
+
+        base = str(announcer_alert_identity(request_key).value)
+    except Exception:
+        return None
+    request_id = getattr(getattr(request_key, "request_id", None), "value", None)
+    if type(request_id) is str and request_id.startswith("derived:"):
+        watermark = getattr(getattr(request, "semantic_event_key", None), "provider_watermark", None)
+        token = getattr(getattr(watermark, "event_token", None), "value", None)
+        if type(token) is str and token:
+            return f"{base}:episode:{token[:16]}"
+    return base
+
+
 def _answer_flags(
     request: object,
     contracts_by_source: object,
@@ -912,6 +943,8 @@ def _answer_flags(
     from .provider_facts import ObservationAuthority
 
     if request is None or getattr(request, "_observation_authority", None) is ObservationAuthority.RESTORED_LAST_KNOWN:
+        return (False, False)
+    if request_lacks_call_identity(request):
         return (False, False)
     if decision_parked:
         return (True, False)
@@ -1034,15 +1067,7 @@ def ask_document(
     # pins a card to ``request`` can have ``answer_ask`` verify the same
     # request is still live before anything is typed -- a session whose
     # provider swapped the prompt answers the NEW one, never the card's.
-    request_identity: str | None = None
-    request_key = getattr(request, "key", None)
-    if request_key is not None:
-        try:
-            from .announcer_stack import announcer_alert_identity
-
-            request_identity = str(announcer_alert_identity(request_key).value)
-        except Exception:
-            request_identity = None
+    request_identity = ask_request_identity(request)
     # An ask nobody has touched for ``stale_after_seconds`` is still an ask,
     # and still on every surface; it says it may be stale and offers Dismiss
     # (``ask_lifetime``). Both times are the Mac's own: when the request

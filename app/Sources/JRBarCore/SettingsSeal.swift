@@ -451,6 +451,7 @@ public struct SettingsSealStatus: Equatable, Sendable {
         case "cliproxy_hub": return "Proxy hub"
         case "provider_extra_homes": return "Extra agent homes"
         case "closed_lid_awake_policy", "closed_lid_grace_minutes": return "Closed-lid awake"
+        case "focus_named_rules_enabled": return "Named Focus rules"
         case "global_action_shortcuts": return "Global shortcuts"
         case "provider_usage_consent": return "Provider usage consent"
         case "browser_consent": return "Browser consent"

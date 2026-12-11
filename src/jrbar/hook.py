@@ -200,7 +200,11 @@ def _encode_hook_record(record: NormalizedProviderRecord | InertProviderRecord) 
 
 def _compact_hook_log(log_path: Path, *, managed: bool) -> bool:
     try:
-        return audit.compact_jsonl_file(log_path, tighten_parent=managed)
+        return audit.compact_jsonl_file(
+            log_path,
+            tighten_parent=managed,
+            require_safe_parent=not managed,
+        )
     except OSError:
         # The append already passed its sync. Compaction can retry later.
         return False
@@ -212,8 +216,18 @@ def _append_hook_lines(
     log_path = log_path.expanduser()
     managed = log_path == default_log_path(provider).expanduser()
     if not managed:
-        ensure_private_directory(log_path.parent, tighten_existing=False)
-    at = append_private_text_at(log_path, "".join(lines), tighten_parent=managed, repair_line_end=True)
+        ensure_private_directory(
+            log_path.parent,
+            tighten_existing=False,
+            require_safe_existing=True,
+        )
+    at = append_private_text_at(
+        log_path,
+        "".join(lines),
+        tighten_parent=managed,
+        require_safe_parent=not managed,
+        repair_line_end=True,
+    )
     if compact and _compact_hook_log(log_path, managed=managed):
         at = None
     if at is None:

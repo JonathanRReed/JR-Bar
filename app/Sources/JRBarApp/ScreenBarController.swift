@@ -581,6 +581,7 @@ final class ScreenBarController {
     private var lastSeenText = ""
     private var lastSeenTransfer: CoreStripTransfer?
     private var lastSeenSourceCount: Int?
+    private var lastSeenDisplayFloor: Double?
     private var stripTransfer: CoreStripTransfer?
     private var sourceLedCount = ScreenBarGeometry.ledCount
     private var lastSeenAnchor: Double?
@@ -590,7 +591,39 @@ final class ScreenBarController {
     /// pushed live from the settings document.
     var minGlow: CGFloat {
         get { view.minGlow }
-        set { view.minGlow = newValue }
+        set {
+            let clamped = newValue.isFinite ? min(1, max(0, newValue)) : ScreenBarDesign.minGlow
+            guard view.minGlow != clamped else { return }
+            view.minGlow = clamped
+            recheckActiveProgramForDisplayFloor()
+        }
+    }
+
+    private func recheckActiveProgramForDisplayFloor() {
+        guard !lastRawText.isEmpty, sampler != nil else { return }
+        let decision = Self.programDecision(
+            lastRawText,
+            sourceLedCount: sourceLedCount,
+            fallback: LEDSPresentationCompiler.safeFallbackProgram,
+            displayFloor: view.displayFloor,
+            stripTransfer: stripTransfer
+        )
+        if let program = decision.program, let compiledText = decision.programText {
+            guard compiledText != programText else { return }
+            installProgram(program, compiledText: compiledText, sourceCount: sourceLedCount,
+                           anchorEpoch: lastAnchorEpoch, transferChanged: false)
+        } else if let safe = try? LEDSProgram.parse(LEDSPresentationCompiler.safeFallbackProgram, ledCount: sourceLedCount) {
+            let wasRefusing = lastRejection != nil
+            let reason = decision.rejection ?? "unsafe_program"
+            lastRejection = reason
+            lastRawText = LEDSPresentationCompiler.safeFallbackProgram
+            NSLog("JR-Bar: refusing LEDS program (%@); falling back to safe dark program", reason)
+            if !wasRefusing, let slot = ScreenBarNotices.refused(reason) {
+                presentWingNotice(.right, slot: slot)
+            }
+            installProgram(safe, compiledText: LEDSPresentationCompiler.safeFallbackProgram,
+                           sourceCount: sourceLedCount, anchorEpoch: nil, transferChanged: true)
+        }
     }
 
     /// Alcove's capsule when the band follows it; nil hugs the notch.
@@ -1620,14 +1653,14 @@ final class ScreenBarController {
             refreshVisibility(discardCover: false, checkVideo: false)
         }
         let sourceCount = requestedSource ?? ScreenBarGeometry.ledCount
-        let sameProgram = sourceCount == sourceLedCount && text == lastRawText && sampler != nil
+        let sameProgram = sourceCount == sourceLedCount && text == lastRawText && transfer == stripTransfer && sampler != nil
         if sameProgram, lastRejection != nil {
             lastRejection = nil
             publishStatus()
             updateAccessibility()
         }
         if sourceCount == lastSeenSourceCount, text == lastSeenText, anchorEpoch == lastSeenAnchor,
-           transfer == lastSeenTransfer, sampler != nil {
+           transfer == lastSeenTransfer, view.displayFloor == lastSeenDisplayFloor, sampler != nil {
             // A verbatim republish -- same text at the same epoch -- carries
             // no new information at all.
             return
@@ -1636,17 +1669,8 @@ final class ScreenBarController {
         lastSeenAnchor = anchorEpoch
         lastSeenTransfer = transfer
         lastSeenSourceCount = sourceCount
+        lastSeenDisplayFloor = view.displayFloor
         if sameProgram {
-            if transfer != stripTransfer {
-                stripTransfer = transfer
-                planQueue.discardPending()
-                plan = nil
-                planGeneration &+= 1
-                if let sampler { desiredPlan = (planGeneration, sampler) }
-                lastCodes = []
-                present()
-                syncPlanAdmission()
-            }
             // Same program: only a moved anchor is a reason to act at all,
             // and a re-aligned anchor replays the plan instead of paying
             // for a recompile. A nil anchor carries no phase word, so an
@@ -1660,7 +1684,13 @@ final class ScreenBarController {
             present()
             return
         }
-        let decision = Self.programDecision(text, sourceLedCount: sourceCount, fallback: programText.isEmpty ? LEDSPresentationCompiler.safeFallbackProgram : programText)
+        let decision = Self.programDecision(
+            text,
+            sourceLedCount: sourceCount,
+            fallback: programText.isEmpty ? LEDSPresentationCompiler.safeFallbackProgram : programText,
+            displayFloor: view.displayFloor,
+            stripTransfer: transfer
+        )
         let wasRefusing = lastRejection != nil
         lastRejection = decision.rejection
         guard let program = decision.program, let compiledText = decision.programText else {
@@ -1695,6 +1725,17 @@ final class ScreenBarController {
             crossfadeUntil = nil
             view.crossfadeNextChange(over: Self.levelCrossfadeSeconds)
         }
+        installProgram(program, compiledText: compiledText, sourceCount: sourceCount,
+                       anchorEpoch: anchorEpoch, transferChanged: transferChanged)
+    }
+
+    private func installProgram(
+        _ program: LEDSProgram,
+        compiledText: String,
+        sourceCount: Int,
+        anchorEpoch: Double?,
+        transferChanged: Bool
+    ) {
         // The firmware starts a new program from the colours currently showing.
         let now = CACurrentMediaTime()
         if let sampler, !transferChanged {
@@ -1759,7 +1800,13 @@ final class ScreenBarController {
     /// (the firmware would strobe red). Pure — no panel, no clock — so the
     /// acceptance rules are testable. On refusal nothing is installed and
     /// `lastRejection` carries the reason; the previous program stays.
-    nonisolated static func programDecision(_ text: String, sourceLedCount: Int = ScreenBarGeometry.ledCount, fallback: String) -> (program: LEDSProgram?, programText: String?, rejection: String?) {
+    nonisolated static func programDecision(
+        _ text: String,
+        sourceLedCount: Int = ScreenBarGeometry.ledCount,
+        fallback: String,
+        displayFloor: Double = LEDSTransfer.linearToSRGB(Double(ScreenBarDesign.minGlow)),
+        stripTransfer: CoreStripTransfer? = nil
+    ) -> (program: LEDSProgram?, programText: String?, rejection: String?) {
         guard sourceLedCount == 2 || sourceLedCount == ScreenBarGeometry.ledCount else {
             return (nil, nil, "unsupported source LED count")
         }
@@ -1776,11 +1823,116 @@ final class ScreenBarController {
             }
         }
         do {
-            let program = try LEDSProgram.parse(compiled.program, ledCount: sourceLedCount)
-            return (program, compiled.program, nil)
-        } catch {
+            var program = try LEDSProgram.parse(compiled.program, ledCount: sourceLedCount)
+            var programText = compiled.program
+            if let slowed = try applyScreenBarDisplaySafety(
+                program: program,
+                sourceLedCount: sourceLedCount,
+                displayFloor: displayFloor,
+                stripTransfer: stripTransfer
+            ) {
+                program = slowed.program
+                programText = slowed.text
+            }
+            return (program, programText, nil)
+        } catch let error as LEDSParseError {
             return (nil, nil, error.description)
+        } catch {
+            return (nil, nil, "unsafe_program")
         }
+    }
+
+    /// Enforces the 2 Hz (1 Hz saturated red) flash limit on the Screen Bar's
+    /// post-transform output: brightness, optional strip transfer, display
+    /// floor (`minGlow`), and global resting-housing visibility.
+    private nonisolated static func applyScreenBarDisplaySafety(
+        program: LEDSProgram,
+        sourceLedCount: Int,
+        displayFloor: Double,
+        stripTransfer: CoreStripTransfer?
+    ) throws -> (program: LEDSProgram, text: String)? {
+        guard program.brightness > 0,
+              program.steps.contains(where: { if case .repeat = $0 { return true } else { return false } }),
+              let loopMs = LEDSFlashAnalysis.loopDurationMs(program.steps, ledCount: sourceLedCount),
+              loopMs > 0 else { return nil }
+        let factor = screenBarSlowdownFactor(
+            program: program,
+            sourceLedCount: sourceLedCount,
+            loopMs: loopMs,
+            displayFloor: displayFloor,
+            stripTransfer: stripTransfer
+        )
+        guard factor > 1 else { return nil }
+        let scaledSteps = try LEDSPresentationCompiler.scaleLoop(program.steps, factor: factor)
+        let rendered = LEDSRenderer.render(scaledSteps)
+        let reparsed = try LEDSProgram.parse(rendered, ledCount: sourceLedCount)
+        return (reparsed, rendered)
+    }
+
+    private nonisolated static func screenBarSlowdownFactor(
+        program: LEDSProgram,
+        sourceLedCount: Int,
+        loopMs: Int,
+        displayFloor: Double,
+        stripTransfer: CoreStripTransfer?
+    ) -> Int {
+        let rendered = LEDSFlashAnalysis.renderFrames(program.steps, ledCount: sourceLedCount, passes: 2)
+        guard rendered.frames.count >= 3 else { return 1 }
+        let brightnessScale = Double(program.brightness) / 255.0
+        var saturatedRed = program.steps.contains { step in
+            guard case .paint(let segments) = step else { return false }
+            return segments.contains { segment in
+                switch segment.kind {
+                case .wholeBar(let color):
+                    return color.map(LEDSPresentationCompiler.isSaturatedRed) ?? false
+                case .colorList(let colors):
+                    return colors.contains(where: LEDSPresentationCompiler.isSaturatedRed)
+                case .indexed(let assignments):
+                    return assignments.contains { LEDSPresentationCompiler.isSaturatedRed($0.color) }
+                }
+            }
+        }
+        var bandLuminance: [[Double]] = []
+        var backingVisibility: [[Double]] = []
+        bandLuminance.reserveCapacity(rendered.frames.count)
+        backingVisibility.reserveCapacity(rendered.frames.count)
+
+        for rawFrame in rendered.frames {
+            let colors: [RGB]
+            if let stripTransfer {
+                colors = ScreenBarLightTransfer.colors(rawFrame, brightness: program.brightness, transfer: stripTransfer)
+            } else if program.brightness == LEDSLimits.maxBrightness {
+                colors = rawFrame.map(\.rgb)
+            } else {
+                colors = rawFrame.map { code in
+                    RGB8(
+                        r: UInt8((Double(code.r) * brightnessScale).rounded()),
+                        g: UInt8((Double(code.g) * brightnessScale).rounded()),
+                        b: UInt8((Double(code.b) * brightnessScale).rounded())
+                    ).rgb
+                }
+            }
+            let peak = ScreenBarBlend.framePeak(colors)
+            let visibility = Double(ScreenBarBlend.restingVisibility(peak: peak))
+            backingVisibility.append([visibility])
+
+            let lifted = ScreenBarBlend.applyDisplayFloor(colors, displayFloor: displayFloor)
+            if !saturatedRed, lifted.contains(where: { LEDSPresentationCompiler.isSaturatedRed($0.codes) }) {
+                saturatedRed = true
+            }
+            bandLuminance.append(lifted.map { LEDSFlashAnalysis.relativeLuminance(rgb: $0) })
+        }
+
+        let sampledSpanMs = max(rendered.interval, rendered.frames.count * rendered.interval)
+        let effectiveSpanMs = rendered.frames.count < LEDSFlashAnalysis.maxSamples
+            ? min(sampledSpanMs, max(1, loopMs))
+            : sampledSpanMs
+        let band = LEDSFlashAnalysis.measureLuminance(frames: bandLuminance, spanMs: effectiveSpanMs, repeats: true)
+        let backing = LEDSFlashAnalysis.measureLuminance(frames: backingVisibility, spanMs: effectiveSpanMs, repeats: true)
+        let measured = max(band.hertz, backing.hertz)
+        let limit = saturatedRed ? LEDSPresentationCompiler.maxSaturatedRedHz : LEDSPresentationCompiler.maxPresentationHz
+        guard measured > limit else { return 1 }
+        return max(1, Int((measured / limit).rounded(.up)))
     }
 
     /// Converts a Unix timestamp into the display link's `CACurrentMediaTime` clock.

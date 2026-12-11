@@ -1774,6 +1774,25 @@ def test_an_unsafe_store_is_never_kept_and_transient_errors_are_not_cached(
     assert [pack.pack_id for pack in core_runtime._effect_packs(controller)] == ["calm-pack"]
     assert attempts["count"] == 2
 
+    # A transient OSError inside _read_leaf (wrapped as EffectPackStoreError)
+    # must also skip caching and recover on the next call.
+    controller._core_effect_packs_cache = None
+    monkeypatch.setattr(effect_pack_store.EffectPackStore, "list", real_list)
+    read_attempts = {"count": 0}
+    real_read = effect_pack_store.read_private_bytes_with_identity
+
+    def flaky_read(path, *args, **kwargs):
+        read_attempts["count"] += 1
+        if read_attempts["count"] == 1:
+            raise OSError("transient read error")
+        return real_read(path, *args, **kwargs)
+
+    monkeypatch.setattr(effect_pack_store, "read_private_bytes_with_identity", flaky_read)
+    assert core_runtime._effect_packs(controller) == ()
+    assert controller._core_effect_packs_cache is None
+    assert [pack.pack_id for pack in core_runtime._effect_packs(controller)] == ["calm-pack"]
+    assert read_attempts["count"] == 2
+
 
 def test_effect_commands_read_and_write_the_real_stores__and_2_more(headless, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     # --- scenario: effect_commands_read_and_write_the_real_stores

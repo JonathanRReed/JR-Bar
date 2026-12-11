@@ -9,6 +9,7 @@ from __future__ import annotations
 import fcntl
 import hashlib
 import json
+import math
 import os
 import secrets
 import sqlite3
@@ -33,6 +34,9 @@ VIEW_BYTES = 4 * 1024 * 1024
 INCREMENTAL_CPU_SECONDS = 0.05
 PARSE_CHECK_LIMIT = 50000 // usage._BUDGET_CHECK_WEIGHT
 WRITER_CACHE_KIB = 6144
+_SQLITE_INT_MIN = -(1 << 63)
+_SQLITE_INT_MAX = (1 << 63) - 1
+_MAX_SQLITE_TOKEN_COUNT = (1 << 53) - 1
 BUILDER_CACHE_KIB = 65536
 TEMP_CACHE_KIB = 16384
 RECONCILE_KEYS = 4096
@@ -526,16 +530,33 @@ class TokenHistoryIndex:
         seq = self.next_seq.get(key, 0)
         facts, links = [], []
         previous_identity, interned_identity = None, None
-        for offset, row in enumerate(records):
+        for row in records:
             provider, session, model, epoch, inp, cached, created, out, dedupe = row
+            if (
+                isinstance(epoch, bool)
+                or not isinstance(epoch, (int, float))
+                or not math.isfinite(epoch)
+                or any(
+                    type(count) is not int or count < 0 or count > _MAX_SQLITE_TOKEN_COUNT
+                    for count in (inp, cached, created, out)
+                )
+            ):
+                continue
+            bucket = int(epoch // 900)
+            offset_seconds = epoch - bucket * 900
+            if (
+                bucket < _SQLITE_INT_MIN
+                or bucket > _SQLITE_INT_MAX
+                or not math.isfinite(offset_seconds)
+            ):
+                continue
             identity_fields = (provider, session, model)
             if identity_fields != previous_identity:
                 interned_identity = tuple(self._intern(db, field) for field in identity_fields)
                 previous_identity = identity_fields
             digest = dedupe if isinstance(dedupe, bytes) else _digest(dedupe)
-            bucket = int(epoch // 900)
-            facts.append((digest, key, seq + offset, *interned_identity, bucket,
-                          epoch - bucket * 900, inp, cached, created, out, int(usage.is_long_context_request(provider, model, inp + cached + created)), 1))
+            facts.append((digest, key, seq + len(facts), *interned_identity, bucket,
+                          offset_seconds, inp, cached, created, out, int(usage.is_long_context_request(provider, model, inp + cached + created)), 1))
             identity = usage._codex_event_identity(dedupe) if provider == "codex" else None
             if identity:
                 kind, owner, parent, root, event = identity

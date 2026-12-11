@@ -369,7 +369,8 @@ def _read(store, key):
 def refresh_recovery_allowed(session, *, source_instance_id="default"):
     identity = ("factory", source_instance_id, session["browser"], session["profile"])
     return session["consent_version"] == 2 and any(
-        row.identity == identity and set(ORIGINS) <= set(row.domains) and set(FIELDS) <= set(row.fields)
+        row.identity == identity and row.background_repair
+        and set(ORIGINS) <= set(row.domains) and set(FIELDS) <= set(row.fields)
         for row in load_browser_consents().store.consents
     )
 

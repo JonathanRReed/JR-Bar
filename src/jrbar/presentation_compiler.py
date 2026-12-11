@@ -245,9 +245,9 @@ def _safe_animation(
 
     transformed = Animation(animation.name, tuple(transformed_steps))
     if repeat_index is not None:
-        from .animation import loop_duration_ms
-
-        loop_ms = loop_duration_ms(transformed)
+        loop_ms = flash_analysis.effective_loop_duration_ms(
+            transformed, led_count=led_count
+        )
         required = (
             MIN_SATURATED_RED_CYCLE_MS if saw_red else MIN_PRESENTATION_CYCLE_MS
         )

@@ -2355,3 +2355,54 @@ def test_idle_antigravity_retries_at_normal_refresh(tmp_path):
     assert len(calls) == 2
     assert second.by_provider("antigravity").state is ProviderSourceState.READY
     service.close()
+
+
+def test_timed_out_collectors_hold_service_concurrency_until_they_exit(tmp_path) -> None:
+    wall = [1000.0]
+    mono = [0.0]
+    started = threading.Event()
+    release = threading.Event()
+    calls: list[int] = []
+
+    def slow_collect(_pref, _home, observed, _credentials):
+        calls.append(len(calls) + 1)
+        started.set()
+        if len(calls) == 1:
+            assert release.wait(10.0)
+            mono[0] += 0.1
+        return snapshot("antigravity", observed=observed)
+
+    def advance_mono():
+        if started.is_set() and not release.is_set():
+            mono[0] += 5.0
+        return mono[0]
+
+    service = ProviderUsageService(
+        settings_loader=default_provider_usage_settings,
+        collectors={"antigravity": slow_collect},
+        credentials=object(),
+        home=tmp_path,
+        clock=lambda: wall[0],
+        monotonic=advance_mono,
+        incident_lookup=lambda *_args: None,
+        max_concurrent_collectors=1,
+        collector_deadline_seconds=1.0,
+        partial_publish_after_seconds=None,
+    )
+    try:
+        first = service.refresh_now(providers=("antigravity",))
+        assert first.by_provider("antigravity").reason_code == "response_timed_out"
+        assert len(calls) == 1
+
+        # Advance past retry backoff across repeated refreshes while the first
+        # collector thread is still alive: no replacement threads may accumulate.
+        for step in range(1, 5):
+            wall[0] += 7200.0 * step
+            later = service.refresh_now(providers=("antigravity",))
+            assert later.by_provider("antigravity").reason_code == "response_timed_out"
+        assert len(calls) == 1
+    finally:
+        release.set()
+        for entry in list(service._live_collectors):
+            entry.thread.join(timeout=3.0)
+        service.close()

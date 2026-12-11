@@ -599,6 +599,22 @@ extension AlcoveEventsTests {
             "kMRMediaRemoteNowPlayingInfoDuration": NSNumber(value: 0),
         ])
         #expect(noLen?.duration == nil)
+        let hugeAdapter = AlcoveMedia.summarize(adapter: [
+            "title": "Synthetic",
+            "playing": true,
+            "duration": NSNumber(value: 1e20),
+            "elapsed": NSNumber(value: 0.0),
+        ])
+        #expect(hugeAdapter?.duration == nil)
+        #expect(hugeAdapter?.elapsed == 0.0)
+        let normalAdapter = AlcoveMedia.summarize(adapter: [
+            "title": "Synthetic",
+            "playing": true,
+            "duration": NSNumber(value: 185.0),
+            "elapsed": NSNumber(value: 42.0),
+        ])
+        #expect(normalAdapter?.duration == 185.0)
+        #expect(normalAdapter?.elapsed == 42.0)
     }
 
     @Test("a cover's print matches identical bytes and splits a same-length body change")

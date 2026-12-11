@@ -161,4 +161,91 @@ struct ScreenBarBlendTests {
         // Nothing lit, nothing to borrow.
         #expect(ScreenBarBlend.spatiallyFilled([off, off]) == [off, off])
     }
+
+    // MARK: Screen Bar display flash safety (resting opacity and display floor)
+
+    @Test func rapidSingleLedBlinkCannotFlashRestingBacking() throws {
+        let pairs = (0..<7).map { _ in "0:#FFFFFF 40ms none\n0:#000000 40ms none" }.joined(separator: "\n")
+        let text = "\(pairs)\nrepeat"
+
+        // Screen Bar safety gate slows the loop so global resting opacity stays at or under 2 Hz.
+        let decision = ScreenBarController.programDecision(text, fallback: "off")
+        let program = try #require(decision.program)
+        #expect(decision.rejection == nil)
+        let slowedSampler = LEDSSampler(program: program, ledCount: 8)
+        let slowedCycle = try #require(slowedSampler.cycleDuration)
+        #expect(slowedCycle >= 3.5)
+
+        // Defense in depth: even an uncompiled rapid plan passed directly to
+        // ScreenBarGradientFrames pins global resting opacity steady instead of flashing at 12.5 Hz.
+        let rawProgram = try LEDSProgram.parse(text, ledCount: 8)
+        let rawSampler = LEDSSampler(program: rawProgram, ledCount: 8)
+        let rawPlan = try #require(LEDSKeyframePlan.render(sampler: rawSampler))
+        let prepared = ScreenBarGradientFrames.build(plan: rawPlan, width: Self.bandWidth, reduced: false)
+        let loop = try #require(prepared.loop)
+        #expect(loop.opacities.allSatisfy { $0.floatValue == prepared.restingOpacity })
+        #expect(prepared.restingOpacity == 1)
+    }
+
+    @Test func displayFloorDimBlinkIsSlowedUnderTwoHertz() throws {
+        let pairs = (0..<5).map { _ in "#333333 100ms none\noff 100ms none" }.joined(separator: "\n")
+        let text = "\(pairs)\nrepeat"
+        let decision = ScreenBarController.programDecision(text, fallback: "off")
+        let program = try #require(decision.program)
+        #expect(decision.rejection == nil)
+        let slowedSampler = LEDSSampler(program: program, ledCount: 8)
+        let slowedCycle = try #require(slowedSampler.cycleDuration)
+        #expect(slowedCycle >= 2.5)
+
+        // Benign control: a 2 Hz dim blink clears the limit unchanged.
+        let safeText = "#333333 250ms none\noff 250ms none\nrepeat"
+        let safeDecision = ScreenBarController.programDecision(safeText, fallback: "off")
+        #expect(safeDecision.rejection == nil)
+        #expect(safeDecision.programText == safeText)
+    }
+
+    @MainActor
+    @Test func raisingMinGlowReevaluatesRunningProgramSafety() throws {
+        let controller = ScreenBarController(reduceMotionOverride: false, nativeNoticesEnabled: false)
+        controller.minGlow = 0
+        // At minGlow = 0, #330000 is not saturated red, so 1.5 Hz is accepted unchanged.
+        let text = "#330000 333ms none\noff 333ms none\nrepeat"
+        controller.apply(programText: text)
+        #expect(controller.programText == text)
+
+        // Raising minGlow to 0.8 lifts #330000 into saturated red (> 192/255),
+        // triggering the 1 Hz saturated-red safety limit.
+        controller.minGlow = 0.8
+        let updated = try LEDSProgram.parse(controller.programText, ledCount: 8)
+        let updatedSampler = LEDSSampler(program: updated, ledCount: 8)
+        let updatedCycle = try #require(updatedSampler.cycleDuration)
+        #expect(updatedCycle >= 1.0)
+    }
+
+    @MainActor
+    @Test func raisingMinGlowFallsBackToDarkAndPreservesRefusalStatus() {
+        let controller = ScreenBarController(reduceMotionOverride: false, nativeNoticesEnabled: false)
+        defer {
+            controller.hide()
+            ScreenBarLiveStatus.shared.rejection = nil
+        }
+        controller.minGlow = 0
+        let text = "#330000 333ms none\noff 333ms none\n8:#000000 40s none\nrepeat"
+        controller.apply(programText: text)
+        #expect(controller.programText == text)
+        #expect(controller.lastRejection == nil)
+
+        // Raising minGlow lifts #330000 into saturated red. Scaling the 40s step
+        // exceeds the firmware limit, so the bar installs off and keeps refusal status.
+        controller.minGlow = 0.8
+        #expect(controller.programText == LEDSPresentationCompiler.safeFallbackProgram)
+        #expect(controller.lastRejection == "unsafe_program")
+        #expect(ScreenBarLiveStatus.shared.rejection == "unsafe_program")
+
+        // Republishing the refused program at the same brightness keeps dark fallback and status.
+        controller.apply(programText: text)
+        #expect(controller.programText == LEDSPresentationCompiler.safeFallbackProgram)
+        #expect(controller.lastRejection == "unsafe_program")
+        #expect(ScreenBarLiveStatus.shared.rejection == "unsafe_program")
+    }
 }

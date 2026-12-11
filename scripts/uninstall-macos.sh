@@ -209,15 +209,23 @@ quit_process() {
     done
 }
 # Boot the jobs out first so launchd cannot restart them during the quit.
+# Refuse symlinked Library or LaunchAgents ancestors and drop privileges to the
+# target user before unlinking any user-owned plist.
+LAUNCH_AGENTS_DIR="$TARGET_HOME/Library/LaunchAgents"
+SAFE_LAUNCH_AGENTS=0
+if [ -d "$TARGET_HOME/Library" ] && [ ! -L "$TARGET_HOME/Library" ] \
+    && [ -d "$LAUNCH_AGENTS_DIR" ] && [ ! -L "$LAUNCH_AGENTS_DIR" ]; then
+    SAFE_LAUNCH_AGENTS=1
+fi
 for label in $AGENT_LABELS; do
-    plist="$TARGET_HOME/Library/LaunchAgents/$label.plist"
-    if [ -f "$plist" ] || [ -L "$plist" ]; then
+    plist="$LAUNCH_AGENTS_DIR/$label.plist"
+    if [ "$SAFE_LAUNCH_AGENTS" -eq 1 ] && { [ -f "$plist" ] || [ -L "$plist" ]; }; then
         if [ "$DRY_RUN" -eq 1 ]; then
             act /bin/launchctl bootout "gui/$TARGET_UID" "$plist"
         else
             /bin/launchctl bootout "gui/$TARGET_UID" "$plist" >/dev/null 2>&1 || true
         fi
-        act /bin/rm -f "$plist"
+        run_as_user /bin/rm -f "$plist"
     elif [ "$DRY_RUN" -eq 0 ]; then
         /bin/launchctl bootout "gui/$TARGET_UID/$label" >/dev/null 2>&1 || true
     fi

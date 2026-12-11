@@ -168,7 +168,7 @@ final class ScreenBarView: NSView {
             }
         }
     }
-    private var displayFloor: Double { LEDSTransfer.linearToSRGB(Double(minGlow)) }
+    var displayFloor: Double { LEDSTransfer.linearToSRGB(Double(minGlow)) }
     private var lastDisplayedColors: [RGB] = []
     private var bandIsLit = false {
         didSet { if bandIsLit != oldValue { updateOutline() } }

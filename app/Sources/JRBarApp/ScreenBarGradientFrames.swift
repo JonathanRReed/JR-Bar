@@ -40,7 +40,8 @@ struct ScreenBarGradientFrames: @unchecked Sendable {
         func opacity(_ peak: Double) -> Float {
             Float(ScreenBarBlend.restingVisibility(peak: peak))
         }
-        func track(_ source: LEDSKeyframeTrack?) -> Track? {
+        var pinnedLoopOpacity: Float?
+        func track(_ source: LEDSKeyframeTrack?, repeats: Bool) -> Track? {
             guard !reduced, let source else { return nil }
             var values: [[ScreenBarBlend.Sample]] = []
             var times: [Double] = []
@@ -79,6 +80,11 @@ struct ScreenBarGradientFrames: @unchecked Sendable {
                 append(colors, at: time, peak: peak)
                 previous = (colors, time, peak)
             }
+            if Self.opacityExceedsSafeCadence(opacities: opacities, durationMs: source.durationMs, repeats: repeats) {
+                let peakOpacity = opacities.map(\.floatValue).max() ?? 0
+                opacities = Array(repeating: NSNumber(value: peakOpacity), count: times.count)
+                if repeats { pinnedLoopOpacity = peakOpacity }
+            }
             let fades = ScreenBarBlend.keyframes(values, keyTimes: times)
             if allowsSlowerCadence,
                opacities.allSatisfy({ $0 == opacities.first }),
@@ -103,9 +109,25 @@ struct ScreenBarGradientFrames: @unchecked Sendable {
             codes = plan.loop?.frames.first ?? plan.finalCodes
         }
         let rest = codes.map(\.rgb)
+        let leadTrack = track(plan.lead, repeats: false)
+        let loopTrack = track(plan.loop, repeats: true)
+        let baseOpacity = opacity(ScreenBarBlend.framePeak(rest))
+        let resolvedRestingOpacity = pinnedLoopOpacity.map { max(baseOpacity, $0) } ?? baseOpacity
         return Self(rest: ScreenBarBlend.spatiallyFilled(samples(rest)).map(color),
-                    restingOpacity: opacity(ScreenBarBlend.framePeak(rest)), lead: track(plan.lead), loop: track(plan.loop),
+                    restingOpacity: resolvedRestingOpacity, lead: leadTrack, loop: loopTrack,
                     locations: ScreenBarBlend.columnLocations(bandWidth: width).map { NSNumber(value: Double($0)) })
+    }
+
+    /// True when animating global resting backing opacity would modulate the
+    /// full-width housing faster than the 2 Hz presentation limit.
+    static func opacityExceedsSafeCadence(opacities: [NSNumber], durationMs: Int, repeats: Bool) -> Bool {
+        guard repeats, durationMs > 0, opacities.count >= 2 else { return false }
+        var series = opacities.map(\.doubleValue)
+        if let first = series.first { series.append(first) }
+        guard series.count >= 3 else { return false }
+        let frames = series.map { [$0] }
+        let result = LEDSFlashAnalysis.measureLuminance(frames: frames, spanMs: durationMs, repeats: false)
+        return result.hertz > LEDSPresentationCompiler.maxPresentationHz
     }
 
     /// A held midpoint is at most two display codes from the continuous

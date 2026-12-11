@@ -106,3 +106,45 @@ def test_four_busy_transcripts_fit_the_cache_with_long_provider_paths(tmp_path):
         monitor._cached_transcript_records("claude", path, iter_claude_transcript_file)
     assert len(monitor._transcript_records_cache) == 4
     assert sum(entry.retained_bytes for entry in monitor._transcript_records_cache.values()) <= 8 * 1024 * 1024
+
+
+def test_deeply_nested_tool_arguments_and_pi_rows_do_not_abort_sizing(tmp_path):
+    from jrbar.collector import iter_claude_transcript_file
+    from jrbar.transcript_sessions import iter_pi_transcript_file
+
+    nested = 0
+    for _ in range(600):
+        nested = [nested]
+
+    claude_path = tmp_path / "00000000-0000-4000-8000-000000000001.jsonl"
+    claude_row = {
+        "type": "assistant",
+        "timestamp": "2026-10-25T12:00:00Z",
+        "sessionId": "00000000-0000-4000-8000-000000000001",
+        "cwd": "/synthetic",
+        "message": {
+            "id": "m1",
+            "role": "assistant",
+            "content": [{"type": "tool_use", "id": "t1", "name": "Read", "input": {"deep": nested}}],
+        },
+    }
+    claude_path.write_text(json.dumps(claude_row) + "\n")
+
+    pi_path = tmp_path / "00000000-0000-4000-8000-000000000002.jsonl"
+    pi_header = {"type": "session", "id": "00000000-0000-4000-8000-000000000002", "cwd": "/synthetic", "timestamp": "2026-10-25T12:00:00Z"}
+    pi_row = {
+        "type": "message",
+        "id": "p1",
+        "timestamp": "2026-10-25T12:00:01Z",
+        "message": {
+            "role": "assistant",
+            "content": [{"type": "toolCall", "id": "tc1", "name": "Read", "arguments": nested}],
+        },
+    }
+    pi_path.write_text(json.dumps(pi_header) + "\n" + json.dumps(pi_row) + "\n")
+
+    monitor = AgentMonitor(sources=())
+    claude_records = monitor._cached_transcript_records("claude", claude_path, iter_claude_transcript_file)
+    pi_records = monitor._cached_transcript_records("pi", pi_path, iter_pi_transcript_file)
+    assert any(record.event_name == "PreToolUse" for record in claude_records)
+    assert len(pi_records) == 1 and pi_records[0].event_name == "PreToolUse"

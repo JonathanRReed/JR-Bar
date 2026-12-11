@@ -152,4 +152,22 @@ import Testing
                                    duration: -5)
         #expect(LyricsQuery(media: negative)?.duration == 0)
     }
+
+    @Test func parseBoundsRepeatedTimestampsAndLineLength() {
+        let tags = (0..<1_000).map { index in
+            let minutes = index / 60
+            let seconds = index % 60
+            let m = minutes < 10 ? "0\(minutes)" : "\(minutes)"
+            let s = seconds < 10 ? "0\(seconds)" : "\(seconds)"
+            return "[\(m):\(s).00]"
+        }.joined()
+        let longText = String(repeating: "a", count: 8_192)
+        let parsed = SyncedLyrics.parse(tags + longText)
+        #expect(parsed.lines.count == SyncedLyrics.maxTagsPerLine)
+        let totalTextBytes = parsed.lines.reduce(0) { $0 + $1.text.utf8.count }
+        #expect(parsed.lines.allSatisfy { $0.text.utf8.count <= SyncedLyrics.maxLineBytes })
+        #expect(totalTextBytes <= SyncedLyrics.maxTotalTextBytes)
+        let oversizedPayload = String(repeating: "[00:01.00] hi\n", count: 30_000)
+        #expect(SyncedLyrics.parse(oversizedPayload).lines.isEmpty)
+    }
 }

@@ -202,7 +202,7 @@ final class UsageChartCache {
         let runProviders = Dictionary(points.map { ($0.seriesId, $0.providerId) }, uniquingKeysWith: { first, _ in first })
         let runs = runProviders.keys.sorted()
         let totals = Dictionary(grouping: graph.series, by: \.providerId).mapValues {
-            $0.flatMap(\.values).filter { $0 >= 0 }.reduce(0, +)
+            $0.flatMap(\.values).filter { $0.isFinite && $0 >= 0 }.reduce(0, +)
         }
         let data = OverviewData(points: points, axis: UsageChartAxis(maximum: points.map(\.value).max() ?? 0),
             providers: providers, runs: runs, colors: runs.map { runProviders[$0] ?? "" },

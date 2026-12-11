@@ -627,3 +627,40 @@ def test_a_dry_run_without_the_purge_flag_names_no_keychain_step(tmp_path: Path)
 
     assert result.returncode == 0, result.stderr
     assert "delete-generic-password" not in result.stdout
+
+
+def test_symlinked_launch_agents_directory_is_not_removed_or_booted_out(tmp_path: Path) -> None:
+    victim = tmp_path / "victim-agents"
+    victim.mkdir(parents=True)
+    victim_plist = victim / "com.jonathanreed.jrbar.core.plist"
+    victim_plist.write_text("victim")
+
+    home = tmp_path / "fixture-home"
+    (home / "Library").mkdir(parents=True)
+    (home / "Library" / "LaunchAgents").symlink_to(victim)
+
+    flow = _real_flow(tmp_path)
+    commands = _command_log_text(flow)
+
+    assert flow.result.returncode == 0, flow.result.stderr
+    assert victim_plist.exists()
+    assert "com.jonathanreed.jrbar.core.plist" not in commands
+    assert "launchctl bootout gui/501/com.jonathanreed.jrbar.core" in commands
+
+
+def test_launch_agent_plist_removal_runs_as_target_user(tmp_path: Path) -> None:
+    home = tmp_path / "home"
+    _fake_app(home / "Applications")
+    agents = home / "Library" / "LaunchAgents"
+    agents.mkdir(parents=True)
+    plist = agents / "com.jonathanreed.jrbar.core.plist"
+    plist.write_text("fixture")
+
+    result = _dry_run(home)
+
+    assert result.returncode == 0, result.stderr
+    lines = result.stdout.splitlines()
+    rm_lines = [line for line in lines if str(plist) in line and "/bin/rm -f" in line]
+    assert len(rm_lines) == 1
+    assert "/bin/launchctl asuser" in rm_lines[0]
+    assert "/usr/bin/sudo -H -u nobody" in rm_lines[0]

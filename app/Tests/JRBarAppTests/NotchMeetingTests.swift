@@ -99,6 +99,45 @@ struct NotchMeetingTests {
         #expect(toy.activeCapsule == nil)
     }
 
+    @Test("a queued meeting never replaces the visible alert's Join target")
+    func queuedMeetingKeepsVisibleJoinTarget() {
+        let (toy, store) = makeToy()
+        defer { withExtendedLifetime(store) {} }
+        var clock = t0
+        toy.capsuleClock = { clock }
+        toy.capsuleTimer = { _, _ in }
+        var opened: [URL] = []
+        toy.openMeetingURL = { opened.append($0) }
+
+        let firstURL = URL(string: "https://zoom.us/j/111")!
+        let secondURL = URL(string: "https://example.invalid/meeting")!
+        let firstMeeting = event("Standup", startsIn: 120, url: firstURL)
+        let secondMeeting = event("Followup", startsIn: 130, url: secondURL)
+
+        toy.noteMeetingSoon(firstMeeting)
+        clock = clock.addingTimeInterval(10.5)
+        toy.noteMeetingSoon(secondMeeting)
+
+        #expect(toy.activeCapsule?.title == "Standup")
+        #expect(toy.headsUpMeeting == firstMeeting)
+        toy.joinHeadsUpMeeting()
+        #expect(opened == [firstURL])
+
+        // Letting the first alert expire promotes the queued meeting with its own URL.
+        opened.removeAll()
+        clock = clock.addingTimeInterval(60)
+        toy.noteMeetingSoon(firstMeeting)
+        clock = clock.addingTimeInterval(10.5)
+        toy.noteMeetingSoon(secondMeeting)
+        #expect(toy.headsUpMeeting == firstMeeting)
+        clock = clock.addingTimeInterval(19.5)
+        toy.finishCapsule()
+        #expect(toy.activeCapsule?.title == "Followup")
+        #expect(toy.headsUpMeeting == secondMeeting)
+        toy.joinHeadsUpMeeting()
+        #expect(opened == [secondURL])
+    }
+
     @Test("a running meeting is a quiet stretch named after it")
     func meetingIsQuiet() {
         let (toy, store) = makeToy()

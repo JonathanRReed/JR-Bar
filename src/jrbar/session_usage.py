@@ -172,13 +172,20 @@ def _epoch(value: object) -> float | None:
         return None
 
 
+_MAX_TOKEN_COUNT: Final = 2**53
+
+
 def _count(mapping: object, key: str) -> int:
     if not isinstance(mapping, dict):
         return 0
     value = mapping.get(key)
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
+    if type(value) is int:
+        return value if 0 <= value <= _MAX_TOKEN_COUNT else 0
+    if isinstance(value, bool) or not isinstance(value, float):
         return 0
-    return max(0, int(value))
+    if not math.isfinite(value) or not 0 <= value <= _MAX_TOKEN_COUNT:
+        return 0
+    return int(value)
 
 
 def _record(state: _FileUsage, model: str, parts: tuple[int, int, int, int], at: float | None) -> None:

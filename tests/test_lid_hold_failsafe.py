@@ -143,6 +143,7 @@ def test_the_renewal_file_is_touched_at_most_every_half_minute_while_asked_every
 ) -> None:
     import os
 
+    from jrbar import lid_sleep
     from jrbar.lid_sleep import RENEWAL_TOUCH_SECONDS
 
     calls: list[bool] = []
@@ -151,15 +152,15 @@ def test_the_renewal_file_is_touched_at_most_every_half_minute_while_asked_every
     controller.wall_clock = lambda: clock[0]
     renewal = controller.renewal_path
     touches: list[float] = []
-    real_touch = Path.touch
+    real_touch = lid_sleep._touch_private_renewal_file
 
-    def counting_touch(self, *args, **kwargs):
-        real_touch(self, *args, **kwargs)
-        if self == renewal:
+    def counting_touch(path: Path) -> None:
+        real_touch(path)
+        if path == renewal:
             touches.append(clock[0])
-            os.utime(self, (clock[0], clock[0]))
+            os.utime(path, (clock[0], clock[0]))
 
-    monkeypatch.setattr(Path, "touch", counting_touch)
+    monkeypatch.setattr(lid_sleep, "_touch_private_renewal_file", counting_touch)
 
     for _ in range(40):
         controller.update(CLOSED_LID_AWAKE_AGENTS, agents_active=True)
