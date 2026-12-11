@@ -645,9 +645,17 @@ if [ "$NOTARIZE" = "1" ]; then
 fi
 
 echo "==> Sparkle archive $OUTPUT_ZIP"
-"$VENV_DIR/bin/python" "$ROOT_DIR/scripts/package_sparkle_archive.py" \
+STAGED_ZIP_DIR="$(/usr/bin/mktemp -d "$DIST_DIR/.sparkle-zip.XXXXXX")"
+STAGED_ZIP="$STAGED_ZIP_DIR/$(/usr/bin/basename "$OUTPUT_ZIP")"
+if "$VENV_DIR/bin/python" "$ROOT_DIR/scripts/package_sparkle_archive.py" \
     --app "$APP_PATH" \
-    --output "$OUTPUT_ZIP"
+    --output "$STAGED_ZIP"; then
+    /bin/mv -f "$STAGED_ZIP" "$OUTPUT_ZIP"
+    /bin/rmdir "$STAGED_ZIP_DIR"
+else
+    /bin/rm -rf "$STAGED_ZIP_DIR"
+    exit 1
+fi
 
 echo "==> package $OUTPUT_PKG"
 package_args=(
