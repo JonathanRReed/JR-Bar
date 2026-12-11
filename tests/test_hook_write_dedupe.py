@@ -335,3 +335,64 @@ def test_the_live_ingress_writes_once_and_the_monitor_takes_its_own_line__and_2_
     assert resident.run_once("token-3", lambda: ran.append("3")) is True
     assert dedupe_path.is_file() and "token-3" in standalone.tokens()
     deduplicators.close()
+
+
+@pytest.mark.parametrize("bad_mode", (0o775, 0o777, 0o1777), ids=["group-writable", "world-writable", "sticky-world-writable"])
+def test_custom_hook_log_rejects_untrusted_writable_parent(tmp_path, bad_mode: int) -> None:
+    from jrbar.hook_dedupe import HookEventDeduplicator, ResidentHookDeduplicator
+
+    parent = tmp_path / "shared-writable"
+    parent.mkdir(mode=0o755)
+    os.chmod(parent, bad_mode)
+    log_path = parent / "claude.jsonl"
+    dedupe_path = hook.hook_dedupe_path(log_path)
+
+    with pytest.raises(OSError, match="group- or world-writable"):
+        hook.process_hook_payload("claude", log_path, CLAUDE_ASK, refresh=False)
+    with pytest.raises(OSError, match="group- or world-writable"):
+        HookEventDeduplicator(dedupe_path).accept("event-1")
+    with pytest.raises(OSError, match="group- or world-writable"):
+        ResidentHookDeduplicator(dedupe_path).accept("event-1")
+    assert not log_path.exists()
+    assert not dedupe_path.exists()
+
+
+def test_resident_deduplicator_rejects_parent_widened_after_open(tmp_path) -> None:
+    from jrbar.hook_dedupe import ResidentHookDeduplicator
+
+    parent = tmp_path / "shared-later-widened"
+    parent.mkdir(mode=0o755)
+    os.chmod(parent, 0o755)
+    log_path = parent / "claude.jsonl"
+    dedupe_path = hook.hook_dedupe_path(log_path)
+    resident = ResidentHookDeduplicator(dedupe_path)
+    try:
+        assert resident.accept("event-1") is True
+        os.chmod(parent, 0o777)
+        with pytest.raises(OSError, match="group- or world-writable"):
+            resident.accept("event-2")
+    finally:
+        os.chmod(parent, 0o755)
+        resident.close()
+
+
+def test_custom_hook_log_rejects_foreign_owned_parent(tmp_path, monkeypatch) -> None:
+    from pathlib import Path
+
+    parent = tmp_path / "foreign-parent"
+    parent.mkdir(mode=0o755)
+    os.chmod(parent, 0o755)
+    log_path = parent / "claude.jsonl"
+    real_lstat = Path.lstat
+
+    def foreign_lstat(path: Path):
+        info = real_lstat(path)
+        if path == parent:
+            values = list(info)
+            values[4] = os.getuid() + 1
+            return os.stat_result(values)
+        return info
+
+    monkeypatch.setattr(Path, "lstat", foreign_lstat)
+    with pytest.raises(OSError, match="non-owner"):
+        hook.process_hook_payload("claude", log_path, CLAUDE_ASK, refresh=False)

@@ -107,6 +107,34 @@ struct OverviewModelTests {
         #expect(GitWorkspace.parseHead("1a2b3c4d5e6f7a8b9c0d1a2b3c4d5e6f7a8b9c0d\n").detached == "1a2b3c4")
         let junk = GitWorkspace.parseHead("not a head")
         #expect(junk.branch == nil && junk.detached == nil)
+        let hugeRef = "ref: refs/heads/" + String(repeating: "a", count: 512) + "\n"
+        let rejected = GitWorkspace.parseHead(hugeRef)
+        #expect(rejected.branch == nil && rejected.detached == nil)
+    }
+
+    @Test("oversized or symlinked git metadata is ignored without unbounded reads")
+    func rejectsOversizedAndSymlinkedMetadata() throws {
+        let base = try Self.tempDirectory()
+        defer { try? FileManager.default.removeItem(at: base) }
+
+        let bigHeadRepo = base.appendingPathComponent("big-head")
+        try Self.write("ref: refs/heads/" + String(repeating: "x", count: 8192) + "\n",
+                       to: bigHeadRepo.appendingPathComponent(".git/HEAD"))
+        #expect(GitWorkspace.resolve(cwd: bigHeadRepo.path, maxDepth: 1) == nil)
+
+        let bigPointerRepo = base.appendingPathComponent("big-pointer")
+        try Self.write("gitdir: " + String(repeating: "p", count: 8192) + "\n",
+                       to: bigPointerRepo.appendingPathComponent(".git"))
+        #expect(GitWorkspace.resolve(cwd: bigPointerRepo.path, maxDepth: 1) == nil)
+
+        let symlinkRepo = base.appendingPathComponent("symlink-head")
+        try FileManager.default.createDirectory(at: symlinkRepo.appendingPathComponent(".git"),
+                                                withIntermediateDirectories: true)
+        let outsideHead = base.appendingPathComponent("outside-head")
+        try Self.write("ref: refs/heads/main\n", to: outsideHead)
+        try FileManager.default.createSymbolicLink(at: symlinkRepo.appendingPathComponent(".git/HEAD"),
+                                                   withDestinationURL: outsideHead)
+        #expect(GitWorkspace.resolve(cwd: symlinkRepo.path, maxDepth: 1) == nil)
     }
 
     @Test("outside a repository there is no workspace")

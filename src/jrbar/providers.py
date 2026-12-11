@@ -932,28 +932,161 @@ export default JRBarPlugin;
 '''
 
 
-def _opencode_plugin_generations() -> tuple[tuple[str, Callable[[tuple[str, ...]], str]], ...]:
-    """Each generation's opening (marker and arguments line) and its exact builder."""
+def _opencode_plugin_v2_initial_source_for_arguments(
+    hook_arguments: list[str] | tuple[str, ...],
+) -> str:
+    """The initial generation-2 bridge (4bd65eba8), frozen for ownership checks."""
+    return _opencode_plugin_v1_source_for_arguments(hook_arguments).replace(
+        f"// {_OPENCODE_PLUGIN_V1_MARKER}\n",
+        f"// {_OPENCODE_PLUGIN_V2_MARKER}\n",
+        1,
+    )
+
+
+def _opencode_plugin_v2_ask_source_for_arguments(
+    hook_arguments: list[str] | tuple[str, ...],
+) -> str:
+    """The ask-keyed generation-2 bridge (0899ac196), frozen for ownership checks."""
+    source = _opencode_plugin_v2_initial_source_for_arguments(hook_arguments)
+    source = source.replace(
+        "function payloadFor(event) {",
+        "// An ask names its request as properties.id; the replied and rejected events\n"
+        "// that close it name the same request as properties.requestID.\n"
+        "function isAsk(event) {\n"
+        "  const name = eventName(event);\n"
+        '  return name === "permission.asked" || name === "question.asked";\n'
+        "}\n\n"
+        "function payloadFor(event) {",
+        1,
+    )
+    source = source.replace(
+        "  const sessionId = opaqueIdentifier(properties.sessionID ?? properties.sessionId);\n"
+        "  const workId = opaqueIdentifier(properties.workID ?? properties.workId);\n"
+        "  const requestId = opaqueIdentifier(properties.requestID ?? properties.requestId);\n"
+        "  if ((properties.sessionID ?? properties.sessionId) !== undefined && !sessionId) return undefined;\n"
+        "  if ((properties.workID ?? properties.workId) !== undefined && !workId) return undefined;\n"
+        "  if ((properties.requestID ?? properties.requestId) !== undefined && !requestId) return undefined;",
+        "  const ask = isAsk(event);\n"
+        "  const sessionId = opaqueIdentifier(properties.sessionID ?? properties.sessionId);\n"
+        "  const workId = opaqueIdentifier(properties.workID ?? properties.workId);\n"
+        "  const rawRequestId = ask ? properties.id : (properties.requestID ?? properties.requestId);\n"
+        "  const requestId = opaqueIdentifier(rawRequestId);\n"
+        "  if ((properties.sessionID ?? properties.sessionId) !== undefined && !sessionId) return undefined;\n"
+        "  if ((properties.workID ?? properties.workId) !== undefined && !workId) return undefined;\n"
+        "  // A malformed id on an ask is forwarded without it: a dropped ask is worse\n"
+        "  // than one the daemon reports honestly as keyless. A reply that names no\n"
+        "  // valid request resolves nothing, so it is dropped.\n"
+        "  if (!ask && rawRequestId !== undefined && !requestId) return undefined;",
+        1,
+    )
+    return source.replace(
+        '  if (hookEventName === "Notification") payload.notification_kind = "input_required";',
+        '  if (hookEventName === "Notification") payload.notification_type = "input_required";',
+        1,
+    )
+
+
+def _opencode_plugin_v3_initial_source_for_arguments(
+    hook_arguments: list[str] | tuple[str, ...],
+) -> str:
+    """The initial generation-3 bridge (151c8e8b9), frozen for ownership checks."""
+    source = _opencode_plugin_v3_source_for_arguments(hook_arguments)
+    source = source.replace(
+        "let deciding = 0;\n"
+        "const DECIDE_UNAVAILABLE = 75; // EX_TEMPFAIL from jrbar-hook\n"
+        "const PERMISSION_REPLAY_MS = 50000;\n\n"
+        "async function offerPermission(ctx, data, observation, payload, signal) {",
+        "let deciding = 0;\n\n"
+        "async function offerPermission(ctx, data, payload, signal) {",
+        1,
+    )
+    source = source.replace(
+        "    const exitCode = await proc.exited;\n"
+        "    if (signal.aborted) return;\n"
+        "    if (exitCode === DECIDE_UNAVAILABLE) {\n"
+        "      await forward(observation);\n"
+        "      return;\n"
+        "    }\n"
+        "    if (exitCode !== 0 || !output) return;",
+        "    if (await proc.exited !== 0 || !output || signal.aborted) return;",
+        1,
+    )
+    source = source.replace(
+        '  const asked = event.type === "permission.asked";\n'
+        "  const seenAt = Date.now();\n"
+        '  if (asked || event.type === "permission.replied") {\n'
+        "    translated.properties.timestamp = new Date(seenAt).toISOString();\n"
+        "  }\n"
+        "  const observationFor = (encoded) => asked\n"
+        "    ? JSON.stringify({ ...JSON.parse(encoded), opencode_observe_until: (seenAt + PERMISSION_REPLAY_MS) / 1000 })\n"
+        "    : encoded;\n"
+        '  if (asked && deciding < 16 && JRBAR_HOOK_ARGS[0].endsWith("/jrbar-hook")) {',
+        '  if (event.type === "permission.asked" && deciding < 16 && JRBAR_HOOK_ARGS[0].endsWith("/jrbar-hook")) {',
+        1,
+    )
+    source = source.replace(
+        "          if (!signal.aborted) void offerPermission(ctx, data, observationFor(encoded), payload, signal);",
+        "          if (!signal.aborted) void offerPermission(ctx, data, payload, signal);",
+        1,
+    )
+    return source.replace(
+        "  } else {\n"
+        "    await forward(observationFor(encoded));\n"
+        "  }",
+        "  } else {\n"
+        "    await forward(encoded);\n"
+        "  }",
+        1,
+    )
+
+
+def _opencode_plugin_v4_initial_source_for_arguments(
+    hook_arguments: list[str] | tuple[str, ...],
+) -> str:
+    """The initial generation-4 bridge (c5b91682a), frozen for ownership checks."""
+    return opencode_plugin_source_for_arguments(hook_arguments).replace(
+        "    else if (name) payload.error = name;\n"
+        "    else if ([error, error?.name, error?.message, error?.data?.message]\n"
+        '      .some(value => typeof value === "string" && value.trim())) {\n'
+        '      payload.error = "UnclassifiedError";\n'
+        "    }",
+        "    else if (name) payload.error = name;",
+        1,
+    )
+
+
+def _opencode_plugin_generations() -> tuple[tuple[str, tuple[Callable[[tuple[str, ...]], str], ...]], ...]:
+    """Each generation's opening (marker and arguments line) and its exact builders."""
     return (
         (
             f"// {OPENCODE_PLUGIN_MARKER}\nconst JRBAR_HOOK_ARGS = Object.freeze(",
-            opencode_plugin_source_for_arguments,
+            (
+                opencode_plugin_source_for_arguments,
+                _opencode_plugin_v4_initial_source_for_arguments,
+            ),
         ),
         (
             f"// {_OPENCODE_PLUGIN_V3_MARKER}\nconst JRBAR_HOOK_ARGS = Object.freeze(",
-            _opencode_plugin_v3_source_for_arguments,
+            (
+                _opencode_plugin_v3_source_for_arguments,
+                _opencode_plugin_v3_initial_source_for_arguments,
+            ),
         ),
         (
             f"// {_OPENCODE_PLUGIN_V2_MARKER}\nconst JRBAR_HOOK_ARGS = Object.freeze(",
-            _opencode_plugin_v2_source_for_arguments,
+            (
+                _opencode_plugin_v2_source_for_arguments,
+                _opencode_plugin_v2_ask_source_for_arguments,
+                _opencode_plugin_v2_initial_source_for_arguments,
+            ),
         ),
         (
             f"// {_OPENCODE_PLUGIN_V1_MARKER}\nconst JRBAR_HOOK_ARGS = Object.freeze(",
-            _opencode_plugin_v1_source_for_arguments,
+            (_opencode_plugin_v1_source_for_arguments,),
         ),
         (
             f"// {LEGACY_OPENCODE_PLUGIN_MARKER}\nconst SIDEPULSE_HOOK_ARGS = Object.freeze(",
-            legacy_opencode_plugin_source_for_arguments,
+            (legacy_opencode_plugin_source_for_arguments,),
         ),
     )
 
@@ -961,10 +1094,10 @@ def _opencode_plugin_generations() -> tuple[tuple[str, Callable[[tuple[str, ...]
 def managed_opencode_plugin_log_path(text: str) -> Path | None:
     """The log path of an exact JR-Bar plugin of any generation, else None.
 
-    The marker line picks the generation, and the text must then equal that
-    generation's own output for the arguments it names.
+    The marker line picks the generation, and the text must then equal one of
+    that generation's frozen shipped outputs for the arguments it names.
     """
-    for marker, build in _opencode_plugin_generations():
+    for marker, builders in _opencode_plugin_generations():
         if not text.startswith(marker):
             continue
         end = text.find(");\n", len(marker))
@@ -975,7 +1108,7 @@ def managed_opencode_plugin_log_path(text: str) -> Path | None:
         except json.JSONDecodeError:
             return None
         valid_arguments = _valid_opencode_hook_arguments(arguments)
-        if valid_arguments is None or text != build(valid_arguments):
+        if valid_arguments is None or not any(text == build(valid_arguments) for build in builders):
             return None
         return Path(valid_arguments[-1])
     return None

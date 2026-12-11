@@ -81,6 +81,64 @@ def test_hook_edits_preserve_config_mode_owner_and_extended_attributes(tmp_path:
     assert config.read_text() == original
 
 
+@pytest.mark.skipif(sys.platform != "darwin", reason="macOS ACL metadata staging")
+def test_hook_edits_stage_acl_protected_config_in_private_dir_and_copy_acl_before_fchmod(
+    tmp_path: Path, monkeypatch
+) -> None:
+    import ctypes
+
+    parent = tmp_path / "claude"
+    parent.mkdir(mode=0o755)
+    parent.chmod(0o755)
+    config = parent / "settings.json"
+    log = tmp_path / "state/claude.jsonl"
+    original = '{"theme":"dark"}'
+    config.write_text(original)
+    config.chmod(0o644)
+    subprocess.run(["/bin/chmod", "+a", "user:nobody deny read", str(config)], check=True)
+    subprocess.run(["/usr/bin/xattr", "-w", "com.example.acl-stage", "yes", str(config)], check=True)
+
+    events: list[tuple[str, int]] = []
+    real_fchmod = os.fchmod
+    real_cdll = ctypes.CDLL
+    seen_stage_modes: list[int] = []
+
+    def tracking_fchmod(fd: int, mode: int) -> None:
+        info = os.fstat(fd)
+        if stat.S_ISREG(info.st_mode) and mode == 0o644:
+            events.append(("fchmod", mode))
+            for entry in parent.iterdir():
+                if entry.name.endswith(".stage") and entry.is_dir():
+                    seen_stage_modes.append(stat.S_IMODE(entry.lstat().st_mode))
+        real_fchmod(fd, mode)
+
+    def tracking_cdll(name, *args, **kwargs):
+        lib = real_cdll(name, *args, **kwargs)
+        real_fcopyfile = lib.fcopyfile
+
+        class _Proxy:
+            def __getattr__(self, item):
+                if item == "fcopyfile":
+                    def _call(src_fd, dst_fd, state, flags):
+                        events.append(("fcopyfile", stat.S_IMODE(os.fstat(dst_fd).st_mode)))
+                        return real_fcopyfile(src_fd, dst_fd, state, flags)
+                    return _call
+                return getattr(lib, item)
+
+        return _Proxy()
+
+    monkeypatch.setattr(os, "fchmod", tracking_fchmod)
+    monkeypatch.setattr(ctypes, "CDLL", tracking_cdll)
+
+    assert install_claude_hooks(log, config, python_executable="python3").changed
+    assert events == [("fcopyfile", 0o600), ("fchmod", 0o644)]
+    assert seen_stage_modes == [0o700]
+    assert stat.S_IMODE(config.stat().st_mode) == 0o644
+    assert "user:nobody deny read" in subprocess.check_output(["/bin/ls", "-le", str(config)], text=True)
+    assert subprocess.check_output(["/usr/bin/xattr", "-p", "com.example.acl-stage", str(config)]) == b"yes\n"
+    assert not any(entry.name.endswith((".stage", ".tmp")) for entry in parent.iterdir())
+
+
 @pytest.mark.parametrize("replace", [False, True], ids=["in-place", "rename"])
 def test_hook_install_preserves_an_editor_save_during_scratch_sync(tmp_path: Path, monkeypatch, replace: bool) -> None:
     config = tmp_path / "claude/settings.json"

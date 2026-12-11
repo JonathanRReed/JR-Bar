@@ -57,4 +57,32 @@ import Testing
         #expect(!reported, "contention is a yield, never an unavailable lock")
         SingleInstanceLock.release(first)
     }
+
+    @Test func lockAndStateDirectoryUseOwnerOnlyPermissions() throws {
+        let dir = (TestTemporaryDirectory.currentURL.path + "/") + "jrbar-lock-\(UUID().uuidString)"
+        defer { try? FileManager.default.removeItem(atPath: dir) }
+        let fd = try #require(SingleInstanceLock.acquire(stateDirectory: dir, environment: [:]))
+        defer { SingleInstanceLock.release(fd) }
+
+        var dirInfo = stat()
+        #expect(lstat(dir, &dirInfo) == 0)
+        #expect((dirInfo.st_mode & 0o777) == 0o700)
+
+        var lockInfo = stat()
+        #expect(lstat(dir + "/app.lock", &lockInfo) == 0)
+        #expect((lockInfo.st_mode & 0o777) == 0o600)
+    }
+
+    @Test func existingLooserStateDirectoryIsTightenedBeforeLocking() throws {
+        let dir = (TestTemporaryDirectory.currentURL.path + "/") + "jrbar-lock-\(UUID().uuidString)"
+        try FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true,
+                                                attributes: [.posixPermissions: 0o755])
+        defer { try? FileManager.default.removeItem(atPath: dir) }
+        let fd = try #require(SingleInstanceLock.acquire(stateDirectory: dir, environment: [:]))
+        defer { SingleInstanceLock.release(fd) }
+
+        var dirInfo = stat()
+        #expect(lstat(dir, &dirInfo) == 0)
+        #expect((dirInfo.st_mode & 0o777) == 0o700)
+    }
 }

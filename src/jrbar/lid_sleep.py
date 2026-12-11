@@ -5,6 +5,7 @@ import os
 import re
 import shlex
 import shutil
+import stat
 import subprocess
 import time
 from collections.abc import Callable, Sequence
@@ -468,15 +469,18 @@ def watchdog_script(renewal_path: Path, pid_path: Path | None = None) -> str:
     someone else (a newer watchdog took over, or a clean release removed
     it), so orphans from past daemon lifetimes cannot pile up."""
     quoted = shlex.quote(str(renewal_path))
-    pidfile = shlex.quote(
-        str(pid_path or renewal_path.with_name(WATCHDOG_PID_FILE_NAME))
-    )
+    resolved_pid_path = pid_path or renewal_path.with_name(WATCHDOG_PID_FILE_NAME)
+    pidfile = shlex.quote(str(resolved_pid_path))
+    pidtmp_prefix = shlex.quote(f"{resolved_pid_path}.tmp.")
     return (
         # Reclaim: a watchdog orphaned by a previous daemon lifetime is
         # still looping on this same marker. Its /bin/sh -c command text
         # embeds the marker path -- that is the same-script sanity check
         # before killing the recorded pid.
-        f"old=$(cat {pidfile} 2>/dev/null)\n"
+        f"old=\n"
+        f"if [ ! -L {pidfile} ] && [ -f {pidfile} ]; then\n"
+        f"  old=$(cat {pidfile} 2>/dev/null)\n"
+        f"fi\n"
         f"case \"$old\" in ''|*[!0-9]*) old= ;; esac\n"
         f"if [ -n \"$old\" ] && [ \"$old\" != \"$$\" ]; then\n"
         f"  if kill -0 \"$old\" 2>/dev/null"
@@ -494,13 +498,18 @@ def watchdog_script(renewal_path: Path, pid_path: Path | None = None) -> str:
         f"for orphan in $(pgrep -f {quoted} 2>/dev/null); do\n"
         f"  [ \"$orphan\" != \"$$\" ] && kill \"$orphan\" 2>/dev/null\n"
         f"done\n"
-        f"echo $$ > {pidfile}\n"
+        # Create a fresh exclusive temporary file (set -C opens with O_EXCL,
+        # never following symlinks) and atomically replace the pidfile so a
+        # pre-planted symlink at the pidfile path can never be clobbered.
+        f"pidtmp={pidtmp_prefix}\"$$\"\n"
+        f"(umask 077; set -C; echo $$ > \"$pidtmp\") 2>/dev/null || exit 1\n"
+        f"mv -f \"$pidtmp\" {pidfile} 2>/dev/null || {{ rm -f \"$pidtmp\"; exit 1; }}\n"
         f"while true; do\n"
         f"  sleep {WATCHDOG_POLL_SECONDS}\n"
         # Superseded -- the pidfile names another watchdog, or a clean
         # release removed it: bow out without touching anything.
-        f"  if [ \"$(cat {pidfile} 2>/dev/null)\" != \"$$\" ]; then exit 0; fi\n"
-        f"  if [ ! -f {quoted} ]; then rm -f {pidfile}; exit 0; fi\n"
+        f"  if [ -L {pidfile} ] || [ ! -f {pidfile} ] || [ \"$(cat {pidfile} 2>/dev/null)\" != \"$$\" ]; then exit 0; fi\n"
+        f"  if [ -L {quoted} ] || [ ! -f {quoted} ]; then rm -f {pidfile}; exit 0; fi\n"
         f"  now=$(date +%s)\n"
         f"  mt=$(stat -f %m {quoted} 2>/dev/null || echo 0)\n"
         f"  age=$((now - mt))\n"
@@ -513,6 +522,28 @@ def watchdog_script(renewal_path: Path, pid_path: Path | None = None) -> str:
         f"  fi\n"
         f"done\n"
     )
+
+
+def _touch_private_renewal_file(path: Path) -> None:
+    """Create or update the renewal heartbeat without following symlinks."""
+    from .private_io import PRIVATE_FILE_MODE, _private_parent, _require_opened_leaf, _require_private_leaf
+
+    with _private_parent(path) as (target, parent_descriptor, name):
+        expected = _require_private_leaf(target, parent_descriptor, name)
+        flags = os.O_WRONLY | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_CLOEXEC", 0)
+        if expected is None:
+            flags |= os.O_EXCL
+        descriptor = os.open(name, flags, PRIVATE_FILE_MODE, dir_fd=parent_descriptor)
+        try:
+            opened = os.fstat(descriptor)
+            _require_opened_leaf(target, expected, opened)
+            if opened.st_uid != os.getuid():
+                raise OSError(f"refusing non-owner renewal file: {target}")
+            if stat.S_IMODE(opened.st_mode) != PRIVATE_FILE_MODE:
+                os.fchmod(descriptor, PRIVATE_FILE_MODE)
+            os.utime(descriptor, None)
+        finally:
+            os.close(descriptor)
 
 
 class ClosedLidAwakeController:
@@ -741,9 +772,12 @@ class ClosedLidAwakeController:
         """True when the renewal file exists and was touched a moment ago, so
         another touch would change nothing the watchdog can see."""
         try:
-            age = self.wall_clock() - self.renewal_path.stat().st_mtime
+            info = self.renewal_path.lstat()
         except OSError:
             return False
+        if not stat.S_ISREG(info.st_mode):
+            return False
+        age = self.wall_clock() - info.st_mtime
         return 0.0 <= age < RENEWAL_TOUCH_SECONDS
 
     def _renew_heartbeat(self, errors: list[str]) -> bool:
@@ -756,8 +790,7 @@ class ClosedLidAwakeController:
                 return False
         try:
             if not self._renewal_is_fresh():
-                self.renewal_path.parent.mkdir(parents=True, exist_ok=True)
-                self.renewal_path.touch()
+                _touch_private_renewal_file(self.renewal_path)
         except OSError as exc:
             errors.append(f"renewal: {exc}")
             return False

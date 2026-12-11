@@ -84,6 +84,14 @@ def _require_directory(path: Path, info: os.stat_result) -> None:
         raise OSError(f"refusing non-directory path: {path}")
 
 
+def _require_owner_writable_directory(path: Path, info: os.stat_result) -> None:
+    _require_directory(path, info)
+    if info.st_uid != os.getuid():
+        raise OSError(f"refusing non-owner private directory: {path}")
+    if stat.S_IMODE(info.st_mode) & 0o022:
+        raise OSError(f"refusing group- or world-writable private directory: {path}")
+
+
 def _require_regular_file(path: Path, info: os.stat_result) -> None:
     if stat.S_ISLNK(info.st_mode) or not stat.S_ISREG(info.st_mode):
         raise OSError(f"refusing non-regular file: {path}")
@@ -107,13 +115,20 @@ def _validate_ancestors(path: Path) -> None:
         _require_directory(current, info)
 
 
-def _create_directory_chain(path: Path, *, tighten_existing: bool = True) -> None:
+def _create_directory_chain(
+    path: Path,
+    *,
+    tighten_existing: bool = True,
+    require_safe_existing: bool = False,
+) -> None:
     missing: list[Path] = []
     cursor = path
     while True:
         info = _lstat(cursor)
         if info is not None:
             _require_directory(cursor, info)
+            if require_safe_existing and not missing:
+                _require_owner_writable_directory(cursor, info)
             break
         parent = cursor.parent
         if parent == cursor:
@@ -132,19 +147,32 @@ def _create_directory_chain(path: Path, *, tighten_existing: bool = True) -> Non
             _chmod(directory, PRIVATE_DIRECTORY_MODE)
         elif tighten_existing:
             _chmod_if_needed(directory, PRIVATE_DIRECTORY_MODE, info)
+        elif require_safe_existing and directory == path:
+            _require_owner_writable_directory(directory, info)
 
 
-def ensure_private_directory(path: Path, *, tighten_existing: bool = True) -> Path:
+def ensure_private_directory(
+    path: Path,
+    *,
+    tighten_existing: bool = True,
+    require_safe_existing: bool = False,
+) -> Path:
     """Create a private directory; tighten an existing one when owned here."""
     target = Path(path).expanduser()
     _validate_ancestors(target)
     info = _lstat(target)
     if info is None:
-        _create_directory_chain(target, tighten_existing=tighten_existing)
+        _create_directory_chain(
+            target,
+            tighten_existing=tighten_existing,
+            require_safe_existing=require_safe_existing,
+        )
     else:
         _require_directory(target, info)
         if tighten_existing:
             _chmod_if_needed(target, PRIVATE_DIRECTORY_MODE, info)
+        elif require_safe_existing:
+            _require_owner_writable_directory(target, info)
     return target
 
 
@@ -172,6 +200,7 @@ def _private_parent(
     path: Path,
     *,
     tighten: bool = True,
+    require_safe_parent: bool = False,
 ) -> Iterator[tuple[Path, int, str]]:
     """Hold a stable no-follow descriptor for one private file's parent."""
     target = Path(path).expanduser()
@@ -198,6 +227,8 @@ def _private_parent(
             raise OSError(f"private parent changed while opening: {target.parent}")
         if tighten:
             _fchmod_if_needed(descriptor, PRIVATE_DIRECTORY_MODE, opened)
+        elif require_safe_parent:
+            _require_owner_writable_directory(target.parent, opened)
         yield target, descriptor, target.name
     finally:
         os.close(descriptor)
@@ -250,12 +281,14 @@ def _replace_private_leaf(
     scratch_name: str,
     target_name: str,
     parent_descriptor: int,
+    *,
+    src_dir_fd: int | None = None,
 ) -> None:
     """Atomic dirfd-relative replace, kept narrow for fault injection."""
     os.replace(
         scratch_name,
         target_name,
-        src_dir_fd=parent_descriptor,
+        src_dir_fd=parent_descriptor if src_dir_fd is None else src_dir_fd,
         dst_dir_fd=parent_descriptor,
     )
 
@@ -597,6 +630,7 @@ def atomic_private_write(
     mode: int = PRIVATE_FILE_MODE,
     durable_directory: bool = True,
     tighten_parent: bool = True,
+    require_safe_parent: bool = False,
     full_sync: bool = False,
     reuse_snapshot_blocks: bool = False,
     durable_file: bool = True,
@@ -631,7 +665,11 @@ def atomic_private_write(
     if not durable_file and (durable_directory or full_sync):
         raise ValueError("an unsynced checkpoint cannot request durable publication")
     payload = data.encode("utf-8") if isinstance(data, str) else bytes(data)
-    with _private_parent(path, tighten=tighten_parent) as (target, parent_descriptor, name):
+    with _private_parent(
+        path,
+        tighten=tighten_parent,
+        require_safe_parent=require_safe_parent,
+    ) as (target, parent_descriptor, name):
         expected = _require_private_leaf(target, parent_descriptor, name)
         scratch_name = (
             f"{name}.{os.getpid()}.{threading.get_ident()}.{uuid.uuid4().hex}.tmp"
@@ -739,11 +777,12 @@ def _copy_config_metadata(source: int, destination: int, info: os.stat_result) -
     scratch = os.fstat(destination)
     if (scratch.st_uid, scratch.st_gid) != (info.st_uid, info.st_gid):
         os.fchown(destination, info.st_uid, info.st_gid)
-    os.fchmod(destination, stat.S_IMODE(info.st_mode))
     if sys.platform == "darwin":
         import ctypes
 
         library = ctypes.CDLL(None, use_errno=True)
+        # Apply ACLs and xattrs while the scratch file is still 0600, before
+        # widening POSIX mode bits, so a deny ACL is never absent on a wider mode.
         # COPYFILE_ACL | COPYFILE_XATTR. Keep the new contents and timestamps.
         if library.fcopyfile(source, destination, None, (1 << 0) | (1 << 2)) != 0:
             error = ctypes.get_errno()
@@ -751,6 +790,7 @@ def _copy_config_metadata(source: int, destination: int, info: os.stat_result) -
     elif hasattr(os, "listxattr"):
         for attr in os.listxattr(source):
             os.setxattr(destination, attr, os.getxattr(source, attr))
+    os.fchmod(destination, stat.S_IMODE(info.st_mode))
 
 
 @dataclass(slots=True)
@@ -1006,24 +1046,55 @@ class PrivateWriteTransaction:
         scratch_name = (
             f"{leaf.name}.{os.getpid()}.{threading.get_ident()}.{uuid.uuid4().hex}.tmp"
         )
+        preserving_metadata = (
+            leaf.preserve_metadata
+            and leaf.original_descriptor is not None
+            and leaf.original_stat is not None
+        )
+        target_mode = (
+            stat.S_IMODE(leaf.original_stat.st_mode)
+            if (preserving_metadata or (rollback and leaf.original_stat is not None))
+            else PRIVATE_FILE_MODE
+        )
+        use_private_staging = bool(target_mode & 0o077)
+        stage_name: str | None = None
+        stage_fd: int | None = None
         descriptor = None
         scratch_identity: tuple[int, int] | None = None
         try:
+            scratch_parent_fd = leaf.parent_descriptor
+            scratch_path = leaf.target.with_name(scratch_name)
+            if use_private_staging:
+                stage_name = (
+                    f".{leaf.name}.{os.getpid()}.{threading.get_ident()}.{uuid.uuid4().hex}.stage"
+                )
+                os.mkdir(stage_name, PRIVATE_DIRECTORY_MODE, dir_fd=leaf.parent_descriptor)
+                stage_fd = os.open(
+                    stage_name,
+                    _open_directory_flags(),
+                    dir_fd=leaf.parent_descriptor,
+                )
+                stage_info = os.fstat(stage_fd)
+                _require_directory(leaf.target.with_name(stage_name), stage_info)
+                if stage_info.st_uid != os.getuid():
+                    raise OSError("private staging directory ownership mismatch")
+                _fchmod_if_needed(stage_fd, PRIVATE_DIRECTORY_MODE, stage_info)
+                scratch_parent_fd = stage_fd
+                scratch_path = leaf.target.with_name(stage_name) / scratch_name
             descriptor = os.open(
                 scratch_name,
                 _open_flags(exclusive=True),
                 PRIVATE_FILE_MODE,
-                dir_fd=leaf.parent_descriptor,
+                dir_fd=scratch_parent_fd,
             )
             opened = os.fstat(descriptor)
-            _require_opened_leaf(leaf.target.with_name(scratch_name), None, opened)
+            _require_opened_leaf(scratch_path, None, opened)
             scratch_identity = (opened.st_dev, opened.st_ino)
             _write_all(descriptor, payload)
-            if leaf.preserve_metadata and leaf.original_descriptor is not None and leaf.original_stat is not None:
+            if preserving_metadata and leaf.original_descriptor is not None and leaf.original_stat is not None:
                 _copy_config_metadata(leaf.original_descriptor, descriptor, leaf.original_stat)
             else:
-                mode = stat.S_IMODE(leaf.original_stat.st_mode) if rollback and leaf.original_stat else PRIVATE_FILE_MODE
-                os.fchmod(descriptor, mode)
+                os.fchmod(descriptor, target_mode)
             os.fsync(descriptor)
             staged = os.fstat(descriptor)
             if not rollback:
@@ -1032,11 +1103,19 @@ class PrivateWriteTransaction:
                 if parent is None or (parent.st_dev, parent.st_ino) != (opened_parent.st_dev, opened_parent.st_ino):
                     raise OSError(f"private parent changed during transaction: {leaf.target.parent}")
             self._require_current(leaf)
-            _replace_private_leaf(
-                scratch_name,
-                leaf.name,
-                leaf.parent_descriptor,
-            )
+            if stage_fd is None:
+                _replace_private_leaf(
+                    scratch_name,
+                    leaf.name,
+                    leaf.parent_descriptor,
+                )
+            else:
+                _replace_private_leaf(
+                    scratch_name,
+                    leaf.name,
+                    leaf.parent_descriptor,
+                    src_dir_fd=stage_fd,
+                )
             leaf.published_identity = scratch_identity
             leaf.published_stat = os.fstat(descriptor)
             published = _require_private_leaf(
@@ -1054,12 +1133,27 @@ class PrivateWriteTransaction:
         finally:
             if descriptor is not None:
                 os.close(descriptor)
-            scratch = _leaf_stat(leaf.parent_descriptor, scratch_name)
-            if scratch is not None:
-                _require_regular_file(leaf.target.with_name(scratch_name), scratch)
-                if scratch_identity is None or (scratch.st_dev, scratch.st_ino) != scratch_identity:
-                    raise OSError("private transaction scratch changed")
-                os.unlink(scratch_name, dir_fd=leaf.parent_descriptor)
+            cleanup_dir_fd = leaf.parent_descriptor if stage_fd is None else stage_fd
+            cleanup_path = (
+                leaf.target.with_name(scratch_name)
+                if stage_name is None
+                else leaf.target.with_name(stage_name) / scratch_name
+            )
+            try:
+                scratch = _leaf_stat(cleanup_dir_fd, scratch_name)
+                if scratch is not None:
+                    _require_regular_file(cleanup_path, scratch)
+                    if scratch_identity is None or (scratch.st_dev, scratch.st_ino) != scratch_identity:
+                        raise OSError("private transaction scratch changed")
+                    os.unlink(scratch_name, dir_fd=cleanup_dir_fd)
+            finally:
+                if stage_fd is not None:
+                    os.close(stage_fd)
+                if stage_name is not None:
+                    try:
+                        os.rmdir(stage_name, dir_fd=leaf.parent_descriptor)
+                    except FileNotFoundError:
+                        pass
 
 
 def _read_bounded_descriptor(descriptor: int, max_bytes: int) -> bytes:
@@ -1114,13 +1208,22 @@ def _last_log_line_end(descriptor: int, size: int) -> int:
 
 
 def append_private_text_at(
-    path: Path, text: str, *, tighten_parent: bool = True, repair_line_end: bool = False,
+    path: Path,
+    text: str,
+    *,
+    tighten_parent: bool = True,
+    require_safe_parent: bool = False,
+    repair_line_end: bool = False,
 ) -> tuple[int, int, int, int] | None:
     """Append like ``append_private_text``; returns ``(device, inode, start,
     end)`` of the bytes this call wrote, or None when that cannot be said
     for certain (the write took more than one call, so another appender
     may sit between its pieces)."""
-    with _private_parent(path, tighten=tighten_parent) as (target, parent_descriptor, name):
+    with _private_parent(
+        path,
+        tighten=tighten_parent,
+        require_safe_parent=require_safe_parent,
+    ) as (target, parent_descriptor, name):
         expected = _require_private_leaf(target, parent_descriptor, name)
         flags = _open_flags(append=True, exclusive=expected is None)
         can_read = repair_line_end and (expected is None or bool(expected.st_mode & stat.S_IRUSR))
@@ -1297,6 +1400,7 @@ def read_private_log_slice(
     max_bytes: int,
     tighten: bool = True,
     tighten_parent: bool | None = None,
+    require_safe_parent: bool = False,
     encoding: str = "utf-8",
     errors: str = "replace",
     sync_read: bool = False,
@@ -1316,7 +1420,11 @@ def read_private_log_slice(
     """
     if not isinstance(max_bytes, int) or isinstance(max_bytes, bool) or max_bytes <= 0:
         raise ValueError("max_bytes must be a positive integer")
-    with _private_parent(path, tighten=tighten if tighten_parent is None else tighten_parent) as (
+    with _private_parent(
+        path,
+        tighten=tighten if tighten_parent is None else tighten_parent,
+        require_safe_parent=require_safe_parent,
+    ) as (
         target,
         parent_descriptor,
         name,
