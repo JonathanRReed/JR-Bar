@@ -106,13 +106,15 @@ class DeckBoardStore:
                 with self._lock:
                     self._last = payload
                     self._clear_write_failure()
-        finally:
+        except BaseException:
+            # Normal exits already yielded the slot under the lock. A later
+            # submit may have started its own writer by the time we return.
             with self._lock:
-                if self._running:
-                    self._running = False
-                    self._pending = None
-                    self._last_board, self._last_revision = None, -1
-                    self._lock.notify_all()
+                self._running = False
+                self._pending = None
+                self._last_board, self._last_revision = None, -1
+                self._lock.notify_all()
+            raise
 
     def _clear_write_failure(self) -> None:
         # Called with the lock held.

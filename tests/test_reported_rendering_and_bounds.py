@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import threading
 import time
 from pathlib import Path
 
@@ -24,6 +25,39 @@ class _SyntheticBoard:
 
     def restore(self, data: dict) -> None:
         self.revision = int(data.get("revision", 0))
+
+
+def test_retiring_slot_writer_does_not_mark_a_new_save_idle(tmp_path: Path, monkeypatch) -> None:
+    store = deck_board_store.DeckBoardStore(tmp_path / "slots.json")
+    started, finish = threading.Event(), threading.Event()
+
+    def write(path, payload):
+        started.set()
+        assert finish.wait(3)
+        path.write_text(payload)
+
+    class SubmitOnRetirement(threading.Condition):
+        submitted = False
+
+        def __exit__(self, *args):
+            submit = not self.submitted and not store._running
+            if submit:
+                self.submitted = True
+            super().__exit__(*args)
+            if submit:
+                store.submit(_SyntheticBoard(revision=2))
+                assert started.wait(2)
+
+    monkeypatch.setattr(deck_board_store, "atomic_private_write", write)
+    store._lock = SubmitOnRetirement()
+    store._running = True
+    try:
+        store._write()  # The first writer retires just as a new revision arrives.
+        assert not store.wait_until_idle(timeout=0)
+    finally:
+        finish.set()
+    assert store.wait_until_idle()
+    assert json.loads(store.path.read_text())["revision"] == 2
 
 
 def test_deck_board_store_recovers_after_1025_consecutive_failures(
