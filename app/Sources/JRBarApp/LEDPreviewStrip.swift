@@ -214,15 +214,36 @@ enum LEDStripFrames {
     /// Each mirror light averages one portion of the full strip.
     static func resampled(_ colors: [RGB], count: Int?) -> [RGB] {
         guard let count, count > 0, !colors.isEmpty, count != colors.count else { return colors }
+        // In these units a source LED spans count and a mirror spans colors.count.
+        // Split a boundary LED between both mirrors so a sweep keeps its brightness.
+        let span = colors.count
         return (0..<count).map { index in
-            let start = index * colors.count / count
-            let end = max(start + 1, (index + 1) * colors.count / count)
-            let bin = colors[start..<min(end, colors.count)]
-            let divisor = Double(bin.count)
-            return RGB(r: bin.reduce(0) { $0 + $1.r } / divisor,
-                       g: bin.reduce(0) { $0 + $1.g } / divisor,
-                       b: bin.reduce(0) { $0 + $1.b } / divisor)
+            let start = index * span
+            let end = start + span
+            var r = 0.0, g = 0.0, b = 0.0
+            for i in (start / count)...((end - 1) / count) {
+                let overlap = min(end, (i + 1) * count) - max(start, i * count)
+                let weight = Double(overlap)
+                r += colors[i].r * weight
+                g += colors[i].g * weight
+                b += colors[i].b * weight
+            }
+            return RGB(r: r / Double(span), g: g / Double(span), b: b / Double(span))
         }
+    }
+
+    /// The halo follows the lit parts of a chase even as they cross the ends.
+    static func bandGlow(_ colors: [RGB]) -> RGB {
+        var r = 0.0, g = 0.0, b = 0.0, total = 0.0
+        for color in colors {
+            let weight = color.maxChannel
+            r += color.r * weight
+            g += color.g * weight
+            b += color.b * weight
+            total += weight
+        }
+        guard total > 0 else { return .black }
+        return RGB(r: r / total, g: g / total, b: b / total)
     }
 
     /// The brightest of twelve instants across the first cycle.
@@ -266,12 +287,12 @@ private struct LEDStripStill: View {
                 Gradient.Stop(color: Color(red: rgb.r, green: rgb.g, blue: rgb.b),
                               location: colors.count > 1 ? CGFloat(index) / CGFloat(colors.count - 1) : 0.5)
             }
-            let glow = colors.map(\.maxChannel).max() ?? 0
-            let middle = colors.isEmpty ? RGB.black : colors[colors.count / 2]
+            let glow = colors.lazy.map(\.maxChannel).max() ?? 0
+            let halo = LEDStripFrames.bandGlow(colors)
             Capsule()
                 .fill(LinearGradient(stops: stops, startPoint: .leading, endPoint: .trailing))
                 .overlay(Capsule().strokeBorder(.white.opacity(0.12), lineWidth: 0.5))
-                .shadow(color: Color(red: middle.r, green: middle.g, blue: middle.b).opacity(0.6 * glow),
+                .shadow(color: Color(red: halo.r, green: halo.g, blue: halo.b).opacity(0.6 * glow),
                         radius: dotSize * 0.4)
         }
     }
@@ -480,11 +501,10 @@ final class LEDStripLayerView: NSView {
             let shown = stops.count == 1 ? [stops[0], stops[0]] : stops
             bandLayer.colors = shown.map { Self.cgColor($0) }
             bandLayer.locations = shown.indices.map { NSNumber(value: Double($0) / Double(shown.count - 1)) }
-            let middle = stops[stops.count / 2]
-            let glow = stops.map(\.maxChannel).max() ?? 0
-            let middleColor = Self.cgColor(middle)
-            bandGlow.shadowColor = middleColor
-            bandGlow.backgroundColor = middleColor
+            let glow = stops.lazy.map(\.maxChannel).max() ?? 0
+            let halo = Self.cgColor(LEDStripFrames.bandGlow(stops))
+            bandGlow.shadowColor = halo
+            bandGlow.backgroundColor = halo
             bandGlow.shadowOpacity = Float(0.6 * Self.clamped(glow))
         }
     }
@@ -694,10 +714,10 @@ final class LEDStripLayerView: NSView {
                 let stops = frames.map { $0.count == 1 ? [$0[0], $0[0]] : $0 }
                 bandLayer.locations = (0..<(stops.first?.count ?? 0)).map { NSNumber(value: Double($0) / Double(max(1, (stops.first?.count ?? 0) - 1))) }
                 animate(bandLayer, "colors", stops.map { $0.map { Self.cgColor($0) } })
-                let middle = frames.map { $0[$0.count / 2] }
-                animate(bandGlow, "backgroundColor", middle.map { Self.cgColor($0) })
-                animate(bandGlow, "shadowColor", middle.map { Self.cgColor($0) })
-                animate(bandGlow, "shadowOpacity", frames.map { NSNumber(value: 0.6 * ($0.map(\.maxChannel).max() ?? 0)) })
+                let halos = frames.map { Self.cgColor(LEDStripFrames.bandGlow($0)) }
+                animate(bandGlow, "backgroundColor", halos)
+                animate(bandGlow, "shadowColor", halos)
+                animate(bandGlow, "shadowOpacity", frames.map { NSNumber(value: 0.6 * ($0.lazy.map(\.maxChannel).max() ?? 0)) })
             }
         }
         CATransaction.commit()

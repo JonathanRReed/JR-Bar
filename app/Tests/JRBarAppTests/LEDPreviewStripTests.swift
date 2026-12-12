@@ -37,6 +37,22 @@ struct LEDPreviewStripTests {
         #expect(!preview.isAnimating)
     }
 
+    @Test func aSweepSharesTheLightAtAMirrorBoundary() {
+        let red = RGB(r: 1, g: 0, b: 0)
+        let source: [RGB] = [.black, red, .black]
+        let shared = RGB(r: 1.0 / 3, g: 0, b: 0)
+        #expect(LEDStripFrames.resampled(source, count: 2) == [shared, shared])
+        #expect(LEDStripFrames.resampled([red, .black], count: 3) == [red, RGB(r: 0.5, g: 0, b: 0), .black])
+    }
+
+    @Test func bandGlowFollowsTheLightEvenWhenTheMiddleIsDark() {
+        let blue = RGB(r: 0, g: 0, b: 1)
+        let red = RGB(r: 1, g: 0, b: 0)
+        #expect(LEDStripFrames.bandGlow([blue, .black, red]) == RGB(r: 0.5, g: 0, b: 0.5))
+        #expect(LEDStripFrames.bandGlow([blue, .black, .black]) == blue)
+        #expect(LEDStripFrames.bandGlow([.black]) == .black)
+    }
+
     // MARK: When the link runs
 
     @Test("the link runs only in a visible window on a screen, moving, and not held")
