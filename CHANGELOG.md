@@ -2,6 +2,16 @@
 
 All notable changes to JR-Bar are documented here.
 
+## 0.14.1
+
+- An old permission card stops pulsing when Codex and its full-access T3 Code thread both show new work. JR-Bar checks that neither app has a pending approval. The card stays available for review.
+- Approval controls follow the current request and keyboard focus. JR-Bar checks current consent before an action runs and keeps private files out of diagnostic exports.
+- All nine fish have new ink and pearl markings. Grown fish earn gold trim after a three-day streak. Hats appear only when you choose them.
+- The classic aquarium has a deeper reef with sea fans and jade kelp. Reflections on the sand follow the rays overhead. Fish names have darker backgrounds, and the lights at night stay still with Reduce Motion.
+- Preview a holiday garland in Toys before turning it on. The garlands now hang in two curves, with a gold star between the Christmas lights.
+- Strip previews share a moving light between adjacent dots and keep the glow visible when the center goes dark.
+- JR-Bar skips a full pass over thread timestamps when it first reads T3 Code and shares transcript lookups across pending calls in the same session.
+
 ## 0.14.0
 
 - Antigravity quota now reads from `agy usage --json` whenever Antigravity.app is closed, checking your default CLI sign-in and T3 Code usage homes. Turn Antigravity usage on once more in Settings > Agents to approve the request.

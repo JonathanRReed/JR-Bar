@@ -33,28 +33,30 @@ struct WhatsNewEntry: Identifiable, Equatable, Sendable {
 enum WhatsNewCatalog {
     /// `setup.json`'s `whatsNewSeen` is compared with this. A new
     /// release gets a new id, and the window comes back once.
-    static let releaseID = "0.14.0"
+    static let releaseID = "0.14.1"
 
     /// The header's one line.
-    static let headline = "Working Antigravity quota, no retired Gemini providers, and a smaller app."
+    static let headline = "Fewer false alerts while Codex works in T3 Code."
 
     /// The window has room for this many rows and no more: the lead and
     /// four cards. The view draws exactly this many.
     static let maximumRows = 5
 
     static let entries: [WhatsNewEntry] = [
-        WhatsNewEntry(id: "antigravity-quota", symbol: "gauge.with.dots.needle.67percent", title: "Live Antigravity quota",
-            detail: "Antigravity reads your quota from agy even when the desktop app is closed.",
-            tryIt: .window(.usage), opens: "Opens the Usage Center"),
-        WhatsNewEntry(id: "gemini-removed", symbol: "minus.circle", title: "Retired Gemini providers removed",
-            detail: "Gemini CLI and Code Assist are gone while Antigravity keeps its own Gemini quota pools.",
-            tryIt: .settings(page: "agents"), opens: "Opens Agents settings"),
-        WhatsNewEntry(id: "smaller-faster", symbol: "bolt", title: "Smaller app, quieter background",
-            detail: "Release builds shrink with -Osize and stripped helper symbols, and desktop Macs skip battery polls."),
-        WhatsNewEntry(id: "stability-fixes", symbol: "checkmark.shield", title: "Lifecycle and crash fixes",
-            detail: "Audio bars, Screen Bar marks, the notch, Fold and open windows now clean up when closed."),
-        WhatsNewEntry(id: "safer-hooks-saves", symbol: "tray.full", title: "Safer hooks and saves",
-            detail: "Shutdown spools queued hooks, OpenCode graphs watch WAL writes, and settings saves lock across processes."),
+        WhatsNewEntry(id: "codex-attention", symbol: "bell.badge", title: "Quieter Codex sessions",
+            detail: "When Codex resumes work in T3 Code, an old permission card can stay visible without pulsing.",
+            tryIt: .panel(toggle: false), opens: "Opens the panel"),
+        WhatsNewEntry(id: "approval-focus", symbol: "checkmark.shield", title: "Approvals follow the request",
+            detail: "A shortcut for an earlier request can no longer answer a newer one."),
+        WhatsNewEntry(id: "tank-light", symbol: "fish", title: "A brighter reef",
+            detail: "Fish keep their colors in deeper water, and shifting light reaches the sand between the corals.",
+            tryIt: .aquarium, opens: "Opens the aquarium"),
+        WhatsNewEntry(id: "light-previews", symbol: "lightbulb", title: "Smoother light previews",
+            detail: "The glow follows moving colors even when the middle of the strip goes dark.",
+            tryIt: .settings(page: "lighting"), opens: "Opens Lighting settings"),
+        WhatsNewEntry(id: "holiday-preview", symbol: "star", title: "Preview holiday garlands",
+            detail: "See how each garland fits the notch before you turn it on.",
+            tryIt: .settings(page: "toys"), opens: "Opens Toys settings"),
     ]
 }
 
