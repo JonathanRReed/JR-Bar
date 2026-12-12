@@ -2,7 +2,7 @@
 
 All notable changes to JR-Bar are documented here.
 
-## 0.14.1
+## 0.15.0
 
 - An old permission card stops pulsing when Codex and its full-access T3 Code thread both show new work. JR-Bar checks that neither app has a pending approval. The card stays available for review.
 - Approval controls follow the current request and keyboard focus. JR-Bar checks current consent before an action runs and keeps private files out of diagnostic exports.

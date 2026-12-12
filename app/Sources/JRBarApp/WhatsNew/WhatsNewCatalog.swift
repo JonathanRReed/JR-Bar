@@ -33,7 +33,7 @@ struct WhatsNewEntry: Identifiable, Equatable, Sendable {
 enum WhatsNewCatalog {
     /// `setup.json`'s `whatsNewSeen` is compared with this. A new
     /// release gets a new id, and the window comes back once.
-    static let releaseID = "0.14.1"
+    static let releaseID = "0.15.0"
 
     /// The header's one line.
     static let headline = "Fewer false alerts while Codex works in T3 Code."
