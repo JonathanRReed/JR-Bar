@@ -1,3 +1,4 @@
+import SwiftUI
 import AppKit
 import JRBarCore
 import JRBarTestSupport
@@ -8,6 +9,17 @@ import Testing
 @MainActor
 @Suite(.renderProofAppearance)
 struct StatusItemDividerRenderProofTests {
+
+    @Test func meterOrderProof() throws {
+        guard ProcessInfo.processInfo.environment["JRBAR_RENDER_PROOF"] == "1" else { return }
+        let store = SettingsStore(core: CoreModel(socketPath: "/tmp/jrbar-meter-proof-unused.sock"))
+        let ids = ["codex", "claude", "cursor", "grok"]
+        let row = SettingsGroup {
+            MeterOrderRow(store: store, providers: ids)
+            MeterOrderRow(store: store, providers: ids + ["factory", "devin", "hermes"])
+        }.padding().frame(width: 460, height: 144).background(Color(white: 0.13))
+        try ProofRender.write(row, size: CGSize(width: 460, height: 144), name: "meter-order")
+    }
 
     @Test func aMarkWithoutRosterCountsOmitsNumbers() {
         let face = StatusMarkState().face(for: .markNumbers)

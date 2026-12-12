@@ -74,7 +74,8 @@ struct MenuBarStylePicker: View {
     private var shownProviders: [CoreProviderUsage] {
         let preferred = store.values.strings("usage_graph_providers") ?? []
         let providers = AppDelegate.meteredProviders(preferred: preferred, usage: store.isLive ? store.core.usage : [])
-        return store.providerList.arranged(providers, provider: { $0.id }, surface: .menuBar)
+        let visible = store.providerList.arranged(providers, provider: { $0.id }, surface: .menuBar)
+        return MeterOrder.arranged(visible, order: store.meterOrder)
     }
 
     /// The meters as the menu bar would draw them now; a sample while the
@@ -133,6 +134,9 @@ struct MenuBarStylePicker: View {
             .frame(width: 128)
         }
         .settingControl("menu_bar_icon_style")
+        if style.isMeters && (shown.count > 1 || !store.meterOrder.isEmpty) {
+            MeterOrderRow(store: store, providers: shown.map(\.id))
+        }
     }
 
     private var markState: StatusMarkState {
@@ -145,6 +149,87 @@ struct MenuBarStylePicker: View {
         let failed = store.core.sessions.filter { $0.signalsFailure(at: now.timeIntervalSince1970) }.count
         let quota = StatusMenuLines.tightestQuota(store.core.usage, core: store.core, threshold: threshold, now: now)
         return StatusMarkState(working: aggregate.active, asks: aggregate.needsYou, failed: failed, quota: quota)
+    }
+}
+
+/// Apply the icon override only after visibility and account selection.
+enum MeterOrder {
+    static func arranged(_ providers: [CoreProviderUsage], order: [String]) -> [CoreProviderUsage] {
+        guard !order.isEmpty else { return providers }
+        return MenuBarProviderPreferences(order: order).arranged(providers, provider: { $0.id })
+    }
+
+    static func swapping(_ source: String, with target: String, shown: [String], saved: [String]) -> [String] {
+        guard source != target, shown.contains(source), shown.contains(target) else { return saved }
+        // Keep the positions of providers that are temporarily signed out.
+        var seen = Set<String>()
+        var order = (saved + shown).filter { seen.insert($0).inserted }
+        guard let a = order.firstIndex(of: source), let b = order.firstIndex(of: target) else { return saved }
+        order.swapAt(a, b)
+        return order
+    }
+}
+
+struct MeterOrderRow: View {
+    let store: SettingsStore
+    let providers: [String]
+    @ViewState private var choosing: String?
+
+    var body: some View {
+        SettingsRow("Meter order") {
+            ForEach(Array(providers.prefix(StatusIconRenderer.maxMeters).enumerated()), id: \.element) { index, id in
+                slot(index: index, id: id)
+            }
+            Button("Reset") { store.setMeterOrder([]) }
+                .disabled(store.meterOrder.isEmpty)
+                .help("Use the order in Agents")
+        }
+    }
+
+    private func swap(_ source: String, _ target: String) {
+        store.setMeterOrder(MeterOrder.swapping(source, with: target, shown: providers, saved: store.meterOrder))
+    }
+
+    private func slot(index: Int, id: String) -> some View {
+        let name = ProviderPalette.displayName(for: id)
+        let presented = Binding(get: { choosing == id }, set: { if !$0 && choosing == id { choosing = nil } })
+        return Button { choosing = id } label: {
+            HStack(spacing: JRBarTokens.Space.xs) {
+                ProviderLogoTile(provider: id, size: 22, accent: store.providerStyle(id).accent)
+                Image(systemName: "chevron.down").foregroundStyle(.secondary).jrbarType(.caption)
+            }.contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .popover(isPresented: WindowPresenter.presentation(presented)) {
+            ScrollView {
+                VStack(spacing: JRBarTokens.Space.xs) {
+                    ForEach(providers, id: \.self) { choice in
+                        Button {
+                            choosing = nil
+                            swap(id, choice)
+                        } label: {
+                            HStack {
+                                ProviderLogoTile(provider: choice, accent: store.providerStyle(choice).accent)
+                                Text(ProviderPalette.displayName(for: choice))
+                                Spacer()
+                                if choice == id { Image(systemName: "checkmark") }
+                            }.frame(height: 26).contentShape(Rectangle())
+                        }
+                        .buttonStyle(.borderless)
+                        .accessibilityAddTraits(choice == id ? .isSelected : [])
+                    }
+                }.padding(JRBarTokens.Space.sm)
+            }
+            .frame(width: 204, height: min(316, 16 + CGFloat(providers.count) * 30))
+        }
+        .help("Meter \(index + 1), \(name). Choose a provider or drag to swap.")
+        .accessibilityLabel("Meter \(index + 1) from the left, \(name)")
+        .draggable(id)
+        .dropDestination(for: String.self) { values, _ in
+            guard let source = values.first, source != id, providers.contains(source) else { return false }
+            swap(source, id)
+            return true
+        }
     }
 }
 

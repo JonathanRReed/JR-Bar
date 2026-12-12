@@ -205,6 +205,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         // The menu bar style is the app's own: seed the picker from
         // `app-state.json` and write every choice straight back to it.
         settingsStore.seedMenuBarIconStyle(StatusIconStyle(setting: appState.menuBarIconStyle))
+        settingsStore.meterOrder = appState.menuBarMeterOrder
+        settingsStore.saveMeterOrder = { [weak self] order in
+            guard let self else { return }
+            var next = self.appState
+            next.menuBarMeterOrder = order
+            try self.appStateFile.save(next)
+            self.appState = next
+            self.refreshIconStyle()
+        }
         settingsStore.onSetMenuBarIconStyle = { [weak self] value in
             guard let self else { return }
             self.appState.menuBarIconStyle = value
@@ -1927,7 +1936,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         let cap = StatusIconRenderer.maxMeters
         let now = Date().timeIntervalSince1970
         if statusItem.iconStyle.isMeters {
-            statusItem.meters = shown.prefix(cap).map { provider in
+            let meters = MeterOrder.arranged(shown, order: appState.menuBarMeterOrder)
+            statusItem.meters = meters.prefix(cap).map { provider in
                 Self.statusMeter(for: provider, core: store.core, document: document, now: now)
             }
             statusItem.meterOverflow = max(0, shown.count - cap)

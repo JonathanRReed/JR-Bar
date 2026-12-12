@@ -471,6 +471,19 @@ final class SettingsStore {
         copyingIconStyle = false
     }
 
+    var meterOrder: [String] = []
+    @ObservationIgnored var saveMeterOrder: (([String]) throws -> Void)?
+
+    func setMeterOrder(_ order: [String]) {
+        guard order != meterOrder else { return }
+        do {
+            try saveMeterOrder?(order)
+            meterOrder = order
+        } catch {
+            report(error: "Couldn't save the meter order. " + error.localizedDescription)
+        }
+    }
+
     let providerList: ProviderListStore
     var menuBarProviders: MenuBarProviderPreferences {
         get { providerList.preferences }
@@ -2244,6 +2257,7 @@ final class SettingsStore {
                     // the status item read; the background service's reset does not reach it.
                     if page == .general {
                         self.menuBarIconStyle = StatusIconStyle.mark.rawValue
+                        self.setMeterOrder([])
                     }
                     if page == .agents {
                         try await self.providerList.resetPresentationAndTracking(resetDisplay: document.contains("provider_display"))

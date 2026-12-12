@@ -9,6 +9,7 @@ All notable changes to JR-Bar are documented here.
 - All nine fish have new ink and pearl markings. Grown fish earn gold trim after a three-day streak. Hats appear only when you choose them.
 - The classic aquarium has a deeper reef with sea fans and jade kelp. Reflections on the sand follow the rays overhead. Fish names have darker backgrounds, and the lights at night stay still with Reduce Motion.
 - Preview a holiday garland in Toys before turning it on. The garlands now hang in two curves, with a gold star between the Christmas lights.
+- Choose Usage meters in Settings > General, then drag the provider icons to swap bars or pick a provider for each position. Reset follows the order in Agents. The panel keeps its own order.
 - Strip previews share a moving light between adjacent dots and keep the glow visible when the center goes dark.
 - JR-Bar skips a full pass over thread timestamps when it first reads T3 Code and shares transcript lookups across pending calls in the same session.
 
