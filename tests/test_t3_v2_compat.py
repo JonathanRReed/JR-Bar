@@ -694,6 +694,8 @@ def test_incremental_reader_joins_only_changed_or_live_threads(tmp_path, monkeyp
     try:
         first = read_t3_snapshot(base_dir=tmp_path, now=lambda: datetime.fromisoformat(NOW))
         assert len(first.threads) == 3
+        assert not any("SELECT thread_id, updated_at FROM orchestration_v2_projection_threads" in sql
+                       for sql in statements)
         with sqlite3.connect(database) as connection:
             connection.execute("UPDATE orchestration_v2_projection_threads SET title='Changed', updated_at='2026-10-07T12:01:00Z' WHERE thread_id='changed'")
             connection.execute("UPDATE orchestration_v2_projection_runs SET status='completed' WHERE thread_id='live'")
@@ -993,3 +995,55 @@ def test_project_names_use_the_git_repository_instead_of_a_t3_project_alias(tmp_
     snapshot = read_t3_snapshot(base_dir=tmp_path, now=lambda: datetime.fromisoformat(NOW))
     assert snapshot.threads[0].project_title == 'A project alias'
     assert snapshot.agent_statuses()[0].project == 'Sample'
+
+
+@pytest.mark.parametrize("case", [
+    "resumed", "pending", "waiting", "stale", "other-session", "explicit", "held", "no-progress", "supervised",
+    "old-host", "quick-resume",
+])
+def test_only_resumed_autonomous_codex_quiets_an_unmatched_permission(tmp_path, monkeypatch, case):
+    from datetime import timedelta
+
+    from tests.test_ask_stays_visible import NEIGHBOUR, SESSION, START, _Session
+
+    session = _Session(tmp_path, "codex")
+    session.at(1)
+    session.send("PreToolUse", tool_name="Bash", tool_use_id="exec-first")
+    session.at(2)
+    identity = {"tool_use_id": "exec-first"} if case == "explicit" else {}
+    session.send("PermissionRequest", tool_name="Bash", tool_input={"command": "pwd"}, **identity)
+    session.at(10 if case == "quick-resume" else 60)
+    if case == "held":
+        monkeypatch.setattr("jrbar.answer_decisions.parked_decision_for_request", lambda request: object())
+    if case != "no-progress":
+        session.send("PreToolUse", tool_name="Read", tool_use_id="exec-next")
+    assert session.asks()
+
+    database = _v2(tmp_path)
+    stamp = (START + timedelta(seconds=1 if case == "old-host" else session.offset)).isoformat()
+    _thread(database, provider="codex", updated_at=stamp)
+    _run(database, "thread-1", 1, "waiting" if case == "waiting" else "running", requested_at=stamp)
+    native = NEIGHBOUR if case == "other-session" else SESSION
+    with sqlite3.connect(database) as db:
+        db.execute("CREATE TABLE orchestration_v2_projection_provider_threads "
+                   "(provider_thread_id TEXT, thread_id TEXT, driver TEXT, payload_json TEXT)")
+        db.execute("INSERT INTO orchestration_v2_projection_provider_threads VALUES (?,?,?,?)",
+                   ("provider-thread-1", "thread-1", "codex",
+                    json.dumps({"nativeThreadRef": {"driver": "codex", "nativeId": native}})))
+        if case == "supervised":
+            db.execute("UPDATE orchestration_v2_projection_threads SET runtime_mode='approval-required'")
+    if case == "pending":
+        _request(database, "thread-1", "command")
+    snapshot = read_t3_snapshot(base_dir=tmp_path)
+    session.monitor.replace_external_statuses("t3code", snapshot.agent_statuses(stale=case == "stale"))
+    if case not in {"resumed", "quick-resume"}:
+        assert session.asks()
+        return
+
+    assert not session.asks()
+    projected = session.snapshot()
+    assert projected.statuses[0].mode is AgentMode.WORKING
+    assert projected.operator_state.requests[0].quieted
+    session.at(61)
+    session.send("PermissionRequest", tool_name="Read", tool_input={"file_path": "example"})
+    assert session.asks()

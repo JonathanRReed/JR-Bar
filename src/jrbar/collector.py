@@ -1690,13 +1690,18 @@ class AgentMonitor(LiveSessionMemory):
         from .session_timeline import permission_transcript_path, permission_transcript_results
 
         targets = {}
+        paths = {}
         for request, remaining in self._transcript_requests_supplier() if self._transcript_requests_supplier else ():
             work = request.key.work_key
             provider, owner = work.source_key.provider_id, work.work_id.value
             hint = request.permission_transcript or PermissionTranscript(owner, None, None)
-            path = permission_transcript_path(
-                provider, owner, hint, extras=tuple(self._transcript_extra_homes.get(provider, ())),
-            ) if remaining else None
+            # One directory walk per owner and path hint, even with parallel calls.
+            identity = provider, owner, hint.session_id, hint.path_digest
+            if remaining and identity not in paths:
+                paths[identity] = permission_transcript_path(
+                    provider, owner, hint, extras=tuple(self._transcript_extra_homes.get(provider, ())),
+                )
+            path = paths.get(identity) if remaining else None
             if path is not None or not remaining:
                 targets.setdefault((provider, hint.session_id, owner, path), []).append((request, remaining))
         self._settlement_reads = {key: value for key, value in self._settlement_reads.items() if key in targets}
@@ -2578,6 +2583,42 @@ class LiveAgentMonitor(LiveSessionMemory):
         self._latest_state_dirty = True
         self.revision += 1
 
+    def _quiet_resumed_codex_locked(self, statuses: tuple[AgentStatus, ...]) -> None:
+        """Codex exec hooks and transcript calls can use unrelated IDs."""
+        from .answer_decisions import parked_decision_for_request
+
+        running = {
+            row.agent_id: row.updated_at.timestamp() for row in statuses
+            if row.provider == "codex" and row.t3_thread_id and row.t3_running_unattended
+            and not row.stale and row.mode is AgentMode.WORKING
+        }
+        if not running:
+            return
+        state = self.operator_state
+        quiet = set()
+        for request in state.requests:
+            key = request.key
+            if (request.quieted or request.request_kind is not RequestKind.PERMISSION
+                    or request.phase not in {RequestPhase.LIVE_UNACKNOWLEDGED, RequestPhase.LIVE_ACKNOWLEDGED}
+                    or not key.request_id.value.startswith("derived:")
+                    or key.work_key.source_key.provider_id != "codex"):
+                continue
+            work = state.works_by_key.get(key.work_key)
+            if (work is None or work.lifecycle is not WorkLifecycle.ACTIVE or work.timing_uncertain
+                    or work.source_freshness is not SourceFreshness.FRESH or work.parent_key is not None):
+                continue
+            # Both sources must have advanced since this prompt. A permission
+            # still held for a click takes precedence over parallel work.
+            after = request.observed_at_epoch
+            if (work.watermark.occurred_at_epoch > after
+                    and running.get(_canonical_agent_id(work), 0) > after
+                    and parked_decision_for_request(request) is None):
+                quiet.add(key)
+        if quiet:
+            self._save_permission_presentation(tuple(
+                replace(request, quieted=True) if request.key in quiet else request for request in state.requests
+            ))
+
     def replace_external_statuses(
         self,
         source_id: str,
@@ -2621,6 +2662,8 @@ class LiveAgentMonitor(LiveSessionMemory):
                 raise ValueError("too many external statuses")
             if normalized:
                 self._external_statuses_by_source[source_id] = normalized
+                if source_id == "t3code":
+                    self._quiet_resumed_codex_locked(normalized)
             else:
                 self._external_statuses_by_source.pop(source_id, None)
             if normalized != previous:

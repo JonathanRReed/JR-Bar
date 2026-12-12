@@ -255,6 +255,7 @@ class T3ThreadView:
     turn_state: str | None = None
     parent_links: tuple[ParentLink, ...] = ()
     delegated_stop: bool = False
+    running_unattended: bool = False
     repository_name: str | None = None
     _agent_status: AgentStatus | None = field(default=None, init=False, repr=False, compare=False)
 
@@ -323,6 +324,7 @@ class T3ThreadView:
             parent_links=self.parent_links,
             t3_thread_id=self.thread_id,
             t3_open_url=self.deep_link,
+            t3_running_unattended=self.running_unattended and not self.needs_user,
             started_at=self.started_at,
         )
         if not stale:
@@ -1061,7 +1063,7 @@ def _read_v2_snapshot(
         metadata = connection.execute(
             "SELECT thread_id, updated_at FROM orchestration_v2_projection_threads "
             "WHERE project_id IN (SELECT project_id FROM projection_projects) AND updated_at >= ?", (lower_bound,),
-        ).fetchall()
+        ).fetchall() if cache.watermark else ()
         updated = {row["thread_id"]: _latest_time(row["updated_at"]) for row in metadata}
         changed = {key for key, stamp in updated.items() if cache.watermark is None or stamp > cache.watermark}
         live = {key for key, row in cache.rows.items() if row["active_run_id"] is not None}
@@ -1088,7 +1090,7 @@ def _read_v2_snapshot(
         rows_by_id = {key: row for key, row in cache.rows.items() if key not in selected}
         reconcile = (cache.reconciled_at is None
                      or (observed_at - cache.reconciled_at).total_seconds() >= T3_RECONCILE_INTERVAL_SECONDS)
-        if reconcile:
+        if reconcile and rows_by_id:
             # Archival and deletion need not advance updated_at. Check only
             # identities here; idle threads still avoid the projection joins.
             retained = {row[0] for row in connection.execute(
@@ -1116,12 +1118,16 @@ def _read_v2_snapshot(
                 rows_by_id.update((row["thread_id"], row) for row in fresh)
         # Finished workers age out even when another thread owns all the writes.
         thread_times = {key: _latest_time(row["thread_updated_at"]) for key, row in rows_by_id.items()}
+        # On a cold read the two windows already contain the timestamps we
+        # need. Avoid fetching and parsing the entire history a second time.
+        if not cache.watermark:
+            updated = thread_times
         rows = sorted(rows_by_id.values(), key=lambda row: (
             row["thread_id"] in live or row["active_run_id"] is not None or row["pending_approval_count"] > 0 or row["pending_user_input_count"] > 0,
             thread_times[row["thread_id"]], row["thread_id"],
         ), reverse=True)
         worker_ids = cache.worker_ids & rows_by_id.keys()
-        candidate_ids = sorted(rows_by_id.keys() - cache.rows.keys() | selected)
+        candidate_ids = sorted(rows_by_id.keys() - cache.rows.keys() | (selected & rows_by_id.keys()))
         if "child_thread_id" in subagent_columns:
             for offset in range(0, len(candidate_ids), 256):
                 chunk = candidate_ids[offset:offset + 256]
@@ -1234,6 +1240,10 @@ def _read_v2_snapshot(
                     runtime_mode=str(row["runtime_mode"] or "unknown"),
                     interaction_mode=str(row["interaction_mode"] or "default"),
                     session_status=_V2_ACTIVE_AS_SESSION.get(str(active_status)),
+                    running_unattended=(
+                        active_status == "running" and row["runtime_mode"] == "full-access"
+                        and has_driver_bindings and row["active_run_thread"] is not None
+                    ),
                     active_turn_id=str(row["active_run_id"]) if row["active_run_id"] else None,
                     latest_turn_id=str(row["latest_run_id"]) if row["latest_run_id"] else None,
                     pending_approval_count=_nonnegative_int(row["pending_approval_count"]),

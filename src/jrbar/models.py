@@ -176,6 +176,7 @@ class AgentStatus:
     parent_links: tuple[ParentLink, ...] = ()
     t3_thread_id: str | None = None
     t3_open_url: str | None = None
+    t3_running_unattended: bool = False
 
     terminal_cause: ProviderTerminalCause = ProviderTerminalCause.NONE
     quota_working: bool | None = None
