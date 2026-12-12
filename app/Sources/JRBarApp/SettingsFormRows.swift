@@ -9,7 +9,7 @@ struct SettingsFormField: Sendable {
 /// Descriptions used by the Settings controls and the search index.
 enum SettingsFormRows {
     nonisolated static let openAtLogin = SettingsSearchEntry(.general, "Startup", "Open at login", keywords: ["Launch at login"])
-    nonisolated static let menuBarIcon = SettingsSearchEntry(.general, "Menu bar", "Menu bar icon", subtitle: "What the status item shows.", keywords: ["meter order", "reorder providers", "usage meters", "bar positions"])
+    nonisolated static let menuBarIcon = SettingsSearchEntry(.general, "Menu bar", "Menu bar icon", subtitle: "What the status item shows.", keywords: ["meter order", "reorder providers", "bar positions"])
     nonisolated static let checkNow = SettingsSearchEntry(.general, "Software Update", "Check Now", keywords: ["version", "check for updates"])
     nonisolated static let checkAutomatically = SettingsSearchEntry(.general, "Software Update", "Check automatically", keywords: ["Automatically check for updates"])
     nonisolated static let updateChannel = SettingsSearchEntry(.general, "Release channel", "Update channel", subtitle: "Stable gets finished releases. Beta gets early builds first. Kept on this Mac.")

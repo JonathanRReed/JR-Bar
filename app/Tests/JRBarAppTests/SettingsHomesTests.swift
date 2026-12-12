@@ -35,6 +35,8 @@ struct SettingsHomesTests {
         #expect(shelf?.chapter == .notch && shelf?.title == "Open the shelf")
         let brightness = SettingsSearch.search("brightness cap", in: entries).first
         #expect(brightness?.chapter == .devices && brightness?.title == "Brightness")
+        let order = SettingsSearch.search("meter order", in: entries).first
+        #expect(order?.chapter == .general && order?.title == "Menu bar icon")
         let meters = SettingsSearch.search("menu bar meters", in: entries).first
         #expect(meters?.chapter == .agents && meters?.title == "Show in menu bar")
         #expect(!SettingsSearch.rows.contains { $0.chapter == .general && $0.title.hasSuffix("hotkey") },
