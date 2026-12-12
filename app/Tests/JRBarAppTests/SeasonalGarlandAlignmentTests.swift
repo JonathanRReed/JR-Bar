@@ -1,7 +1,9 @@
 import AppKit
 import Foundation
 import JRBarCore
+import JRBarTestSupport
 import JRBarUI
+import SwiftUI
 import Testing
 @testable import JRBarApp
 
@@ -10,7 +12,7 @@ import Testing
 /// inside that span. Pinned against a real `ScreenBarView` laid out under
 /// the island, at several notch widths, offsets and card sizes, so the
 /// garland follows the band's own geometry rather than a constant.
-@Suite("Seasonal garland alignment")
+@Suite("Seasonal garland alignment", .renderProofAppearance)
 @MainActor
 struct SeasonalGarlandAlignmentTests {
     private let depth: CGFloat = 32
@@ -67,7 +69,7 @@ struct SeasonalGarlandAlignmentTests {
                 #expect(abs(Double(frame.minX) + local.end - onScreen.end) < 1e-9)
                 #expect(abs(onScreen.start - Double(band.minX + cap)) < 1e-9)
                 #expect(abs(onScreen.end - Double(band.maxX - cap)) < 1e-9)
-                expectInside(local, pieceSize: 9.5, "closed \(notchWidth)")
+                expectInside(local, pieceSize: 11, "closed \(notchWidth)")
             }
         }
     }
@@ -84,8 +86,34 @@ struct SeasonalGarlandAlignmentTests {
             let span = SeasonalCardStrip.span(cardWidth: cardWidth, cardHeight: cardHeight, metrics: metrics)
             #expect(abs(span.start - expected.start) < 1e-6 && abs(span.end - expected.end) < 1e-6,
                     "card \(cardWidth)×\(cardHeight): \(span) vs the band's \(expected)")
-            expectInside(span, pieceSize: 9, "card \(cardWidth)")
+            expectInside(span, pieceSize: 12, "card \(cardWidth)")
         }
+    }
+
+    @Test func christmasHasOneCenterOrnament() {
+        for width in stride(from: 120.0, through: 420, by: 10) {
+            let span = SeasonalGarlandSpan(start: 0, end: width)
+            let count = SeasonLook.count(for: width, holiday: .christmas)
+            let positions = span.centres(count: count, halfWidth: 6.05)
+            #expect(positions.count % 2 == 1)
+            #expect(abs(positions[count / 2] - width / 2) < 0.001)
+        }
+    }
+
+    @Test func seasonalNotchProof() throws {
+        guard ProcessInfo.processInfo.environment["JRBAR_RENDER_PROOF"] == "1" else { return }
+        let sheet = VStack(spacing: 10) {
+            ForEach(SeasonalHoliday.allCases) { holiday in
+                HStack(spacing: 18) {
+                    SeasonalNotchPreview(holiday: holiday)
+                    SeasonalCardStrip(occasion: SeasonalOccasion(holiday: holiday, day: 4))
+                        .frame(width: 336, height: NotchCardView.islandBottomContentInset)
+                        .background(.black, in: RoundedRectangle(cornerRadius: 10))
+                }
+            }
+        }.padding(12).background(Color(white: 0.87))
+        try ProofRender.write(sheet, size: CGSize(width: 590, height: 864),
+                              name: "seasonal-notch", dark: false, scale: 2)
     }
 
     @Test("the string's ends are the strip's cap centres, from the band layer's own radius")

@@ -80,7 +80,7 @@ struct SeasonalGarland: View {
     var body: some View {
         Canvas { context, size in
             var c = context
-            let piece = min(9.5, max(6.5, Double(size.height) * 0.5))
+            let piece = min(11, max(6.5, Double(size.height) * 0.61))
             let span = SeasonalGarlandSpan(start: Double(capRadius), end: Double(size.width - capRadius))
             SeasonLook.garland(&c, occasion, span: span, y: 0.5, sag: Double(size.height) * 0.16,
                                size: piece, phase: 0.4)
@@ -117,30 +117,32 @@ struct SeasonalCardStrip: View {
         GeometryReader { proxy in
             let size = proxy.size
             let span = Self.span(cardWidth: size.width, cardHeight: cardHeight, metrics: metrics)
-            let piece = min(26, Double(size.height) * 0.9)
+            let piece = min(24, max(0, Double(size.height) - 6))
             // The centrepiece stands at the span's right end, inside it:
             // the widest (a menorah, a kinara) is about 0.6 of its height
             // either side of its centre.
             let centreX = span.end - piece * 0.6
             // A caption takes its room from the garland's pieces, never
             // its string: about six points a letter at the caption size.
-            let captionRoom = occasion.caption.map { Double($0.count) * 6.4 + 10 } ?? 0
+            let captionRoom = min(span.length * 0.46, occasion.caption.map { Double($0.count) * 7 + 12 } ?? 0)
             let clearFrom = centreX - piece * 0.62 - 6 - captionRoom
             ZStack(alignment: .bottomTrailing) {
                 Canvas { context, canvasSize in
                     var c = context
                     SeasonLook.garland(&c, occasion, span: span, y: 2, sag: Double(canvasSize.height) * 0.12,
-                                       size: min(9, Double(canvasSize.height) * 0.36), phase: 0.4,
+                                       size: min(12, Double(canvasSize.height) * 0.42), phase: 0.4,
                                        keepClear: clearFrom...span.end)
-                    let base = CGPoint(x: centreX, y: Double(canvasSize.height) - 7)
+                    let base = CGPoint(x: centreX, y: Double(canvasSize.height) - 3)
                     SeasonLook.centerpiece(&c, occasion, base: base, size: piece, phase: 0.4)
                 }
                 if let caption = occasion.caption {
                     // The island is black in both appearances; the ink
                     // goes inside the type style, which brings its own.
                     Text(caption)
-                        .foregroundStyle(Color.white.opacity(0.62))
+                        .foregroundStyle(Color.white.opacity(0.84))
                         .jrbarType(.caption)
+                        .lineLimit(1)
+                        .frame(maxWidth: max(0, captionRoom - 4), alignment: .trailing)
                         .padding(.trailing, Double(size.width) - centreX + piece * 0.62 + 4)
                         .padding(.bottom, 8)
                 }
@@ -201,8 +203,26 @@ struct SeasonalHeaderAccent: View {
 
 // MARK: Settings
 
-/// Seasonal touches on the Toys page: the one switch, where the dates
-/// come from, every holiday's own switch, and the birthdays.
+/// The picker previews the notch without changing the active occasion.
+struct SeasonalNotchPreview: View {
+    let holiday: SeasonalHoliday
+
+    var body: some View {
+        VStack(spacing: 0) {
+            UnevenRoundedRectangle(bottomLeadingRadius: 9, bottomTrailingRadius: 9)
+                .fill(.black)
+                .frame(height: 16)
+            SeasonalGarland(occasion: SeasonalOccasion(holiday: holiday))
+                .frame(width: 172, height: SeasonalGarland.hang)
+        }
+        .frame(width: 188)
+        .padding(.horizontal, 12)
+        .padding(.bottom, 6)
+        .background(.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: JRBarTokens.Radius.control))
+        .accessibilityHidden(true)
+    }
+}
+
 struct SeasonalSettingsSection: View {
     let toys: ToysStore
     var showsHeading = true
@@ -241,11 +261,19 @@ struct SeasonalSettingsSection: View {
                         }
                     }.labelsHidden().pickerStyle(.menu).fixedSize()
                 } label: {
-                    SettingLabel(title: SettingsFormRows.previewHoliday.title, subtitle: "See a holiday's decorations without turning them on.")
+                    SettingLabel(title: SettingsFormRows.previewHoliday.title)
                 }
-                HStack(spacing: JRBarTokens.Space.md) {
-                    SeasonalAccent(holiday: previewHoliday, size: 44)
-                    Text(previewHoliday.when).foregroundStyle(JRBarTokens.Ink.secondary).jrbarType(.callout)
+                let date = Text(previewHoliday.when)
+                    .foregroundStyle(JRBarTokens.Ink.secondary).jrbarType(.callout)
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: JRBarTokens.Space.md) {
+                        SeasonalNotchPreview(holiday: previewHoliday)
+                        date.fixedSize()
+                    }
+                    VStack(alignment: .leading, spacing: JRBarTokens.Space.sm) {
+                        SeasonalNotchPreview(holiday: previewHoliday)
+                        date.fixedSize(horizontal: false, vertical: true)
+                    }
                 }.frame(maxWidth: .infinity, alignment: .leading)
             }
             SettingsFeatureMoreOptions(id: "seasonal") {
