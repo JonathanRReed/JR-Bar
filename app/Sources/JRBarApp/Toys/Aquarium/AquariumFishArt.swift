@@ -573,11 +573,8 @@ enum CartoonFish {
             top.fill(crescent(of: lit, in: e, dy: rim * 1.4), with: .color(palette.glow.opacity(0.46)),
                      style: FillStyle(eoFill: true))
         }
-        // A gradient stroke on an empty path can paint the entire canvas.
-        if !rays.isEmpty {
-            f.stroke(rays, with: .radialGradient(
-                Gradient(colors: [palette.outline.opacity(0.64), palette.glow.opacity(0.68)]),
-                center: centre, startRadius: inner, endRadius: reach), lineWidth: lw * 0.58)
+        if !rays.boundingRect.isEmpty {
+            f.stroke(rays, with: .color(palette.outline.opacity(0.46)), lineWidth: lw * 0.58)
         }
         f.stroke(edges, with: .color(palette.dark.opacity(0.28 + 0.5 * palette.ink)),
                  style: StrokeStyle(lineWidth: lw * 0.6, lineJoin: .round))

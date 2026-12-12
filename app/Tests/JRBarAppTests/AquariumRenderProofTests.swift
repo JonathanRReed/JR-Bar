@@ -47,6 +47,26 @@ struct AquariumRenderProofTests {
         try ProofRender.write(sheet, size: size, name: "aquarium-species", scale: 1)
     }
 
+    @Test func finsLeaveTheWaterOutsideTheFishUntouched() throws {
+        let scene = Canvas { canvas, _ in
+            canvas.fill(Path(CGRect(x: 0, y: 0, width: 240, height: 200)), with: .color(.black))
+            for species in FishSpecies.allCases {
+                var fish = canvas
+                fish.translateBy(x: 120, y: 100)
+                fish.scaleBy(x: 70, y: 70)
+                let palette = CartoonFish.Palette(coat: CartoonFish.coat(for: species), floor: .black)
+                CartoonFish.draw(into: &fish, species: species, palette: palette, mouth: .plain,
+                                 blink: 0, dead: false, pointSize: 70)
+            }
+        }.frame(width: 240, height: 200)
+        let renderer = ImageRenderer(content: scene)
+        renderer.scale = 1
+        let rendered = try #require(renderer.cgImage)
+        let bitmap = NSBitmapImageRep(cgImage: rendered)
+        let corner = try #require(bitmap.colorAt(x: 5, y: 5)?.usingColorSpace(.sRGB))
+        #expect(corner.brightnessComponent < 0.01)
+    }
+
     /// The tank everything renders: every item owned, a treasure half
     /// dug at mid-sand, a submarine queued for its pass, four live
     /// fish (one working with the tiny laptop, one wearing a party
