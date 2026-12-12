@@ -52,25 +52,25 @@ extension CartoonFish {
     static func coat(for species: FishSpecies) -> Coat {
         switch species {
         case .clownfish:
-            Coat(base: hex(0xFF7A2A), light: hex(0xFFB062), dark: hex(0xC4461A), belly: hex(0xFFD3A3),
+            Coat(base: hex(0xED5925), light: hex(0xFF9B41), dark: hex(0xC4461A), belly: hex(0xFFD3A3),
                  fin: hex(0xFF8B3C), accent: hex(0xFF8B3C), mark: hex(0x1C1530))
         case .shark:
             Coat(base: hex(0x6E8798), light: hex(0xA9C0CE), dark: hex(0x3A4D5E), belly: hex(0xF5F2EA),
                  fin: hex(0x6A8394), accent: hex(0x6A8394), mark: hex(0x3A4D5E))
         case .angelfish:
-            Coat(base: hex(0xE6DEC2), light: hex(0xFFFBEA), dark: hex(0x9A9174), belly: hex(0xFFF8E6),
-                 fin: hex(0xE9DDAE), accent: hex(0x8DB4FF), mark: hex(0x2A2C5A))
+            Coat(base: hex(0xEAD6A6), light: hex(0xFFFBEA), dark: hex(0x9A9174), belly: hex(0xFFF8E6),
+                 fin: hex(0xE9DDAE), accent: hex(0x21828E), mark: hex(0x123447))
         case .puffer:
-            Coat(base: hex(0xF2C64A), light: hex(0xFFE89A), dark: hex(0xB98A1C), belly: hex(0xFFF5D8),
+            Coat(base: hex(0xE7A13C), light: hex(0xFFE89A), dark: hex(0xB98A1C), belly: hex(0xFFF5D8),
                  fin: hex(0xF8DB78), accent: hex(0xF8DB78), mark: hex(0x6B4A1A))
         case .seahorse:
             Coat(base: hex(0xFF8F5E), light: hex(0xFFC29C), dark: hex(0xC4522E), belly: hex(0xFFE2C8),
                  fin: hex(0xFFD4B4), accent: hex(0xFFB347), mark: hex(0xC4522E))
         case .betta:
-            Coat(base: hex(0xC8325E), light: hex(0xF27392), dark: hex(0x7A1640), belly: hex(0xF7B6C6),
-                 fin: hex(0x6B4FE6), accent: hex(0x6B4FE6), mark: hex(0x7A1640))
+            Coat(base: hex(0xC52540), light: hex(0xFF8160), dark: hex(0x461C42), belly: hex(0xF7B6C6),
+                 fin: hex(0x1C6F82), accent: hex(0x1C6F82), mark: hex(0x461C42))
         case .tang:
-            Coat(base: hex(0x2F63EA), light: hex(0x74A1FF), dark: hex(0x173A9E), belly: hex(0x8DB2FF),
+            Coat(base: hex(0x215CC8), light: hex(0x74A1FF), dark: hex(0x173A9E), belly: hex(0x8DB2FF),
                  fin: hex(0x2756D4), accent: hex(0xFFD23F), mark: hex(0x0D1430))
         case .tetra:
             Coat(base: hex(0xA9BCD0), light: hex(0xE2EEF8), dark: hex(0x5D7088), belly: hex(0xE3DCE6),
@@ -126,9 +126,6 @@ extension CartoonFish {
 
     /// The warm light the sand throws back under a belly.
     static let sandBounce = paint((1.0, 0.914, 0.761))
-    /// The white of an eye, and its cooler lower edge.
-    static let eyeWhite = paint((0.969, 0.984, 1.0))
-    static let eyeShade = paint((0.84, 0.89, 0.95))
     /// The iris: nearly black, a little blue.
     static let iris = paint((0.106, 0.141, 0.20))
     /// A clownfish's bars, top and bottom.

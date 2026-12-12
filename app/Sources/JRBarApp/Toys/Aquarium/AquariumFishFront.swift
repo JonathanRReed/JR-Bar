@@ -310,34 +310,9 @@ extension CartoonFish {
     /// view's, drawn symmetric.
     private static func drawFrontMouth(into f: inout GraphicsContext, at p: CGPoint, width w: Double,
                                        kind: MouthKind, palette: Palette, lw: Double, s: Double) {
-        let half = min(w * 0.18, 0.075) * max(0.7, s)
-        switch kind {
-        case .plain:
-            var m = Path()
-            m.move(to: CGPoint(x: p.x - half, y: p.y))
-            m.addQuadCurve(to: CGPoint(x: p.x + half, y: p.y), control: CGPoint(x: p.x, y: p.y + half * 0.8))
-            f.stroke(m, with: .color(palette.outline), style: StrokeStyle(lineWidth: lw * 1.2, lineCap: .round))
-        case .smile:
-            var m = Path()
-            m.move(to: CGPoint(x: p.x - half * 1.15, y: p.y - half * 0.1))
-            m.addQuadCurve(to: CGPoint(x: p.x + half * 1.15, y: p.y - half * 0.1),
-                           control: CGPoint(x: p.x, y: p.y + half * 1.5))
-            m.closeSubpath()
-            f.fill(m, with: .color(Color(red: 0.36, green: 0.06, blue: 0.12)))
-            var tongue = f
-            tongue.clip(to: m)
-            tongue.fill(Path(ellipseIn: CGRect(x: p.x - half * 0.5, y: p.y + half * 0.3,
-                                               width: half, height: half * 0.7)),
-                        with: .color(Color(red: 1.0, green: 0.46, blue: 0.52)))
-            f.stroke(m, with: .color(palette.outline),
-                     style: StrokeStyle(lineWidth: lw * 1.3, lineCap: .round, lineJoin: .round))
-        case .hungry:
-            let r = half * 0.55
-            let o = Path(ellipseIn: CGRect(x: p.x - r, y: p.y - r * 1.1, width: r * 2, height: r * 2.2))
-            f.fill(o, with: .color(palette.light))
-            f.stroke(o, with: .color(palette.outline), lineWidth: lw * 1.2)
-            f.fill(Path(ellipseIn: CGRect(x: p.x - r * 0.58, y: p.y - r * 0.7, width: r * 1.16, height: r * 1.4)),
-                   with: .color(Color(red: 0.36, green: 0.06, blue: 0.12)))
-        }
+        let half = min(w * 0.15, 0.05) * max(0.7, s)
+        let gap = kind == .hungry ? half : kind == .smile ? half * 0.56 : lw
+        let jaw = CGRect(x: p.x - half, y: p.y - gap / 2, width: half * 2, height: gap)
+        f.fill(Path(ellipseIn: jaw), with: .color(palette.outline))
     }
 }

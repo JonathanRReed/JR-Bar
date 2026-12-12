@@ -4,7 +4,7 @@ import JRBarCore
 /// The tank's personality layer (docs/TOYS.md): pure seeded schedules —
 /// which fish is the rare golden one, when a swimmer throws a
 /// barrel-roll flourish, how deep into the night an idler dozes, and
-/// who wears the streak crown. Everything is a function of a fish's
+/// which fish earn gold trim. Everything is a function of a fish's
 /// seed and the frame clock, so a replayed frame decides the same
 /// thing and the schedules are testable without a window.
 enum AquariumBehavior {
@@ -102,12 +102,11 @@ enum AquariumBehavior {
     // MARK: Royalty
 
     /// The streak needed before grown fish go royal.
-    static let crownStreakDays = 3
+    static let goldTrimStreakDays = 3
 
-    /// A full-grown fish on a streak tank wears the crown — a bought
-    /// hat still wins, so this is only the default headwear.
-    static func wearsCrown(streakDays: Int, stage: Int) -> Bool {
-        streakDays >= crownStreakDays && stage >= AquariumRules.maxStage
+    /// A grown fish earns gold trim on the third day of a streak.
+    static func hasGoldTrim(streakDays: Int, stage: Int) -> Bool {
+        streakDays >= goldTrimStreakDays && stage >= AquariumRules.maxStage
     }
 
     // MARK: Pearl flight

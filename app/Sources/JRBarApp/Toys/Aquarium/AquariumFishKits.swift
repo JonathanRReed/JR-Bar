@@ -21,9 +21,8 @@ extension CartoonFish {
     /// swimmer, across the neck under the head on an upright one.
     private static func finished(_ art: Art) -> Art {
         var art = art
-        // Eyes a fifth smaller than the kits were first drawn with: dark
-        // and bright, a character's and not a sticker's.
-        art.eyeR *= 0.82
+        // Keep an iris small enough for the species' markings to frame it.
+        art.eyeR = max(0.046, art.eyeR * 0.52)
         // Every path the swim bends is held as a CoreGraphics path, so
         // bending one each frame reads it without converting it first.
         art.body = Path(art.body.cgPath)
@@ -89,8 +88,8 @@ extension CartoonFish {
             fin(pt(0.19, 0.05), pt(0.16, 0.10), edge: [k(0.10, 0.03), corner(0.03, 0.08), k(0.08, 0.14)],
                 rays: 3, motion: .paddle(0.5), layer: .far),
             fin(pt(-0.34, -0.05), pt(-0.34, 0.05),
-                edge: [k(-0.46, -0.13), corner(-0.66, -0.26), k(-0.60, -0.11), corner(-0.55, 0),
-                       k(-0.60, 0.11), corner(-0.66, 0.26), k(-0.46, 0.13)],
+                edge: [k(-0.46, -0.13), corner(-0.72, -0.23), k(-0.57, -0.09), corner(-0.48, 0),
+                       k(-0.57, 0.09), corner(-0.72, 0.23), k(-0.46, 0.13)],
                 rays: 8, motion: .tail),
             fin(pt(0.10, -0.195), pt(-0.20, -0.145),
                 edge: [k(0.04, -0.31), corner(-0.06, -0.36), k(-0.16, -0.27), k(-0.23, -0.17)],
@@ -114,7 +113,6 @@ extension CartoonFish {
             chin: pt(0.30, 0.16),
             gill: gillArc(x: 0.17, top: -0.13, bottom: 0.11),
             flank: flank, flexPivot: 0.10, tailRootX: -0.36,
-            gloss: CGRect(x: 0.18, y: -0.17, width: 0.20, height: 0.06),
             scales: scaleTexture(bounds: body.boundingRect),
             extent: extent(body, fins))
     }
@@ -162,7 +160,6 @@ extension CartoonFish {
             chin: pt(0.32, 0.115),
             gill: gillArc(x: 0.19, top: -0.10, bottom: 0.09, bow: 0.05),
             flank: stripe, flexPivot: 0.08, tailRootX: -0.34,
-            gloss: CGRect(x: 0.18, y: -0.135, width: 0.18, height: 0.05),
             scales: scaleTexture(bounds: body.boundingRect, r: 0.04),
             extent: extent(body, fins))
     }
@@ -217,7 +214,6 @@ extension CartoonFish {
             gill: nil,
             flank: line([k(0.20, 0.02), k(-0.05, 0.0), k(-0.38, 0.0)]),
             flexPivot: 0.05, tailRootX: -0.37,
-            gloss: CGRect(x: 0.20, y: -0.25, width: 0.20, height: 0.07),
             scales: scaleTexture(bounds: body.boundingRect),
             extent: extent(body, fins))
     }
@@ -268,7 +264,6 @@ extension CartoonFish {
             gill: gillArc(x: 0.17, top: -0.16, bottom: 0.14, bow: 0.08),
             flank: line([k(0.18, 0.02), k(-0.06, 0.03), k(-0.38, 0.0)]),
             flexPivot: 0.0, tailRootX: -0.38,
-            gloss: CGRect(x: 0.20, y: -0.27, width: 0.20, height: 0.07),
             scales: scaleTexture(bounds: body.boundingRect),
             extent: extent(body, fins))
     }
@@ -291,11 +286,11 @@ extension CartoonFish {
                        k(-0.63, 0.15), corner(-0.76, 0.34), k(-0.46, 0.16)],
                 rays: 9, motion: .tail),
             fin(pt(0.16, -0.33), pt(-0.28, -0.13),
-                edge: [k(0.07, -0.48), k(-0.07, -0.62), corner(-0.30, -0.78), k(-0.26, -0.55),
+                edge: [k(0.07, -0.48), k(-0.07, -0.62), corner(-0.48, -0.76), k(-0.32, -0.51),
                        k(-0.29, -0.35), k(-0.34, -0.18)],
                 rays: 9, motion: .ripple(0.25), accent: true),
             fin(pt(0.14, 0.33), pt(-0.28, 0.13),
-                edge: [k(0.06, 0.50), k(-0.08, 0.66), corner(-0.30, 0.82), k(-0.26, 0.57),
+                edge: [k(0.06, 0.50), k(-0.08, 0.66), corner(-0.52, 0.78), k(-0.32, 0.53),
                        k(-0.29, 0.37), k(-0.34, 0.19)],
                 rays: 9, motion: .ripple(0.25), accent: true),
             fin(pt(0.24, 0.26), pt(0.18, 0.29),
@@ -322,7 +317,6 @@ extension CartoonFish {
             gill: gillArc(x: 0.16, top: -0.18, bottom: 0.15, bow: 0.08),
             flank: line([k(0.18, 0.0), k(-0.06, 0.0), k(-0.35, 0.0)]),
             flexPivot: -0.12, tailRootX: -0.35,
-            gloss: CGRect(x: 0.16, y: -0.29, width: 0.20, height: 0.08),
             scales: scaleTexture(bounds: body.boundingRect),
             extent: extent(body, fins))
     }
@@ -334,16 +328,14 @@ extension CartoonFish {
         let body = spline([k(0.50, 0.02), k(0.43, -0.065), k(0.26, -0.135), k(0.02, -0.15),
                            k(-0.18, -0.115), k(-0.30, -0.07), k(-0.34, 0), k(-0.30, 0.065),
                            k(-0.16, 0.11), k(0.06, 0.15), k(0.30, 0.13), k(0.44, 0.07)])
-        // The veil: a wide fan with a softly ruffled trailing edge.
-        var veil: [Knot] = [k(-0.40, -0.20)]
-        let lobes = 13
-        for i in 0..<lobes {
-            let u = Double(i) / Double(lobes - 1)
-            let a = -1.30 + 2.60 * u
-            let r = 0.56 + 0.05 * cos(a * 1.4) + (i % 2 == 0 ? 0.03 : -0.02)
-            veil.append(k(-0.29 - r * cos(a), r * sin(a) * 0.98))
-        }
-        veil.append(k(-0.40, 0.20))
+        // Long, separated lobes trail behind a betta's narrow tail joint.
+        let veil = [
+            k(-0.41, -0.19), k(-0.58, -0.34), corner(-0.85, -0.42),
+            k(-0.74, -0.27), corner(-0.98, -0.24), k(-0.82, -0.12),
+            corner(-1.03, -0.02), k(-0.86, 0.035), corner(-0.99, 0.21),
+            k(-0.77, 0.17), corner(-0.88, 0.38), k(-0.68, 0.30),
+            corner(-0.71, 0.47), k(-0.49, 0.29), k(-0.40, 0.17),
+        ]
         let fins = [
             fin(pt(0.22, 0.03), pt(0.20, 0.07), edge: [k(0.14, 0.02), corner(0.08, 0.06), k(0.12, 0.09)],
                 rays: 3, motion: .paddle(0.6), layer: .far),
@@ -375,7 +367,6 @@ extension CartoonFish {
             gill: gillArc(x: 0.20, top: -0.09, bottom: 0.10, bow: 0.05),
             flank: line([k(0.18, -0.01), k(-0.05, -0.01), k(-0.33, 0.0)]),
             flexPivot: 0.08, tailRootX: -0.30,
-            gloss: CGRect(x: 0.20, y: -0.13, width: 0.18, height: 0.05),
             scales: scaleTexture(bounds: body.boundingRect, r: 0.04),
             extent: extent(body, fins),
             iridescent: true)
@@ -443,7 +434,6 @@ extension CartoonFish {
             gill: nil,
             flank: line([k(0.14, -0.02), k(-0.10, 0.0), k(-0.38, 0.0)]),
             flexPivot: -0.15, tailRootX: -0.36,
-            gloss: CGRect(x: 0.04, y: -0.36, width: 0.26, height: 0.10),
             scales: nil,
             extent: extent(body, fins))
     }
@@ -496,7 +486,6 @@ extension CartoonFish {
             gill: nil,
             flank: line([k(0.24, 0.0), k(-0.05, -0.01), k(-0.44, 0.0)]),
             flexPivot: 0.10, tailRootX: -0.43,
-            gloss: CGRect(x: 0.24, y: -0.125, width: 0.22, height: 0.05),
             scales: nil,
             extent: extent(body, fins))
     }
@@ -559,7 +548,6 @@ extension CartoonFish {
             gill: nil,
             flank: line([k(0.10, -0.15), k(0.125, 0.0), k(0.10, 0.19), k(0.0, 0.30)]),
             flexPivot: -2, tailRootX: -2.5,
-            gloss: CGRect(x: 0.12, y: -0.44, width: 0.12, height: 0.06),
             scales: nil,
             extent: extent(body, fins),
             upright: true)

@@ -918,7 +918,7 @@ extension AquariumView {
             let pulse = reduceMotion ? 0.5 : 0.5 + 0.5 * sin(t * 2.2 + seed)
             if arcade {
                 // Arcade pearls come as coins: a fast spin as they fall,
-                // a slow one at rest. A crowned fish's drop is a gem.
+                // a slow one at rest. A gold-trimmed fish's drop is a gem.
                 let rate = at.fall < 1 ? 9.0 : 0.9
                 let spin = reduceMotion ? 1 : abs(cos(t * rate + seed))
                 let gem = motion.dropSpots[drop.id]?.gem ?? false
@@ -986,7 +986,7 @@ extension AquariumView {
         if let game {
             let stage = game.pets[drop.fishID]?.stage ?? 0
             spot.gem = game.hat(for: drop.fishID) == nil
-                && AquariumBehavior.wearsCrown(streakDays: game.streakDays, stage: stage)
+                && AquariumBehavior.hasGoldTrim(streakDays: game.streakDays, stage: stage)
         }
         motion.dropSpots[drop.id] = spot
         return spot
@@ -994,7 +994,7 @@ extension AquariumView {
 
     /// An Arcade coin at `p`: a gold disc with a dark rim, an embossed
     /// ring and a hard white highlight, squeezed to `spin` (|cos|) as it
-    /// turns — or, for a crowned fish's drop, a faceted cyan gem that
+    /// turns — or, for a gold-trimmed fish's drop, a faceted cyan gem that
     /// twinkles instead. Worth the same pearl either way.
     func drawCoin(canvas: inout GraphicsContext, at p: CGPoint, spin: Double, gem: Bool,
                   resting: Bool, radius: Double = 6.5) {
@@ -1033,7 +1033,7 @@ extension AquariumView {
                with: .color(.white.opacity(0.92)))
     }
 
-    /// A crowned fish's drop in the Arcade tank: a cut cyan gem with
+    /// A gold-trimmed fish's drop in the Arcade tank: a cut cyan gem with
     /// lit and shaded facets and a star glint that comes and goes.
     private func drawGem(canvas: inout GraphicsContext, at p: CGPoint, radius r: Double,
                          twinkle: Double) {

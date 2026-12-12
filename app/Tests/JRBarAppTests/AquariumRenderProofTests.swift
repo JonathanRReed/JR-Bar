@@ -6,19 +6,45 @@ import Testing
 import JRBarCore
 @testable import JRBarApp
 
-/// Render proof for the Aquarium: one synthetic tank that owns every
-/// shop item — all the decor, all the pets, wearables, a buried
-/// treasure, a resident or two — rendered at 1200×700 and 2× under
-/// every theme, floor, back wall, visitor and a night, beside a starter
-/// tank, the empty tank, a small window, the shop and the card, so a
-/// human can eyeball the art the way the review screenshots do. Off by
-/// default; set `JRBAR_RENDER_PROOF=1` to write `aquarium-*.png` into
-/// `JRBAR_RENDER_PROOF_DIR` (default `/tmp/jrbar-audit`).
+/// Render the same tank by day and at night for a lighting comparison.
 @Suite("Aquarium render proof", .temporaryDirectory, .renderProofAppearance)
 @MainActor
 struct AquariumRenderProofTests {
     init() throws {
         if ProcessInfo.processInfo.environment["JRBAR_RENDER_PROOF"] == "1" { try U5Proof.pinDefaultAccent() }
+    }
+
+    @Test("Day and night under the same lighting clock")
+    func tankLighting() throws {
+        guard ProcessInfo.processInfo.environment["JRBAR_RENDER_PROOF"] == "1" else { return }
+        let size = CGSize(width: 960, height: 560)
+        for night in [false, true] {
+            var scene = Self.fixture(themeID: "classic", substrateID: "classic",
+                                     backdropID: "classic", night: night ? 1 : 0, visitor: nil)
+            scene.visualTime = 12
+            scene.game?.hats = [:]
+            scene.game?.accessories = [:]
+            let tank = AquariumView(fixture: scene).frame(width: size.width, height: size.height)
+            try ProofRender.write(tank, size: size, name: night ? "aquarium-night" : "aquarium-day", scale: 1)
+        }
+    }
+
+    @Test func speciesProof() throws {
+        guard ProcessInfo.processInfo.environment["JRBAR_RENDER_PROOF"] == "1" else { return }
+        let size = CGSize(width: 780, height: 630)
+        let sheet = Canvas { canvas, _ in
+            for (index, species) in FishSpecies.allCases.enumerated() {
+                let palette = CartoonFish.Palette(coat: CartoonFish.coat(for: species), floor: .black)
+                var fish = canvas
+                fish.translateBy(x: Double(index % 3) * 260 + 146, y: Double(index / 3) * 210 + 105)
+                fish.scaleBy(x: 112, y: 112)
+                CartoonFish.draw(into: &fish, species: species, palette: palette, mouth: .plain,
+                                 blink: 0, dead: false, pointSize: 112)
+            }
+        }.frame(width: size.width, height: size.height)
+            .background(LinearGradient(stops: AquariumView.waterStops(forTheme: "classic"),
+                                       startPoint: .top, endPoint: .bottom))
+        try ProofRender.write(sheet, size: size, name: "aquarium-species", scale: 1)
     }
 
     /// The tank everything renders: every item owned, a treasure half

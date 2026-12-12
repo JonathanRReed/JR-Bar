@@ -5,17 +5,17 @@ import JRBarCore
 
 /// `AquariumBehavior` is the tank's personality layer (docs/TOYS.md):
 /// seeded schedules — who rolls, who dozes, who's golden, who wears
-/// the streak crown — pure functions of a seed and a clock.
+/// the gold trim — pure functions of a seed and a clock.
 @Suite("Aquarium behavior")
 struct AquariumBehaviorTests {
-    @Test("the streak crown needs a streak and a grown fish")
-    func crown() {
-        #expect(!AquariumBehavior.wearsCrown(streakDays: 0, stage: 2))
-        #expect(!AquariumBehavior.wearsCrown(streakDays: 2, stage: 2))
-        #expect(!AquariumBehavior.wearsCrown(streakDays: 3, stage: 0))
-        #expect(!AquariumBehavior.wearsCrown(streakDays: 3, stage: 1))
-        #expect(AquariumBehavior.wearsCrown(streakDays: 3, stage: 2))
-        #expect(AquariumBehavior.wearsCrown(streakDays: 9, stage: 2))
+    @Test("the gold trim needs a streak and a grown fish")
+    func goldTrim() {
+        #expect(!AquariumBehavior.hasGoldTrim(streakDays: 0, stage: 2))
+        #expect(!AquariumBehavior.hasGoldTrim(streakDays: 2, stage: 2))
+        #expect(!AquariumBehavior.hasGoldTrim(streakDays: 3, stage: 0))
+        #expect(!AquariumBehavior.hasGoldTrim(streakDays: 3, stage: 1))
+        #expect(AquariumBehavior.hasGoldTrim(streakDays: 3, stage: 2))
+        #expect(AquariumBehavior.hasGoldTrim(streakDays: 9, stage: 2))
     }
 
     @Test("idlers doze at night and never by day")

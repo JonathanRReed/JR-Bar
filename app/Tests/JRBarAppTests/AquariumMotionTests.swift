@@ -11,6 +11,17 @@ struct AquariumMotionTests {
     private let now = Date(timeIntervalSince1970: 1_800_000_000)
     private let size = CGSize(width: 900, height: 520)
 
+    @Test func sandLightFollowsTheRaysAndHoldsStillWithReducedMotion() {
+        func light(_ time: Double, still: Bool = false, blackwater: Bool = false) -> [Double] {
+            AquariumView.sandLight(size: size, t: time, still: still, blackwater: blackwater)
+        }
+        let day = light(0)
+        #expect(day.allSatisfy { (0...1).contains($0) })
+        #expect(day != light(24))
+        #expect(light(0, still: true) == light(24, still: true))
+        #expect(light(0, blackwater: true).reduce(0, +) < day.reduce(0, +))
+    }
+
     private func fish(_ id: String, state: FishState = .swimming) -> Fish {
         Fish(id: id, label: id, providerID: "claude", state: state,
              lane: 0.4, speed: 0.1, direction: 1,

@@ -2,25 +2,15 @@ import AppKit
 import JRBarCore
 import SwiftUI
 
-/// The fish kit (docs/TOYS.md): one illustrated style for every
-/// species, lit by the tank and not inked. No outline carries a fish:
-/// its volume is a four-stop body gradient, a pale crescent of surface
-/// light along the back, a warm bounce off the sand under the belly and
-/// one soft catch of light on the brow. Each species wears its own coat
-/// (`CartoonFish.coat(for:)`), fins are translucent and thin toward the
-/// water, and the eyes are dark and bright enough to carry the mood.
-/// Everything is a unit-space `Path` drawn at true proportions, nose
-/// toward +x, body centred near the origin, roughly x −0.5…0.5, so the
-/// caller scales both axes by the fish's length, flips x for
-/// left-facing and rotates for pitch without the paths knowing. No
-/// image assets anywhere.
+/// The fish face right in unit space. The swim pose bends their fins,
+/// markings and scale rows together, then turns the whole fish.
 enum CartoonFish {
     enum MouthKind: Equatable, Sendable {
-        /// Just ate: a big open smile and happy, squinting eyes.
+        /// Just ate: a short lift of the lower jaw.
         case smile
-        /// Starving: a small round "o" under worried lids.
+        /// Starving: an open mouth.
         case hungry
-        /// Cruising: a soft upturned curve.
+        /// Cruising: a closed mouth.
         case plain
     }
 
@@ -84,18 +74,18 @@ enum CartoonFish {
                     CartoonFish.mix(CartoonFish.desaturated($0, 0.82), (0.42, 0.48, 0.53), 0.25)
                 }
             }
-            let grey = (0.5, 0.5, 0.5)
+            let grey = (0.24, 0.53, 0.64)
             let wash: (CartoonFish.RGB) -> CartoonFish.RGB = { c in
-                let hazed = CartoonFish.mix(CartoonFish.mix(c, grey, depth * 0.30 * haze), fl, depth * 0.45 * haze)
+                let hazed = CartoonFish.mix(CartoonFish.mix(c, grey, depth * 0.16 * haze), fl, depth * 0.31 * haze)
                 return Self.saturate(hazed, by: 1 + vivid)
             }
             let fogRGB = CartoonFish.mix(fl, (0.10, 0.44, 0.62), 0.55)
             // At night the fish sink a quarter of the way into the dark
             // water with everything else, so the tank reads as one night.
             let nightRGB = CartoonFish.mix(fl, (0.04, 0.10, 0.22), 0.5)
-            let c = coat.map { CartoonFish.mix(wash($0), nightRGB, night * 0.25) }
+            let c = coat.map { CartoonFish.mix(wash($0), nightRGB, night * 0.18) }
             let rim: CartoonFish.RGB = gold
-                ? (1.0, 0.88, 0.54)
+                ? (1.0, 0.76, 0.22)
                 : CartoonFish.mix((0.914, 1.0, 0.984), (0.725, 0.827, 1.0), night)
             body = Self.color(c.base)
             light = Self.color(c.light)
@@ -241,7 +231,7 @@ enum CartoonFish {
         var bounds: CGRect
         var fins: [Fin]
         var marks: [Mark]
-        /// Where the eye sits and how big it is — big, per the brief.
+        /// The iris center and radius.
         var eye: CGPoint
         var eyeR: Double
         /// Half the gap between the eyes, for the face-on turn.
@@ -263,8 +253,6 @@ enum CartoonFish {
         /// The body bends behind `flexPivot` down to `tailRootX`.
         var flexPivot: Double
         var tailRootX: Double
-        /// The body's upper-front, where the gloss catches.
-        var gloss: CGRect
         /// Faint overlapping scales, cached once.
         var scales: Path?
         /// Everything drawn, fins included — shadows and tags measure it.
@@ -380,22 +368,23 @@ enum CartoonFish {
         return spline(left + [cap] + right.reversed())
     }
 
-    /// Faint overlapping scales across `bounds`, rear two thirds.
+    /// Staggered arcs leave small breaks in the highlights along the flank.
     static func scaleTexture(bounds: CGRect, r: Double = 0.045) -> Path {
         var scales = Path()
-        var row = 0
-        var y = bounds.minY + r
-        while y < bounds.maxY {
-            var x = bounds.minX + (row % 2 == 0 ? 0 : r)
-            while x < bounds.minX + bounds.width * 0.72 {
-                scales.move(to: CGPoint(x: x + r * cos(.pi * 0.64), y: y - r * sin(.pi * 0.64)))
-                scales.addArc(center: CGPoint(x: x, y: y), radius: r,
-                              startAngle: .radians(-.pi * 0.64), endAngle: .radians(.pi * 0.64),
-                              clockwise: false)
-                x += r * 2
+        for row in 0..<4 {
+            let depth = 0.22 + Double(row) * 0.14
+            var x = bounds.minX + r * (row.isMultiple(of: 2) ? 1 : 2)
+            var index = row
+            while x < bounds.midX + bounds.width * 0.15 {
+                let y = bounds.minY + bounds.height * depth + pow(x - bounds.midX, 2) * 0.35
+                if !index.isMultiple(of: 5) {
+                    scales.move(to: CGPoint(x: x, y: y - r * 0.62))
+                    scales.addQuadCurve(to: CGPoint(x: x, y: y + r * 0.62),
+                                        control: CGPoint(x: x - r, y: y))
+                }
+                x += r * 1.75
+                index += 1
             }
-            y += r * 1.25
-            row += 1
         }
         return scales
     }
@@ -571,8 +560,9 @@ enum CartoonFish {
         for (fin, path) in tinted {
             f.fill(path, with: .linearGradient(
                 Gradient(stops: [
-                    .init(color: palette.accent.opacity(0.92), location: 0),
-                    .init(color: palette.accent.mix(with: palette.fog, by: 0.25).opacity(0.55), location: 1),
+                    .init(color: palette.accent.mix(with: palette.dark, by: 0.22), location: 0),
+                    .init(color: palette.accent.opacity(0.94), location: 0.62),
+                    .init(color: palette.accent.mix(with: palette.glow, by: 0.42).opacity(0.84), location: 1),
                 ]),
                 startPoint: pose.finPoint(fin.pivot, fin), endPoint: pose.finPoint(fin.tip, fin)))
         }
@@ -580,19 +570,24 @@ enum CartoonFish {
         if !lit.isEmpty {
             var top = f
             top.clip(to: lit)
-            top.fill(crescent(of: lit, in: e, dy: rim * 1.4), with: .color(palette.glow.opacity(0.25)),
+            top.fill(crescent(of: lit, in: e, dy: rim * 1.4), with: .color(palette.glow.opacity(0.46)),
                      style: FillStyle(eoFill: true))
         }
-        f.stroke(rays, with: .color(palette.dark.opacity(0.18)), lineWidth: lw * 0.5)
+        // A gradient stroke on an empty path can paint the entire canvas.
+        if !rays.isEmpty {
+            f.stroke(rays, with: .radialGradient(
+                Gradient(colors: [palette.outline.opacity(0.64), palette.glow.opacity(0.68)]),
+                center: centre, startRadius: inner, endRadius: reach), lineWidth: lw * 0.58)
+        }
         f.stroke(edges, with: .color(palette.dark.opacity(0.28 + 0.5 * palette.ink)),
                  style: StrokeStyle(lineWidth: lw * 0.6, lineJoin: .round))
     }
 
-    /// The body's paint, back to front: the four-stop light that is its
+    /// The body uses bands of ink and pearl for its
     /// volume, the markings and scales, the sand's warm bounce under
     /// the belly, a crescent of surface light along the back with a
     /// softer one behind it, a shade crescent along the belly's edge,
-    /// one soft catch of light on the brow, the near fins' shadows and
+    /// the near fins' shadows and
     /// the gill cover. One clip to the silhouette carries all of it.
     private static func drawBody(_ body: Path, art: Art, pose: Pose, palette: Palette,
                                  into f: inout GraphicsContext, lw: Double, rim: Double,
@@ -602,18 +597,21 @@ enum CartoonFish {
         let top = CGPoint(x: 0, y: r.minY), bottom = CGPoint(x: 0, y: r.maxY)
         f.fill(body, with: .linearGradient(
             Gradient(stops: [
-                .init(color: palette.light, location: 0),
+                .init(color: palette.outline, location: 0),
+                .init(color: palette.dark, location: 0.18),
                 .init(color: palette.body, location: 0.34),
-                .init(color: palette.body.mix(with: palette.dark, by: 0.35), location: 0.66),
+                .init(color: palette.light, location: 0.52),
+                .init(color: palette.body, location: 0.56),
+                .init(color: palette.body, location: 0.72),
+                .init(color: palette.belly, location: 0.78),
                 .init(color: palette.belly, location: 1),
-            ]),
-            startPoint: top, endPoint: bottom))
+            ]), startPoint: top, endPoint: bottom))
         var b = f
         b.clip(to: body)
         if detailed, let rest = art.scales {
             let scales = pose.warps ? pose.body(rest) : rest
             b.stroke(scales, with: .linearGradient(
-                Gradient(colors: [palette.dark.opacity(0.12), palette.dark.opacity(0)]),
+                Gradient(colors: [palette.glow.opacity(0.12), palette.glow.opacity(0.48), .clear]),
                 startPoint: CGPoint(x: r.minX, y: 0),
                 endPoint: CGPoint(x: r.minX + r.width * 0.72, y: 0)),
                 lineWidth: lw * 0.5)
@@ -641,13 +639,11 @@ enum CartoonFish {
                style: FillStyle(eoFill: true))
         b.fill(crescent(of: body, in: r, dy: -rim), with: .color(palette.dark.opacity(0.45)),
                style: FillStyle(eoFill: true))
-        // One soft catch of light on the brow.
-        let rest = art.gloss.insetBy(dx: -art.gloss.width * 0.12, dy: -art.gloss.height * 0.45)
-        let g = pose.warps ? warped(rest, pose) : rest
-        b.fill(Path(ellipseIn: g), with: .radialGradient(
-            Gradient(colors: [.white.opacity(0.42), .white.opacity(0)]),
-            center: CGPoint(x: g.midX + g.width * 0.1, y: g.midY),
-            startRadius: 0, endRadius: g.width * 0.5))
+        if detailed {
+            let line = pose.body(art.flank)
+            b.stroke(line, with: .color(palette.glow.opacity(0.62)),
+                     style: StrokeStyle(lineWidth: lw * 0.58, lineCap: .round))
+        }
         // The near fins' soft shadows on the flank under them.
         if !shadows.isEmpty {
             var shade = Path()
@@ -659,12 +655,6 @@ enum CartoonFish {
             b.stroke(gill, with: .color(palette.dark.opacity(0.38)),
                      style: StrokeStyle(lineWidth: lw * 0.8, lineCap: .round))
         }
-    }
-
-    /// `rect` carried along the length by the turn's head lead.
-    private static func warped(_ rect: CGRect, _ pose: Pose) -> CGRect {
-        let minX = pose.warpX(rect.minX), maxX = pose.warpX(rect.maxX)
-        return CGRect(x: minX, y: rect.minY, width: max(0.001, maxX - minX), height: rect.height)
     }
 
     private static func color(_ tone: Mark.Tone, _ palette: Palette, vivid: Bool) -> Color {
@@ -849,12 +839,7 @@ enum CartoonFish {
         return (turn, spread, sx, min(1, turn * 2.2))
     }
 
-    /// The eye: a soft socket, a cool white, one dark iris looking
-    /// where the fish is going and a catchlight, with lids that carry
-    /// the mood (relaxed, a happy squint after a meal, a worried slant
-    /// when hungry) and slide shut on `blink`. Smaller and darker than a
-    /// sticker's eye, so the fish reads as a character. `sx` widens the
-    /// circle back against a turn's squash.
+    /// A narrow metallic ring around the pupil stays legible at tank size.
     static func drawEye(into f: inout GraphicsContext, at e: CGPoint, r: Double,
                                 palette: Palette, mood: MouthKind, blink: Double, dead: Bool,
                                 lw: Double, detailed: Bool, sx: Double, gaze: CGVector? = nil) {
@@ -875,139 +860,37 @@ enum CartoonFish {
                      style: StrokeStyle(lineWidth: max(lw * 1.4, r * 0.26), lineCap: .round))
             return
         }
-        // The white, shaded under the brow at the top and cool at the
-        // bottom edge.
-        let white = oval(e.x, e.y, r)
-        let cool = eyeWhite
-        f.fill(white, with: .linearGradient(
-            Gradient(stops: [
-                .init(color: palette.dark.mix(with: cool, by: 0.62), location: 0),
-                .init(color: cool, location: 0.34),
-                .init(color: cool, location: 0.72),
-                .init(color: eyeShade, location: 1),
-            ]),
-            startPoint: CGPoint(x: 0, y: e.y - r), endPoint: CGPoint(x: 0, y: e.y + r)))
-        // Everything inside the white sits well inside it, so nothing
-        // here needs a clip. The iris looks forward, where the fish is
-        // going; a hungry fish's goes wide.
-        // A fish that has noticed the pointer looks at it: `gaze` is the
-        // way to it in the kit's own space, at most one long.
-        let lookX = gaze.map { 0.24 * $0.dx } ?? 0.22
-        let lookY = gaze.map { 0.24 * $0.dy } ?? 0.03
-        let ix = e.x + r * lookX * sx, iy = e.y + r * lookY
-        let irisR = r * (mood == .hungry ? 0.76 : 0.70)
-        f.fill(oval(ix, iy, irisR), with: .color(iris))
-        // Catchlights: one high and forward, and on a fish big enough to
-        // show it, a sharp dot low.
-        var glints = oval(ix + r * 0.14 * sx, iy - r * 0.30, r * 0.24)
-        if detailed { glints.addPath(oval(ix - r * 0.24 * sx, iy + r * 0.30, r * 0.09)) }
-        f.fill(glints, with: .color(.white.opacity(0.95)))
-        f.stroke(white, with: .color(palette.outline.opacity(0.45 + 0.45 * palette.ink)), lineWidth: lw * 0.6)
-
-        // The lids. `upper` is how far the top lid has come down (0…1
-        // of the eye's height), `slant` tips it lower at the back.
-        var upper = 0.0
-        var slant = 0.0
-        var lower = 0.0
-        switch mood {
-        case .plain: break
-        case .smile:
-            lower = 0.34
-        case .hungry:
-            upper = 0.10
-            slant = 0.34
+        let ring = palette.belly.mix(with: palette.glow, by: 0.48)
+        f.fill(oval(e.x, e.y, r), with: .color(ring))
+        let ix = e.x + r * (gaze?.dx ?? 0.45) * 0.12 * sx
+        let iy = e.y + r * (gaze?.dy ?? 0) * 0.12
+        let pupil = mood == .hungry ? 0.84 : 0.74
+        f.fill(oval(ix, iy, r * pupil), with: .color(iris))
+        if detailed {
+            f.fill(oval(ix - r * 0.24 * sx, iy - r * 0.32, r * 0.20), with: .color(.white))
         }
-        upper = max(upper, blink)
-        lower = lower * (1 - blink)
-        var lid = f
-        lid.clip(to: oval(e.x, e.y, r + lw * 0.5))
-        let top = e.y - r
-        let span = r * 2
-        if upper > 0.01 {
-            // The lid's edge bows down: a curve from back to front.
-            let yb = top + span * min(1, upper + slant * 0.5)
-            let yf = top + span * max(0, upper - slant * 0.5)
-            let sag = r * 0.35 * (1 - upper * 0.8)
-            var cap = Path()
-            cap.move(to: CGPoint(x: e.x - r * 1.2 * sx, y: top - r))
-            cap.addLine(to: CGPoint(x: e.x - r * 1.2 * sx, y: yb))
-            cap.addQuadCurve(to: CGPoint(x: e.x + r * 1.2 * sx, y: yf),
-                             control: CGPoint(x: e.x, y: (yb + yf) / 2 + sag))
-            cap.addLine(to: CGPoint(x: e.x + r * 1.2 * sx, y: top - r))
-            cap.closeSubpath()
-            lid.fill(cap, with: .linearGradient(Gradient(colors: [palette.body, palette.body.mix(with: palette.dark, by: 0.25)]),
-                                                startPoint: CGPoint(x: 0, y: top),
-                                                endPoint: CGPoint(x: 0, y: max(yb, yf))))
-            var edge = Path()
-            edge.move(to: CGPoint(x: e.x - r * 1.2 * sx, y: yb))
-            edge.addQuadCurve(to: CGPoint(x: e.x + r * 1.2 * sx, y: yf),
-                              control: CGPoint(x: e.x, y: (yb + yf) / 2 + sag))
-            lid.stroke(edge, with: .color(palette.outline.opacity(0.85)), lineWidth: lw * 1.1)
-        }
-        if lower > 0.01 {
-            // The happy squint: the cheek pushes the lower lid up.
-            let bottom = e.y + r
-            let yl = bottom - span * lower
-            var arch = Path()
-            arch.move(to: CGPoint(x: e.x - r * 1.2 * sx, y: yl + r * 0.55))
-            arch.addQuadCurve(to: CGPoint(x: e.x + r * 1.2 * sx, y: yl + r * 0.55),
-                              control: CGPoint(x: e.x, y: yl - r * 0.55))
-            var cheek = arch
-            cheek.addLine(to: CGPoint(x: e.x + r * 1.2 * sx, y: bottom + r))
-            cheek.addLine(to: CGPoint(x: e.x - r * 1.2 * sx, y: bottom + r))
-            cheek.closeSubpath()
-            lid.fill(cheek, with: .color(palette.body))
-            lid.stroke(arch, with: .color(palette.outline.opacity(0.85)), lineWidth: lw * 1.1)
+        if blink > 0 {
+            let cover = oval(e.x, e.y, r * 1.06)
+            var lid = f
+            lid.clip(to: cover)
+            let rect = CGRect(x: e.x - r * sx * 1.1, y: e.y - r * 1.1,
+                              width: 2.2 * r * sx, height: 2.2 * r * blink)
+            lid.fill(Path(rect), with: .color(palette.body))
         }
     }
 
-    /// The mouth: a smile just after eating, a small "o" when hungry,
-    /// a soft upturned curve otherwise. `s` sizes it to the face.
     static func drawMouth(into f: inout GraphicsContext, at p: CGPoint,
-                                  kind: MouthKind, palette: Palette, lw: Double, s: Double) {
-        let throat = Color(red: 0.36, green: 0.06, blue: 0.12)
-        switch kind {
-        case .smile:
-            // A wide open grin, a tongue at the bottom, a dimple at the
-            // back corner.
-            var m = Path()
-            m.move(to: CGPoint(x: p.x, y: p.y - 0.04 * s))
-            m.addQuadCurve(to: CGPoint(x: p.x - 0.15 * s, y: p.y - 0.035 * s),
-                           control: CGPoint(x: p.x - 0.075 * s, y: p.y - 0.015 * s))
-            m.addQuadCurve(to: CGPoint(x: p.x, y: p.y - 0.04 * s),
-                           control: CGPoint(x: p.x - 0.05 * s, y: p.y + 0.10 * s))
-            m.closeSubpath()
-            f.fill(m, with: .color(throat))
-            var tongue = f
-            tongue.clip(to: m)
-            tongue.fill(Path(ellipseIn: CGRect(x: p.x - 0.09 * s, y: p.y + 0.01 * s,
-                                               width: 0.08 * s, height: 0.06 * s)),
-                        with: .color(Color(red: 1.0, green: 0.46, blue: 0.52)))
-            f.stroke(m, with: .color(palette.outline),
-                     style: StrokeStyle(lineWidth: lw * 1.3, lineCap: .round, lineJoin: .round))
-            var dimple = Path()
-            dimple.move(to: CGPoint(x: p.x - 0.165 * s, y: p.y - 0.06 * s))
-            dimple.addQuadCurve(to: CGPoint(x: p.x - 0.16 * s, y: p.y - 0.01 * s),
-                                control: CGPoint(x: p.x - 0.18 * s, y: p.y - 0.035 * s))
-            f.stroke(dimple, with: .color(palette.outline.opacity(0.8)),
-                     style: StrokeStyle(lineWidth: lw * 0.9, lineCap: .round))
-        case .hungry:
-            // A small round "o", lips pursed for food.
-            let r = 0.046 * s
-            let c = CGPoint(x: p.x - 0.045 * s, y: p.y)
-            let o = Path(ellipseIn: CGRect(x: c.x - r, y: c.y - r * 1.1, width: r * 2, height: r * 2.2))
-            f.fill(o, with: .color(palette.belly))
-            f.stroke(o, with: .color(palette.outline), lineWidth: lw * 1.0)
-            let inside = Path(ellipseIn: CGRect(x: c.x - r * 0.58, y: c.y - r * 0.7,
-                                                width: r * 1.16, height: r * 1.4))
-            f.fill(inside, with: .color(throat))
-        case .plain:
-            var m = Path()
-            m.move(to: CGPoint(x: p.x - 0.005 * s, y: p.y - 0.02 * s))
-            m.addQuadCurve(to: CGPoint(x: p.x - 0.10 * s, y: p.y - 0.018 * s),
-                           control: CGPoint(x: p.x - 0.045 * s, y: p.y + 0.035 * s))
-            f.stroke(m, with: .color(palette.outline),
-                     style: StrokeStyle(lineWidth: lw * 1.15, lineCap: .round))
+                          kind: MouthKind, palette: Palette, lw: Double, s: Double) {
+        let gap = kind == .hungry ? 0.035 : kind == .smile ? 0.014 : 0
+        var jaw = Path()
+        jaw.move(to: CGPoint(x: p.x - 0.078 * s, y: p.y + 0.006 * s))
+        jaw.addQuadCurve(to: CGPoint(x: p.x, y: p.y - 0.014 * s),
+                         control: CGPoint(x: p.x - 0.024 * s, y: p.y + 0.006 * s))
+        if gap > 0 {
+            jaw.addLine(to: CGPoint(x: p.x - 0.012 * s, y: p.y + gap * s))
+            jaw.closeSubpath()
+            f.fill(jaw, with: .color(palette.outline))
         }
+        f.stroke(jaw, with: .color(palette.outline), style: StrokeStyle(lineWidth: lw * 0.7, lineCap: .round))
     }
 }

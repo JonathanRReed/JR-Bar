@@ -42,15 +42,16 @@ extension AquariumView {
     /// The water the game starts with: aquamarine under the surface,
     /// teal, then a deep blue that keeps a green cast all the way down.
     private static let classicWater = TankWater(stops: column([
-        (0.50, 0.84, 0.78), (0.29, 0.69, 0.70), (0.13, 0.51, 0.63), (0.06, 0.33, 0.54),
-        (0.04, 0.22, 0.45), (0.03, 0.15, 0.37), (0.02, 0.09, 0.27)]),
-        light: TankPaint.RGB(1.0, 0.97, 0.84), shafts: 1)
+        (0.37, 0.88, 0.82), (0.16, 0.70, 0.72), (0.07, 0.49, 0.61), (0.055, 0.32, 0.50),
+        (0.055, 0.21, 0.40), (0.06, 0.14, 0.30), (0.045, 0.08, 0.21)]),
+        light: TankPaint.RGB(1.0, 0.97, 0.84), shafts: 1,
+        style: TankStyle(haze: 0.74, ink: 0.28, vivid: 0.16))
 
     /// The Arcade tank: bright cyan under the surface falling to royal
     /// blue, sunny light, soft shafts, and the cartoon style.
     private static let arcadeWater = TankWater(stops: column([
-        (0.62, 0.93, 1.00), (0.36, 0.80, 0.99), (0.18, 0.62, 0.95), (0.12, 0.48, 0.90),
-        (0.10, 0.36, 0.82), (0.08, 0.27, 0.70), (0.06, 0.19, 0.58)]),
+        (0.62, 0.93, 1.00), (0.30, 0.83, 1.00), (0.12, 0.68, 1.00), (0.075, 0.52, 0.98),
+        (0.06, 0.39, 0.90), (0.06, 0.29, 0.77), (0.06, 0.19, 0.58)]),
         light: TankPaint.RGB(1.0, 1.0, 0.92), shafts: 0.55,
         style: TankStyle(haze: 0.3, ink: 1, vivid: 0.35, bubbleScale: 1.5))
 
@@ -200,6 +201,15 @@ extension AquariumView {
             Gradient(colors: [TankPaint.color(cool, 0.10 * day), .clear]),
             center: CGPoint(x: size.width * 0.90, y: size.height * 0.58),
             startRadius: 0, endRadius: size.width * 0.45))
+        // Side glass absorbs more light than the open water above the reef.
+        let shade = TankPaint.color(waterRGB(at: 0.92), isDarkTheme ? 0.16 : 0.32)
+        canvas.fill(rect, with: .linearGradient(
+            Gradient(stops: [
+                .init(color: shade, location: 0),
+                .init(color: .clear, location: 0.25),
+                .init(color: .clear, location: 0.58),
+                .init(color: shade, location: 1),
+            ]), startPoint: .zero, endPoint: CGPoint(x: size.width, y: 0)))
         drawFleetMood(canvas: &canvas, size: size, t: t)
     }
 
@@ -264,6 +274,10 @@ extension AquariumView {
     /// its brightness and its slow clocks. Seeded once.
     private struct Shaft {
         var angle, halfWidth, strength, swayRate, breatheRate, phase: Double
+
+        func direction(at t: Double, still: Bool) -> Double {
+            still ? angle : angle + sin(t * swayRate + phase) * 0.022
+        }
     }
 
     /// Seven shafts fanning out of the sun, wide and narrow mixed.
@@ -287,7 +301,7 @@ extension AquariumView {
     func drawGodRays(canvas: inout GraphicsContext, size: CGSize, t: Double) {
         let w = water
         let blackwater = themeKey == "blackwater"
-        guard w.shafts > 0 else { return }
+        guard w.shafts > 0, size.width > 1, size.height > 1 else { return }
         let night = nightFactor(t: t)
         let light = TankPaint.mix(w.light, TankPaint.RGB(0.70, 0.80, 1.0), night)
         let level = w.shafts * (1 - night * 0.72)
@@ -295,13 +309,12 @@ extension AquariumView {
         let length = size.height * 1.05
         let still = reduceMotion
         for (i, shaft) in Self.shafts.enumerated() where !blackwater || i % 3 == 1 {
-            let sway = still ? 0 : sin(t * shaft.swayRate + shaft.phase) * 0.022
             let breathe = still ? 0.75
                 : 0.62 + 0.38 * sin(t * shaft.breatheRate + shaft.phase * 1.7)
-            let alpha = 0.16 * shaft.strength * breathe * level
+            let alpha = 0.19 * shaft.strength * breathe * level
             // Where the shaft crosses the surface: its brightest point
             // sits a little under it.
-            let angle = shaft.angle + sway
+            let angle = shaft.direction(at: t, still: still)
             let toSurface = -apex.y / max(0.2, cos(angle))
             var r = canvas
             r.translateBy(x: apex.x, y: apex.y)
@@ -320,12 +333,24 @@ extension AquariumView {
         }
     }
 
-    /// Where the shafts land on the bed, 0…1 across the tank — the
-    /// sand's caustics burn brightest there.
-    private func shaftLandings(in size: CGSize) -> [Double] {
-        let apex = CGPoint(x: size.width * 0.34, y: -size.height * 0.62)
-        let floor = size.height * 0.88 - apex.y
-        return Self.shafts.map { (apex.x + tan($0.angle) * floor) / max(1, size.width) }
+    /// Use the same angles as the rays. Overlapping beams share a soft pool
+    /// instead of cutting dark stripes into their neighbours.
+    static func sandLight(size: CGSize, t: Double, still: Bool, blackwater: Bool) -> [Double] {
+        let depth = size.height * 1.50 / max(1, size.width)
+        let centers = shafts.enumerated().compactMap { i, shaft -> Double? in
+            guard !blackwater || i % 3 == 1 else { return nil }
+            return 0.34 + tan(shaft.direction(at: t, still: still)) * depth
+        }
+        return (0...48).map { index in
+            let u = Double(index) / 48
+            var strength = 0.0
+            for center in centers {
+                let distance = (u - center) / 0.09
+                let falloff = max(0, 1 - distance * distance)
+                strength = max(strength, falloff * falloff)
+            }
+            return 0.24 + 0.76 * strength
+        }
     }
 
     /// One corner of the sand's caustic lattice: where it sits on the
@@ -353,6 +378,12 @@ extension AquariumView {
         }
         return corners
     }()
+
+    private static let cellInsets: [Double] = (0..<causticRows * causticColumns).map { index in
+        let row = index / causticColumns
+        let phase = causticCorners[index + row].phase
+        return 0.88 - 0.03 * Double(row) / Double(causticRows) + 0.04 * sin(phase * 3.7)
+    }
 
     /// Caustics on the bed: the net of light the rippling surface
     /// focuses onto the sand. The whole bed is lit in a layer, then
@@ -387,24 +418,18 @@ extension AquariumView {
         var holes = Path()
         for row in 0..<Self.causticRows {
             for col in 0..<Self.causticColumns {
-                let v = Double(row) / Double(Self.causticRows)
-                let seed = Self.causticCorners[row * columns + col].phase
                 TankPaint.addCausticCell(&holes, points[row * columns + col],
                                          points[row * columns + col + 1],
                                          points[(row + 1) * columns + col + 1],
                                          points[(row + 1) * columns + col],
-                                         keep: 0.88 - 0.03 * v + 0.04 * sin(seed * 3.7))
+                                         keep: Self.cellInsets[row * Self.causticColumns + col])
             }
         }
         // Where the shafts land the net is bright; between them it dims.
-        var stops: [Gradient.Stop] = [.init(color: .white.opacity(0.35), location: 0)]
-        for x in shaftLandings(in: size).sorted() where x > 0.02 && x < 0.98 {
-            stops.append(.init(color: .white.opacity(0.35), location: x - 0.09))
-            stops.append(.init(color: .white, location: x))
-            stops.append(.init(color: .white.opacity(0.35), location: x + 0.09))
+        let levels = Self.sandLight(size: size, t: t, still: reduceMotion, blackwater: themeKey == "blackwater")
+        let stops = levels.enumerated().map { i, level in
+            Gradient.Stop(color: .white.opacity(level), location: CGFloat(i) / CGFloat(levels.count - 1))
         }
-        stops.append(.init(color: .white.opacity(0.35), location: 1))
-        stops.sort { $0.location < $1.location }
         let light = w.light
         // Clipped before the layer opens, so the layer is only as big
         // as the bed rather than the whole tank.
@@ -415,7 +440,7 @@ extension AquariumView {
             layer.fill(bed, with: .linearGradient(
                 Gradient(stops: [
                     .init(color: TankPaint.color(light, 0.03), location: 0),
-                    .init(color: TankPaint.color(light, 0.10), location: 0.3),
+                    .init(color: TankPaint.color(light, 0.16), location: 0.3),
                     .init(color: TankPaint.color(light, 0.03), location: 1),
                 ]),
                 startPoint: CGPoint(x: 0, y: far), endPoint: CGPoint(x: 0, y: size.height)))
@@ -485,12 +510,15 @@ extension AquariumView {
                         startPoint: .zero, endPoint: CGPoint(x: 0, y: band)))
         // The underside: the surface's ripples, lit above and shadowed
         // below, so the waterline reads as a moving sheet.
+        var lip = Path()
         var underside = Path()
         underside.move(to: CGPoint(x: 0, y: 0))
         var x = 0.0
         while x <= size.width + 8 {
             let y = 7 + sin(x * 0.021 + tt * 0.55) * 2.2 + sin(x * 0.057 - tt * 0.8) * 1.2
-            underside.addLine(to: CGPoint(x: x, y: y))
+            let point = CGPoint(x: x, y: y)
+            underside.addLine(to: point)
+            if x == 0 { lip.move(to: point) } else { lip.addLine(to: point) }
             x += 8
         }
         underside.addLine(to: CGPoint(x: size.width + 8, y: 0))
@@ -498,13 +526,6 @@ extension AquariumView {
         canvas.fill(underside, with: .linearGradient(
             Gradient(colors: [TankPaint.color(light, 0.20 * day), TankPaint.color(light, 0.06 * day)]),
             startPoint: .zero, endPoint: CGPoint(x: 0, y: 10)))
-        var lip = Path()
-        x = 0
-        while x <= size.width + 8 {
-            let y = 7 + sin(x * 0.021 + tt * 0.55) * 2.2 + sin(x * 0.057 - tt * 0.8) * 1.2
-            if x == 0 { lip.move(to: CGPoint(x: x, y: y)) } else { lip.addLine(to: CGPoint(x: x, y: y)) }
-            x += 8
-        }
         canvas.stroke(lip, with: .color(TankPaint.color(light, 0.30 * day)), lineWidth: 1.1)
         canvas.stroke(lip.offsetBy(dx: 0, dy: 2), with: .color(.black.opacity(0.05 * day)), lineWidth: 2)
         // Glints: three brightness buckets, one fill each.

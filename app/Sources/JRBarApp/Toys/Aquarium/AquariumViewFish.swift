@@ -658,21 +658,13 @@ extension AquariumView {
         return CGRect(x: l.x - len * 0.62, y: l.y - hgt * 0.85, width: len * 1.24, height: hgt * 1.7)
     }
 
-    /// What `fish` wears: a purchased hat, or — failing one — the crown
-    /// a full-grown fish earns on a three-day streak; and an accessory in
-    /// the second slot. Headwear in that slot (the top hat, the
-    /// headphones) wins the head and the hat stays in the pocket, and the
-    /// laptop only comes out while its fish is on the clock — residents
-    /// left theirs in the office. Fry wear nothing.
-    private func wearables(for fish: Fish, care: FishCare?) -> (hat: ShopItem?, accessory: ShopItem?) {
+    /// Only equipped items appear on the fish.
+    private func wearables(for fish: Fish) -> (hat: ShopItem?, accessory: ShopItem?) {
         guard !fish.isFry else { return (nil, nil) }
         var accessory = game?.accessory(for: fish.id)
         if accessory == .tinyLaptop, fish.state != .swimming || fish.isResident { accessory = nil }
         let headwear = accessory == .topHat || accessory == .headphones
-        let hat = headwear ? nil : (game?.hat(for: fish.id)
-            ?? (AquariumBehavior.wearsCrown(streakDays: game?.streakDays ?? 0,
-                                            stage: care?.stage ?? 0) ? .hatCrown : nil))
-        return (hat, accessory)
+        return (headwear ? nil : game?.hat(for: fish.id), accessory)
     }
 
     func labelFrame(canvas: GraphicsContext, size: CGSize, fish: Fish, layout l: Layout) -> CGRect {
@@ -711,12 +703,14 @@ extension AquariumView {
         let hue = golden ? 0 : (Double((h >> 12) & 0xFF) / 0xFF - 0.5) * 16
         // Depth: deeper lanes wash toward the column's floor colour. A
         // run that just finished wears the gold rim out of the tank.
+        let streak = !fish.isFry && game?.hat(for: fish.id) == nil
+            && AquariumBehavior.hasGoldTrim(streakDays: game?.streakDays ?? 0, stage: care?.stage ?? 0)
         let palette = CartoonFish.Palette(
             coat: golden ? CartoonFish.goldenCoat : CartoonFish.coat(for: fish.species),
-            depth: lane, floor: floorNS,
+            depth: lane * lane, floor: floorNS,
             haze: water.style.haze, vivid: water.style.vivid, ink: water.style.ink,
             look: fish.state == .sinking ? .drained : .natural, hue: hue,
-            night: nightFactor(t: t), gold: fish.state == .leaving)
+            night: nightFactor(t: t), gold: fish.state == .leaving || streak)
 
         // The tail beats on the fish's own clock: faster the faster it
         // really swims, quicker still while its session is busy. A
@@ -800,16 +794,13 @@ extension AquariumView {
         }
 
         var f = canvas
-        f.opacity = l.opacity * (1 - lane * 0.28)
+        f.opacity = l.opacity * (1 - lane * 0.10)
         // Surface refraction: anything within ~8% of the waterline
         // wobbles a touch sideways — the meniscus's parallax.
         let wobble = !reduceMotion && l.y < size.height * 0.085
             ? sin(t * 2.3 + phase) * 1.6 : 0
         f.translateBy(x: l.x + wobble, y: l.y)
 
-        // The mouth says the game: a smile just after a meal, a small
-        // "o" while the fish is starving, a soft curve cruising. A
-        // sinking fish gets the X eye and no mouth opinion.
         let dead = fish.state == .sinking
         let mouth: CartoonFish.MouthKind =
             (!dead && (motion.smileUntil[fish.id].map { now < $0 } ?? false)) ? .smile
@@ -826,7 +817,7 @@ extension AquariumView {
         let sleepy = fish.state == .idling && !fish.isFry ? 0.42 : 0.0
         let blink = dead ? 0.0 : max(reduceMotion ? 0 : max(wink, drowsy), sleepy)
         let lw = CartoonFish.outlineWidth(length, ink: palette.ink)
-        let wear = wearables(for: fish, care: care)
+        let wear = wearables(for: fish)
         let across = length * squashY * rollY * l.roll
 
         if front {
@@ -1104,7 +1095,7 @@ extension AquariumView {
         let drawn = drawnSize(of: fish, layout: l)
         let height = max(drawn.above, drawn.below) * 2
         var lc = canvas
-        lc.opacity = fish.state == .sinking ? 1 : l.opacity * 0.85
+        lc.opacity = fish.state == .sinking ? 1 : l.opacity
         // Cached glyphs keep their size between frames. Only the anchor moves.
         let (resolved, _) = textCache.chip(for: fish.label, canvas: canvas)
         let asking = fish.state == .surfacing
@@ -1121,7 +1112,7 @@ extension AquariumView {
             lc.stroke(tether, with: .color(.white.opacity(0.16)), lineWidth: 0.7)
         }
         let pill = Path(roundedRect: chip, cornerRadius: chip.height / 2)
-        lc.fill(pill, with: .color(Color(red: 0.02, green: 0.07, blue: 0.13).opacity(fish.state == .sinking ? 0.65 : 0.38)))
+        lc.fill(pill, with: .color(Color(red: 0.02, green: 0.07, blue: 0.13).opacity(fish.state == .sinking ? 0.78 : 0.64)))
         // A glassy edge: brighter where the surface light catches it.
         lc.stroke(pill, with: .linearGradient(
             Gradient(colors: [.white.opacity(0.22), .white.opacity(0.05)]),
@@ -1158,9 +1149,9 @@ extension AquariumView {
         }
         if let hat = game.hat(for: fish.id) {
             bits.append("wearing \(hat.displayName.lowercased())")
-        } else if AquariumBehavior.wearsCrown(streakDays: game.streakDays,
+        } else if AquariumBehavior.hasGoldTrim(streakDays: game.streakDays,
                                               stage: game.pets[fish.id]?.stage ?? 0) {
-            bits.append("royal")
+            bits.append("gold-edged fins")
         }
         if !fish.isFry, AquariumBehavior.isGolden(seed: fish.seed) {
             bits.append("golden")

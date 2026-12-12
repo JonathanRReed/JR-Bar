@@ -918,7 +918,7 @@ Three shop items, look only — the economy doesn't change:
   bright as shallow ones, pushes their colour, inks their outlines
   heavier and blows big bubbles with a hard crescent glint. Its pearls
   come as **coins** that spin as they fall and turn slowly at rest; a
-  crowned fish's drop is a cyan **gem** (worth the same). The pearl chip
+  gold-trimmed fish's drop is a cyan **gem** (worth the same). The pearl chip
   and the flight home follow.
 - **Candy gravel** (substrates, 35): a light tan bed under round beads
   in pink, lemon, cyan, lime and violet, with candy pebbles. Baked on the

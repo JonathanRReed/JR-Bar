@@ -205,7 +205,7 @@ extension AquariumView {
     /// each carrying alternate blades that flutter a beat behind the
     /// stem and a gold float at every blade's foot — giant kelp, not a
     /// wall of leaves, so the water and the fish show between the
-    /// blades. Olive at the holdfast, gold where the light comes through
+    /// blades. Deep green at the holdfast, jade where the light comes through
     /// the tips, veiled by depth; a stand at the glass is a short dark
     /// frond framing a corner. A whole stand goes down in four calls —
     /// stipes, blades, ribs, floats. Reduce Motion freezes the sway.
@@ -225,10 +225,10 @@ extension AquariumView {
             front ? tone(TankPaint.color(rgb, alpha))
                 : TankPaint.color(TankPaint.mix(rgb * dim, veil.hazeColor, haze), alpha)
         }
-        let stem = front ? kelp(.init(0.10, 0.16, 0.06)) : kelp(.init(0.24, 0.26, 0.09))
-        let root = front ? kelp(.init(0.07, 0.13, 0.06)) : kelp(.init(0.26, 0.32, 0.10))
-        let mid = front ? kelp(.init(0.14, 0.24, 0.09)) : kelp(.init(0.40, 0.50, 0.17))
-        let tip = front ? kelp(.init(0.24, 0.34, 0.12)) : kelp(.init(0.72, 0.70, 0.32))
+        let stem = front ? kelp(.init(0.015, 0.17, 0.18)) : kelp(.init(0.03, 0.29, 0.29))
+        let root = front ? kelp(.init(0.015, 0.14, 0.20)) : kelp(.init(0.02, 0.23, 0.30))
+        let mid = front ? kelp(.init(0.02, 0.35, 0.28)) : kelp(.init(0.04, 0.49, 0.39))
+        let tip = front ? kelp(.init(0.20, 0.59, 0.39)) : kelp(.init(0.49, 0.83, 0.48))
         let rib = front ? kelp(.init(0.30, 0.40, 0.16), 0.5) : kelp(.init(0.92, 0.86, 0.48), 0.55)
         let float = front ? kelp(.init(0.24, 0.30, 0.10)) : kelp(.init(0.66, 0.60, 0.26))
         let unit = size.height / 700
@@ -243,9 +243,9 @@ extension AquariumView {
             let phase = Double(fb & 0xFF) / 0xFF * .pi * 2
             // The tallest stipes reach ~40% of the tank; a glass-side
             // frond stays low, a frame, not a curtain.
-            let reach = 0.20 + Double((fb >> 8) & 0xFF) / 0xFF * 0.18
+            let reach = 0.14 + Double((fb >> 8) & 0xFF) / 0xFF * 0.26
             let hgt = size.height * (front ? min(0.24, reach * 0.62) : min(0.40, reach * (0.75 + piece.scale * 0.22)))
-            let spread = (Double(k) - Double(fronds - 1) / 2) * 12 * unit * piece.scale
+            let spread = (Double(k) - Double(fronds - 1) / 2) * 24 * unit * piece.scale
             let lean = (Double((fb >> 16) & 0xFF) / 0xFF - 0.5) * 40 * unit + spread
             let sway = still ? 0
                 : sin(t * (0.22 + Double((fb >> 24) & 0xFF) / 0xFF * 0.18) + phase) * (6 + hgt * 0.05)
@@ -261,8 +261,8 @@ extension AquariumView {
             // little downstream with the current; the crown blade
             // carries on from the tip.
             let count = front ? 5 : 7 + Int((fb >> 36) % 2)
-            let bladeLength = hgt * (front ? 0.38 : 0.30)
-            let current = 0.22 + (still ? 0 : 0.08 * sin(t * 0.3 + phase))
+            let bladeLength = hgt * (front ? 0.47 : 0.37)
+            let current = 0.09 + (still ? 0 : 0.08 * sin(t * 0.3 + phase))
             for i in 0..<count {
                 let u = 0.12 + 0.88 * Double(i) / Double(count - 1)
                 let at = bezier(p0, c1, c2, p1, u)
@@ -276,17 +276,17 @@ extension AquariumView {
                     : stemAngle + side * (0.42 + 0.14 * (1 - u)) + current + flutter + jitter
                 let length = bladeLength * (i == count - 1 ? 1.0 : 0.70 + 0.40 * sin(u * .pi))
                     * (0.75 + Double((bh >> 8) & 0xFF) / 0xFF * 0.45)
-                let width = length * 0.21
-                let blade = leaf(from: at.point, angle: angle, length: length, width: width,
-                                 curl: length * 0.12)
+                let width = length * 0.17
+                let curl = length * (0.27 * side + flutter)
+                let blade = leaf(from: at.point, angle: angle, length: length, width: width, curl: curl)
                 blades.addPath(blade)
                 guard !front else { continue }
                 ribs.move(to: at.point)
-                ribs.addQuadCurve(to: CGPoint(x: at.point.x + cos(angle) * length * 0.82 - sin(angle) * length * 0.08,
-                                              y: at.point.y + sin(angle) * length * 0.82 + cos(angle) * length * 0.08),
+                ribs.addQuadCurve(to: CGPoint(x: at.point.x + cos(angle) * length * 0.82 - sin(angle) * curl * 0.82,
+                                              y: at.point.y + sin(angle) * length * 0.82 + cos(angle) * curl * 0.82),
                                   control: CGPoint(x: at.point.x + cos(angle) * length * 0.4,
                                                    y: at.point.y + sin(angle) * length * 0.4))
-                let r = max(1.2, length * 0.038)
+                let r = max(0.7, length * 0.024)
                 floats.addEllipse(in: CGRect(x: at.point.x + cos(angle) * r * 0.9 - r,
                                              y: at.point.y + sin(angle) * r * 0.9 - r,
                                              width: r * 2, height: r * 2))

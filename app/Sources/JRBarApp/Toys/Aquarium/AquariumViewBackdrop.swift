@@ -47,14 +47,18 @@ extension AquariumView {
             // (AquariumViewToyReef.swift).
             drawToyReef(canvas: &canvas, size: size)
         default:
-            // Open water: a far reef of low coral heads, a fan or a
-            // branch standing up here and there, a long way off.
+            // The open channel leaves the swimmers clear of the taller fans.
+            let shelf = tierPath("channel", size) {
+                reefTier(in: size, rise: 0.24, floor: 0.79, seed: 132, count: 15)
+            }
+            paintTier(shelf, canvas: &canvas, size: size, depth: 0.38, top: size.height * 0.42)
             let reef = tierPath("mounds", size) {
                 moundProfile(in: size, base: 0.765, seed: 83)
                     .union(reefDressing(in: size, top: { _ in size.height * 0.75 }, unitScale: 0.8,
                                         count: 9, seed: 89))
             }
             paintTier(reef, canvas: &canvas, size: size, depth: 0.5, top: size.height * 0.66)
+            drawSeaFans(canvas: &canvas, size: size)
         }
         // The horizon's haze, where the far bed and the water meet: a
         // luminous band, not a darkening.
@@ -71,6 +75,47 @@ extension AquariumView {
                         ]),
                         startPoint: CGPoint(x: 0, y: size.height * 0.55),
                         endPoint: CGPoint(x: 0, y: horizon)))
+    }
+
+    /// Two colonies grow in the still layer. The current bends the finer
+    /// branches to one side and the polyps catch light along their tips.
+    private func drawSeaFans(canvas: inout GraphicsContext, size: CGSize) {
+        let unit = min(size.height, size.width * 0.75)
+        let base = waterRGB(at: 0.9)
+        let coral = TankPaint.RGB(1, 0.39, 0.41)
+        let color = TankPaint.mix(waterRGB(at: 0.48), coral, isDarkTheme ? 0.12 : 0.35)
+        for (index, x) in [0.025, 0.935].enumerated() {
+            let root = CGPoint(x: x * size.width, y: size.height * 0.86)
+            let reach = unit * (index == 0 ? 0.23 : 0.29)
+            let fan = tierPath("sea-fan-\(index)", size) {
+                var rng = TankPaint.Seeded(UInt64(38 + index))
+                var branches = Path()
+                func fork(_ p: CGPoint, angle: Double, length: Double, order: Int) {
+                    let tip = CGPoint(x: p.x + sin(angle) * length, y: p.y - cos(angle) * length)
+                    let bend = rng.next(-0.22, 0.22) * length
+                    let middle = CGPoint(x: (p.x + tip.x) / 2 + bend, y: (p.y + tip.y) / 2)
+                    branches.move(to: p)
+                    branches.addQuadCurve(to: tip, control: middle)
+                    guard order > 0 else { return }
+                    for side in [-1.0, 1.0] {
+                        let turn = angle * 0.76 + side * rng.next(0.18, 0.68)
+                        let next = length * rng.next(0.58, 0.86)
+                        fork(tip, angle: turn, length: next, order: order - 1)
+                    }
+                }
+                for stem in -2...2 {
+                    let tilt = Double(stem) * 0.41 + (index == 0 ? 0.20 : -0.25)
+                    let height = reach * rng.next(0.24, 0.37)
+                    fork(root, angle: tilt, length: height, order: 5)
+                }
+                return branches
+            }
+            let top = CGPoint(x: root.x, y: root.y - reach)
+            let colors = [TankPaint.color(base), TankPaint.color(color, 0.88),
+                          TankPaint.color(TankPaint.mix(color, water.light, 0.38))]
+            canvas.stroke(fan, with: .linearGradient(Gradient(colors: colors), startPoint: root, endPoint: top),
+                          style: StrokeStyle(lineWidth: max(1, reach * 0.010), lineCap: .round))
+        }
     }
 
     /// The tiers' outlines, built once per window size: a reef's crown

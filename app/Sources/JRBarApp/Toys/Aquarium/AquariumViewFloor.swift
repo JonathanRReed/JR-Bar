@@ -153,11 +153,11 @@ extension AquariumView {
                                speckLight: .init(0.62, 0.65, 0.72), speckDark: .init(0.01, 0.01, 0.02),
                                grain: 2.0, grainAlpha: 1.6)
         default:
-            return SandPalette(lit: .init(0.86, 0.74, 0.52), body: .init(0.64, 0.51, 0.33),
-                               foot: .init(0.24, 0.18, 0.11), crest: .init(1.0, 0.92, 0.70),
+            return SandPalette(lit: .init(0.98, 0.85, 0.63), body: .init(0.78, 0.61, 0.45),
+                               foot: .init(0.34, 0.23, 0.24), crest: .init(1.0, 0.95, 0.81),
                                rippleShade: .init(0.40, 0.29, 0.16), rippleLight: .init(1.0, 0.90, 0.68),
                                speckLight: .init(0.95, 0.86, 0.66), speckDark: .init(0.22, 0.16, 0.09),
-                               grain: 1.0, grainAlpha: 1.0)
+                               grain: 0.85, grainAlpha: 0.76)
         }
     }
 
@@ -529,8 +529,10 @@ extension AquariumView {
         let count = Int((44 * density).rounded())
         // The dark themes' motes are bioluminescent — cyan and teal
         // pulses instead of dust catching the light.
-        let lit = isDarkTheme
-        let light = water.light
+        let dusk = isDarkTheme ? 1.0 : nightFactor(t: t)
+        let daylight = TankPaint.mix(water.light, .init(1, 1, 1), 0.5)
+        let teal = TankPaint.color(TankPaint.mix(daylight, .init(0.30, 0.95, 0.85), dusk))
+        let blue = TankPaint.color(TankPaint.mix(daylight, .init(0.25, 0.70, 0.95), dusk))
         let field = AquariumModel.stableHash("plankton-field")
         for i in 0..<count {
             let h = scatter(field, i)
@@ -549,41 +551,41 @@ extension AquariumView {
             let twinkle = still ? 0.8 : 0.55 + 0.45 * sin(t * 0.6 + phase)
             let alpha = (front ? 0.14 : 0.08)
                 + Double((h >> 48) & 0xFF) / 0xFF * (front ? 0.16 : 0.10)
-            let moteColor = lit
-                ? (((h >> 50) & 1) == 0
-                   ? Color(red: 0.30, green: 0.95, blue: 0.85)
-                   : Color(red: 0.25, green: 0.70, blue: 0.95))
-                : TankPaint.color(TankPaint.mix(light, .init(1, 1, 1), 0.5))
+            let moteColor = (h >> 50) & 1 == 0 ? teal : blue
             canvas.fill(Path(ellipseIn: CGRect(x: x - r, y: y - r, width: r * 2, height: r * 2)),
                         with: .radialGradient(
-                            Gradient(colors: [moteColor.opacity(alpha * twinkle * (lit ? 1.6 : 1)),
+                            Gradient(colors: [moteColor.opacity(alpha * twinkle * (1 + 0.8 * dusk)),
                                               .clear]),
                             center: CGPoint(x: x, y: y), startRadius: 0, endRadius: r))
         }
-        // Deeper still in the dark themes: the lantern-fish glimmers —
-        // a handful of distant dots blinking on their own slow clocks.
-        if lit && !front {
-            for i in 0..<9 {
-                var h = AquariumModel.stableHash("lantern-\(i)")
-                h ^= h >> 33; h &*= 0xff51afd7ed558ccd; h ^= h >> 33
+        if dusk > 0, !front, count > 0 {
+            for h in Self.lanternSeeds {
                 let lx = Double(h & 0xFFFF) / 0xFFFF * size.width
                 let ly = (0.35 + Double((h >> 16) & 0xFFFF) / 0xFFFF * 0.5) * size.height
-                // Each blinks on a seeded ~2–6 s window.
-                let period = 2 + Double((h >> 32) & 0xFF) / 0xFF * 4
-                let on = frac(t / period + Double((h >> 40) & 0xFF) / 0xFF) < 0.18
-                guard on else { continue }
+                let period = 5 + Double((h >> 32) & 0xFF) / 0xFF * 6
+                let phase = frac(tt / period + Double((h >> 40) & 0xFF) / 0xFF)
+                let wave = 0.5 + 0.5 * cos(phase * 2 * .pi)
+                let glow = wave * wave * dusk
+                guard glow > 0.02 else { continue }
                 let lr = 1.2 + Double((h >> 48) & 0x3) * 0.6
                 var g = canvas
                 g.blendMode = .plusLighter
                 g.fill(Path(ellipseIn: CGRect(x: lx - lr * 3, y: ly - lr * 3,
                                               width: lr * 6, height: lr * 6)),
                        with: .radialGradient(
-                           Gradient(colors: [Color(red: 0.60, green: 0.95, blue: 0.90).opacity(0.55),
+                           Gradient(colors: [Color(red: 0.60, green: 0.95, blue: 0.90).opacity(0.46 * glow),
                                              .clear]),
                            center: CGPoint(x: lx, y: ly), startRadius: 0,
                            endRadius: lr * 3))
             }
         }
+    }
+
+    private static let lanternSeeds: [UInt64] = (0..<9).map { i in
+        var h = AquariumModel.stableHash("lantern-\(i)")
+        h ^= h >> 33
+        h &*= 0xff51afd7ed558ccd
+        return h ^ (h >> 33)
     }
 
     /// Ambient bubbles — half streaming off the chest, half seeded at
