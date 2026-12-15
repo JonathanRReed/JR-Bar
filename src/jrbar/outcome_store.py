@@ -35,8 +35,9 @@ DEFAULT_RETENTION_DAYS = 30
 CATEGORIES = ("code", "writing", "research", "other")
 MAX_ALIAS_LENGTH = 80
 MAX_MINUTES = 1440
-#: Completions and worker runs kept at once. Past this the oldest tenth goes
-#: and ``since`` moves forward, so a report knows its coverage got shorter.
+#: Completions and worker runs kept at once. The write that passes this also
+#: deletes the oldest tenth, or more if that is still too many. ``since``
+#: moves past each deleted task, so a report knows its coverage got shorter.
 MAX_COMPLETIONS = 50_000
 #: History entries one task may hold.
 MAX_HISTORY = 500
@@ -270,7 +271,7 @@ class OutcomeStore:
         with self._transaction() as db:
             if db is None or not self._enabled:
                 return
-            self._expire(db, now)
+            held = self._expire(db, now)
             known = db.execute("SELECT task FROM attempts WHERE key = ?", (key,)).fetchone()
             if known is not None:
                 if parent is None or known["task"] is None or not self._drop_unreviewed(db, known["task"]):
@@ -295,6 +296,8 @@ class OutcomeStore:
                 (key, task, session, parent, provider, at, joined),
             )
             self._time(db, key, session, at, began if parent is None else None)
+            if held >= MAX_COMPLETIONS:
+                self._expire(db, now)  # This row may be the one past the limit.
 
     def decide(self, args: dict, *, now: float) -> dict:
         """Apply one decision by the person, or change nothing."""
@@ -703,27 +706,28 @@ class OutcomeStore:
                 db.execute("UPDATE attempts SET task = ?, joined = NULL WHERE key = ?",
                            (self._new_task(db, now=now), key))
 
-    def _expire(self, db: sqlite3.Connection, now: float, *, workers: bool = False) -> None:
+    def _expire(self, db: sqlite3.Connection, now: float, *, workers: bool = False) -> int:
         """Delete whole tasks past the retention period or the size limit.
 
         An earlier stretch of tracking goes once all of it is that old.
         ``workers`` also looks for old workers whose parent never finished.
         That reads every old worker, so only the scheduled pass asks for it.
+        Returns how many attempts there were before anything was deleted.
         """
         cutoff = now - self._preferences(db)["retention_days"] * _DAY
-        if db.execute("SELECT COUNT(*) FROM attempts").fetchone()[0] > MAX_COMPLETIONS:
+        owner = self._worker_tasks(db)
+        held = db.execute("SELECT COUNT(*) FROM attempts").fetchone()[0]
+        if held > MAX_COMPLETIONS:
             workers = True
-            ages = sorted(row[0] for row in db.execute(
-                "SELECT touched FROM tasks WHERE merged_into IS NULL "
-                "UNION ALL SELECT at FROM attempts WHERE parent IS NOT NULL"))
-            cutoff = max(cutoff, ages[len(ages) // 10])
+            ages = self._ages(db, owner)
+            # Everything up to the cutoff goes, so what is left always fits.
+            cutoff = max(cutoff, ages[max(held // 10, held - MAX_COMPLETIONS - 1)])
         db.execute("DELETE FROM tracked WHERE ended <= ?", (cutoff,))
         expired = [row[0] for row in db.execute(
             "SELECT id FROM tasks WHERE touched <= ? AND merged_into IS NULL", (cutoff,))]
         if not expired and not workers:
-            return
+            return held
         gone = {None, *expired}
-        owner = self._worker_tasks(db)
         doomed = [
             (key,) for key, parent, at in db.execute(
                 "SELECT key, parent, at FROM attempts WHERE parent IS NOT NULL AND at <= ?", (cutoff,))
@@ -747,6 +751,28 @@ class OutcomeStore:
                 db.execute("DELETE FROM attempts WHERE task = ?", (member,))
                 db.execute("DELETE FROM tasks WHERE id = ?", (member,))
         self._forget(db, forgotten)
+        return held
+
+    @staticmethod
+    def _ages(db: sqlite3.Connection, owner: Callable[[str, float], str | None]) -> list[float]:
+        """The earliest cutoff that deletes each attempt, in order.
+
+        A task goes whole, so its attempts and workers are as old as its
+        latest activity. A worker that outlived its task, or has none, is as
+        old as its own completion.
+        """
+        into, touched = {}, {}
+        for row in db.execute("SELECT id, merged_into, touched FROM tasks"):
+            into[row["id"]], touched[row["id"]] = row["merged_into"], row["touched"]
+        ages = []
+        for task, parent, at in db.execute("SELECT task, parent, at FROM attempts"):
+            if parent is not None:
+                ages.append(max(at, touched.get(owner(parent, at), at)))
+                continue
+            while into[task] is not None:
+                task = into[task]
+            ages.append(touched[task])
+        return sorted(ages)
 
     @staticmethod
     def _forget(db: sqlite3.Connection, until: float) -> None:
