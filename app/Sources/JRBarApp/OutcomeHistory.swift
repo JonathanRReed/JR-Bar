@@ -81,7 +81,7 @@ struct OutcomeContent: View {
                     }
                     .onChange(of: store.filter) { refresh(reset: true) }
                     if let report = store.report {
-                        Text("\(report.total) tasks").foregroundStyle(.secondary).monospacedDigit()
+                        Text("\(report.total) \(report.total == 1 ? "task" : "tasks")").foregroundStyle(.secondary).monospacedDigit()
                     }
                 } else {
                     Picker("Date range", selection: $store.period) {
@@ -95,6 +95,7 @@ struct OutcomeContent: View {
                     Text(notice).foregroundStyle(.secondary)
                     if store.savedChange != nil {
                         Button("Undo") { store.undoLast() }.buttonStyle(.link)
+                            .accessibilityLabel("Undo the last review change")
                             .help("Undo the last review change").keyboardShortcut("z", modifiers: .command)
                     }
                 }
@@ -141,6 +142,7 @@ struct OutcomeContent: View {
                     .padding(.vertical, 4).tag(row.id)
                 }
                 .listStyle(.inset)
+                .accessibilityLabel(review ? "Tasks for review" : "Tasks in this report")
                 if report.total > report.rows.count {
                     HStack {
                         Button("Previous") { store.offset -= OutcomeStore.pageSize; refresh() }.disabled(report.offset == 0)

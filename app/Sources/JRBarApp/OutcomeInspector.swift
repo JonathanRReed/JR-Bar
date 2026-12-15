@@ -56,6 +56,7 @@ struct OutcomeInspector: View {
                 if !hideAlias {
                     TextField("Local alias", text: $alias, prompt: Text("Local alias (optional)"))
                         .textFieldStyle(.roundedBorder)
+                        .accessibilityLabel("Local task alias")
                         .onChange(of: alias) { _, value in alias = String(value.prefix(80)) }
                 }
                 Picker("Category", selection: $category) {
@@ -67,6 +68,8 @@ struct OutcomeInspector: View {
                 if canReview {
                     LabeledContent("Active review minutes") {
                         TextField("Minutes for this decision", text: $minutes, prompt: Text("Unknown"))
+                            .accessibilityLabel("Active minutes for this review")
+                            .accessibilityHint("Leave blank if unknown. Enter zero for no time spent.")
                             .labelsHidden().frame(width: 86).multilineTextAlignment(.trailing)
                     }
                     if !validTime {
@@ -79,7 +82,7 @@ struct OutcomeInspector: View {
                         Button("Needs work") { save("needs_work") }
                         Button("Discard") { save("discard") }
                     }
-                    .disabled(!validTime)
+                    .disabled(!validTime || correcting)
                 }
                 HStack {
                     if row.state == "accepted" {
@@ -99,6 +102,7 @@ struct OutcomeInspector: View {
                         Spacer()
                         Button("Undo") { store.decide(row, action: "undo") }
                             .disabled(!row.history.contains { !$0.undone })
+                            .accessibilityLabel("Undo the last change to this task")
                             .help("Undo the last change to this task")
                     }
                     if let latest = row.history.last(where: {
@@ -108,10 +112,12 @@ struct OutcomeInspector: View {
                             HStack {
                                 TextField("Last review minutes", text: $correction, prompt: Text("Unknown"))
                                     .textFieldStyle(.roundedBorder)
+                                    .accessibilityLabel("Minutes for the last review")
                                 Button("Save") {
                                     let value = Int(correction).map { JSONValue.number(Double($0)) } ?? .null
                                     store.decide(row, action: "edit", fields: ["minutes": value])
                                 }
+                                .keyboardShortcut(.return, modifiers: .command)
                                 .disabled(!correction.isEmpty && !(Int(correction).map { (0...1440).contains($0) } ?? false))
                                 Button("Cancel") { correcting = false }
                             }
