@@ -119,6 +119,10 @@ covers the first useful checks.
   a Doctor checklist and `jrbar hooks doctor`; Sparkle updates from this
   repository's releases, manual until you turn automatic checks on, with a
   beta channel.
+- **Outcomes, if you turn them on.** Mark finished work as accepted, needing
+  work or discarded in History, then see how much you kept and how much needed
+  another pass. The records stay on this Mac.
+  [How outcomes work](docs/user/outcomes.md) explains each number.
 - **Desktop utilities.** Dock tools can hold or enhance the Dock, and Menu Bar
   tools can hide items behind JR-Bar's icon: hold ⌘ and drag an item left
   of the icon to hide it, right of it to show it. Menu Bar is enabled by

@@ -15,6 +15,9 @@ struct HistoryView: View {
             switch store.mode {
             case .activity: activity
             case .events: EventLogView(store: store)
+            case .review, .outcomes:
+                OutcomeHistory(core: store.core, review: store.mode == .review)
+                    .id(store.mode)
             }
         }
         .frame(minWidth: 560, minHeight: 360)
@@ -22,10 +25,10 @@ struct HistoryView: View {
         .toolbar {
             ToolbarItem(placement: .principal) {
                 Picker("View", selection: $store.mode) {
-                    ForEach(HistoryStore.Mode.allCases) { Text($0 == .activity ? "Sessions" : "Events").tag($0) }
+                    ForEach(HistoryStore.Mode.allCases) { Text($0 == .activity ? "Sessions" : $0.rawValue).tag($0) }
                 }
                 .pickerStyle(.segmented)
-                .help("Sessions: what happened · Events: the background service's event journal for this run")
+                .help("Browse sessions and events, review finished work or see outcomes")
             }
         }
     }

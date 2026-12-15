@@ -53,6 +53,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 from .models import HookEvent, parse_datetime
+from .origin import CLOUD_INGEST_SOURCE
 from .private_io import atomic_private_write, ensure_private_file, read_private_text
 from .providers import HOOK_PROVIDERS, canonical_event_name
 from .request_deadline import RequestDeadlines
@@ -65,7 +66,7 @@ LOOPBACK_HOST = "127.0.0.1"
 TOKEN_BYTES = 32
 TOKEN_FILE_NAME = CLOUD_INGEST_TOKEN_FILE
 CLOUD_INGEST_ENV_VAR = "JRBAR_CLOUD_INGEST"
-ORIGIN_SOURCE = "cloud-ingest"
+ORIGIN_SOURCE = CLOUD_INGEST_SOURCE
 BEARER_PREFIX = "bearer "
 
 REQUIRED_FIELDS = frozenset({"version", "provider", "session_id", "event"})

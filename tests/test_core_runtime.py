@@ -5799,3 +5799,38 @@ def test_quiet_until_turned_off_survives_persistence(headless):
     assert restored.override == override
     core_runtime._cmd_quiet(controller, {"mode": "mute", "seconds": 0})
     assert sink.overrides[-1] is None
+
+
+def test_every_refresh_offers_its_snapshot_to_the_outcome_record(headless, monkeypatch, tmp_path) -> None:
+    """Cleared rows and an absent light change nothing: the monitor's own rows are offered."""
+    from jrbar import daemon_controller
+    from tests.hook_sequence import HookSequence
+
+    (tmp_path / "hooks").mkdir()
+    submitted = []
+    headless._persistence_writer = SimpleNamespace(
+        submit=lambda key, write, *, replace_pending: submitted.append((key, replace_pending, write)))
+    headless._core = None
+
+    def refresh():
+        type(headless).refresh_(headless, None)
+        for key, replaces, write in submitted:
+            assert (key, replaces) == ("outcomes", True)
+            write()
+        submitted.clear()
+
+    with HookSequence(tmp_path / "hooks") as hooks:
+        monkeypatch.setattr(
+            daemon_controller.StatusBarController, "refresh_",
+            lambda self, _sender: setattr(self, "last_snapshot", hooks.monitor.snapshot()),
+        )
+        runtime = core_runtime._outcomes(headless)
+        runtime._clock = lambda: hooks.wall
+        refresh()
+        assert not runtime.path.exists()
+        headless._core_dispatch("outcomes_configure", {"enabled": True, "timezone": "UTC"})
+        hooks.event("claude", "UserPromptSubmit", prompt="synthetic")
+        hooks.event("claude", "Stop")
+        refresh()
+        refresh()
+        assert headless._core_dispatch("outcomes_report", {})["summary"]["eligible"] == 1

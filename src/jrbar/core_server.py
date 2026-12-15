@@ -113,6 +113,7 @@ DEFAULT_CAPABILITIES: Final = (
     "event_replay",
     "state_slices",
     "environment",
+    "outcomes",
 )
 _COALESCED_KINDS: Final = ("state", "lights", "settings")
 # Reads that scan transcripts or run diagnostics, all ``main_thread=False``
@@ -145,6 +146,12 @@ READ_LANE_COMMANDS: Final = frozenset(
         "compare_sessions",
         "session_usage",
         "doctor",
+        # They wait for the outcome store's disk. One lane keeps a decision
+        # ahead of the report that counts it.
+        "outcomes_report",
+        "outcomes_review",
+        "outcomes_configure",
+        "outcomes_decide",
         # They read a device's STATUS.TXT, which a stalled SD reader can hold
         # for seconds: never on the socket thread an answer_ask shares.
         "firmware_status",

@@ -983,3 +983,54 @@ def test_oversized_token_counts_are_skipped_without_aborting_indexing(tmp_path):
     again = TokenHistoryIndex(index.path).scan({"claude": (root,)})
     assert again.input_tokens == 120
     assert again.output_tokens == 30
+
+
+def test_indexed_tokens_reads_committed_rows_and_says_when_it_cannot(tmp_path, monkeypatch):
+    import time
+
+    from jrbar import provider_homes
+    from jrbar import token_history_index as module
+
+    monkeypatch.setattr(provider_homes, "configured_extra_homes", lambda: {})
+    monkeypatch.setattr(module, "_ENABLED", False)
+    monkeypatch.setattr(module, "_INDEXES", {})
+    root = tmp_path / ".claude/projects"
+    root.mkdir(parents=True)
+    one = claude("one", "2026-10-25T01:00:00Z")
+    (root / "a.jsonl").write_text(claude("before", "2026-10-24T23:59:59Z") + one)
+    (root / "copy.jsonl").write_text(one + claude("two", "2026-10-25T23:59:59Z") + claude("after", "2026-10-26T00:00:00Z"))
+    start = datetime.fromisoformat("2026-10-25T00:00:00+00:00").timestamp()
+    end = start + 86_400
+
+    def read(now=None, **extra):
+        return module.indexed_tokens(start, end, now=now or end, home=tmp_path, env={}, **extra)
+
+    assert read() == (None, "disabled")
+    monkeypatch.setattr(module, "_ENABLED", True)
+    path = tmp_path / ".local/state/jrbar/token-history.sqlite3"
+    assert read() == (None, "building")
+    assert not path.exists(), "reading the total must not start an index"
+
+    index = module.shared_index(path)
+    index.scan({"claude": (root,)})
+
+    def forbidden(*_args, **_kwargs):
+        raise AssertionError("the total read a transcript or started a scan")
+
+    monkeypatch.setattr(usage, "_provider_inventory", forbidden)
+    monkeypatch.setattr(index, "scan", forbidden)
+    # Two different answers of 160 tokens fall on that day; the copy counts once.
+    assert read() == (320, "ready")
+
+    # A day still running when the last scan is an hour old reads as stale.
+    later = time.time() + 3600
+    still_open = {"now": later, "home": tmp_path, "env": {}}
+    assert module.indexed_tokens(start, later + 60, **still_open) == (None, "stale")
+    assert module.indexed_tokens(start, later + 60, scanned_at=later - 60, **still_open)[1] == "ready"
+    assert read(now=later) == (320, "ready"), "a past day needs no newer scan"
+
+    index.error = "disk_full"
+    assert read() == (None, "disk_full")
+    index.error = None
+    monkeypatch.setattr(index, "_connect", lambda **_kw: (_ for _ in ()).throw(OSError("synthetic")))
+    assert read() == (None, "unavailable")

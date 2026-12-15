@@ -17,6 +17,8 @@ final class HistoryStore {
     enum Mode: String, CaseIterable, Identifiable {
         case activity = "Activity"
         case events = "Events"
+        case review = "Review"
+        case outcomes = "Outcomes"
         var id: String { rawValue }
     }
 

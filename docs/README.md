@@ -23,6 +23,8 @@ install it. This page lists everything else.
 - [Usage hooks](user/usage-hooks.md): run your own program when a quota
   runs low or resets
 - [Claude Code's status line](user/claude-statusline.md) as a quota source
+- [Track which agent work you kept](user/outcomes.md): review finished work,
+  read the totals and export them, off until you turn it on
 - [CLIProxyAPI as a usage hub](user/cliproxy-hub.md)
 - [A line on your phone](user/phone-alert.md): the ntfy alert, off until you
   turn it on
@@ -42,6 +44,8 @@ install it. This page lists everything else.
   and what the app decides on its own
 - [Core protocol](CORE-PROTOCOL.md): every document and command between
   the app and the daemon
+- [Outcomes export](OUTCOMES-EXPORT.md): the fields in `jrbar outcomes` JSON and
+  CSV
 - [Native provider usage](NATIVE-PROVIDERS.md), and
   [adding a provider](NATIVE-PROVIDERS.md#adding-a-provider)
 - [Top-of-screen contract](TOP-OF-SCREEN.md): how Notch, Screen Bar, Menu

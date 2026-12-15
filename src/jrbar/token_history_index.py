@@ -1321,6 +1321,79 @@ def history_state(home):
     return index.error or "building"
 
 
+#: The states the protocol names for a reading that is not available.
+_UNREADY_STATES = frozenset({"building", "failed", "disk_full", "damaged", "over_cap"})
+#: Two missed reconciliations (history_warm_schedule): the reading may be behind.
+READING_LAG_SECONDS = 1800.0
+
+
+def indexed_tokens(start_epoch, end_epoch, *, now, scanned_at=0.0, home=None, env=None, extras=None):
+    """``(processed tokens, state)`` for ``[start, end)`` across local sessions.
+
+    Only committed index rows are read: no scan is started or waited for, and
+    no transcript is opened. The total is None unless the state is ``ready``.
+    The bounds are local midnights, which always fall on a quarter hour.
+    ``scanned_at`` is the caller's last finished scan, because an idle scan
+    leaves no mark in the file.
+    """
+    from .state_paths import default_state_dir
+
+    if not _ENABLED:
+        return None, "disabled"
+    path = default_state_dir(home) / "token-history.sqlite3"
+    if not path.exists():
+        return None, "building"
+    index = shared_index(path)
+    unready = index.error if index.error in _UNREADY_STATES else "failed" if index.error else "building"
+    try:
+        db = index._connect(read_only=True)
+        if db is None:
+            return None, unready
+        try:
+            facts = dict(db.execute("SELECT key,value FROM meta"))
+            providers = tuple(
+                provider for kind, _, provider in (key.partition(":") for key in facts)
+                if kind == "roots" and not is_retired_provider(provider)
+            )
+            roots = history_roots(providers, home=home, env=env, extras=extras)
+            for provider in providers:
+                manifest = json.dumps([os.path.realpath(root) for root in roots.get(provider, ())])
+                if facts["roots:" + provider] != manifest or facts.get("built:" + provider) != "True":
+                    return None, unready
+            if not providers or index.error:
+                return None, unready
+            read_at = max(scanned_at, *index.checked_at.values(), *(
+                file.stat().st_mtime for file in (path, Path(f"{path}-wal")) if file.exists()
+            ))
+            if read_at < min(end_epoch, now) - READING_LAG_SECONDS or any(
+                facts.get("complete:" + provider) != "True" for provider in providers
+            ):
+                return None, "stale"
+            marks = ",".join("?" for _ in providers)
+            ids = [row[0] for row in db.execute(f"SELECT id FROM strings WHERE value IN ({marks})", providers)]
+            if not ids:
+                return 0, "ready"
+            marks = ",".join("?" for _ in ids)
+            window = (*ids, math.floor(start_epoch / 900), math.ceil(end_epoch / 900))
+            counted = db.execute(
+                f"""SELECT SUM(inp+cached+created+out) FROM hours
+                WHERE provider IN ({marks}) AND bucket>=? AND bucket<? AND records>0""", window,
+            ).fetchone()[0]
+            # Copies the index has not settled are counted once, as History does.
+            unsettled = db.execute(
+                f"""SELECT SUM(tokens) FROM (
+                    SELECT r.inp+r.cached+r.created+r.out tokens,
+                        ROW_NUMBER() OVER (PARTITION BY COALESCE(l.canonical,r.dedupe) ORDER BY f.ordering,r.seq) position
+                    FROM facts r JOIN files f ON f.id=r.file LEFT JOIN lineage l USING(dedupe)
+                    WHERE active=-1 AND r.provider IN ({marks}) AND bucket>=? AND bucket<?) WHERE position=1""", window,
+            ).fetchone()[0]
+            return int(counted or 0) + int(unsettled or 0), "ready"
+        finally:
+            db.close()
+    except (OSError, ValueError, sqlite3.Error):
+        return None, "unavailable"
+
+
 def cached_card(provider, home, observed_at, *, extra_homes=None):
     """Read the same indexed month as History without walking transcripts."""
     if not _ENABLED:

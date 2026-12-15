@@ -188,6 +188,8 @@ class AgentStatus:
     restored_ask: bool = False
     completion_began_at: float | None = field(default=None, compare=False)
     completion_event_key: SemanticEventKey | None = field(default=None, compare=False)
+    # Internal to the daemon: ``to_dict`` and the socket leave it out.
+    cloud_ingested: bool = False
 
     def __post_init__(self) -> None:
         if isinstance(self.provider, str):

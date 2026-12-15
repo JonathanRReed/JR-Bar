@@ -2,6 +2,14 @@
 
 All notable changes to JR-Bar are documented here.
 
+## Unreleased
+
+- Record which finished agent work you kept. Turn on Track outcomes in Settings > Advanced > Privacy, then mark each task Accept, Needs work, Discard or Ignore in History > Review. Tracking is off by default and starts with the next session that finishes.
+- Reopen accepted work, link another attempt to the same task, or undo a decision. A task counts once however many attempts it takes.
+- History > Outcomes shows how many tasks you reviewed, accepted, accepted on the first pass, sent back or reopened within seven days, with the review time you entered, for the dates you choose. A rate with too little data says so.
+- `jrbar outcomes` prints the same totals, with `--json` for scripts and `export` for JSON or CSV files. Exports leave out your aliases.
+- Outcome records stay on this Mac and are deleted after 30 days unless you choose 7, 90 or 365. You can delete them all at any time.
+
 ## 0.15.0
 
 - An old permission card stops pulsing when Codex and its full-access T3 Code thread both show new work. JR-Bar checks that neither app has a pending approval. The card stays available for review.
