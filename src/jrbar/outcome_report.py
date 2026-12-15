@@ -63,6 +63,7 @@ def build_report(
     *,
     now: float,
     private: bool = False,
+    every_row: bool = False,
 ) -> dict[str, Any]:
     """Build the report document for one range of local dates.
 
@@ -70,6 +71,9 @@ def build_report(
     filled, and each carries its latest completion, alias and history. Without
     it none of the three can reach the result, and ``queue`` and ``scope`` are
     ignored.
+
+    ``every_row`` fills ``rows`` with all of them from ``offset`` 0, for a
+    caller that keeps the reading and cuts the pages itself with ``page_of``.
     """
     if not isinstance(snapshot, dict):
         raise _unreadable()
@@ -94,8 +98,9 @@ def build_report(
     scope = _scope(args) if private else None
     if queue and scope is not None:
         raise _invalid("Send queue or scope, not both.")
-    offset = _whole(args, "offset", default=0, low=0, high=None)
-    limit = _whole(args, "limit", default=MAX_LIMIT, low=1, high=MAX_LIMIT)
+    offset, limit = page_of(args)
+    if every_row:
+        offset, limit = 0, len(tasks)
 
     # Each stretch of time tracking ran without a break, up to now. Two are
     # never joined: after the clock is set back they can overlap although
@@ -214,6 +219,14 @@ def build_report(
         "total": total,
         "offset": offset,
     }
+
+
+def page_of(args: dict[str, Any]) -> tuple[int, int]:
+    """The ``offset`` and ``limit`` of the page of rows that ``args`` asks for."""
+    return (
+        _whole(args, "offset", default=0, low=0, high=None),
+        _whole(args, "limit", default=MAX_LIMIT, low=1, high=MAX_LIMIT),
+    )
 
 
 # The summary counts, in the order the protocol lists them.

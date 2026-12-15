@@ -153,7 +153,7 @@ _ROW_FIELDS: dict[str, Callable[[Any], Any]] = {
     "completed_at": _number,
     "attempts": _count,
     "children": _count,
-    "sessions": _count,
+    "sessions": _or_null(_count),
     "minutes": _or_null(_count),
     "first_pass": _or_null(_flag),
     "reworked": _flag,
@@ -230,13 +230,15 @@ def range_arguments(days: int | None, start: str | None, end: str | None) -> dic
     return {"start": start, "end": end}
 
 
-def _page(core: CoreConnection, where: dict[str, Any], offset: int) -> dict[str, Any]:
-    report = clean_report(
-        core.command("outcomes_report", {**where, "rows": True, "offset": offset, "limit": PAGE_LIMIT})
-    )
+def _page(core: CoreConnection, where: dict[str, Any], offset: int) -> tuple[dict[str, Any], str | None]:
+    """One page of rows, and the token of the reading the monitor kept for
+    the pages after it. An older monitor keeps none."""
+    result = core.command("outcomes_report", {**where, "rows": True, "offset": offset, "limit": PAGE_LIMIT})
+    report = clean_report(result)
     if report["offset"] != offset:
         raise ControlError("the running JR-Bar answered with a different page of rows than the one asked for", 1)
-    return report
+    reading = result.get("reading")
+    return report, reading if isinstance(reading, str) and _WORD.fullmatch(reading) else None
 
 
 def _counted(report: dict[str, Any]) -> tuple[Any, ...]:
@@ -252,16 +254,25 @@ def _with_every_row(core: CoreConnection, where: dict[str, Any]) -> dict[str, An
     a page whose totals differ from the first page's means the records
     changed between the two, and the read starts again."""
     for _attempt in range(READ_ATTEMPTS):
-        first = _page(core, where, 0)
+        first, reading = _page(core, where, 0)
         # ``days`` ends today. Later pages name the first page's dates so a
         # read across midnight stays on one range.
-        dates = {"start": first["start"], "end": first["end"]}
+        rest = {"start": first["start"], "end": first["end"]}
+        if reading is not None:
+            # The monitor answers these pages from the reading it kept, so it
+            # reads its records once for the whole report.
+            rest["reading"] = reading
         rows = list(first["rows"])
-        while len(rows) < first["total"]:
-            page = _page(core, dates, len(rows))
-            if _counted(page) != _counted(first) or not page["rows"]:
-                break
-            rows.extend(page["rows"])
+        try:
+            while len(rows) < first["total"]:
+                page, _ = _page(core, rest, len(rows))
+                if _counted(page) != _counted(first) or not page["rows"]:
+                    break
+                rows.extend(page["rows"])
+        except ControlError as refusal:
+            if reading is None or refusal.code != "not_found":
+                raise
+            continue  # The monitor dropped the reading. Read again.
         if len(rows) == first["total"] == len({row["id"] for row in rows}):
             return {**first, "rows": rows}
     raise ControlError(KEPT_CHANGING, 1)

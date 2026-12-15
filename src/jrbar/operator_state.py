@@ -496,6 +496,8 @@ class CanonicalOperatorEvent:
     terminal_cause: ProviderTerminalCause = ProviderTerminalCause.NONE
     began_at_epoch: float | None = None
     history_only: bool = False
+    # The cloud door reported this turn, so it did not run on this Mac.
+    cloud_ingested: bool = False
 
     def __post_init__(self) -> None:
         if not (
@@ -2531,7 +2533,10 @@ def reduce_operator_state(
 
     events = [
         *health_events,
-        *(event for key, event in work_events.items() if key in works),
+        *(
+            replace(event, cloud_ingested=True) if works[key].cloud_ingested else event
+            for key, event in work_events.items() if key in works
+        ),
         *(event for key, event in request_events.items() if key in requests),
     ]
     if _startup_replay and decision.clock_quarantine:

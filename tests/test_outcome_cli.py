@@ -560,7 +560,10 @@ def test_csv_rows_are_one_line_per_task_with_nulls_empty(serve, short_tmp_path) 
 
 def test_an_export_is_a_new_file_only_its_owner_can_read(serve, short_tmp_path) -> None:
     folder = short_tmp_path / "shared"
-    folder.mkdir(mode=0o755)
+    folder.mkdir()
+    # Create the same shared-folder fixture under a private umask.
+    folder.chmod(0o755)
+    assert stat.S_IMODE(folder.stat().st_mode) == 0o755
     target = folder / "outcomes.json"
     assert run("export", "--format", "json", "--output", str(target), core=serve())[0] == 0
     assert stat.S_IMODE(target.stat().st_mode) == 0o600

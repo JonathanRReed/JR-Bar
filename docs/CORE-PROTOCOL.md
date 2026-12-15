@@ -2387,7 +2387,7 @@ profile's session and other accounts. Forget does not delete browser data.
 | `t3code_integration` | enabled? (bool, legacy) | T3 Code's automatic local integration status: `{present, installed, running, database, enabled, activity_statistics, read_only, observation}`. `present` says whether the selected database exists; `installed` includes a database, a running host, or a T3 app bundle in `/Applications` or `~/Applications`. The app hides the row when `installed` is false; `running` says whether a desktop or CLI host uses it. Detection is always on. `enabled` remains readable and writable for older clients but does not stop detection. Custom paths and statistics consent still apply. `read_only` describes the settings file. `observation` reports `{available, threads, active, needs_user, reason, in_flight}` regardless of the legacy key. Reads stay local and read-only. `t3_snapshot_truncated` marks a partial projection; retained statuses are bounded to 1,024, with asks and active rows first. A non-bool `enabled` is `invalid_args`; an unsafe settings write is `refused`. |
 | `session_in_front` | session | Whether the owner is looking at that session's own tab, pane or Ghostty terminal right now, for "Quiet while you watch" (every Ghostty window is one process, so the app alone cannot tell a background tab from the one in front): `{session, in_front, evidence, app}`. `in_front` is `true` only on proof -- `focused_tab_tty` (Terminal.app / iTerm2 named the focused tab and it is the session's), or `recorded_surface` (Ghostty's focused terminal is the one recorded at the session's SessionStart, still in the session's directory -- the process's, or the one it started in; being the only terminal in that directory is never enough); `false` for `other_app`, `other_tab` or `other_surface` (the focused Ghostty terminal is in another directory, or the recorded one is open and something else is focused); `null` when it cannot be told -- `tmux_unproven` (the terminal around a tmux pane is not the session's ancestor), `tab_unproven` (kitty, WezTerm, an IDE: the app is in front, the tab unknown), `automation_not_granted` (macOS has not yet allowed JR-Bar's Apple events to that terminal; this command never asks), `focused_tab_unproven`, `focused_surface_unproven`, `ownership_unproven`, `not_running`, `remote`. Nothing is raised, typed or prompted. A surface reads `null` as "keep its own rule". |
 | `doctor` | | `{ok, core_version, commit, python, pid, socket, uptime_seconds, clients, hooks, devices, settings_generation, state_generation, commands, checks[{name, ok, detail}], memory, performance, appkit_loaded}` from `doctor.py` plus the hook shim and pending-file checks. The watchdog counts long individual serial callbacks. Earlier builds measured queue delay. `appkit_loaded` is a read-only dyld check in the daemon process, `true` when AppKit is loaded, `false` when absent, or `null` when the inventory is unavailable. It never loads AppKit or reports image paths. `commit` is `JRBAR_COMMIT` from an installed deployment (`scripts/install-agents.sh`), else the checkout's HEAD; `performance` is `{metrics{name: {count, p50_ms, p95_ms, max_ms, outcomes}}}` (the `PerformanceRegistry` timings the legacy Why panel renders), `cpu{user_s, system_s, percent_since_last}` (rusage deltas between doctor calls; `percent_since_last` is `null` on the first), and `frames{state_generation, lights_generation, state_per_minute, lights_per_minute}` (documents actually broadcast, counted over a rolling 60 s window). `jrbar doctor` appends these as a `performance:` section when a daemon answers (its `--socket` selects another daemon); `--json` carries it under `daemon.performance`. |
-| `outcomes_report` | days? (1 to 366, default 7) or start and end (inclusive `YYYY-MM-DD`), rows? (bool, default false), offset? (default 0), limit? (1 to 100, default 100) | Open. The review totals for a range of local dates, with task rows on request. Never contains an alias or a review history. See "Outcomes". |
+| `outcomes_report` | days? (1 to 366, default 7) or start and end (inclusive `YYYY-MM-DD`), rows? (bool, default false), offset? (default 0), limit? (1 to 100, default 100), reading? (the token of a kept reading) | Open. The review totals for a range of local dates, with task rows on request. Never contains an alias or a review history. See "Outcomes". |
 | `outcomes_review` | the `outcomes_report` arguments, queue? (bool, default false), scope? (`all`/`needs_work`) | Privileged. The same document with `rows` always filled and `latest_at`, `alias` and `history` on each row. `queue: true` lists every retained unreviewed task instead of the range's rows. `scope` lists every retained task, or every retained task that needs work, latest attempt first. |
 | `outcomes_configure` | enabled? (bool), retention_days? (`7`/`30`/`90`/`365`), timezone? (an IANA name or `local`), delete? (bool) | Privileged. Changes the named preferences, or only reads them when no argument is given. `delete: true` removes every outcome record. Reply `{enabled, retention_days, timezone}`. |
 | `outcomes_decide` | id, revision, action (`accept`/`needs_work`/`discard`/`ignore`/`reopen`/`undo`/`link`/`edit`), minutes?, category?, alias?, target_id and target_revision (with `link`) | Privileged. Records one decision by the person about one task. Reply `{ok: true}`. |
@@ -3731,6 +3731,22 @@ daemon records only completions stamped after tracking was last turned on or
 the records were last deleted, so nothing is backfilled. The same completion
 seen again after a replay or a restart changes nothing.
 
+A session can finish several turns between two refreshes, or finish one and
+receive a new prompt. Its row then shows only the latest turn. The daemon
+records each earlier turn from its canonical `COMPLETED` event. The event must
+be fresh, name its own start, and be no later than the start of the session's
+current turn. The row must be a main session on this Mac. Stops that repeat one
+start count as one turn. An event restored after a restart does not count.
+
+The daemon keeps the origin of each completion while processing events.
+It excludes a cloud completion even when a new local prompt arrives in
+the same session before the next refresh. No origin marker is exported.
+
+A Stop can also arrive twice, for example after the Mac slept. The second one
+moves the row's time and emits no `COMPLETED` event. The daemon then keeps the
+first completion of that turn, for a main session and for a worker. When the
+turn has no known start, each Stop counts.
+
 A new completion joins an existing task by itself only when exactly one task
 from the same session is in `needs_work`. It adds an attempt and leaves the
 state alone. Every other completion starts its own task, and the person can
@@ -3922,6 +3938,45 @@ Each row has `id` (random, with no session information in it), `revision`,
 reviewed. `children` counts identified worker sessions. `sessions` counts
 top-level sessions.
 
+An unknown value stays in its row. `provider` is `unknown` when the first
+attempt names none, and `sessions` is null when the count is unknown. The task
+is still listed and still counted.
+
+**One reading for every page.** Each `outcomes_report` request reads every
+retained task, so a client that pages with `offset` alone makes the daemon
+read them once per page. A kept reading avoids that. A reply to a request with
+`rows: true` and an `offset` of 0 or none carries `reading`, a random token,
+when rows remain after its page. The daemon keeps that reply's totals and all
+of its rows in memory. A later request that sends the token as `reading`, with
+`offset` and `limit`, gets its page from the kept reading. The daemon reads no
+record for it and ignores `rows` and the range arguments. Every page of one
+reading has the same `as_of`, `total`, `summary`, `groups` and `resources`,
+and repeats `reading`. A decision or a completion that arrives after `as_of`
+is not in it.
+
+The kept reading holds only what `outcomes_report` sends. It has no alias, no
+history, no `latest_at` and no session digest. The daemon keeps one reading at
+a time, of at most 50,000 rows. A report with more rows gets no `reading`. The
+daemon drops the reading in each of these cases:
+
+- Its last row has been sent.
+- Another first page starts a new reading.
+- An `outcomes_configure` request changes a preference or deletes the
+  records. Turning tracking off is one such change.
+- The store cannot be read or written.
+- It is 60 seconds old, or the clock was set back to before the reading was
+  made. The daemon never serves such a reading, and frees it when the next
+  outcomes command arrives.
+
+A request that names a reading the daemon no longer has is `not_found`. The
+client then reads again from `offset` 0.
+
+`reading` is additive, and the document is still version 1. A reply without
+it comes from a daemon that keeps no reading, or already holds every row. The
+client then pages with `offset` and the first page's dates, and each of those
+requests reads the records again. A client that never sends `reading` gets the
+replies it got before. `outcomes_review` refuses `reading` as `invalid_args`.
+
 `outcomes_review` adds `latest_at`, `alias` (string or null) and `history`,
 oldest first: `{action, at, minutes, undone}`. `minutes` is null when that
 entry recorded none. A client takes the task's time from the row's `minutes`,
@@ -3965,7 +4020,8 @@ other `scope` value is `invalid_args`, and so is `scope` sent with
 **Errors.** `invalid_args` for a wrong type, an unknown action, a bad range or
 a field the action does not take. `invalid_value` for an unsupported
 retention, time zone, category, alias or minutes. `not_found` for an unknown
-or linked-away `id` or `target_id`. `conflict` for an old `revision` or
+or linked-away `id` or `target_id`, and for a `reading` the daemon no longer
+has. `conflict` for an old `revision` or
 `target_revision`; read again and let the person decide again. `refused` for
 an action the state does not allow. `disabled` for a decision while tracking
 is off. `unavailable` when the store cannot be read or written. A refused

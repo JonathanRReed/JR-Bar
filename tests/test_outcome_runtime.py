@@ -33,11 +33,20 @@ class Bench:
         (root / "hooks").mkdir()
         self.hooks = HookSequence(root / "hooks")
         self.latest = root / "latest.json"
-        self.hooks.monitor = LiveAgentMonitor(clock_sampler=self.hooks.clock, latest_state_path=self.latest)
+        self.hooks.monitor = self.monitor()
         self.logs = []
         self.submitted = []
         self.tokens = None
         self.runtime = self.open()
+
+    def monitor(self):
+        # The test flushes at restart. A real timer could recreate the state
+        # directory while pytest is removing this temporary home.
+        return LiveAgentMonitor(
+            clock_sampler=self.hooks.clock,
+            latest_state_path=self.latest,
+            schedule_latest_state_flush=lambda *_: SimpleNamespace(cancel=lambda: None),
+        )
 
     def open(self):
         return OutcomeRuntime(
@@ -48,7 +57,8 @@ class Bench:
     def restart(self):
         """A new daemon on the same files."""
         self.hooks.monitor.write_latest_state()
-        self.hooks.monitor = LiveAgentMonitor(clock_sampler=self.hooks.clock, latest_state_path=self.latest)
+        self.hooks.monitor.latest_state_path = None
+        self.hooks.monitor = self.monitor()
         self.hooks.monitor.load_latest_state()
         self.runtime = self.open()
         self.refresh()  # The first write opens the store.

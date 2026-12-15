@@ -131,8 +131,9 @@ read lane, so a decision stays ahead of the report that counts it.
 - It sends only `outcomes_report`. It keeps the fields the protocol names, checks
   the type of each and drops the rest. `--json` is that filtered document, not
   the daemon's reply as sent.
-- Task rows need `--rows`. The read starts again when totals change between
-  pages, and gives up after three tries.
+- Task rows need `--rows`. The service can hold one de-identified reading
+  across pages. The CLI retries an expired or inconsistent reading and gives
+  up after three tries.
 - Export creates a file with mode 0600 and never replaces one. A text cell that
   a spreadsheet would run as a formula gets a leading apostrophe.
 - The rates have the same names as in History: Review coverage, Current
@@ -143,9 +144,9 @@ read lane, so a decision stays ahead of the report that counts it.
 - First pass means the first review was Accept. If the person prompts again
   before marking Needs work, the next completion is a separate task. The rate
   misses that rework.
-- A refresh sees only the latest state of a session. Several stops between two
-  refreshes leave one completion. A stop followed by a prompt before the refresh
-  leaves none.
+- The latest session row can hide earlier turns. Fresh completion events with
+  known starts recover those turns between refreshes. A restart before the
+  refresh can still lose an earlier completion.
 - A T3 Code row without a matching `Stop` from local hooks is not recorded.
 - Capture leaves out every turn the cloud ingest door admitted, whatever origin
   the sender gives. An agent on this Mac that reports through that door is left

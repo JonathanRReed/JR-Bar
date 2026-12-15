@@ -235,12 +235,12 @@ order.
 | `id` | identifier | A random name for the task. It holds no session information. |
 | `revision` | count | How many times the task has changed. |
 | `state` | identifier | `unreviewed`, `accepted`, `needs_work`, `discarded` or `ignored`. |
-| `provider` | identifier | The provider of the task's first attempt. |
+| `provider` | identifier | The provider of the task's first attempt. It is `unknown` when JR-Bar has none. |
 | `category` | identifier or `null` | `code`, `writing`, `research` or `other`. It is `null` when you set none. |
 | `completed_at` | time | When the task first finished. |
 | `attempts` | count | Completions in the task. |
 | `children` | count | Worker sessions JR-Bar identified in the task. |
-| `sessions` | count | Top-level sessions in the task. |
+| `sessions` | count or `null` | Top-level sessions in the task. `null` means unknown. The task is still listed. |
 | `minutes` | count or `null` | The review minutes you entered. `null` means unknown, and `0` means you entered zero. |
 | `first_pass` | true, false or `null` | Whether your first review entry was Accept. It is `null` until you review the task. |
 | `reworked` | true or false | Whether you marked the task Needs work or reopened it. |
@@ -367,14 +367,31 @@ with free text.
 ## Reading every task
 
 JR-Bar returns at most 100 rows per reply, so `--rows` reads page after page.
-Each page also carries the totals. The command line names the first page's
+JR-Bar reads its records once, for the first page, and keeps that reading in
+memory for the pages that follow. Every page then holds the same totals and
+the same `as_of`. A task or a decision that arrives during the read is in the
+next report.
+
+The kept reading holds only the fields on this page, for at most 50,000
+tasks. JR-Bar keeps one reading at a time. It drops the reading after the last
+page, when another read with `--rows` starts, when you delete the records, and
+when you change an outcome setting such as Track outcomes. It never serves a
+reading that is more than 60 seconds old. When JR-Bar drops the reading during
+a read, the read starts again from the first row. The token that names the
+reading is not written to the output.
+
+The command line checks every read the same way. It names the first page's
 dates in every later request, so a read that runs past midnight stays on one
 range. It compares each page's dates, time zone, `total`, `summary` and
-`groups` with the first page's. A difference means a task or a decision
-arrived during the read, and the read starts again from the first row. The
-same happens when the rows do not add up to `total` or a task appears twice.
-After three reads that do not settle, the command exits 1 and asks you to try
-again. The published `as_of` is the first page's.
+`groups` with the first page's. A difference starts the read again from the
+first row. The same happens when the rows do not add up to `total` or a task
+appears twice. After three reads that do not settle, the command exits 1 and
+asks you to try again. The published `as_of` is the first page's.
+
+A JR-Bar from before readings were kept reads its records again for every
+page. The command line still reads all of its rows, and those checks are what
+notice a task or a decision that arrived between two pages. That read costs
+JR-Bar one full read of its records for every 100 tasks.
 
 ## Versions
 

@@ -242,7 +242,7 @@ class OutcomeStore:
 
     def observe(
         self, *, key: str, session: str, provider: str, at: float, now: float, parent: str | None = None,
-        began: float | None = None,
+        began: float | None = None, turn: float | None = None,
     ) -> None:
         """Record one completion, once.
 
@@ -250,7 +250,10 @@ class OutcomeStore:
         starts a task and never changes a revision. ``_worker_tasks`` picks
         the parent's attempt it counts with, in whichever order the two
         arrive. ``began`` is when the attempt's turn began. A start that cannot
-        be right is left out and the completion is still recorded.
+        be right is left out and the completion is still recorded. ``turn`` is
+        the turn's start when the caller cannot show that this Stop is the
+        turn's first. It is then a repeat if the session already has a
+        completion from that turn, and nothing is recorded.
         """
         if not self._enabled:
             return
@@ -259,6 +262,7 @@ class OutcomeStore:
         _identifier(provider, "provider")
         at, now = _epoch(at, "at"), _epoch(now, "now")
         began = None if began is None else _epoch(began, "began")
+        turn = None if turn is None else _epoch(turn, "turn")
         if parent is not None and _identifier(parent, "parent") == session:
             raise OutcomeError("invalid_args", "a session cannot be its own parent")
         if at > now:
@@ -274,6 +278,10 @@ class OutcomeStore:
             else:
                 preferences = self._preferences(db)
                 if at <= max(preferences["since"], now - preferences["retention_days"] * _DAY):
+                    return
+                if turn is not None and db.execute(
+                    "SELECT 1 FROM attempts WHERE session = ? AND at > ? AND at < ?", (session, turn, at)
+                ).fetchone() is not None:
                     return
             task = joined = None
             if parent is None:

@@ -8,6 +8,8 @@ a refresh. With tracking off it reads one attribute and returns.
 The four ``outcomes_*`` commands (docs/CORE-PROTOCOL.md, "Outcomes") run on the
 socket's read lane. ``OutcomeStore`` keeps the record and ``build_report`` does
 the arithmetic. This module adds the local token total and the refusal codes.
+It also keeps one reading of the open report, so a client that pages through
+the rows makes the store read its records once.
 """
 
 from __future__ import annotations
@@ -15,6 +17,7 @@ from __future__ import annotations
 import hashlib
 import json
 import math
+import secrets
 import sqlite3
 import threading
 import time
@@ -30,10 +33,11 @@ from .clear_agents import CompletionPresentationKey, completion_presentation_key
 from .collector import agent_status_from_canonical_work
 from .core_server import CommandError
 from .models import AgentMode, AgentStatus
-from .operator_state import TransitionKind
-from .outcome_report import build_report
-from .outcome_store import OutcomeStore, OutcomeUnavailable
+from .operator_state import CanonicalOperatorEvent, CanonicalWorkTruth, TransitionKind
+from .outcome_report import build_report, page_of
+from .outcome_store import MAX_COMPLETIONS, OutcomeStore, OutcomeUnavailable
 from .provider_adapters import hook_watermark_ends_session
+from .provider_facts import SourceFreshness, WorkKey
 
 OUTCOMES_FILE_NAME: Final = "outcomes.sqlite3"
 #: Completions waiting for a disk that refuses writes. The oldest go first.
@@ -44,6 +48,11 @@ ERROR_CODES: Final = frozenset(
     {"invalid_args", "invalid_value", "not_found", "conflict", "refused", "disabled", "unavailable"}
 )
 UNAVAILABLE_MESSAGE: Final = "the outcome store could not be read or written"
+#: A kept reading is never served once it is this old.
+READING_SECONDS: Final = 60.0
+#: The most rows a kept reading holds. The store keeps no more completions.
+MAX_READING_ROWS: Final = MAX_COMPLETIONS
+READING_GONE: Final = "that reading is gone. Read again from the first row."
 _STOP_EVENTS: Final = frozenset({"Stop", "SubagentStop"})
 
 
@@ -52,14 +61,16 @@ class FinishedWork:
     """One exact local completion. ``parent`` is a worker's main session.
 
     ``began`` is when a main session's turn began, or None when its own
-    completion event gives no reliable start. Only the refresh that receives
-    the event knows it, so it does not tell two completions apart.
+    completion event gives no reliable start. ``turn`` is when the turn began
+    if nothing here shows that this Stop is the first one for it. Neither
+    timestamp contributes to the identity of the completion.
     """
 
     key: CompletionPresentationKey
     provider: str
     parent: str | None = None
     began: float | None = field(default=None, compare=False)
+    turn: float | None = field(default=None, compare=False)
 
     def digests(self) -> tuple[str, str, str | None]:
         """The completion, its session and its parent's session, as digests."""
@@ -72,6 +83,20 @@ class FinishedWork:
             _digest("session", self.key.agent_id),
             None if self.parent is None else _digest("session", self.parent),
         )
+
+
+@dataclass(frozen=True, slots=True)
+class _Reading:
+    """One open report with every row, kept for the pages after the first.
+
+    It holds only what ``outcomes_report`` sends, so no alias, history or
+    session digest stays in memory with it.
+    """
+
+    token: str
+    made: float
+    document: dict[str, Any]  # every field but the rows
+    rows: list[dict[str, Any]]
 
 
 def _digest(*parts: object) -> str:
@@ -118,7 +143,7 @@ def _stopped_row(status: AgentStatus, snapshot: object) -> AgentStatus | None:
     stopped_at = max(
         (
             event.occurred_at_epoch for event in getattr(snapshot, "operator_events", ())
-            if event.kind is TransitionKind.COMPLETED and event.subject_key == work.key
+            if event.kind is TransitionKind.COMPLETED and not event.cloud_ingested and event.subject_key == work.key
             and not hook_watermark_ends_session(event.key.provider_watermark)
         ),
         default=None,
@@ -160,38 +185,121 @@ def _turn_start(stopped: AgentStatus, completed_at: float, snapshot: object) -> 
     return None if any(start < at < completed_at for at in others) else float(start)
 
 
+def _stops(snapshot: object) -> dict[WorkKey, list[CanonicalOperatorEvent]]:
+    """Each work's Stops in this snapshot, oldest first. A teardown is not one."""
+    found: dict[WorkKey, list[CanonicalOperatorEvent]] = {}
+    for event in getattr(snapshot, "operator_events", ()):
+        if (
+            event.kind is TransitionKind.COMPLETED and type(event.subject_key) is WorkKey
+            and not hook_watermark_ends_session(event.key.provider_watermark)
+        ):
+            found.setdefault(event.subject_key, []).append(event)
+    for events in found.values():
+        events.sort(key=lambda event: event.occurred_at_epoch)
+    return found
+
+
+def _first_stop(
+    stopped: AgentStatus, work: CanonicalWorkTruth | None, events: Iterable[CanonicalOperatorEvent],
+) -> tuple[AgentStatus, float | None]:
+    """The row dated by the Stop that finished its turn, and its unproven turn.
+
+    A Stop that arrives twice moves the row's date and emits no second event.
+    When this snapshot has the turn's event, its time is the completion. When
+    it does not, the turn's start goes with the row and the store looks for a
+    completion it already has.
+    """
+    turn = None if work is None else work.turn_started_at_epoch
+    at = {datetime.fromtimestamp(event.occurred_at_epoch, timezone.utc): event for event in events}
+    if turn is None or stopped.updated_at in at:
+        return stopped, None
+    same = [when for when, event in at.items() if event.began_at_epoch == turn and when < stopped.updated_at]
+    return (replace(stopped, updated_at=max(same)), None) if same else (stopped, turn)
+
+
+def _earlier_turns(
+    work: CanonicalWorkTruth, agent_id: str, events: Iterable[CanonicalOperatorEvent], snapshot: object,
+) -> list[FinishedWork]:
+    """Turns of one main session that finished before its current turn began.
+
+    The row shows only the latest turn. An event counts here when it is fresh,
+    names its own start and is no later than the current turn's start. Stops
+    that repeat one start are one turn, and the last of them finished it.
+    """
+    current = work.turn_started_at_epoch
+    if current is None:
+        return []
+    turns: dict[float, CanonicalOperatorEvent] = {}
+    for event in events:
+        start, at = event.began_at_epoch, event.occurred_at_epoch
+        if (
+            event.source_freshness is SourceFreshness.FRESH and not event.history_only and not event.cloud_ingested
+            and type(start) in (int, float) and 0 <= start < at <= current
+        ):
+            turns[start] = event
+    found = []
+    for start, event in turns.items():
+        row = replace(
+            agent_status_from_canonical_work(work), agent_id=agent_id, mode=AgentMode.COMPLETED,
+            event_name="Stop", session_ended=False,
+            updated_at=datetime.fromtimestamp(event.occurred_at_epoch, timezone.utc),
+        )
+        key = completion_presentation_key(row)
+        if key is not None:
+            began = _turn_start(row, key.completed_at_epoch, snapshot)
+            found.append(FinishedWork(key, row.provider, began=began, turn=start))
+    return found
+
+
 def finished_work(snapshot: object) -> tuple[FinishedWork, ...]:
     """The exact local completions in one snapshot, main sessions first.
 
-    A worker is listed only when the roster proves which local main session it
-    ran for. An unlinked worker is left out.
+    A main session's earlier turns come from the snapshot's own events, before
+    the turn its row shows. A worker is listed only when the roster proves
+    which local main session it ran for. An unlinked worker is left out.
     """
     rows = (*getattr(snapshot, "statuses", ()), *getattr(snapshot, "stale_statuses", ()))
     local = {row.agent_id: row for row in rows if not _ran_elsewhere(row)}
     done = [row for row in local.values() if row.mode is AgentMode.COMPLETED and not row.is_capacity_limited]
-    if not done:
+    stops = _stops(snapshot)
+    if not done and not stops:
         return ()
+    works = {work.key: work for work in getattr(getattr(snapshot, "operator_state", None), "works", ())}
     resolution = getattr(snapshot, "agent_group_resolution", None)
     if resolution is None:
         resolution = resolve_agent_groups(rows, now=snapshot.collected_at.timestamp())
     root_of = {member: group.root_work_key for group in resolution.groups for member in group.members}
     mains: list[FinishedWork] = []
     workers: list[FinishedWork] = []
+    for work_key, events in stops.items():
+        work = works.get(work_key)
+        if (
+            work is None or work_key.source_key.adapter_id != "hooks" or work.cloud_ingested
+            or work.parent_key is not None or work.cursor_worker
+        ):
+            continue
+        agent_id = agent_status_from_canonical_work(work).agent_id
+        if agent_id in local and root_of.get(agent_id) == agent_id:
+            mains.extend(_earlier_turns(work, agent_id, events, snapshot))
     for row in done:
         root = root_of.get(row.agent_id)
         if root not in local:
             continue
         stopped = _stopped_row(row, snapshot)
         # A T3 Code row does not say that the cloud door sent its Stop.
-        key = None if stopped is None or _ran_elsewhere(stopped) else completion_presentation_key(stopped)
+        if stopped is None or _ran_elsewhere(stopped):
+            continue
+        stopped, turn = _first_stop(stopped, works.get(stopped.work_key), stops.get(stopped.work_key, ()))
+        key = completion_presentation_key(stopped)
         if key is None:
             continue
         if root == row.agent_id:
             began = _turn_start(stopped, key.completed_at_epoch, snapshot)
-            mains.append(FinishedWork(key, row.provider, began=began))
+            mains.append(FinishedWork(key, row.provider, began=began, turn=turn))
         else:
-            workers.append(FinishedWork(key, row.provider, root))
-    return (*mains, *workers)
+            workers.append(FinishedWork(key, row.provider, root, turn=turn))
+    # A session closed during a later turn is dated by the same Stop twice.
+    return tuple(dict.fromkeys((*mains, *workers)))
 
 
 class OutcomeRuntime:
@@ -217,6 +325,8 @@ class OutcomeRuntime:
         self._snapshot: object = None
         self._prune_at = 0.0
         self._last_failure: str | None = None
+        # At most one, and only under the store's lock.
+        self._reading: _Reading | None = None
         # Opened by the first write or command, so a refresh never waits for it.
         self._store: OutcomeStore | None = None
 
@@ -274,6 +384,7 @@ class OutcomeRuntime:
                 store.observe(
                     key=key, session=session, provider=work.provider,
                     at=work.key.completed_at_epoch, now=self._clock(), parent=parent, began=work.began,
+                    turn=work.turn,
                 )
             except ValueError as error:
                 self._note_failure("capture", error)
@@ -300,17 +411,29 @@ class OutcomeRuntime:
             try:
                 # What finished before this command is part of its answer.
                 store = self._record_pending()
-                return work(store, self._clock())
+                now = self._clock()
+                if self._reading is not None and not 0 <= now - self._reading.made < READING_SECONDS:
+                    self._reading = None
+                return work(store, now)
             except ValueError as error:
                 raise _refusal(error) from error
             except (OSError, sqlite3.Error) as error:
+                self._reading = None
                 self._note_failure("command", error)
                 # The store's own words name no path. SQLite's might.
                 said = str(error) if isinstance(error, OutcomeUnavailable) else UNAVAILABLE_MESSAGE
                 raise CommandError("unavailable", said) from None
 
     def configure(self, args: Mapping[str, Any]) -> dict[str, Any]:
-        return self._run(lambda store, now: store.configure(dict(args), now=now))
+        def change(store: OutcomeStore, now: float) -> dict[str, Any]:
+            try:
+                return store.configure(dict(args), now=now)
+            finally:
+                if args:
+                    # Rows the person deleted, or stopped tracking, are not paged out of memory afterwards.
+                    self._reading = None
+
+        return self._run(change)
 
     def decide(self, args: Mapping[str, Any]) -> dict[str, Any]:
         return self._run(lambda store, now: store.decide(dict(args), now=now))
@@ -324,9 +447,18 @@ class OutcomeRuntime:
         """
         if not private and "queue" in args:
             raise CommandError("invalid_args", "queue belongs to outcomes_review")
+        token = args.get("reading")
+        if token is not None:
+            if private or type(token) is not str:
+                raise CommandError("invalid_args", "reading is a token from outcomes_report")
+            return self._run(lambda _store, _now: self._kept_page(token, dict(args)))
+        # Only a first page of rows starts a reading.
+        first = not private and args.get("rows") is True and not args.get("offset")
 
         def build(store: OutcomeStore, now: float) -> dict[str, Any]:
-            document = build_report(store.snapshot(now=now), dict(args), now=now, private=private)
+            document = build_report(store.snapshot(now=now), dict(args), now=now, private=private, every_row=first)
+            if first:
+                return self._first_page(document, dict(args), now)
             if private and store.enabled:
                 listed = _local_mains(roster)
                 latest = store.latest_sessions(listed.keys())
@@ -340,7 +472,34 @@ class OutcomeRuntime:
         if private and (args.get("queue") is True or args.get("scope") is not None):
             return document  # The Review list shows no token total.
         # Outside the store's lock: the index may make a reader wait.
-        return {**document, "resources": self._resources(document)}
+        resources = self._resources(document)
+        reading = self._reading
+        if reading is not None and reading.token == document.get("reading"):
+            reading.document["resources"] = resources
+        return {**document, "resources": resources}
+
+    def _first_page(self, document: dict[str, Any], args: dict[str, Any], now: float) -> dict[str, Any]:
+        """The first page of ``document``, which holds every row.
+
+        The rest is kept as the one reading when rows remain after the page.
+        """
+        rows = document.pop("rows")
+        _, limit = page_of(args)
+        if limit < len(rows) <= MAX_READING_ROWS:
+            document["reading"] = secrets.token_hex(16)
+            self._reading = _Reading(document["reading"], now, document, rows)
+        return {**document, "rows": rows[:limit]}
+
+    def _kept_page(self, token: str, args: dict[str, Any]) -> dict[str, Any]:
+        """One page of the kept reading. The store is not read."""
+        reading = self._reading
+        if reading is None or token != reading.token:
+            raise CommandError("not_found", READING_GONE)
+        offset, limit = page_of(args)
+        rows = reading.rows[offset : offset + limit]
+        if offset + len(rows) >= len(reading.rows):
+            self._reading = None  # Every row has been sent.
+        return {**reading.document, "rows": rows, "offset": offset}
 
     def _resources(self, document: Mapping[str, Any]) -> dict[str, Any]:
         """The Mac's token total for the report's dates. Never a task's share."""

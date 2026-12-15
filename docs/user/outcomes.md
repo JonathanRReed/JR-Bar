@@ -226,10 +226,10 @@ when you choose Delete all….
 - First-pass acceptance looks only at your first review of a task. If you prompt
   the agent again before you mark the task Needs work, the next completion
   becomes a separate task, and accepting it counts as a first pass.
-- JR-Bar records what each session looks like when it refreshes. If a session
-  finishes several times between two refreshes, only the last completion is
-  recorded. If it finishes and you send another prompt before the refresh, that
-  completion is missed.
+- If a session finishes several times between two refreshes, or you send another
+  prompt right after it finishes, JR-Bar records each turn whose start it saw.
+  It can miss the earlier ones if its background service restarts before that
+  refresh.
 - A T3 Code session is recorded only when the agent's own hooks on this Mac
   report that it finished.
 - JR-Bar leaves out every turn it receives through cloud ingest, whatever origin
