@@ -320,8 +320,10 @@ be deleted.
 
 ## Credits
 
+[Jonathan R. Reed](https://jonathanrreed.com/about/) maintains JR-Bar. The [case study](https://jonathanrreed.com/projects/jr-bar/) shows how it brings agent sessions and permission requests into the Mac menu bar.
+
 JR-Bar began as a fork of [inteliwear/sidepulse](https://github.com/inteliwear/sidepulse),
-the companion app for the [SidePulse](https://sidepulse.io) hardware, and
+Peter Kuhar's companion app for the [SidePulse](https://sidepulse.io) hardware, and
 is fully divergent: hardware stays first-class, the UI is new, upstream
 work is ported behaviour by behaviour rather than merged. Many monitoring
 semantics and usage-tracking techniques were adopted, with citations in the
