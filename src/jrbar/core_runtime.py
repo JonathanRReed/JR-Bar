@@ -4490,6 +4490,62 @@ def _cmd_session_usage(self, args):
     return document
 
 
+def _outcomes(self):
+    """The daemon's one ``OutcomeRuntime`` (outcome_runtime.py)."""
+    runtime = getattr(self, "_core_outcomes", None)
+    if runtime is None:
+        from .outcome_runtime import OUTCOMES_FILE_NAME, OutcomeRuntime
+        from .token_history_index import indexed_tokens
+
+        def tokens(start: float, end: float, now: float):
+            if not self.settings.token_history_enabled:
+                return None, "disabled"
+            history = getattr(self, "_core_usage_history_service", None)
+            return indexed_tokens(
+                start, end, now=now, scanned_at=history.last_scan_at() if history is not None else 0.0,
+                extras=getattr(self.settings, "provider_extra_homes", None),
+            )
+
+        runtime = OutcomeRuntime(default_state_dir() / OUTCOMES_FILE_NAME, log=self._core_log, tokens=tokens)
+        self._core_outcomes = runtime
+    return runtime
+
+
+@command("outcomes_report", main_thread=False)
+def _cmd_outcomes_report(self, args):
+    """Review totals for any connection, without aliases or review history."""
+    return _outcomes(self).report(args, private=False)
+
+
+@command("outcomes_review", main_thread=False)
+def _cmd_outcomes_review(self, args):
+    """The review, which may name a listed session as a row's ``live_session``.
+
+    This runs off the main thread, so the sessions come from the last
+    published ``state`` and never from the monitor. The last snapshot only
+    says which of them the cloud door reported.
+    """
+    from .outcome_runtime import without_cloud_rows
+
+    lock = getattr(self, "_core_lock", None)
+    roster = ()
+    if lock is not None:
+        with lock:
+            roster = (self._core_documents.get("state") or {}).get("sessions") or ()
+    roster = without_cloud_rows(roster, getattr(self, "last_snapshot", None))
+    return _outcomes(self).report(args, private=True, roster=roster)
+
+
+@command("outcomes_configure", main_thread=False)
+def _cmd_outcomes_configure(self, args):
+    return _outcomes(self).configure(args)
+
+
+@command("outcomes_decide", main_thread=False)
+def _cmd_outcomes_decide(self, args):
+    return _outcomes(self).decide(args)
+
+
 @command("replay_events")
 def _cmd_replay_events(self, args):
     """The resumable event stream's suffix after a cursor.
@@ -5700,6 +5756,9 @@ def build_headless_controller_class() -> type:
             sys.setswitchinterval(0.001)
             self._install_accessibility_display_observer()
             self.reconcile_lid_observation()
+            # Commands run on the server's threads and captures on this one.
+            # Made here, both get the same record and the same lock.
+            _outcomes(self)
             self._core_start_server()
             self._core_sync_serve_server()
             self.refresh_(None)
@@ -6416,6 +6475,7 @@ def build_headless_controller_class() -> type:
                 result = super().refresh_(sender)
             finally:
                 self._core_in_refresh = False
+            self._core_capture_outcomes()
             if getattr(self, "_core", None) is None:
                 return result
             self._core_reconcile_liveness_deadline()
@@ -6476,6 +6536,17 @@ def build_headless_controller_class() -> type:
                 self._core_publish_event("ask_opened", **fields)
             self._core_publish_lights()
             return result
+
+        def _core_capture_outcomes(self) -> None:
+            """Offer the refreshed snapshot to the outcome record.
+
+            It reads the monitor's own rows, so it does not depend on the
+            lights, the odometer or what the person cleared from the panel.
+            """
+            _outcomes(self).capture(
+                self.last_snapshot,
+                lambda write: self._persistence_writer.submit("outcomes", write, replace_pending=True),
+            )
 
         def _core_time_driven_state_live(self) -> bool:
             """Clock changes that still owe a state frame after a quiet refresh."""

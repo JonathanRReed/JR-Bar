@@ -35,7 +35,7 @@ def test_four_second_expiry_admits_unchanged_state_and_publishes_normal_lighting
     from jrbar._status_bar_production import _battery_refresh_facts
 
     clock = [20.0]
-    frames, plans, notices, metrics = [], [], [], []
+    frames, plans, notices, metrics, captures = [], [], [], [], []
     status = AgentStatus("claude", "claude:session:fixture", "Claude", AgentMode.BLOCKED_ERROR,
                          datetime.fromtimestamp(1000, timezone.utc), "StopFailure",
                          terminal_cause=ProviderTerminalCause.CLAUDE_RATE_LIMIT)
@@ -107,6 +107,9 @@ def test_four_second_expiry_admits_unchanged_state_and_publishes_normal_lighting
         def _core_devices_loading(self):
             return False
 
+        def _core_capture_outcomes(self):
+            captures.append(clock[0])
+
         def _core_reconcile_liveness_deadline(self):
             pass
 
@@ -165,6 +168,7 @@ def test_four_second_expiry_admits_unchanged_state_and_publishes_normal_lighting
     assert controller._capacity_notice_until == controller.quota_blink_until == 0
     assert plans == [("off", "idle", False)]
     assert frames == [("state", 0), ("lights", ("off", "idle", False))]
+    assert captures == [24]
     assert notices == ["quota_crossed"]
     # A same-provider retry remains consumed; neither it nor a duplicate timer rearms.
     projection.all_rows = (SimpleNamespace(source_status=AgentStatus(

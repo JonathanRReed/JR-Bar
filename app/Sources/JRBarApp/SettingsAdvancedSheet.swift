@@ -909,6 +909,7 @@ struct SettingsPrivacyPage: View {
                 (1, "1 day"), (7, "7 days"), (30, "30 days"), (90, "90 days"),
             ], default: 7).disabled(!(store.values.bool("capacity_history_enabled") ?? false))
         }
+        OutcomeSettings(core: store.core)
         SettingGroup("Network requests") {
             SettingToggle(store, SettingsFormRows.providerStatusPages.title, subtitle: ProviderStatusPagesCopy.subtitle,
                           path: SettingsFormRows.providerStatusPages.path)

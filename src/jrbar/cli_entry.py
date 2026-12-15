@@ -44,6 +44,10 @@ def jrbar_main(argv: list[str] | None = None) -> int:
         from .usage_hooks_cli import main as usage_hooks_main
 
         return usage_hooks_main(args[1:])
+    if args[:1] == ["outcomes"]:
+        from .outcome_cli import main as outcome_main
+
+        return outcome_main(args[1:])
     # The control verbs drive the running monitor and app (status, quiet,
     # snooze, set, get over core.sock; toggle, awake, open as jrbar://
     # links) -- one small module, loaded only when asked for.

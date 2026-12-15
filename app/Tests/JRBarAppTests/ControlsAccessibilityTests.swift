@@ -49,6 +49,27 @@ struct ControlsAccessibilityTests {
         try Self.audit(ServiceStoppedBanner(restart: {}), size: CGSize(width: 480, height: 80))
     }
 
+    @Test func reviewAndReportControlsHaveNames() throws {
+        let application = NSApplication.shared
+        let attribute = NSAccessibility.Attribute(rawValue: "AXEnhancedUserInterface")
+        let previous = application.accessibilityAttributeValue(attribute)
+        application.accessibilitySetValue(true, forAttribute: attribute)
+        defer { application.accessibilitySetValue(previous ?? false, forAttribute: attribute) }
+
+        let model = OutcomeStore(core: CoreModel(socketPath: NSTemporaryDirectory() + "unused-outcome-ax.sock"))
+        let report = try OutcomeExample.sample()
+        model.report = report
+        let size = CGSize(width: 680, height: 520)
+        model.review = true
+        for row in [report.rows[0], report.rows[3], report.rows[4]] {
+            model.selection = row.id
+            let content = OutcomeContent(store: model, review: true, hideAlias: false)
+            try Self.audit(content, size: size)
+        }
+        model.review = false
+        try Self.audit(OutcomeContent(store: model, review: false, hideAlias: true), size: size)
+    }
+
     @Test func renderedPanelDevicesAndNotchControlsHaveNames() throws {
         let application = NSApplication.shared
         let attribute = NSAccessibility.Attribute(rawValue: "AXEnhancedUserInterface")

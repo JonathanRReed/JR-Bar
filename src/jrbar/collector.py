@@ -87,7 +87,7 @@ from .operator_state import (
     semantic_event_key_to_payload,
     stop_completes_recent_teardown,
 )
-from .origin import origin_label_from_payload
+from .origin import is_cloud_ingested, origin_label_from_payload
 from .private_io import (
     atomic_private_write,
     read_private_text,
@@ -507,12 +507,15 @@ def _batch_for_hook_record(
             contract=source.contract,
             observation_authority=observation_authority,
         )
-    return provider_facts_for_record(
+    batch = provider_facts_for_record(
         normalized,
         contract=source.contract,
         observation_authority=observation_authority,
         observed_at_epoch=clock.wall_epoch,
     )
+    if not is_cloud_ingested(record.raw):
+        return batch
+    return replace(batch, work_facts=tuple(replace(fact, cloud_ingested=True) for fact in batch.work_facts))
 
 
 def _source_sort_key(source: SourceKey) -> tuple[str, str, str, str]:
@@ -704,6 +707,7 @@ def agent_status_from_canonical_work(
             if request is not None
             else request_key is None and work.observation_authority is ObservationAuthority.RESTORED_LAST_KNOWN
         ),
+        cloud_ingested=work.cloud_ingested,
     )
 
 
@@ -3184,6 +3188,7 @@ def _work_to_payload(work: CanonicalWorkTruth) -> dict[str, object]:
         **({"superseding_prompt_sequence": work.superseding_prompt_sequence}
            if work.turn_started_at_epoch is not None and work.key.source_key.adapter_id == "hooks" else {}),
         **({"cursor_worker": True} if work.cursor_worker else {}),
+        **({"cloud_ingested": True} if work.cloud_ingested else {}),
         **({"terminal_cause": work.terminal_cause.value}
            if work.terminal_cause is not ProviderTerminalCause.NONE else {}),
     }
@@ -3357,6 +3362,10 @@ def _work_from_payload(payload: object) -> CanonicalWorkTruth:
         expected_fields = expected_fields | {"cursor_worker"}
         if payload["cursor_worker"] is not True:
             raise ValueError("invalid Cursor worker marker")
+    if type(payload) is dict and "cloud_ingested" in payload:
+        expected_fields = expected_fields | {"cloud_ingested"}
+        if payload["cloud_ingested"] is not True:
+            raise ValueError("invalid cloud marker")
     if type(payload) is dict and "superseding_prompt_sequence" in payload:
         expected_fields = expected_fields | {"superseding_prompt_sequence"}
     if not _has_exact_fields(payload, expected_fields):
@@ -3408,6 +3417,7 @@ def _work_from_payload(payload: object) -> CanonicalWorkTruth:
         turn_started_at_epoch=payload.get("turn_started_at_epoch"),
         superseding_prompt_sequence=payload.get("superseding_prompt_sequence", prompt_sequence_default),
         cursor_worker=payload.get("cursor_worker", False),
+        cloud_ingested=payload.get("cloud_ingested", False),
     )
 
 

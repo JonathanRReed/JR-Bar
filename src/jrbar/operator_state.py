@@ -370,6 +370,8 @@ class CanonicalWorkTruth:
     # None means no prompt superseded an earlier turn. An unsequenced
     # superseding prompt uses UNKNOWN_PROMPT_SEQUENCE.
     superseding_prompt_sequence: int | None = None
+    # The cloud door reported this turn, so it did not run on this Mac.
+    cloud_ingested: bool = False
 
     def __post_init__(self) -> None:
         if type(self.watermark) is not ProviderWatermark:
@@ -394,6 +396,7 @@ class CanonicalWorkTruth:
             and type(self.timing_uncertain) is bool
             and type(self.cursor_worker) is bool
             and (not self.cursor_worker or self.key.source_key.provider_id == "cursor")
+            and type(self.cloud_ingested) is bool
             and (
                 self.superseding_prompt_sequence is None
                 or (type(self.superseding_prompt_sequence) is int
@@ -493,6 +496,8 @@ class CanonicalOperatorEvent:
     terminal_cause: ProviderTerminalCause = ProviderTerminalCause.NONE
     began_at_epoch: float | None = None
     history_only: bool = False
+    # The cloud door reported this turn, so it did not run on this Mac.
+    cloud_ingested: bool = False
 
     def __post_init__(self) -> None:
         if not (
@@ -2037,6 +2042,10 @@ def reduce_operator_state(
                     else fact.parent_key
                 ),
                 cursor_worker=cursor_worker,
+                # A prompt heard on this Mac starts a turn of its own.
+                cloud_ingested=fact.cloud_ingested or (
+                    existing is not None and existing.cloud_ingested and not fact.starts_turn
+                ),
                 request_keys=existing.request_keys if existing is not None else (),
                 timing_uncertain=fact.key.source_key in decision.uncertain_sources,
                 terminal_cause=existing.terminal_cause if keep_outcome else fact.terminal_cause,
@@ -2524,7 +2533,10 @@ def reduce_operator_state(
 
     events = [
         *health_events,
-        *(event for key, event in work_events.items() if key in works),
+        *(
+            replace(event, cloud_ingested=True) if works[key].cloud_ingested else event
+            for key, event in work_events.items() if key in works
+        ),
         *(event for key, event in request_events.items() if key in requests),
     ]
     if _startup_replay and decision.clock_quarantine:

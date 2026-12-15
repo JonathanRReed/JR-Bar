@@ -37,6 +37,19 @@ class AgentOrigin:
         }
 
 
+#: What the cloud door writes as the source of every event it admits.
+CLOUD_INGEST_SOURCE = "cloud-ingest"
+
+
+def is_cloud_ingested(raw: Mapping[str, Any]) -> bool:
+    """Whether the cloud door admitted this event.
+
+    The door writes the source itself. The label is the sender's to choose, so
+    it cannot say where the work ran.
+    """
+    return raw.get("agent_origin_source") == CLOUD_INGEST_SOURCE
+
+
 # A session's origin is decided by where it was launched from, which
 # cannot change while that session lives -- verified in the field across
 # 46 sessions / 1168 events, none of which ever produced a second

@@ -87,6 +87,8 @@ _OPEN_COMMANDS: Final = (
     "usage_hooks_status",
     "session_energy",
     "dashboard_feed",
+    # Totals without aliases or review history; the app reads `outcomes_review`.
+    "outcomes_report",
     "session_timeline",
     "compare_sessions",
     "session_usage",
@@ -131,6 +133,10 @@ _PRIVILEGED_COMMANDS: Final = (
     "undo_clear",
     "dismiss_session",
     "mark_history_seen",
+    # What the person kept, with the names they gave it: only they read or judge it.
+    "outcomes_review",
+    "outcomes_configure",
+    "outcomes_decide",
     # Secrets, tokens, hooks, accounts and provider consent.
     "serve_token",
     "install_hooks",

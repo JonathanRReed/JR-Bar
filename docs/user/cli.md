@@ -61,6 +61,18 @@ rest. It exits 0 when it wrote at least one provider and 1 when it wrote
 none; `jrbar agent-monitor install <provider>` exits 1 when that provider
 could not be written.
 
+## Outcomes
+
+```sh
+jrbar outcomes                 # which finished work you kept in the last 7 days (--json, --rows)
+jrbar outcomes export --days 30 --format csv --output ./outcomes.csv
+```
+
+`jrbar outcomes` reads the totals shown in History › Outcomes and cannot change
+a decision. It needs JR-Bar to be running. [Track which agent work you
+kept](outcomes.md) explains each number, and [the export
+format](../OUTCOMES-EXPORT.md) lists every flag and field.
+
 ## Driving the app
 
 ```sh

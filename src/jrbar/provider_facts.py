@@ -495,6 +495,8 @@ class ProviderWorkFact:
     starts_turn: bool = False
     cursor_worker: bool = False
     _terminal_provenance: object | None = field(default=None, compare=False, repr=False)
+    # True when the cloud door admitted the event (``origin.is_cloud_ingested``).
+    cloud_ingested: bool = False
 
     @property
     def has_codex_usage_limit_provenance(self) -> bool:
@@ -506,6 +508,7 @@ class ProviderWorkFact:
             and type(self.starts_turn) is bool
             and type(self.cursor_worker) is bool
             and (not self.cursor_worker or self.key.source_key.provider_id == "cursor")
+            and type(self.cloud_ingested) is bool
             and type(self.lifecycle) is WorkLifecycle
             and type(self.watermark) is ProviderWatermark
             and self.watermark.source_key == self.key.source_key

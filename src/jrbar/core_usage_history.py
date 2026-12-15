@@ -618,6 +618,11 @@ class UsageHistoryService:
                     started.add(provider)
         return frozenset(started)
 
+    def last_scan_at(self) -> float:
+        """When the newest successful scan finished, or 0.0 before the first."""
+        with self._state_lock:
+            return max((entry.scanned_at or 0.0 for entry in self._entries.values() if entry.error is None), default=0.0)
+
     def is_scanning(self) -> bool:
         with self._state_lock:
             return any(entry.inflight is not None for entry in self._entries.values())
