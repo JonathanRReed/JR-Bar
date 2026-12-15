@@ -65,6 +65,7 @@ struct OutcomeInspector: View {
                         Text($0.capitalized).tag($0)
                     }
                 }
+                .accessibilityLabel("Task category")
                 if canReview {
                     LabeledContent("Active review minutes") {
                         TextField("Minutes for this decision", text: $minutes, prompt: Text("Unknown"))
