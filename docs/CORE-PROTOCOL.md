@@ -3970,8 +3970,8 @@ daemon drops the reading in each of these cases:
   records. Turning tracking off is one such change.
 - The store cannot be read or written.
 - It is 60 seconds old, or the clock was set back to before the reading was
-  made. The daemon never serves such a reading, and frees it when the next
-  outcomes command arrives.
+  made. The daemon never serves such a reading. It frees the rows on the next
+  refresh or outcomes command.
 
 A request that names a reading the daemon no longer has is `not_found`. The
 client then reads again from `offset` 0.

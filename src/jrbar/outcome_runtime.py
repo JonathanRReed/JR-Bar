@@ -377,8 +377,14 @@ class OutcomeRuntime:
                     del self._pending[next(iter(self._pending))]
             self._seen = frozenset(current)
             self._snapshot = snapshot if len(current) == len(finished) else None
-        if prune_due or self._pending:
+        if prune_due or self._pending or self._expired_reading(now):
             submit(self.write_pending)
+
+    def _expired_reading(self, now: float) -> bool:
+        # The refresh only schedules cleanup. The writer checks again under
+        # the lock before releasing a potentially large list of task rows.
+        reading = self._reading
+        return reading is not None and not 0 <= now - reading.made < READING_SECONDS
 
     def write_pending(self) -> None:
         """Record what is queued, then drop what retention no longer keeps."""
@@ -386,11 +392,15 @@ class OutcomeRuntime:
             try:
                 store = self._record_pending()
                 now = self._clock()
-                store.prune(now=now)
-                self._prune_at = now + PRUNE_SECONDS
+                if self._expired_reading(now):
+                    self._reading = None
+                if not 0.0 < self._prune_at - now <= PRUNE_SECONDS:
+                    store.prune(now=now)
+                    self._prune_at = now + PRUNE_SECONDS
                 self._last_failure = None
             except (OSError, ValueError, sqlite3.Error) as error:
                 # Still queued: the next refresh offers it again.
+                self._reading = None
                 self._note_failure("write", error)
 
     def _record_pending(self) -> OutcomeStore:
@@ -431,7 +441,7 @@ class OutcomeRuntime:
                 # What finished before this command is part of its answer.
                 store = self._record_pending()
                 now = self._clock()
-                if self._reading is not None and not 0 <= now - self._reading.made < READING_SECONDS:
+                if self._expired_reading(now):
                     self._reading = None
                 return work(store, now)
             except ValueError as error:

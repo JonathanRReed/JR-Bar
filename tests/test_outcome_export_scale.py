@@ -445,3 +445,11 @@ def test_a_command_line_that_knows_no_reading_still_gets_every_row(desk, reads) 
     rows = [*first["rows"], *desk.later_rows_by_offset()]
     assert len(rows) == len({row["id"] for row in rows}) == TASKS
     assert len(reads) == 4  # the first page, two more pages and the empty one that ends the loop
+
+
+def test_abandoned_export_releases_rows_on_the_next_refresh_without_another_reader(desk):
+    desk.runtime.write_pending()
+    assert desk.report(rows=True)["reading"]
+    desk.now += READING_SECONDS
+    desk.runtime.capture(None, lambda write: write())
+    assert desk.runtime._reading is None
