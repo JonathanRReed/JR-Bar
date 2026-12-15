@@ -307,3 +307,19 @@ def test_cloud_turn_and_next_local_prompt_in_one_refresh(burst):
     local = stop(burst)
     deliver(burst)
     assert completed(burst) == [local]
+
+
+def test_old_stop_needs_fresh_local_evidence_even_outside_the_roster(burst):
+    first = turn(burst)
+    burst.hooks.wall += 2 * HOUR
+    snapshot = burst.hooks.monitor.snapshot()
+    assert not snapshot.statuses and not snapshot.stale_statuses
+    [event] = [item for item in snapshot.operator_events if item.kind.value == "completed"]
+    assert [work.key.completed_at_epoch for work in finished_work(snapshot)] == [first]
+    change = dataclasses.replace
+    for fields in (
+        {"source_freshness": SourceFreshness.RESTORED}, {"source_freshness": SourceFreshness.STALE},
+        {"history_only": True}, {"cloud_ingested": True}, {"occurred_at_epoch": first + 1},
+    ):
+        assert finished_work(change(snapshot, operator_events=(change(event, **fields),))) == ()
+    assert finished_work(change(snapshot, operator_events=())) == ()

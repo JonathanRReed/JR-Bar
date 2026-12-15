@@ -3742,6 +3742,11 @@ The daemon keeps the origin of each completion while processing events.
 It excludes a cloud completion even when a new local prompt arrives in
 the same session before the next refresh. No origin marker is exported.
 
+After a long sleep a queued Stop may already be too old for the live roster.
+A fresh local hook completion still counts when its work record proves a
+top-level Stop at exactly that time. A restored event alone cannot add a task.
+This never puts an old session back in the menu bar.
+
 A Stop can also arrive twice, for example after the Mac slept. The second one
 moves the row's time and emits no `COMPLETED` event. The daemon then keeps the
 first completion of that turn, for a main session and for a worker. When the

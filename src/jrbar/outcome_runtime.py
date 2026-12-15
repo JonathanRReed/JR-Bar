@@ -33,7 +33,7 @@ from .clear_agents import CompletionPresentationKey, completion_presentation_key
 from .collector import agent_status_from_canonical_work
 from .core_server import CommandError
 from .models import AgentMode, AgentStatus
-from .operator_state import CanonicalOperatorEvent, CanonicalWorkTruth, TransitionKind
+from .operator_state import PRESENCE_HORIZON_SECONDS, CanonicalOperatorEvent, CanonicalWorkTruth, TransitionKind
 from .outcome_report import build_report, page_of
 from .outcome_store import MAX_COMPLETIONS, OutcomeStore, OutcomeUnavailable
 from .provider_adapters import hook_watermark_ends_session
@@ -259,6 +259,7 @@ def finished_work(snapshot: object) -> tuple[FinishedWork, ...]:
     which local main session it ran for. An unlinked worker is left out.
     """
     rows = (*getattr(snapshot, "statuses", ()), *getattr(snapshot, "stale_statuses", ()))
+    roster = {row.agent_id for row in rows}
     local = {row.agent_id: row for row in rows if not _ran_elsewhere(row)}
     done = [row for row in local.values() if row.mode is AgentMode.COMPLETED and not row.is_capacity_limited]
     stops = _stops(snapshot)
@@ -278,9 +279,27 @@ def finished_work(snapshot: object) -> tuple[FinishedWork, ...]:
             or work.parent_key is not None or work.cursor_worker
         ):
             continue
-        agent_id = agent_status_from_canonical_work(work).agent_id
+        canonical = agent_status_from_canonical_work(work)
+        agent_id = canonical.agent_id
         if agent_id in local and root_of.get(agent_id) == agent_id:
             mains.extend(_earlier_turns(work, agent_id, events, snapshot))
+        elif (
+            agent_id not in roster and not canonical.is_subagent and not _ran_elsewhere(canonical)
+            and not canonical.is_capacity_limited and canonical.event_name == "Stop"
+            and not canonical.session_ended
+            and (snapshot.collected_at - canonical.updated_at).total_seconds() > PRESENCE_HORIZON_SECONDS
+        ):
+            # The collector omits hour-old sessions from presence. A newly
+            # delivered Stop still proves the turn at its original stamp.
+            key = completion_presentation_key(canonical)
+            if key is not None and any(
+                event.source_freshness is SourceFreshness.FRESH and not event.history_only
+                and not event.cloud_ingested
+                and datetime.fromtimestamp(event.occurred_at_epoch, timezone.utc) == canonical.updated_at
+                for event in events
+            ):
+                began = _turn_start(canonical, key.completed_at_epoch, snapshot)
+                mains.append(FinishedWork(key, canonical.provider, began=began))
     for row in done:
         root = root_of.get(row.agent_id)
         if root not in local:
