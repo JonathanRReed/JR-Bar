@@ -8,7 +8,7 @@ Use the latest GPT Sol model for code changes and reviews in this repository.
 
 ## Verification
 
-Run the relevant checks:
+Run these checks after each meaningful change and fix errors:
 
 ```sh
 ./scripts/bootstrap-dev.sh                    # once per checkout: .venv with the pinned tools
