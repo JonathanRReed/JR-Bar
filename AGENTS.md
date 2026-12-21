@@ -1,14 +1,14 @@
 # AGENTS.md
 
-## Values & Defaults
+## Project
 
-JR-Bar is a macOS menu-bar app: the SwiftUI app in `app/` owns every pixel, the Python daemon `jrbar-core` owns every fact, and the two talk newline-delimited JSON over `~/.local/state/jrbar/core.sock`. Treat this file as strong defaults. If two instructions conflict, or a change would break one of the rules below, stop and ask for human sign-off before proceeding.
+JR-Bar is a macOS menu-bar app: the SwiftUI app in `app/` owns every pixel, the Python daemon `jrbar-core` owns every fact, and the two talk newline-delimited JSON over `~/.local/state/jrbar/core.sock`.
 
 Use the latest GPT Sol model for code changes and reviews in this repository.
 
-## Verification Loop
+## Verification
 
-Run these after every meaningful change. Fix all errors before reporting back:
+Run the relevant checks:
 
 ```sh
 ./scripts/bootstrap-dev.sh                    # once per checkout: .venv with the pinned tools
@@ -22,7 +22,7 @@ cd app && swift test                          # everything, once, before you fin
 
 In a git worktree without its own `.venv`, use the main checkout's interpreter: `PYTHONPATH=$PWD/src /path/to/JR-Bar/.venv/bin/python -m pytest …`.
 
-## Failure-Mode Ledger
+## Project rules
 
 ### Real machine and real accounts
 
@@ -65,9 +65,9 @@ CI builds with Swift 6.3.3, older than the local toolchain, and rejects code tha
 - When several branches are built in parallel, only the person merging them edits `CHANGELOG.md` and the What's New catalog. Each branch reports its bullets instead.
 - Commits are `area: what changed in plain words` (for example `usage: a broken source names its fix`), small and focused, with the working tree left clean.
 
-## Workflows (Load on Demand)
+## References
 
-Do not guess multi-step procedures. Read the matching file before executing:
+Read the relevant guide:
 
 - App/daemon boundary: `docs/ARCHITECTURE.md`
 - Render proofs: `.agents/skills/render-proofs/SKILL.md`
