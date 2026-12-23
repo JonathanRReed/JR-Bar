@@ -1,15 +1,13 @@
 """Where finished work enters the outcome record, and who may read it back.
 
 The daemon hands every refreshed snapshot to ``capture``. It picks the local
-completions nobody has recorded yet, replaces their identities with digests and
+turns nobody has recorded yet, replaces their identities with digests and
 leaves the write to the daemon's persistence thread, so a slow disk never holds
 a refresh. With tracking off it reads one attribute and returns.
 
 The four ``outcomes_*`` commands (docs/CORE-PROTOCOL.md, "Outcomes") run on the
-socket's read lane. ``OutcomeStore`` keeps the record and ``build_report`` does
-the arithmetic. This module adds the local token total and the refusal codes.
-It also keeps one reading of the open report, so a client that pages through
-the rows makes the store read its records once.
+socket's read lane. ``OutcomeStore`` keeps the record, ``outcome_sessions``
+names its sessions and ``outcome_git`` looks for their commits.
 """
 
 from __future__ import annotations
@@ -17,16 +15,15 @@ from __future__ import annotations
 import hashlib
 import json
 import math
-import secrets
 import sqlite3
 import threading
 import time
 from collections.abc import Callable, Iterable, Mapping
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field, replace
-from datetime import date, datetime, timedelta, timezone
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Final
-from zoneinfo import ZoneInfo
 
 from .agent_groups import resolve_agent_groups
 from .clear_agents import CompletionPresentationKey, completion_presentation_key
@@ -34,8 +31,10 @@ from .collector import agent_status_from_canonical_work
 from .core_server import CommandError
 from .models import AgentMode, AgentStatus
 from .operator_state import PRESENCE_HORIZON_SECONDS, CanonicalOperatorEvent, CanonicalWorkTruth, TransitionKind
-from .outcome_report import build_report, page_of
-from .outcome_store import MAX_COMPLETIONS, OutcomeStore, OutcomeUnavailable
+from .outcome_git import commit_evidence
+from .outcome_report import DEFAULT_DAYS, MAX_DAYS, build_report, waiting
+from .outcome_sessions import SessionFacts, SessionLookup, session_digest
+from .outcome_store import OutcomeStore, OutcomeUnavailable
 from .provider_adapters import hook_watermark_ends_session
 from .provider_facts import SourceFreshness, WorkKey
 
@@ -45,14 +44,17 @@ MAX_PENDING: Final = 512
 PRUNE_SECONDS: Final = 3600.0
 #: The refusals the store and the report may name (CORE-PROTOCOL.md, "Errors").
 ERROR_CODES: Final = frozenset(
-    {"invalid_args", "invalid_value", "not_found", "conflict", "refused", "disabled", "unavailable"}
+    {"invalid_args", "invalid_value", "not_found", "disabled", "unavailable"}
 )
 UNAVAILABLE_MESSAGE: Final = "the outcome store could not be read or written"
-#: A kept reading is never served once it is this old.
-READING_SECONDS: Final = 60.0
-#: The most rows a kept reading holds. The store keeps no more completions.
-MAX_READING_ROWS: Final = MAX_COMPLETIONS
-READING_GONE: Final = "that reading is gone. Read again from the first row."
+#: The most rows one review holds, and the most turns listed inside a row.
+MAX_ROWS: Final = 200
+MAX_LISTED_TURNS: Final = 20
+#: An answer from git is used again for this long, so a decision never waits for it.
+EVIDENCE_SECONDS: Final = 60.0
+EVIDENCE_WORKERS: Final = 4
+#: No new folder is asked after this long. Its row says the commits are unknown.
+EVIDENCE_BUDGET_SECONDS: Final = 4.0
 _STOP_EVENTS: Final = frozenset({"Stop", "SubagentStop"})
 
 
@@ -72,31 +74,16 @@ class FinishedWork:
     began: float | None = field(default=None, compare=False)
     turn: float | None = field(default=None, compare=False)
 
-    def digests(self) -> tuple[str, str, str | None]:
-        """The completion, its session and its parent's session, as digests."""
+    def digests(self) -> tuple[str, str]:
+        """The completion and its session, as digests."""
         source = self.key.source_key
         return (
             _digest(
                 "completion", source.provider_id, source.adapter_id, source.source_instance_id,
                 source.capability_id, self.key.agent_id, self.key.event_name, self.key.completed_at_epoch,
             ),
-            _digest("session", self.key.agent_id),
-            None if self.parent is None else _digest("session", self.parent),
+            session_digest(self.key.agent_id),
         )
-
-
-@dataclass(frozen=True, slots=True)
-class _Reading:
-    """One open report with every row, kept for the pages after the first.
-
-    It holds only what ``outcomes_report`` sends, so no alias, history or
-    session digest stays in memory with it.
-    """
-
-    token: str
-    made: float
-    document: dict[str, Any]  # every field but the rows
-    rows: list[dict[str, Any]]
 
 
 def _digest(*parts: object) -> str:
@@ -330,12 +317,16 @@ class OutcomeRuntime:
         *,
         clock: Callable[[], float] = time.time,
         log: Callable[[str], None] = lambda _line: None,
-        tokens: Callable[[float, float, float], tuple[int | None, str]] | None = None,
+        sessions: SessionLookup | None = None,
+        evidence: Callable[..., dict[str, Any]] = commit_evidence,
     ) -> None:
         self.path = Path(path)
         self._clock = clock
         self._log = log
-        self._tokens = tokens
+        # Used only on the read lane, one command at a time.
+        self._sessions = sessions or SessionLookup(self.path.parent)
+        self._evidence = evidence
+        self._answers: dict[tuple[object, ...], tuple[float, dict[str, Any]]] = {}
         # Store calls come from the persistence thread and the read lane.
         self._store_lock = threading.RLock()
         self._pending_lock = threading.Lock()
@@ -344,8 +335,6 @@ class OutcomeRuntime:
         self._snapshot: object = None
         self._prune_at = 0.0
         self._last_failure: str | None = None
-        # At most one, and only under the store's lock.
-        self._reading: _Reading | None = None
         # Opened by the first write or command, so a refresh never waits for it.
         self._store: OutcomeStore | None = None
 
@@ -377,14 +366,8 @@ class OutcomeRuntime:
                     del self._pending[next(iter(self._pending))]
             self._seen = frozenset(current)
             self._snapshot = snapshot if len(current) == len(finished) else None
-        if prune_due or self._pending or self._expired_reading(now):
+        if prune_due or self._pending:
             submit(self.write_pending)
-
-    def _expired_reading(self, now: float) -> bool:
-        # The refresh only schedules cleanup. The writer checks again under
-        # the lock before releasing a potentially large list of task rows.
-        reading = self._reading
-        return reading is not None and not 0 <= now - reading.made < READING_SECONDS
 
     def write_pending(self) -> None:
         """Record what is queued, then drop what retention no longer keeps."""
@@ -392,15 +375,12 @@ class OutcomeRuntime:
             try:
                 store = self._record_pending()
                 now = self._clock()
-                if self._expired_reading(now):
-                    self._reading = None
                 if not 0.0 < self._prune_at - now <= PRUNE_SECONDS:
                     store.prune(now=now)
                     self._prune_at = now + PRUNE_SECONDS
                 self._last_failure = None
             except (OSError, ValueError, sqlite3.Error) as error:
                 # Still queued: the next refresh offers it again.
-                self._reading = None
                 self._note_failure("write", error)
 
     def _record_pending(self) -> OutcomeStore:
@@ -408,12 +388,12 @@ class OutcomeRuntime:
         with self._pending_lock:
             queued = tuple(self._pending)
         for work in queued:
-            key, session, parent = work.digests()
+            key, session = work.digests()
             try:
                 store.observe(
                     key=key, session=session, provider=work.provider,
-                    at=work.key.completed_at_epoch, now=self._clock(), parent=parent, began=work.began,
-                    turn=work.turn,
+                    at=work.key.completed_at_epoch, now=self._clock(), worker=work.parent is not None,
+                    began=work.began, turn=work.turn,
                 )
             except ValueError as error:
                 self._note_failure("capture", error)
@@ -441,143 +421,111 @@ class OutcomeRuntime:
                 # What finished before this command is part of its answer.
                 store = self._record_pending()
                 now = self._clock()
-                if self._expired_reading(now):
-                    self._reading = None
                 return work(store, now)
             except ValueError as error:
                 raise _refusal(error) from error
             except (OSError, sqlite3.Error) as error:
-                self._reading = None
                 self._note_failure("command", error)
                 # The store's own words name no path. SQLite's might.
                 said = str(error) if isinstance(error, OutcomeUnavailable) else UNAVAILABLE_MESSAGE
                 raise CommandError("unavailable", said) from None
 
     def configure(self, args: Mapping[str, Any]) -> dict[str, Any]:
-        def change(store: OutcomeStore, now: float) -> dict[str, Any]:
-            try:
-                return store.configure(dict(args), now=now)
-            finally:
-                if args:
-                    # Rows the person deleted, or stopped tracking, are not paged out of memory afterwards.
-                    self._reading = None
-
-        return self._run(change)
+        return self._run(lambda store, now: store.configure(dict(args), now=now))
 
     def decide(self, args: Mapping[str, Any]) -> dict[str, Any]:
         return self._run(lambda store, now: store.decide(dict(args), now=now))
 
-    def report(self, args: Mapping[str, Any], *, private: bool, roster: Iterable[object] = ()) -> dict[str, Any]:
-        """The report, or the review when ``private``.
+    def report(
+        self, args: Mapping[str, Any], *, roster: Iterable[object] = (), history: Iterable[object] = (),
+    ) -> dict[str, Any]:
+        """How many sessions were kept, by project. No title is in it."""
+        days = args.get("days", DEFAULT_DAYS)
+        if type(days) is not int or not 1 <= days <= MAX_DAYS:
+            raise CommandError("invalid_args", f"days must be a whole number from 1 to {MAX_DAYS}")
+        rows = args.get("rows", False)
+        if type(rows) is not bool:
+            raise CommandError("invalid_args", "rows must be true or false")
+        record = self._run(lambda store, now: {**store.snapshot(now=now), "now": now})
+        facts = self._sessions.find([row["session"] for row in record["sessions"]], roster=roster, history=history)
+        projects = {digest: known.project for digest, known in facts.items()}
+        return build_report(record, projects, days=days, now=record["now"], rows=rows)
 
-        ``roster`` is the session rows of the last published ``state``. A
-        review names the one that produced a task's latest attempt as the
-        row's ``live_session``. The ids are compared and then dropped.
-        """
-        if not private and "queue" in args:
-            raise CommandError("invalid_args", "queue belongs to outcomes_review")
-        token = args.get("reading")
-        if token is not None:
-            if private or type(token) is not str:
-                raise CommandError("invalid_args", "reading is a token from outcomes_report")
-            return self._run(lambda _store, _now: self._kept_page(token, dict(args)))
-        # Only a first page of rows starts a reading.
-        first = not private and args.get("rows") is True and not args.get("offset")
+    def review(
+        self, args: Mapping[str, Any], *, roster: Iterable[object] = (), history: Iterable[object] = (),
+    ) -> dict[str, Any]:
+        """The sessions waiting for the person, or with ``all`` every one kept."""
+        everything = args.get("all", False)
+        if type(everything) is not bool:
+            raise CommandError("invalid_args", "all must be true or false")
 
-        def build(store: OutcomeStore, now: float) -> dict[str, Any]:
-            document = build_report(store.snapshot(now=now), dict(args), now=now, private=private, every_row=first)
-            if first:
-                return self._first_page(document, dict(args), now)
-            if private and store.enabled:
-                listed = _local_mains(roster)
-                latest = store.latest_sessions(listed.keys())
-                for row in document["rows"]:
-                    session = listed.get(latest.get(row["id"], ""))
-                    if session is not None:
-                        row["live_session"] = session
-            return document
+        def read(store: OutcomeStore, now: float) -> dict[str, Any]:
+            record = store.snapshot(now=now)
+            listed = [row for row in record["sessions"] if everything or waiting(row, now)]
+            rows = [
+                {**row, "waiting": waiting(row, now), "turn_list": store.turns(row["session"], limit=MAX_LISTED_TURNS)}
+                for row in listed[:MAX_ROWS]
+            ]
+            return {"version": 2, "enabled": record["enabled"], "rows": rows, "total": len(listed)}
 
-        document = self._run(build)
-        if private and (args.get("queue") is True or args.get("scope") is not None):
-            return document  # The Review list shows no token total.
-        # Outside the store's lock: the index may make a reader wait.
-        resources = self._resources(document)
-        reading = self._reading
-        if reading is not None and reading.token == document.get("reading"):
-            reading.document["resources"] = resources
-        return {**document, "resources": resources}
+        document = self._run(read)
+        rows = document["rows"]
+        # Outside the store's lock: a slow folder must not hold up a capture.
+        facts = self._sessions.find([row["session"] for row in rows], roster=roster, history=history)
+        evidence = self._evidence_for(rows, facts)
+        for row, commits in zip(rows, evidence, strict=True):
+            known = facts[row.pop("session")]
+            began = row.pop("began")
+            row.update(title=known.title, project=known.project, live_session=known.live_id, evidence=commits,
+                       first_at=began or row["first_at"])
+        return document
 
-    def _first_page(self, document: dict[str, Any], args: dict[str, Any], now: float) -> dict[str, Any]:
-        """The first page of ``document``, which holds every row.
+    def _evidence_for(self, rows: list[dict[str, Any]], facts: Mapping[str, SessionFacts]) -> list[dict[str, Any]]:
+        now = self._clock()
+        self._answers = {
+            key: answer for key, answer in self._answers.items() if 0 <= now - answer[0] < EVIDENCE_SECONDS
+        }
+        asked = []
+        for row in rows:
+            known = facts[row["session"]]
+            start = min((at for at in (row["began"], known.started_at) if at is not None), default=None)
+            asked.append((known.folder, start, row["latest_at"]))
+        missing = [key for key in dict.fromkeys(asked) if key not in self._answers]
+        unasked = {"status": "unknown", "commits": None, "on_main": None, "main": None}
+        deadline = time.monotonic() + EVIDENCE_BUDGET_SECONDS
 
-        The rest is kept as the one reading when rows remain after the page.
-        """
-        rows = document.pop("rows")
-        _, limit = page_of(args)
-        if limit < len(rows) <= MAX_READING_ROWS:
-            document["reading"] = secrets.token_hex(16)
-            self._reading = _Reading(document["reading"], now, document, rows)
-        return {**document, "rows": rows[:limit]}
+        def ask(key: tuple[Any, ...]) -> None:
+            if time.monotonic() < deadline:
+                self._answers[key] = (now, self._evidence(*key))
 
-    def _kept_page(self, token: str, args: dict[str, Any]) -> dict[str, Any]:
-        """One page of the kept reading. The store is not read."""
-        reading = self._reading
-        if reading is None or token != reading.token:
-            raise CommandError("not_found", READING_GONE)
-        offset, limit = page_of(args)
-        rows = reading.rows[offset : offset + limit]
-        if offset + len(rows) >= len(reading.rows):
-            self._reading = None  # Every row has been sent.
-        return {**reading.document, "rows": rows, "offset": offset}
-
-    def _resources(self, document: Mapping[str, Any]) -> dict[str, Any]:
-        """The Mac's token total for the report's dates. Never a task's share."""
-        tokens: int | None = None
-        status = "unavailable"
-        if self._tokens is not None:
-            try:
-                zone = ZoneInfo(document["timezone"])
-                start = datetime.combine(date.fromisoformat(document["start"]), datetime.min.time(), zone)
-                after = date.fromisoformat(document["end"]) + timedelta(days=1)
-                end = datetime.combine(after, datetime.min.time(), zone)
-                tokens, status = self._tokens(start.timestamp(), end.timestamp(), document["as_of"])
-            except Exception as error:
-                self._note_failure("token total", error)
-                tokens, status = None, "unavailable"
-        return {"processed_tokens": tokens if status == "ready" else None, "status": status}
+        if missing:
+            with ThreadPoolExecutor(EVIDENCE_WORKERS, thread_name_prefix="outcome-git") as pool:
+                list(pool.map(ask, missing))
+        return [self._answers[key][1] if key in self._answers else unasked for key in asked]
 
 
-def without_cloud_rows(roster: Iterable[object], snapshot: object) -> list[object]:
-    """``roster`` without the sessions ``snapshot`` knows the cloud door reported.
+def local_mains(roster: Iterable[object], snapshot: object) -> list[Mapping[str, Any]]:
+    """The main sessions on this Mac in ``roster``, the rows of ``state.sessions``.
 
-    A ``state.sessions`` row carries only the label its sender chose.
+    A worker, a peer's row and a cloud row are left out. A row carries only
+    the label its sender chose, so ``snapshot`` says which ones the cloud door
+    reported.
     """
     rows = (*getattr(snapshot, "statuses", ()), *getattr(snapshot, "stale_statuses", ()))
     cloud = {row.agent_id for row in rows if row.cloud_ingested}
-    return [row for row in roster if not (isinstance(row, Mapping) and row.get("id") in cloud)]
-
-
-def _local_mains(roster: Iterable[object]) -> dict[str, str]:
-    """The id of each main session on this Mac in ``roster``, by its digest.
-
-    ``roster`` is ``state.sessions``. A worker, a peer's row and a cloud row
-    are left out, and so is a digest that two rows share.
-    """
-    found: dict[str, str | None] = {}
+    found = []
     for row in roster:
-        if not isinstance(row, Mapping):
+        if not isinstance(row, Mapping) or type(row.get("id")) is not str or row["id"] in cloud:
             continue
-        session, origin = row.get("id"), row.get("origin")
+        origin = row.get("origin")
         label = origin.get("label") if isinstance(origin, Mapping) else origin
         if (
-            type(session) is not str or not session or session.startswith("remote:")
-            or row.get("kind") != "main" or row.get("remote") is not False
+            row["id"].startswith("remote:") or row.get("kind") != "main" or row.get("remote") is not False
             or (isinstance(label, str) and label.casefold().endswith(" cloud"))
         ):
             continue
-        digest = _digest("session", session)
-        found[digest] = None if digest in found else session
-    return {digest: session for digest, session in found.items() if session is not None}
+        found.append(row)
+    return found
 
 
 def _refusal(error: ValueError) -> CommandError:
@@ -591,5 +539,5 @@ __all__ = [
     "FinishedWork",
     "OutcomeRuntime",
     "finished_work",
-    "without_cloud_rows",
+    "local_mains",
 ]

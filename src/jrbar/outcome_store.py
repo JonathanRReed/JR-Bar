@@ -1,10 +1,10 @@
-"""The person's own record of which finished agent work they kept.
+"""The person's own record of which agent sessions they kept.
 
-A finished top-level run becomes one unreviewed task, and only the person
-changes what it says. Nothing here reads a transcript, a path or a message:
+A session on this Mac that finishes a turn gets one line, and only the person
+changes what it says. Nothing here reads a transcript, a path or a title:
 callers pass identifiers they have already hashed. Nothing is written until
 the person turns tracking on. ``docs/CORE-PROTOCOL.md`` ("Outcomes") has the
-rules for each action.
+rules.
 """
 
 from __future__ import annotations
@@ -15,12 +15,9 @@ import re
 import secrets
 import sqlite3
 import threading
-import unicodedata
-from bisect import bisect_left
-from collections.abc import Callable, Collection, Iterator
+from collections.abc import Iterator
 from contextlib import closing, contextmanager
 from pathlib import Path
-from zoneinfo import ZoneInfo
 
 from .private_io import (
     _private_parent,
@@ -32,79 +29,35 @@ from .private_io import (
 
 RETENTION_DAYS = (7, 30, 90, 365)
 DEFAULT_RETENTION_DAYS = 30
-CATEGORIES = ("code", "writing", "research", "other")
-MAX_ALIAS_LENGTH = 80
-MAX_MINUTES = 1440
-#: Completions and worker runs kept at once. The write that passes this also
-#: deletes the oldest tenth, or more if that is still too many. ``since``
-#: moves past each deleted task, so a report knows its coverage got shorter.
-MAX_COMPLETIONS = 50_000
-#: History entries one task may hold.
-MAX_HISTORY = 500
+UNREVIEWED = "unreviewed"
+STATES = ("kept", "not_kept", "skipped", UNREVIEWED)
+#: Turns kept at once. The write that passes this also deletes the oldest
+#: tenth, and ``since`` moves past them so a report knows its coverage shrank.
+MAX_TURNS = 50_000
+#: How long the copy of a store made before it was converted stays beside it.
+BACKUP_DAYS = 7
 
 _DAY = 86_400.0
 _MAX_BYTES = 64 * 1024 * 1024
-_SCHEMA_VERSION = 1
+_SCHEMA_VERSION = 2
 _SIDECARS = ("-journal", "-wal", "-shm")
 _IDENTIFIER = re.compile(r"[A-Za-z0-9_.:-]{1,128}\Z")
 
-_REVIEWS = {"accept": "accepted", "needs_work": "needs_work", "discard": "discarded"}
-_OPEN = ("unreviewed", "needs_work")
-#: The states each action is allowed from. ``edit`` and ``undo`` take any.
-_ALLOWED_FROM = {
-    "accept": _OPEN,
-    "needs_work": _OPEN,
-    "discard": _OPEN,
-    "ignore": _OPEN,
-    "reopen": ("accepted",),
-    "link": ("unreviewed",),
-}
-_ACTIONS = (*_ALLOWED_FROM, "edit", "undo")
-_DETAILS = ("minutes", "category", "alias")
-_TARGET = ("target_id", "target_revision")
-
-# ``attempts.parent`` is null for top-level work and the parent's session for
-# a worker, whose task is worked out when it is needed because a worker can
-# report before its parent does. ``attempts.joined`` is the newest history
-# entry at the time an attempt joined a task by itself, so an undo can tell
-# which attempts came after the entry it takes back. AUTOINCREMENT keeps a
-# deleted entry's number from being used again, which would break that.
-_SCHEMA = """
-CREATE TABLE preferences (
-    one INTEGER PRIMARY KEY CHECK (one = 1), enabled INTEGER NOT NULL,
-    retention_days INTEGER NOT NULL, timezone TEXT NOT NULL, since REAL NOT NULL);
-CREATE TABLE tasks (
-    id TEXT PRIMARY KEY, revision INTEGER NOT NULL, state TEXT NOT NULL,
-    alias TEXT, category TEXT, merged_into TEXT, touched REAL NOT NULL) WITHOUT ROWID;
-CREATE INDEX tasks_touched ON tasks (touched);
-CREATE INDEX tasks_merged ON tasks (merged_into) WHERE merged_into IS NOT NULL;
-CREATE TABLE attempts (
-    key TEXT PRIMARY KEY, task TEXT, session TEXT NOT NULL, parent TEXT,
-    provider TEXT NOT NULL, at REAL NOT NULL, joined INTEGER,
-    CHECK ((task IS NULL) <> (parent IS NULL))) WITHOUT ROWID;
-CREATE INDEX attempts_session ON attempts (session);
-CREATE INDEX attempts_task ON attempts (task);
-CREATE INDEX attempts_parent ON attempts (parent);
-CREATE TABLE events (
-    seq INTEGER PRIMARY KEY AUTOINCREMENT, task TEXT NOT NULL, action TEXT NOT NULL,
-    at REAL NOT NULL, minutes INTEGER, undone INTEGER NOT NULL DEFAULT 0,
-    prior_state TEXT NOT NULL, prior_alias TEXT, prior_category TEXT,
-    source TEXT, corrects INTEGER, prior_minutes INTEGER);
-CREATE INDEX events_task ON events (task);
-"""
-# Each stretch of time tracking ran and was then turned off. The one still
-# running starts at ``preferences.since``. The first stores did not have this
-# table, and it is added to them in place. Their version stays 1 because
-# nothing they already held changes.
-_TRACKED = "CREATE TABLE IF NOT EXISTS tracked (started REAL NOT NULL, ended REAL NOT NULL)"
-# When a top-level attempt began, for those whose start is known. Stores made
-# before this table get it on opening. The trigger deletes a start with its
-# attempt, whichever way the attempt goes.
-_STARTS = (
-    "CREATE TABLE IF NOT EXISTS starts (key TEXT PRIMARY KEY, began REAL NOT NULL) WITHOUT ROWID",
-    "CREATE TRIGGER IF NOT EXISTS starts_go_with_attempts AFTER DELETE ON attempts "
-    "BEGIN DELETE FROM starts WHERE key = OLD.key; END",
+# ``changed`` is when the person last set the state. ``session`` and ``key``
+# are digests, and ``id`` is random.
+_SCHEMA = (
+    "CREATE TABLE preferences (one INTEGER PRIMARY KEY CHECK (one = 1), enabled INTEGER NOT NULL, "
+    "retention_days INTEGER NOT NULL, since REAL NOT NULL)",
+    "CREATE TABLE sessions (session TEXT PRIMARY KEY, id TEXT NOT NULL UNIQUE, provider TEXT NOT NULL, "
+    "state TEXT NOT NULL, changed REAL) WITHOUT ROWID",
+    "CREATE TABLE turns (key TEXT PRIMARY KEY, session TEXT NOT NULL, at REAL NOT NULL, began REAL) WITHOUT ROWID",
+    "CREATE INDEX turns_session ON turns (session, at)",
+    "CREATE INDEX turns_at ON turns (at)",
 )
+# Version 1 kept a task for every turn, and a decision for each. A session
+# takes the decision on its latest turn, so one with newer work the person
+# never judged is asked about again. ``needs_work`` was not an answer.
+_V1_STATES = {"accepted": "kept", "discarded": "not_kept", "ignored": "skipped"}
 
 
 class OutcomeError(ValueError):
@@ -146,44 +99,6 @@ def _typed(args: dict, name: str, kind: type):
     return value
 
 
-def _checked_details(args: dict) -> dict:
-    details = {name: args[name] for name in _DETAILS if name in args}
-    minutes, category, alias = (details.get(name) for name in _DETAILS)
-    if minutes is not None:
-        if type(minutes) is not int:
-            raise OutcomeError("invalid_args", "minutes must be an integer or null")
-        if not 0 <= minutes <= MAX_MINUTES:
-            raise OutcomeError("invalid_value", f"minutes must be from 0 to {MAX_MINUTES}")
-    for name, value in (("category", category), ("alias", alias)):
-        if value is not None and type(value) is not str:
-            raise OutcomeError("invalid_args", f"{name} must be a string or null")
-    if category is not None and category not in CATEGORIES:
-        raise OutcomeError("invalid_value", f"category must be one of {', '.join(CATEGORIES)}")
-    if alias is not None:
-        if len(alias) > MAX_ALIAS_LENGTH or any(
-            unicodedata.category(char) in {"Cc", "Cs", "Zl", "Zp"} for char in alias
-        ):
-            raise OutcomeError("invalid_value", f"alias must be at most {MAX_ALIAS_LENGTH} printable characters")
-        details["alias"] = alias.strip() or None
-    return details
-
-
-def _checked_preferences(args: dict) -> dict:
-    changes = {name: args[name] for name in ("enabled", "retention_days", "timezone") if name in args}
-    for name, kind in (("enabled", bool), ("retention_days", int), ("timezone", str)):
-        if name in changes:
-            _typed(changes, name, kind)
-    if changes.get("retention_days", DEFAULT_RETENTION_DAYS) not in RETENTION_DAYS:
-        raise OutcomeError("invalid_value", "retention_days must be 7, 30, 90 or 365")
-    zone = changes.get("timezone", "local")
-    if zone != "local":
-        try:
-            ZoneInfo(zone)
-        except (KeyError, ValueError, OSError):
-            raise OutcomeError("invalid_value", "timezone must be local or an IANA name") from None
-    return changes
-
-
 class OutcomeStore:
     """One private SQLite file. Any thread may call any method."""
 
@@ -191,9 +106,9 @@ class OutcomeStore:
         self._path = Path(path).expanduser()
         self._lock = threading.RLock()
         self._enabled = False
-        # Preferences picked before tracking is on live here, because nothing
-        # is written to disk until then.
-        self._unsaved = {"retention_days": DEFAULT_RETENTION_DAYS, "timezone": "local"}
+        # A retention picked before tracking is on lives here, because
+        # nothing is written to disk until then.
+        self._unsaved_days = DEFAULT_RETENTION_DAYS
         try:
             with self._transaction():
                 pass
@@ -208,53 +123,46 @@ class OutcomeStore:
     def configure(self, args: dict, *, now: float) -> dict:
         """Change the named preferences and return all of them."""
         now = _epoch(now, "now")
-        changes = _checked_preferences(args)
+        enabled = _typed(args, "enabled", bool) if "enabled" in args else None
+        days = _typed(args, "retention_days", int) if "retention_days" in args else None
         delete = _typed(args, "delete", bool) if "delete" in args else False
+        if days is not None and days not in RETENTION_DAYS:
+            raise OutcomeError("invalid_value", "retention_days must be 7, 30, 90 or 365")
         with self._lock:
-            with self._transaction(create=changes.get("enabled") is True) as db:
+            with self._transaction(create=enabled is True) as db:
                 if delete:
-                    self._remove_damaged_copies()
+                    self._remove_copies()
                 if db is None:
-                    self._unsaved.update({name: value for name, value in changes.items() if name != "enabled"})
-                    return {"enabled": False, **self._unsaved}
-                preferences = self._preferences(db)
-                was_on, kept_days = preferences["enabled"], preferences["retention_days"]
-                preferences.update(changes)
-                turning_on = preferences["enabled"] and not was_on
-                if was_on and not preferences["enabled"] and preferences["since"] < now:
-                    db.execute("INSERT INTO tracked VALUES (?, ?)", (preferences["since"], now))
+                    self._unsaved_days = days or self._unsaved_days
+                    return {"enabled": False, "retention_days": self._unsaved_days}
+                was_on, kept_days, since = self._preferences(db)
+                enabled = was_on if enabled is None else enabled
+                days = days or kept_days
                 if delete:
-                    for table in ("events", "attempts", "tasks", "tracked"):
-                        db.execute(f"DELETE FROM {table}")
-                if delete or turning_on:
-                    preferences["since"] = now
-                if changes or delete:
-                    db.execute(
-                        "UPDATE preferences SET enabled = :enabled, retention_days = :retention_days, "
-                        "timezone = :timezone, since = :since", preferences,
-                    )
-                    if preferences["retention_days"] > kept_days:
-                        # Tasks past the old limit may be gone, all but the
-                        # ones touched since. A longer limit must not call
-                        # that time complete.
-                        self._forget(db, math.nextafter(now - kept_days * _DAY, math.inf))
-                    self._expire(db, now, workers=True)
-            return {name: preferences[name] for name in ("enabled", "retention_days", "timezone")}
+                    db.execute("DELETE FROM turns")
+                    db.execute("DELETE FROM sessions")
+                if delete or (enabled and not was_on):
+                    since = now
+                elif days > kept_days:
+                    # What the old limit deleted is gone. A longer one must
+                    # not call that time complete.
+                    since = max(since, now - kept_days * _DAY)
+                db.execute("UPDATE preferences SET enabled = ?, retention_days = ?, since = ?", (enabled, days, since))
+                self._expire(db, now)
+            return {"enabled": enabled, "retention_days": days}
 
     def observe(
-        self, *, key: str, session: str, provider: str, at: float, now: float, parent: str | None = None,
+        self, *, key: str, session: str, provider: str, at: float, now: float, worker: bool = False,
         began: float | None = None, turn: float | None = None,
     ) -> None:
-        """Record one completion, once.
+        """Record one finished turn, once.
 
-        ``parent`` names the session a known worker ran for. A worker never
-        starts a task and never changes a revision. ``_worker_tasks`` picks
-        the parent's attempt it counts with, in whichever order the two
-        arrive. ``began`` is when the attempt's turn began. A start that cannot
-        be right is left out and the completion is still recorded. ``turn`` is
-        the turn's start when the caller cannot show that this Stop is the
-        turn's first. It is then a repeat if the session already has a
-        completion from that turn, and nothing is recorded.
+        A ``worker`` never gets a line of its own. When its completion was
+        first seen without its parent, the turn recorded then is taken back.
+        ``began`` is when the turn began. ``turn`` is the turn's start when
+        the caller cannot show that this Stop is the turn's first. It is then
+        a repeat if the session already has a completion from that turn, and
+        nothing is recorded.
         """
         if not self._enabled:
             return
@@ -264,119 +172,73 @@ class OutcomeStore:
         at, now = _epoch(at, "at"), _epoch(now, "now")
         began = None if began is None else _epoch(began, "began")
         turn = None if turn is None else _epoch(turn, "turn")
-        if parent is not None and _identifier(parent, "parent") == session:
-            raise OutcomeError("invalid_args", "a session cannot be its own parent")
         if at > now:
             return  # The clock is behind this completion. It is offered again later.
         with self._transaction() as db:
             if db is None or not self._enabled:
                 return
-            held = self._expire(db, now)
-            known = db.execute("SELECT task FROM attempts WHERE key = ?", (key,)).fetchone()
-            if known is not None:
-                if parent is None or known["task"] is None or not self._drop_unreviewed(db, known["task"]):
-                    return
-            else:
-                preferences = self._preferences(db)
-                if at <= max(preferences["since"], now - preferences["retention_days"] * _DAY):
-                    return
-                if turn is not None and db.execute(
-                    "SELECT 1 FROM attempts WHERE session = ? AND at > ? AND at < ?", (session, turn, at)
-                ).fetchone() is not None:
-                    return
-            task = joined = None
-            if parent is None:
-                task, joined = self._task_to_join(db, session, at)
-                if task is None:
-                    task = self._new_task(db, now=at)
-                else:
-                    self._touch(db, self._root(db, task), at)
-            db.execute(
-                "INSERT INTO attempts (key, task, session, parent, provider, at, joined) VALUES (?,?,?,?,?,?,?)",
-                (key, task, session, parent, provider, at, joined),
-            )
-            self._time(db, key, session, at, began if parent is None else None)
-            if held >= MAX_COMPLETIONS:
-                self._expire(db, now)  # This row may be the one past the limit.
+            if worker:
+                db.execute(
+                    "DELETE FROM turns WHERE key = ? AND (SELECT state FROM sessions WHERE session = turns.session) = ?",
+                    (key, UNREVIEWED))
+                self._drop_empty(db)
+                return
+            self._expire(db, now)
+            _, days, since = self._preferences(db)
+            if at <= max(since, now - days * _DAY) or db.execute(
+                "SELECT 1 FROM turns WHERE key = ? OR (session = ? AND at > ? AND at < ?)",
+                (key, session, at if turn is None else turn, at),
+            ).fetchone() is not None:
+                return
+            db.execute("INSERT OR IGNORE INTO sessions VALUES (?, ?, ?, ?, NULL)",
+                       (session, secrets.token_hex(8), provider, UNREVIEWED))
+            db.execute("INSERT INTO turns VALUES (?, ?, ?, ?)",
+                       (key, session, at, began if began is not None and since < began < at else None))
+            self._expire(db, now)  # This turn may be the one past the limit.
 
     def decide(self, args: dict, *, now: float) -> dict:
-        """Apply one decision by the person, or change nothing."""
+        """Set one session's state to what the person said, or change nothing."""
         now = _epoch(now, "now")
-        action = _typed(args, "action", str)
-        if action not in _ACTIONS:
-            raise OutcomeError("invalid_args", "unknown action")
-        task_id, revision = _identifier(args.get("id"), "id"), _typed(args, "revision", int)
-        details = _checked_details(args)
-        if details and action not in (*_REVIEWS, "edit"):
-            raise OutcomeError("invalid_args", f"{action} takes no minutes, category or alias")
-        if action == "edit" and not details:
-            raise OutcomeError("invalid_args", "edit needs minutes, category or alias")
-        if action == "link":
-            target_id = _identifier(args.get("target_id"), "target_id")
-            target_revision = _typed(args, "target_revision", int)
-        elif any(name in args for name in _TARGET):
-            raise OutcomeError("invalid_args", f"{action} takes no target")
+        row_id, state = _identifier(args.get("id"), "id"), _typed(args, "state", str)
+        if state not in STATES:
+            raise OutcomeError("invalid_value", f"state must be one of {', '.join(STATES)}")
         with self._transaction() as db:
             if db is None or not self._enabled:
                 raise OutcomeError("disabled", "outcome tracking is off")
             self._expire(db, now)
-            task = self._current(db, task_id, revision)
-            if task["state"] not in _ALLOWED_FROM.get(action, (task["state"],)):
-                raise OutcomeError("refused", f"{action} does not apply to a task that is {task['state']}")
-            if action == "undo":
-                self._undo(db, task, now)
-            elif action == "link":
-                target = self._current(db, target_id, target_revision)
-                if target["id"] == task["id"] or target["state"] not in _OPEN:
-                    raise OutcomeError("refused", "link needs another task that is unreviewed or needs work")
-                self._record(db, target, action, now, source=task["id"])
-                db.execute("UPDATE tasks SET merged_into = ? WHERE id = ?", (target["id"], task["id"]))
-            else:
-                self._apply(db, task, action, details, now)
+            if not db.execute("UPDATE sessions SET state = ?, changed = ? WHERE id = ?", (state, now, row_id)).rowcount:
+                raise OutcomeError("not_found", "no such session")
         return {"ok": True}
 
     def snapshot(self, *, now: float) -> dict:
-        """Every retained task, with linked tasks folded into their target.
-
-        ``tracked`` lists the ``(started, ended)`` times of each earlier
-        stretch of tracking, and is left out when there is none.
-        """
+        """The preferences and every retained session, latest turn first."""
         now = _epoch(now, "now")
         with self._transaction() as db:
             if db is None:
-                return {"enabled": False, **self._unsaved, "since": None, "tasks": []}
+                return {"enabled": False, "retention_days": self._unsaved_days, "since": None, "sessions": []}
             self._expire(db, now)
-            tracked = [tuple(row) for row in db.execute("SELECT started, ended FROM tracked ORDER BY started, ended")]
-            return {
-                **self._preferences(db), **({"tracked": tracked} if tracked else {}), "tasks": self._tasks(db),
-            }
+            enabled, days, since = self._preferences(db)
+            rows = db.execute(
+                "SELECT id, session, provider, state, COUNT(*) AS turns, MIN(at) AS first_at, MAX(at) AS latest_at, "
+                "MIN(began) AS began FROM sessions JOIN turns USING (session) GROUP BY session "
+                "ORDER BY latest_at DESC, id")
+            return {"enabled": enabled, "retention_days": days, "since": since, "sessions": [dict(row) for row in rows]}
 
-    def latest_sessions(self, among: Collection[str]) -> dict[str, str]:
-        """The tasks whose latest top-level attempt ran in one of ``among``.
-
-        ``among`` holds session digests. Each such task's id is returned with
-        its session's digest. Nothing is read for a task's earlier attempts.
-        """
+    def turns(self, session: str, *, limit: int) -> list[dict]:
+        """One session's turns, latest first."""
         with self._transaction() as db:
-            if db is None or not among:
-                return {}
-            into = {row["id"]: row["merged_into"] for row in db.execute("SELECT id, merged_into FROM tasks")}
-            latest: dict[str, str] = {}
-            # Oldest first, as in ``_tasks``, so the last one is ``latest_at``.
-            for row in db.execute("SELECT task, session FROM attempts WHERE parent IS NULL ORDER BY at, key"):
-                root = row["task"]
-                while into[root] is not None:
-                    root = into[root]
-                latest[root] = row["session"]
-            return {task: session for task, session in latest.items() if session in among}
+            if db is None:
+                return []
+            return [dict(row) for row in db.execute(
+                "SELECT at, began FROM turns WHERE session = ? ORDER BY at DESC, key LIMIT ?", (session, limit))]
 
     def prune(self, *, now: float) -> None:
         """Delete what the retention period no longer covers, also while off."""
         now = _epoch(now, "now")
         with self._transaction() as db:
             if db is not None:
-                self._expire(db, now, workers=True)
-        self._remove_damaged_copies(before=now - DEFAULT_RETENTION_DAYS * _DAY)
+                self._expire(db, now)
+        self._remove_copies(now=now)
 
     # The file.
 
@@ -420,9 +282,9 @@ class OutcomeStore:
                 db.row_factory = sqlite3.Row
                 ready = self._prepare(db, create)
                 if ready:
-                    self._enabled = self._preferences(db)["enabled"]
+                    self._enabled = self._preferences(db)[0]
                 yield db if ready else None
-                enabled = ready and self._preferences(db)["enabled"]
+                enabled = ready and self._preferences(db)[0]
                 db.execute("COMMIT")
                 self._enabled = enabled
 
@@ -430,358 +292,129 @@ class OutcomeStore:
         """Open a transaction and say whether the file holds a store."""
         db.execute("PRAGMA trusted_schema = OFF")
         db.execute("PRAGMA secure_delete = ON")
+        converting = self._version(db) == 1
+        if converting:
+            self._back_up(db)
         page_bytes = db.execute("PRAGMA page_size").fetchone()[0]
-        db.execute(f"PRAGMA max_page_count = {_MAX_BYTES // page_bytes}")
+        # Both layouts are in the file until the conversion commits.
+        db.execute(f"PRAGMA max_page_count = {_MAX_BYTES * (2 if converting else 1) // page_bytes}")
         if db.execute("PRAGMA page_count").fetchone()[0] == 0:
             db.execute("PRAGMA auto_vacuum = FULL")
         db.execute("BEGIN IMMEDIATE")
-        version = db.execute("PRAGMA user_version").fetchone()[0]
+        version = self._version(db)
         if version > _SCHEMA_VERSION:
             raise OutcomeUnavailable("a newer JR-Bar wrote the outcome store")
         if version == _SCHEMA_VERSION:
-            for statement in (_TRACKED, *_STARTS):
-                db.execute(statement)
             return True
-        if db.execute("SELECT 1 FROM sqlite_schema LIMIT 1").fetchone():
+        if version == 1:
+            self._convert(db)
+        elif db.execute("SELECT 1 FROM sqlite_schema LIMIT 1").fetchone():
             raise _Damaged
-        if create:
-            for statement in (*filter(str.strip, _SCHEMA.split(";")), _TRACKED, *_STARTS):
+        elif create:
+            for statement in _SCHEMA:
                 db.execute(statement)
-            db.execute("INSERT INTO preferences VALUES (1, 0, :retention_days, :timezone, 0)", self._unsaved)
-            db.execute(f"PRAGMA user_version = {_SCHEMA_VERSION}")
-        return create
+            db.execute("INSERT INTO preferences VALUES (1, 0, ?, 0)", (self._unsaved_days,))
+        else:
+            return False
+        db.execute(f"PRAGMA user_version = {_SCHEMA_VERSION}")
+        return True
 
-    def _remove_damaged_copies(self, *, before: float = math.inf) -> None:
-        """A copy set aside still holds outcome records, so it expires too."""
+    @staticmethod
+    def _version(db: sqlite3.Connection) -> int:
+        return db.execute("PRAGMA user_version").fetchone()[0]
+
+    @property
+    def _backup_path(self) -> Path:
+        return self._path.with_name(self._path.name + ".before-sessions")
+
+    def _back_up(self, db: sqlite3.Connection) -> None:
+        """Put a whole copy of a version 1 store beside it, then let it be converted.
+
+        The copy gets its final name only when it is complete. One from an
+        attempt that did not finish is replaced.
+        """
+        part = self._path.with_name(self._backup_path.name + ".part")
+        for leftover in (part, part.with_name(part.name + "-journal")):
+            leftover.unlink(missing_ok=True)
+        ensure_private_file(part)
+        with closing(sqlite3.connect(part)) as copy:
+            db.backup(copy)
+        os.replace(part, self._backup_path)
+
+    @staticmethod
+    def _convert(db: sqlite3.Connection) -> None:
+        """Group a version 1 store's turns by session, in the open transaction.
+
+        Every top-level turn is kept. Worker runs, minutes, categories and
+        aliases have no place in this version and stay in the backup.
+        """
+        # The first version 1 stores were made before turns had starts.
+        db.execute("CREATE TABLE IF NOT EXISTS starts (key TEXT PRIMARY KEY, began REAL NOT NULL) WITHOUT ROWID")
+        for name in ("preferences", "attempts"):
+            db.execute(f"ALTER TABLE {name} RENAME TO old_{name}")
+        for statement in _SCHEMA:
+            db.execute(statement)
+        db.execute("INSERT INTO preferences SELECT one, enabled, retention_days, since FROM old_preferences")
+        db.execute("INSERT INTO turns SELECT key, session, at, began FROM old_attempts LEFT JOIN starts USING (key) "
+                   "WHERE parent IS NULL")
+        tasks = {row["id"]: row for row in db.execute("SELECT id, state, merged_into, touched FROM tasks")}
+        latest = {row["session"]: row for row in db.execute(
+            "SELECT session, provider, task FROM old_attempts WHERE parent IS NULL ORDER BY at, key")}
+        for session, row in latest.items():
+            task = tasks[row["task"]]
+            while task["merged_into"] is not None:
+                task = tasks[task["merged_into"]]
+            state = _V1_STATES.get(task["state"], UNREVIEWED)
+            db.execute("INSERT INTO sessions VALUES (?, ?, ?, ?, ?)", (
+                session, secrets.token_hex(8), row["provider"], state, None if state == UNREVIEWED else task["touched"]))
+        for name in ("old_preferences", "old_attempts", "tasks", "events", "starts", "tracked"):
+            db.execute(f"DROP TABLE IF EXISTS {name}")
+
+    def _remove_copies(self, *, now: float = math.inf) -> None:
+        """Copies set aside still hold outcome records, so they expire too."""
         try:
-            for copy in self._path.parent.glob(f"{self._path.name}*.corrupt-*"):
-                if copy.lstat().st_mtime <= before:
-                    os.unlink(copy)
+            for pattern, days in ((f"{self._path.name}*.corrupt-*", DEFAULT_RETENTION_DAYS),
+                                  (f"{self._backup_path.name}*", BACKUP_DAYS)):
+                for copy in self._path.parent.glob(pattern):
+                    if copy.lstat().st_mtime <= now - days * _DAY:
+                        os.unlink(copy)
         except FileNotFoundError:
             pass
         except OSError as error:
-            raise OutcomeUnavailable("a damaged copy could not be deleted") from error
-
-    # Reading.
+            raise OutcomeUnavailable("a copy of the outcome store could not be deleted") from error
 
     @staticmethod
-    def _preferences(db: sqlite3.Connection) -> dict:
-        row = db.execute("SELECT enabled, retention_days, timezone, since FROM preferences").fetchone()
+    def _preferences(db: sqlite3.Connection) -> tuple[bool, int, float]:
+        row = db.execute("SELECT enabled, retention_days, since FROM preferences").fetchone()
         if row is None:
             raise _Damaged
-        return {**dict(row), "enabled": bool(row["enabled"])}
+        return bool(row["enabled"]), row["retention_days"], row["since"]
 
-    @staticmethod
-    def _root(db: sqlite3.Connection, task: str) -> str:
-        """The task that ``task`` was linked into, or ``task`` itself."""
-        while (into := db.execute("SELECT merged_into FROM tasks WHERE id = ?", (task,)).fetchone()[0]) is not None:
-            task = into
-        return task
+    def _expire(self, db: sqlite3.Connection, now: float) -> None:
+        """Delete what is past the retention period or the size limit.
 
-    @staticmethod
-    def _family(db: sqlite3.Connection, task: str) -> list[str]:
-        """``task`` and every task linked into it."""
-        return [row[0] for row in db.execute(
-            "WITH RECURSIVE family(id) AS (VALUES (?) UNION "
-            "SELECT tasks.id FROM tasks JOIN family ON tasks.merged_into = family.id) SELECT id FROM family",
-            (task,),
-        )]
-
-    def _current(self, db: sqlite3.Connection, task: str, revision: int) -> sqlite3.Row:
-        row = db.execute("SELECT * FROM tasks WHERE id = ? AND merged_into IS NULL", (task,)).fetchone()
-        if row is None:
-            raise OutcomeError("not_found", "no such task")
-        if row["revision"] != revision:
-            raise OutcomeError("conflict", "the task changed since it was read")
-        return row
-
-    def _worker_tasks(self, db: sqlite3.Connection) -> Callable[[str, float], str | None]:
-        """A lookup from (parent session, time) to the task the worker served.
-
-        The parent's attempt that was running at that time is the answer.
-        When no known start shows one, the nearest completion is the estimate.
-        A start is the turn's latest prompt, so one after the worker's
-        completion does not prove that the worker ran for another turn.
+        A session goes once its latest turn and the person's last word on it
+        are both that old. Until then it keeps its latest turn.
         """
-        sessions: dict[str, tuple[list, list]] = {}
-
-        def lookup(session: str, at: float) -> str | None:
-            seen: set[str] = set()
-            while session not in seen:
-                seen.add(session)
-                if session not in sessions:
-                    rows = db.execute(
-                        "SELECT at, task, parent, began FROM attempts LEFT JOIN starts USING (key) "
-                        "WHERE session = ? ORDER BY at, key", (session,)
-                    ).fetchall()
-                    sessions[session] = (
-                        [(row["at"], self._root(db, row["task"]), row["began"])
-                         for row in rows if row["task"] is not None],
-                        [(row["at"], row["parent"], None) for row in rows if row["task"] is None],
-                    )
-                own, as_worker = sessions[session]
-                runs = own or as_worker
-                if not runs:
-                    return None
-                index = bisect_left(runs, at, key=lambda run: run[0])
-                # ``_time`` keeps no start from before an earlier completion, so
-                # only the next attempt to complete can have been running.
-                running = [run for run in runs[index:index + 1] if run[2] is not None and run[2] < at]
-                # A worker normally ends before its parent, so a tie goes forward.
-                _, owner, _ = min(
-                    running or runs[max(0, index - 1):index + 1][::-1], key=lambda run: abs(run[0] - at))
-                if own:
-                    return owner
-                session = owner  # A worker's worker: ask on behalf of its parent.
-            return None
-
-        return lookup
-
-    def _tasks(self, db: sqlite3.Connection) -> list[dict]:
-        rows = db.execute("SELECT id, revision, state, alias, category, merged_into FROM tasks").fetchall()
-        into = {row["id"]: row["merged_into"] for row in rows}
-        tasks = {
-            row["id"]: {
-                "id": row["id"], "revision": row["revision"], "state": row["state"], "provider": None,
-                "category": row["category"], "alias": row["alias"], "completed_at": None,
-                "latest_at": None, "attempts": 0, "children": set(), "sessions": set(), "history": [],
-            }
-            for row in rows if row["merged_into"] is None
-        }
-        # Oldest first, so the first attempt names the provider and the time,
-        # and the last one is the latest.
-        for row in db.execute(
-            "SELECT task, session, provider, at, began FROM attempts LEFT JOIN starts USING (key) "
-            "WHERE parent IS NULL ORDER BY at, key"
-        ):
-            root = row["task"]
-            while into[root] is not None:
-                root = into[root]
-            task = tasks[root]
-            if not task["attempts"]:
-                task["provider"], task["completed_at"] = row["provider"], row["at"]
-            task["latest_at"] = row["at"]
-            if row["began"] is not None:
-                task.setdefault("runs", []).append((row["session"], row["began"], row["at"], not task["attempts"]))
-            task["attempts"] += 1
-            task["sessions"].add(row["session"])
-        owner = self._worker_tasks(db)
-        for session, parent, at in db.execute("SELECT session, parent, at FROM attempts WHERE parent IS NOT NULL"):
-            if (root := owner(parent, at)) is not None:
-                tasks[root]["children"].add(session)
-        for row in db.execute("SELECT task, action, at, minutes, undone FROM events ORDER BY seq"):
-            if row["task"] in tasks:
-                tasks[row["task"]]["history"].append({
-                    "action": row["action"], "at": row["at"],
-                    "minutes": row["minutes"], "undone": bool(row["undone"]),
-                })
-        for task in tasks.values():
-            task["children"], task["sessions"] = len(task["children"]), len(task["sessions"])
-        return sorted(tasks.values(), key=lambda task: (task["completed_at"], task["id"]))
-
-    # Writing.
-
-    def _time(self, db: sqlite3.Connection, key: str, session: str, at: float, began: float | None) -> None:
-        """Keep an attempt's start when no other completion contradicts it.
-
-        A session runs one turn at a time, so a start from before an earlier
-        completion of the same session belongs to that earlier turn. The
-        earlier completion can also be the one that arrives second.
-        """
-        db.execute(
-            "DELETE FROM starts WHERE began < :at AND key IN "
-            "(SELECT key FROM attempts WHERE session = :session AND at > :at)", {"session": session, "at": at},
-        )
-        if began is None or not self._preferences(db)["since"] < began < at:
-            return
-        if db.execute(
-            "SELECT 1 FROM attempts WHERE session = ? AND at > ? AND at < ?", (session, began, at)
-        ).fetchone() is None:
-            db.execute("INSERT INTO starts VALUES (?, ?)", (key, began))
+        _, days, since = self._preferences(db)
+        cutoff = now - days * _DAY
+        old = db.execute("SELECT 1 FROM turns WHERE at <= ? LIMIT 1", (cutoff,)).fetchone()
+        if old is not None:
+            db.execute(
+                "DELETE FROM turns WHERE at <= :cutoff AND (EXISTS "
+                "(SELECT 1 FROM turns AS later WHERE later.session = turns.session AND later.at > turns.at) "
+                "OR (SELECT COALESCE(changed, 0) FROM sessions WHERE session = turns.session) <= :cutoff)",
+                {"cutoff": cutoff})
+        held = db.execute("SELECT COUNT(*) FROM turns").fetchone()[0]
+        if held > MAX_TURNS:
+            last = db.execute("SELECT at FROM turns ORDER BY at LIMIT 1 OFFSET ?", (held // 10,)).fetchone()
+            if last is not None:
+                db.execute("DELETE FROM turns WHERE at <= ?", (last["at"],))
+                # They must not come back as new work.
+                db.execute("UPDATE preferences SET since = ?", (max(since, last["at"]),))
+        if old is not None or held > MAX_TURNS:
+            self._drop_empty(db)
 
     @staticmethod
-    def _new_task(db: sqlite3.Connection, *, now: float) -> str:
-        task = secrets.token_hex(8)
-        db.execute("INSERT INTO tasks (id, revision, state, touched) VALUES (?, 1, 'unreviewed', ?)", (task, now))
-        return task
-
-    @staticmethod
-    def _touch(db: sqlite3.Connection, task: str, at: float) -> None:
-        db.execute("UPDATE tasks SET revision = revision + 1, touched = MAX(touched, ?) WHERE id = ?", (at, task))
-
-    def _task_to_join(self, db: sqlite3.Connection, session: str, at: float) -> tuple[str | None, int | None]:
-        """The one task from this session that waits for another attempt."""
-        waiting: dict[str, list[str]] = {}
-        for (task,) in db.execute(
-            "SELECT DISTINCT task FROM attempts WHERE session = ? AND parent IS NULL", (session,)
-        ).fetchall():
-            root = self._root(db, task)
-            if db.execute("SELECT state FROM tasks WHERE id = ?", (root,)).fetchone()[0] == "needs_work":
-                waiting.setdefault(root, []).append(task)
-        if len(waiting) != 1:
-            return None, None
-        [(root, members)] = waiting.items()
-        asked, newest = db.execute(
-            "SELECT (SELECT at FROM events WHERE task = :task AND NOT undone AND action IN ('needs_work', 'reopen') "
-            "AND prior_state <> 'needs_work' ORDER BY seq DESC LIMIT 1), "
-            "(SELECT MAX(seq) FROM events WHERE task = :task)", {"task": root},
-        ).fetchone()
-        if at < asked:
-            return None, None  # It finished before the person asked, so it is not the answer.
-        return root if root in members else members[0], newest
-
-    def _drop_unreviewed(self, db: sqlite3.Connection, task: str) -> bool:
-        """Forget a task whose only completion turns out to be a worker's."""
-        if db.execute(
-            "SELECT merged_into IS NOT NULL OR EXISTS (SELECT 1 FROM events WHERE task = :task OR source = :task) "
-            "OR (SELECT COUNT(*) FROM attempts WHERE task = :task) <> 1 FROM tasks WHERE id = :task", {"task": task},
-        ).fetchone()[0]:
-            return False
-        db.execute("DELETE FROM attempts WHERE task = ?", (task,))
-        db.execute("DELETE FROM tasks WHERE id = ?", (task,))
-        return True
-
-    def _record(
-        self, db: sqlite3.Connection, task: sqlite3.Row, action: str, now: float, *, minutes: int | None = None,
-        source: str | None = None, corrects: int | None = None, prior_minutes: int | None = None,
-    ) -> None:
-        if db.execute("SELECT COUNT(*) FROM events WHERE task = ?", (task["id"],)).fetchone()[0] >= MAX_HISTORY:
-            raise OutcomeError("refused", "this task's history is full")
-        db.execute(
-            "INSERT INTO events (task, action, at, minutes, prior_state, prior_alias, prior_category, "
-            "source, corrects, prior_minutes) VALUES (?,?,?,?,?,?,?,?,?,?)",
-            (task["id"], action, now, minutes, task["state"], task["alias"], task["category"],
-             source, corrects, prior_minutes),
-        )
-        self._touch(db, task["id"], now)
-
-    def _apply(self, db: sqlite3.Connection, task: sqlite3.Row, action: str, details: dict, now: float) -> None:
-        corrects = prior_minutes = None
-        if action == "edit" and "minutes" in details:
-            review = db.execute(
-                "SELECT seq, minutes FROM events WHERE task = ? AND NOT undone "
-                "AND action IN ('accept', 'needs_work', 'discard') ORDER BY seq DESC LIMIT 1", (task["id"],),
-            ).fetchone()
-            if review is None:
-                raise OutcomeError("refused", "there is no review to correct")
-            corrects, prior_minutes = review
-            # The review keeps the corrected time, so a sum over the reviews
-            # counts it once. The old value stays on the edit for undo.
-            db.execute("UPDATE events SET minutes = ? WHERE seq = ?", (details["minutes"], corrects))
-        self._record(db, task, action, now, minutes=details.get("minutes"),
-                     corrects=corrects, prior_minutes=prior_minutes)
-        state = {**_REVIEWS, "ignore": "ignored", "reopen": "needs_work"}.get(action, task["state"])
-        db.execute(
-            "UPDATE tasks SET state = ?, alias = ?, category = ? WHERE id = ?",
-            (state, details.get("alias", task["alias"]), details.get("category", task["category"]), task["id"]),
-        )
-
-    def _undo(self, db: sqlite3.Connection, task: sqlite3.Row, now: float) -> None:
-        event = db.execute(
-            "SELECT * FROM events WHERE task = ? AND NOT undone ORDER BY seq DESC LIMIT 1", (task["id"],)
-        ).fetchone()
-        if event is None:
-            raise OutcomeError("refused", "there is nothing to undo")
-        db.execute("UPDATE events SET undone = 1 WHERE seq = ?", (event["seq"],))
-        db.execute(
-            "UPDATE tasks SET state = ?, alias = ?, category = ? WHERE id = ?",
-            (event["prior_state"], event["prior_alias"], event["prior_category"], task["id"]),
-        )
-        self._touch(db, task["id"], now)
-        if event["corrects"] is not None:
-            db.execute("UPDATE events SET minutes = ? WHERE seq = ?", (event["prior_minutes"], event["corrects"]))
-        if event["action"] == "link":
-            db.execute("UPDATE tasks SET merged_into = NULL WHERE id = ?", (event["source"],))
-            self._touch(db, event["source"], now)
-            self._release(db, event["source"], event["seq"], now)
-        elif event["action"] in {"needs_work", "reopen"}:
-            self._release(db, task["id"], event["seq"], now)
-
-    def _release(self, db: sqlite3.Connection, task: str, seq: int, now: float) -> None:
-        """Give each attempt that joined because of entry ``seq`` its own task."""
-        for member in self._family(db, task):
-            for (key,) in db.execute(
-                "SELECT key FROM attempts WHERE task = ? AND joined >= ?", (member, seq)
-            ).fetchall():
-                db.execute("UPDATE attempts SET task = ?, joined = NULL WHERE key = ?",
-                           (self._new_task(db, now=now), key))
-
-    def _expire(self, db: sqlite3.Connection, now: float, *, workers: bool = False) -> int:
-        """Delete whole tasks past the retention period or the size limit.
-
-        An earlier stretch of tracking goes once all of it is that old.
-        ``workers`` also looks for old workers whose parent never finished.
-        That reads every old worker, so only the scheduled pass asks for it.
-        Returns how many attempts there were before anything was deleted.
-        """
-        cutoff = now - self._preferences(db)["retention_days"] * _DAY
-        owner = self._worker_tasks(db)
-        held = db.execute("SELECT COUNT(*) FROM attempts").fetchone()[0]
-        if held > MAX_COMPLETIONS:
-            workers = True
-            ages = self._ages(db, owner)
-            # Everything up to the cutoff goes, so what is left always fits.
-            cutoff = max(cutoff, ages[max(held // 10, held - MAX_COMPLETIONS - 1)])
-        db.execute("DELETE FROM tracked WHERE ended <= ?", (cutoff,))
-        expired = [row[0] for row in db.execute(
-            "SELECT id FROM tasks WHERE touched <= ? AND merged_into IS NULL", (cutoff,))]
-        if not expired and not workers:
-            return held
-        gone = {None, *expired}
-        doomed = [
-            (key,) for key, parent, at in db.execute(
-                "SELECT key, parent, at FROM attempts WHERE parent IS NOT NULL AND at <= ?", (cutoff,))
-            if owner(parent, at) in gone
-        ]
-        db.executemany("DELETE FROM attempts WHERE key = ?", doomed)
-        forgotten = 0.0
-        for task in expired:
-            for member in self._family(db, task):
-                # A member can be newer than its root when the clock was set back.
-                touched, latest = db.execute(
-                    "SELECT touched, (SELECT MAX(at) FROM attempts WHERE task = tasks.id) FROM tasks WHERE id = ?",
-                    (member,),
-                ).fetchone()
-                last = max(cutoff, touched, latest or 0.0)
-                if db.execute("DELETE FROM events WHERE task = ?", (member,)).rowcount:
-                    # A kept task can have been accepted at the same instant
-                    # as this one, and an interval includes its start.
-                    last = math.nextafter(last, math.inf)
-                forgotten = max(forgotten, last)
-                db.execute("DELETE FROM attempts WHERE task = ?", (member,))
-                db.execute("DELETE FROM tasks WHERE id = ?", (member,))
-        self._forget(db, forgotten)
-        return held
-
-    @staticmethod
-    def _ages(db: sqlite3.Connection, owner: Callable[[str, float], str | None]) -> list[float]:
-        """The earliest cutoff that deletes each attempt, in order.
-
-        A task goes whole, so its attempts and workers are as old as its
-        latest activity. A worker that outlived its task, or has none, is as
-        old as its own completion.
-        """
-        into, touched = {}, {}
-        for row in db.execute("SELECT id, merged_into, touched FROM tasks"):
-            into[row["id"]], touched[row["id"]] = row["merged_into"], row["touched"]
-        ages = []
-        for task, parent, at in db.execute("SELECT task, parent, at FROM attempts"):
-            if parent is not None:
-                ages.append(max(at, touched.get(owner(parent, at), at)))
-                continue
-            while into[task] is not None:
-                task = into[task]
-            ages.append(touched[task])
-        return sorted(ages)
-
-    @staticmethod
-    def _forget(db: sqlite3.Connection, until: float) -> None:
-        """Start every stretch of tracking at ``until`` or later.
-
-        Some work from before then is deleted. Its completions must not come
-        back as new work, and no report may call that time complete or count
-        the acceptances left in it.
-        """
-        db.execute("UPDATE preferences SET since = MAX(since, ?)", (until,))
-        db.execute("UPDATE tracked SET started = MAX(started, ?)", (until,))
-        db.execute("DELETE FROM tracked WHERE started >= ended")
+    def _drop_empty(db: sqlite3.Connection) -> None:
+        db.execute("DELETE FROM sessions WHERE NOT EXISTS (SELECT 1 FROM turns WHERE turns.session = sessions.session)")

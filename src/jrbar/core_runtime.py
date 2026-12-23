@@ -4495,45 +4495,38 @@ def _outcomes(self):
     runtime = getattr(self, "_core_outcomes", None)
     if runtime is None:
         from .outcome_runtime import OUTCOMES_FILE_NAME, OutcomeRuntime
-        from .token_history_index import indexed_tokens
 
-        def tokens(start: float, end: float, now: float):
-            if not self.settings.token_history_enabled:
-                return None, "disabled"
-            history = getattr(self, "_core_usage_history_service", None)
-            return indexed_tokens(
-                start, end, now=now, scanned_at=history.last_scan_at() if history is not None else 0.0,
-                extras=getattr(self.settings, "provider_extra_homes", None),
-            )
-
-        runtime = OutcomeRuntime(default_state_dir() / OUTCOMES_FILE_NAME, log=self._core_log, tokens=tokens)
+        runtime = OutcomeRuntime(default_state_dir() / OUTCOMES_FILE_NAME, log=self._core_log)
         self._core_outcomes = runtime
     return runtime
 
 
+def _outcome_names(self) -> dict[str, Any]:
+    """Where an outcome's session may be named now: the last published
+    ``state`` and the History list. Neither command runs on the main thread,
+    so the monitor itself is not asked."""
+    from .outcome_runtime import local_mains
+
+    with self._core_lock:
+        roster = (self._core_documents.get("state") or {}).get("sessions") or ()
+    on_main = getattr(self, "_core_on_main", None) or (lambda fn: fn())
+    ledger = on_main(lambda: self.ensure_activity_ledger())
+    return {
+        "roster": local_mains(roster, getattr(self, "last_snapshot", None)),
+        "history": _history_rows_named(self, history_rows(ledger)),
+    }
+
+
 @command("outcomes_report", main_thread=False)
 def _cmd_outcomes_report(self, args):
-    """Review totals for any connection, without aliases or review history."""
-    return _outcomes(self).report(args, private=False)
+    """Totals by project for any connection, without a title."""
+    return _outcomes(self).report(args, **_outcome_names(self))
 
 
 @command("outcomes_review", main_thread=False)
 def _cmd_outcomes_review(self, args):
-    """The review, which may name a listed session as a row's ``live_session``.
-
-    This runs off the main thread, so the sessions come from the last
-    published ``state`` and never from the monitor. The last snapshot only
-    says which of them the cloud door reported.
-    """
-    from .outcome_runtime import without_cloud_rows
-
-    lock = getattr(self, "_core_lock", None)
-    roster = ()
-    if lock is not None:
-        with lock:
-            roster = (self._core_documents.get("state") or {}).get("sessions") or ()
-    roster = without_cloud_rows(roster, getattr(self, "last_snapshot", None))
-    return _outcomes(self).report(args, private=True, roster=roster)
+    """The sessions to review, with titles, projects and commit evidence."""
+    return _outcomes(self).review(args, **_outcome_names(self))
 
 
 @command("outcomes_configure", main_thread=False)

@@ -5828,9 +5828,9 @@ def test_every_refresh_offers_its_snapshot_to_the_outcome_record(headless, monke
         runtime._clock = lambda: hooks.wall
         refresh()
         assert not runtime.path.exists()
-        headless._core_dispatch("outcomes_configure", {"enabled": True, "timezone": "UTC"})
+        headless._core_dispatch("outcomes_configure", {"enabled": True})
         hooks.event("claude", "UserPromptSubmit", prompt="synthetic")
         hooks.event("claude", "Stop")
         refresh()
         refresh()
-        assert headless._core_dispatch("outcomes_report", {})["summary"]["eligible"] == 1
+        assert headless._core_dispatch("outcomes_report", {})["sessions"] == 1

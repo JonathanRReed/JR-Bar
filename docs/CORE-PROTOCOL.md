@@ -2387,10 +2387,10 @@ profile's session and other accounts. Forget does not delete browser data.
 | `t3code_integration` | enabled? (bool, legacy) | T3 Code's automatic local integration status: `{present, installed, running, database, enabled, activity_statistics, read_only, observation}`. `present` says whether the selected database exists; `installed` includes a database, a running host, or a T3 app bundle in `/Applications` or `~/Applications`. The app hides the row when `installed` is false; `running` says whether a desktop or CLI host uses it. Detection is always on. `enabled` remains readable and writable for older clients but does not stop detection. Custom paths and statistics consent still apply. `read_only` describes the settings file. `observation` reports `{available, threads, active, needs_user, reason, in_flight}` regardless of the legacy key. Reads stay local and read-only. `t3_snapshot_truncated` marks a partial projection; retained statuses are bounded to 1,024, with asks and active rows first. A non-bool `enabled` is `invalid_args`; an unsafe settings write is `refused`. |
 | `session_in_front` | session | Whether the owner is looking at that session's own tab, pane or Ghostty terminal right now, for "Quiet while you watch" (every Ghostty window is one process, so the app alone cannot tell a background tab from the one in front): `{session, in_front, evidence, app}`. `in_front` is `true` only on proof -- `focused_tab_tty` (Terminal.app / iTerm2 named the focused tab and it is the session's), or `recorded_surface` (Ghostty's focused terminal is the one recorded at the session's SessionStart, still in the session's directory -- the process's, or the one it started in; being the only terminal in that directory is never enough); `false` for `other_app`, `other_tab` or `other_surface` (the focused Ghostty terminal is in another directory, or the recorded one is open and something else is focused); `null` when it cannot be told -- `tmux_unproven` (the terminal around a tmux pane is not the session's ancestor), `tab_unproven` (kitty, WezTerm, an IDE: the app is in front, the tab unknown), `automation_not_granted` (macOS has not yet allowed JR-Bar's Apple events to that terminal; this command never asks), `focused_tab_unproven`, `focused_surface_unproven`, `ownership_unproven`, `not_running`, `remote`. Nothing is raised, typed or prompted. A surface reads `null` as "keep its own rule". |
 | `doctor` | | `{ok, core_version, commit, python, pid, socket, uptime_seconds, clients, hooks, devices, settings_generation, state_generation, commands, checks[{name, ok, detail}], memory, performance, appkit_loaded}` from `doctor.py` plus the hook shim and pending-file checks. The watchdog counts long individual serial callbacks. Earlier builds measured queue delay. `appkit_loaded` is a read-only dyld check in the daemon process, `true` when AppKit is loaded, `false` when absent, or `null` when the inventory is unavailable. It never loads AppKit or reports image paths. `commit` is `JRBAR_COMMIT` from an installed deployment (`scripts/install-agents.sh`), else the checkout's HEAD; `performance` is `{metrics{name: {count, p50_ms, p95_ms, max_ms, outcomes}}}` (the `PerformanceRegistry` timings the legacy Why panel renders), `cpu{user_s, system_s, percent_since_last}` (rusage deltas between doctor calls; `percent_since_last` is `null` on the first), and `frames{state_generation, lights_generation, state_per_minute, lights_per_minute}` (documents actually broadcast, counted over a rolling 60 s window). `jrbar doctor` appends these as a `performance:` section when a daemon answers (its `--socket` selects another daemon); `--json` carries it under `daemon.performance`. |
-| `outcomes_report` | days? (1 to 366, default 7) or start and end (inclusive `YYYY-MM-DD`), rows? (bool, default false), offset? (default 0), limit? (1 to 100, default 100), reading? (the token of a kept reading) | Open. The review totals for a range of local dates, with task rows on request. Never contains an alias or a review history. See "Outcomes". |
-| `outcomes_review` | the `outcomes_report` arguments, queue? (bool, default false), scope? (`all`/`needs_work`) | Privileged. The same document with `rows` always filled and `latest_at`, `alias` and `history` on each row. `queue: true` lists every retained unreviewed task instead of the range's rows. `scope` lists every retained task, or every retained task that needs work, latest attempt first. |
-| `outcomes_configure` | enabled? (bool), retention_days? (`7`/`30`/`90`/`365`), timezone? (an IANA name or `local`), delete? (bool) | Privileged. Changes the named preferences, or only reads them when no argument is given. `delete: true` removes every outcome record. Reply `{enabled, retention_days, timezone}`. |
-| `outcomes_decide` | id, revision, action (`accept`/`needs_work`/`discard`/`ignore`/`reopen`/`undo`/`link`/`edit`), minutes?, category?, alias?, target_id and target_revision (with `link`) | Privileged. Records one decision by the person about one task. Reply `{ok: true}`. |
+| `outcomes_report` | days? (1 to 366, default 7), rows? (bool, default false) | Open. How many sessions the person kept, by project, with one row per session on request. Never contains a session title. See "Outcomes". |
+| `outcomes_review` | all? (bool, default false) | Privileged. The sessions waiting for an answer, or with `all: true` every retained one, with title, project, turns and commit evidence. |
+| `outcomes_configure` | enabled? (bool), retention_days? (`7`/`30`/`90`/`365`), delete? (bool) | Privileged. Changes the named preferences, or only reads them when no argument is given. `delete: true` removes every outcome record. Reply `{enabled, retention_days}`. |
+| `outcomes_decide` | id, state (`kept`/`not_kept`/`skipped`/`unreviewed`) | Privileged. Records what the person said about one session. Reply `{ok: true}`. |
 | `usage_history` | provider, range (`7d`, `30d`, `90d`, `365d`), observe? (bool, default false) | Daily and hourly token/cost rows for one provider from the local transcript scan (`usage_stats.scan_usage`, the same one the Python Usage window ran): `{provider, range, days[{date, tokens_in, tokens_out, cache_read, cost_usd}], hours[{hour, at, …}] (last 7×24), pricing{input_per_mtok, output_per_mtok, cache_read_per_mtok, as_of, approximate, currency, model, source, estimated} or null, account, state, history_source, records, estimated, estimated_records, unpriced_records, unpriced_models[], models[{model, tokens, cost_usd, records, priced, estimated}], reading_files, partial}`. `partial` is true while the rows are a first answer (`pending`) or `reading_files` is above 0, which is when the app keeps its "still reading transcripts" note and asks again; it is false for a finished scan, including a `stale` one that is only being refreshed. Clients retain `stale` separately from scan progress and label completed cached rows as the previous reading while refreshing. A stale empty reading does not confirm that no local records exist. Older replies without `stale` default to false; a nonboolean value is malformed. `reading_files` is how many transcripts the scan has not finished reading (0 once every transcript in the window is read to its last complete line). A transcript of any size is streamed, never skipped: the scan reads in bounded passes of about 2 s, each stopping at a clean line boundary and saving where it stopped, so a cold start over many gigabytes shows what has been read so far (`stale: true`, `reading_files > 0`) and a `usage_history_ready` event follows each pass until `reading_files` is 0. A line over 16 MiB (`usage_stats.USAGE_RECORD_MAX_BYTES`) is skipped as one unparseable record; a transcript over 8 GiB (`USAGE_FILE_SANITY_BYTES`) is skipped whole. Both are counted in the scan's coverage, which is why the Usage Center says partial only while reading or after such a skip. `tokens_in` counts input plus cache writes. `models` splits the range's tokens and dollars by the model each record ran on, most tokens first (Claude records carry the pricing key, `opus-4-5`; Codex records the turn's model) — it sums to the `days` rows it was cut from. `pricing` is the dominant model's quote from the Python price tables (`usage_stats.MODEL_PRICING`, `GPT_MODEL_PRICING`, `GEMINI_MODEL_PRICING`; cache reads 0.1× input, Anthropic cache writes 1.25×, OpenAI and Google cache writes 1×, by the model's maker whichever agent ran it): `source` is `table` (the model's own row), `codex_default` (a Codex record that names no model, the literal `codex` from rollouts without a `turn_context` row, is priced at the `model` in `~/.codex/config.toml`; records after a `turn_context` carry that turn's model, `gpt-5.6-sol`, `gpt-6-astra`, and are priced as it) or `reference` (a model the table does not know, priced at the provider's mid-range reference model, `sonnet` / `gpt-5.6`, with `estimated: true` rather than $0). The document's `estimated` says whether any counted record was priced that way. `unpriced_records`/`unpriced_models` are the other failure: counted records whose model has no quote at all (a provider with no price table and no reference rate) — their tokens are in the rows, the $0 they contribute is a real absence rather than a price, and they are never blended into `estimated`. Supported providers scan their configured local history: Claude and Codex transcripts, the Pi, Grok and OpenClaw session files, and OpenCode's `opencode.db`. `history_source` (additive, 2026-12-06) is `local` for those and `none` for a provider that keeps no token history on this Mac (Cursor, Devin, Antigravity, Factory, the OpenAI API, Kimi, Kilo, Kiro, Hermes). A `none` document still answers empty rows, with a reference quote when available, and the client says there is no local history rather than showing a quiet week. An older reply without the field is read as `local`. The history does not depend on a provider's usage switch: it reads only files on this Mac and sends nothing, so local totals stay when usage is off. Every dollar figure is approximate. The scan runs on its own thread. A normal request starts or joins it and immediately returns what memory holds: `pending: true` with empty rows when there is nothing yet, or the last document with `stale: true`. The socket scan lane never waits for that background scan. Claude and Codex use the shared `token-history.sqlite3` index described below. Only changed transcripts are parsed; range opens read stored buckets. A `usage_history_ready` event follows when an owed scan lands. With `observe: true`, the request reports current memory without starting or retrying work. A running scan returns its pending or stale reading and owes a completion event; a completed failure returns `unavailable`; an unrequested range returns `unavailable` with no invented scan. Observation can be repeated by multiple clients without consuming the outcome. A nonboolean `observe` is `invalid_args`. `scanned_at` is the epoch of the scan behind the rows (null while pending). A completed failed scan returns `unavailable` with "Local history could not be refreshed. Try again." and emits `usage_history_failed` when it owed a completion, instead of `usage_history_ready`. The client retains its prior rows. An active retry can return the previous reading with `stale: true`, or `pending: true` when no reading exists. A document younger than 60 s answers as is only when no scan failure is recorded. When token history is enabled, the daemon warms local history providers 8 s after it is ready. Every 60 s it revisits providers with changed inputs or a new local hour. It reconciles the selected providers every 15 minutes to recover missed file events. When file watching is unavailable, it scans on the 60 s interval. Turning token history off cancels that maintenance. The daemon uses a short-lived local usage index worker for transcript maintenance and graph projection. Set `JRBAR_USAGE_INDEX_IN_PROCESS=1` in the daemon environment to use the earlier in-process path. |
 | `usage_graph` | days? (`7`/`30`/`90`/`365`), metric? (`tokens`/`cost`/`sessions`/`percent`), providers? (nonempty list of registry ids) | The shared-axis multi-provider usage chart — the same local-transcript scan `usage_history` runs, assembled by `usage_graph_worker.usage_graph_document` into `{graph, summary}`. `graph` is `{days, period_label, metric, labels[] (strided "MM/DD", empty slots draw no tick), series[{provider_id, values[], source_instance_id?, identity?, label?, has_priced_usage?}], scale_max, heatmap, providers[], partial_provider_ids[], cost_semantics?, cost_coverage?}` — `values` and `labels` are index-aligned one slot per calendar day, and a series value `< 0` is a gap day (before the provider had samples): the client must break the line there, not bridge it. In `sessions` mode a provider whose sessions are counted only from its hook log (it has no transcript reader) gets gap days for every day before the first event that log still retains, because the log is compacted to its newest events: those days are unknown, not zero. Percent mode emits one series per (provider, source instance): two rows can share `provider_id`, so chart identity must carry `source_instance_id` (`label` is the daemon's display name, `provider · instance` for a non-default instance) — keying on `provider_id` alone merges them into a fabricated single line. `providers` echoes the resolved request so a picker can tell unchecked from checked-but-empty. `reading_files` (graph, additive) counts transcripts the bounded scan pass did not finish; while it is above 0 the sums are what was read so far, the summary says `Still reading N files`, and the reply is not remembered, so the next ask continues from the saved offsets. A visible Usage pane continues positive `reading_files` replies at a paced interval, with one request at a time. Until it reaches zero, the client labels totals as read so far and does not stamp the document as a completed refresh. Hidden or closed panes do not continue; failures retain the document and require retry. Stable partial source coverage with zero `reading_files` does not trigger this continuation. `heatmap` is the JSON-projected day grid `{days[] (ISO), providers{id: {provider_id, cells[{day, tokens, sessions, intensity 0–4, color, accessibility_label}], totals{tokens, sessions}, data_status}}, aggregate, timezone}` — the same GitHub-style calendar the old Settings window drew. Percent history keeps remaining percentages on the wire. The app displays their complement as quota used and leaves negative values as gaps. It relabels the percent summary as quota used. `summary` is otherwise the scan's own sentence ("Last 30 days: Claude 12.3M · 45 sessions") including its `Partial local history:`, `Still reading N files` and `API-equivalent estimate` disclosures — the client shows it verbatim rather than recomputing. In cost mode, optional `cost_coverage` contains nonnegative `observed_records`, `priced_records`, `unpriced_records`, `unpriced_sessions` and unpriced `token_categories` (`input`, `cached_input`, `cache_creation`, `output`). Counts cover deduplicated positive-token records in the selected range and providers; priced plus unpriced equals observed. A mixed-model session counts once among sessions with unpriced usage. This is price coverage, separate from incomplete source history. Cost series optionally include `has_priced_usage`: false means positive-token usage has no price estimate, so the client labels the subtotal `Unpriced`. True includes known zero-cost usage. Negative cost values mark days with unpriced usage and no known subtotal; empty days remain zero. All three args are per-request overrides: absent means the stored `usage_graph_*` settings, and nothing the pane picks is written back. Invalid overrides return `invalid_args`. If the local graph could not be read, the reply is `unavailable`. Keep the previous graph if one exists and show that the person can retry. Cold transcript scans can be slow. The command uses the daemon's serial scan lane, separate from short reads and person-triggered actions. Clients use a longer request timeout and show scanning progress. |
 | `list_effects` | | `{effects[], packs[], cadences[], generation}`: every effect in the runtime registry (builtins, the provider animations and installed packs) with typed `parameters[]`, a `preview {program, led_count}` rendered at the defaults, the blink `cadence` when one applies; `packs[]` is `{id, name, version, effects[ids], license?, path?}` from the pack store; `cadences[]` the three safe blink cadences. `generation` is derived from the catalog's own content -- every effect id and version, every installed pack's id, version and effect list, plus the assignment cache's save counter -- so it changes when the registry, the installed packs or the assignments change, and does not otherwise (`core_effects.catalog_generation`). It is stable across daemon restarts and never 0. |
@@ -3712,322 +3712,128 @@ planners. Turning phone alerts off cancels queued and active deliveries.
 
 ### Outcomes
 
-The person's own record of which finished agent work they kept. The `outcomes`
-capability in `hello` means the daemon answers all four commands. A client
-that does not see it hides Review and Outcomes, or says that the running
-JR-Bar is too old.
+The person's own record of which agent sessions they kept. The `outcomes`
+capability in `hello` means the daemon answers all four commands.
 
 Tracking is off by default. Records and preferences live in a private SQLite
 store in the state directory. They never appear in `state`, `settings`,
 `event` or `log` frames, the dashboard feed, peers, webhooks or
-`audit_export`. The app reads them again when Review or Outcomes opens and
-after each decision.
+`audit_export`. The app reads them again when Review or Outcomes opens.
 
-**What becomes a task.** Each top-level local completion with a
-`completion_presentation_key` becomes one `unreviewed` task, whether or not
-the person has cleared it from the panel. A worker, an unlinked worker, a
-remote session, a failure, a cancellation and `SessionEnd` never do. The
-daemon records only completions stamped after tracking was last turned on or
-the records were last deleted, so nothing is backfilled. The same completion
-seen again after a replay or a restart changes nothing.
+**What is recorded.** Each top-level turn that finishes on this Mac, under the
+session it ran in. A session is one row however many turns it has. A worker, a
+remote or cloud session, a failure, a cancellation and `SessionEnd` are never
+recorded. The daemon records only turns that finished after tracking was last
+turned on or the records were last deleted, so nothing is imported. The same
+completion seen again after a replay or a restart changes nothing.
 
-A session can finish several turns between two refreshes, or finish one and
-receive a new prompt. Its row then shows only the latest turn. The daemon
-records each earlier turn from its canonical `COMPLETED` event. The event must
-be fresh, name its own start, and be no later than the start of the session's
-current turn. The row must be a main session on this Mac. Stops that repeat one
-start count as one turn. An event restored after a restart does not count.
+A session can finish several turns between two refreshes. The daemon records
+each earlier one from its canonical `COMPLETED` event, which must be fresh,
+name its own start and be no later than the start of the current turn. Stops
+that repeat one start are one turn. A Stop that arrives twice, for example
+after a sleep, keeps the first completion. A fresh local completion still
+counts when the Mac slept so long that the session left the roster. The daemon
+keeps the origin of each completion, so a cloud turn is left out even when a
+local prompt follows it before the next refresh.
 
-The daemon keeps the origin of each completion while processing events.
-It excludes a cloud completion even when a new local prompt arrives in
-the same session before the next refresh. No origin marker is exported.
+The store holds a random `id`, the provider, the state, digests of the session
+and completion ids, and times. It never holds a session id, title, project or
+path.
 
-After a long sleep a queued Stop may already be too old for the live roster.
-A fresh local hook completion still counts when its work record proves a
-top-level Stop at exactly that time. A restored event alone cannot add a task.
-This never puts an old session back in the menu bar.
+**`outcomes_configure`.** The defaults are `enabled: false` and
+`retention_days: 30`. Turning tracking off stops recording and answers and
+keeps the records. A session is deleted once `retention_days` pass after its
+latest turn and after the person's last answer, and its older turns are deleted
+as they reach that age. A shorter retention applies at once. `delete: true`
+removes every session and keeps the preferences. It works while tracking is
+off. The store keeps at most 50,000 turns. The write that passes that deletes
+the oldest tenth.
 
-A Stop can also arrive twice, for example after the Mac slept. The second one
-moves the row's time and emits no `COMPLETED` event. The daemon then keeps the
-first completion of that turn, for a main session and for a worker. When the
-turn has no known start, each Stop counts.
+**`outcomes_decide`.** Sets the row's state. Any state can follow any other, so
+a client undoes an answer by sending the state the row had before. A later turn
+in the session does not change the answer.
 
-A new completion joins an existing task by itself only when exactly one task
-from the same session is in `needs_work`. It adds an attempt and leaves the
-state alone. Every other completion starts its own task, and the person can
-link it.
-
-**When an attempt started.** The daemon also keeps a start for a top-level
-attempt when it has a reliable one. The start is `began_at_epoch` from the
-canonical `COMPLETED` event for the same work key and the same completion
-time. It is the latest prompt of that turn, or the first activity the daemon
-saw when the turn had no prompt. The attempt has no start when the event is
-missing or has none, when the start is not before the completion, when it is
-not after tracking was last turned on or the records were last deleted, or
-when the session finished another completion after it. The daemon never takes a
-start from `SessionStart`, a transcript or another attempt. A worker's start
-is not kept. A missing start changes no task and no review total. An
-attempt recorded before starts were kept has none.
-
-**Which task a worker counts with.** A worker that names its parent session
-counts in `children` of one of that session's tasks. When the worker completed
-after an attempt's start and no later than that attempt's completion, it counts
-with that attempt's task. Otherwise it counts with the attempt of that session
-whose completion is nearest in time, and a tie goes to the later one. The
-daemon works this out on every read, so the order the events arrive in does not
-matter. The nearest completion is an estimate. It can name the wrong turn when
-the attempt has no start, or when the person sent another prompt after the
-worker completed, because a start is the turn's latest prompt. Such a start
-does not rule an attempt out. A worker left running by one turn that completes
-during the next counts with the next. Until the turn in progress completes, its
-workers can count with the turn before it.
-
-**`outcomes_configure`.** The defaults are `enabled: false`,
-`retention_days: 30` and `timezone: "local"`. `timezone` in the reply is the
-saved value, so `local` stays `local`. Turning tracking off stops captures and
-decisions and keeps the records. A task is deleted with its attempts and
-decisions once `retention_days` pass after its latest completion or decision.
-A shorter retention applies at once. A longer one does not bring back what is
-gone: dates from before the old limit stay `partial`, and acceptances from
-then are never `mature`. `delete: true` removes all tasks and
-keeps the preferences. It works while tracking is off.
-
-**`outcomes_decide`.** `revision` must match the row. Any change to a task,
-including a new attempt, raises its revision. A change to `children` alone does
-not. Worker counts are context for a review, so a worker that reports while the
-person decides never makes that decision a `conflict`.
-
-| action | allowed from | result |
-| --- | --- | --- |
-| `accept` | `unreviewed`, `needs_work` | `accepted` |
-| `needs_work` | `unreviewed`, `needs_work` | `needs_work` |
-| `discard` | `unreviewed`, `needs_work` | `discarded` |
-| `ignore` | `unreviewed`, `needs_work` | `ignored`. The task leaves every total except `ignored`. |
-| `reopen` | `accepted` | `needs_work` |
-| `link` | an `unreviewed` source with an `unreviewed` or `needs_work` target | Moves the source's attempts and children into `target_id`. The target keeps its state, alias and category. The source leaves the rows and totals. The target's history gets the `link` entry. |
-| `edit` | any | Changes only the fields sent. `minutes` corrects the latest review entry, and is refused when there is none. |
-| `undo` | any task with an entry that is not undone | Marks the latest such entry `undone` and restores what it changed. Sent again, it undoes the entry before that. |
-
-Undoing a `link` restores the source with its own `id`. Undoing a
-`needs_work` or `reopen` releases any attempt that joined by itself after it,
-as a new `unreviewed` task. An undone entry stays in `history` and counts in
-no metric.
-
-`minutes` is an integer from 0 to 1440 of active human time. `0` is a
-deliberate entry. Null or absent means unknown. `category` is `code`,
-`writing`, `research`, `other` or null. `alias` is a string of at most 80
-characters without control characters, or null. These three are accepted with
-`accept`, `needs_work`, `discard` and `edit`. An absent field is unchanged.
-Null clears it.
-
-**`outcomes_report`.** `days` counts local calendar dates and ends today.
-`start` and `end` must be sent together, without `days`, and cover at most 366
-dates. The daemon turns the range into a half-open UTC interval, from midnight
-on `start` to midnight after `end`, in the saved time zone. A report with
-tracking off still describes the retained records. With no store it returns
-zeros and nulls and creates no file. This synthetic example is the acceptance
-fixture.
+**`outcomes_review`.** Rows run newest latest turn first. Without `all` they are
+the `waiting` rows: `unreviewed`, with a latest turn less than seven days old.
+An older unanswered session leaves this list by itself. It stays in the store
+and in every count as not reviewed. A reply holds at most 200 rows, and `total`
+counts them all.
 
 ```json
-{"version":1,"enabled":true,"retention_days":30,"timezone":"America/Chicago",
- "start":"2026-11-30","end":"2026-12-06","as_of":1797346800,"partial":false,
- "summary":{"eligible":10,"reviewed":7,"accepted":5,"needs_work":1,"discarded":1,
-  "unreviewed":3,"ignored":0,"attempts":12,"first_pass":4,"reworked":3,"reopened":1,
-  "mature":6,"reopened_7d":1,"entries":9,"timed_entries":5,"timed_accepted":4,"minutes":62,
-  "coverage":0.7,"acceptance":0.7142857142857143,"first_pass_rate":0.5714285714285714,
-  "rework_rate":0.42857142857142855,"reopen_rate":0.16666666666666666},
- "groups":[{"dimension":"provider","label":"codex","eligible":10,"reviewed":7,
-  "accepted":5,"first_pass":4,"reworked":3}],
- "resources":{"processed_tokens":null,"status":"building"},
- "rows":[{"id":"4f1c0a9be27d4c55","revision":3,"state":"accepted","provider":"codex",
-  "category":"code","completed_at":1796223600,"attempts":2,"children":1,"sessions":1,
-  "minutes":12,"first_pass":false,"reworked":true,"reopened":false}],
- "total":10,"offset":0}
+{"version":2,"enabled":true,"total":1,"rows":[
+ {"id":"4f1c0a9be27d4c55","provider":"codex","state":"unreviewed","waiting":true,
+  "title":"Fix the parser","project":"parser","live_session":"codex:session:synthetic",
+  "turns":2,"first_at":1797340000,"latest_at":1797346800,
+  "turn_list":[{"at":1797346800,"began":1797346200},{"at":1797341000,"began":1797340000}],
+  "evidence":{"status":"ready","commits":3,"on_main":3,"main":"main"}}]}
 ```
 
-The example shows one group and one row. A real reply carries all groups and
-the requested page of rows.
+- `title` and `project` are looked up for each reply and never stored with an
+  outcome. The daemon hashes the session ids it can see and keeps those that
+  match. It looks at the last published `state`, the History list, its own
+  process records, and the names, first lines and last lines of the Claude and
+  Codex transcripts on this Mac. Either is null when nothing names it. A client
+  then shows the project or provider with `latest_at`, and never an id.
+- `live_session` is the `id` of the session's `state.sessions` row, or null when
+  it is not listed as a main session on this Mac.
+- `first_at` is when the first retained turn began, or when it finished if its
+  start is not known. `turn_list` has the newest 20 turns. `began` can be null.
 
-- `timezone` is the resolved IANA name, also when the saved value is `local`.
-  `as_of` is the UTC epoch second the totals describe. Every other time is a
-  UTC epoch too.
-- `partial` is true when tracking was off for any part of the range up to
-  `as_of`, or when the range starts before the retention limit. It is also true
-  when the range starts before a time up to which retention or the size limit
-  has deleted tasks, also after `retention_days` is raised.
-- The cohort is every task whose first completion falls in the range. A
-  task's decisions count whenever they were made, up to `as_of`.
+**Evidence.** `evidence.commits` counts the commits made in the session's
+folder, by that folder's own HEAD log, from the session's start to its latest
+turn. A commit someone else made there in that time is counted too, so a client
+says "in its folder". `on_main` counts those now on the main branch, here or in
+the last fetched `origin`, with a rebased or cherry-picked copy counted and a
+squashed one not. `main` is that branch's name. `on_main` and `main` are null
+when `commits` is 0 or the branch was not found.
 
-| `summary` field | meaning |
+| `evidence.status` | meaning |
 | --- | --- |
-| `eligible` | Cohort tasks that are not ignored. It equals `accepted` + `needs_work` + `discarded` + `unreviewed`, the counts by current state. |
-| `ignored` | Cohort tasks that are ignored now. |
-| `reviewed` | Eligible tasks with at least one `accept`, `needs_work` or `discard` entry. |
-| `attempts` | Completions across the eligible tasks. |
-| `first_pass` | Reviewed tasks whose first review entry was `accept`. |
-| `reworked` | Reviewed tasks with at least one `needs_work` or `reopen` entry. |
-| `reopened` | Reviewed tasks with at least one `reopen` entry, each counted once. |
-| `mature` | A separate cohort: tasks, not ignored, first accepted in the range and less than `retention_days` before `as_of`, with 168 hours since then and tracking on throughout. |
-| `reopened_7d` | Mature tasks reopened within 168 hours of that first acceptance. |
-| `entries` | `accept`, `needs_work` and `discard` entries across the eligible tasks. |
-| `timed_entries` | Those entries with known minutes, including 0. |
-| `timed_accepted` | Accepted tasks with at least one timed entry. |
-| `minutes` | Sum over `timed_entries`, or null when there are none. |
-| `coverage` | `reviewed` / `eligible` |
-| `acceptance` | `accepted` / `reviewed` |
-| `first_pass_rate` | `first_pass` / `reviewed` |
-| `rework_rate` | `reworked` / `reviewed` |
-| `reopen_rate` | `reopened_7d` / `mature` |
+| `ready` | `commits` is known, and 0 means none were found. |
+| `no_folder` | The folder is not known or no longer exists. |
+| `no_repository` | The folder is not in a git repository. |
+| `unknown` | The session's start is not known, or git did not answer in time. |
 
-Rates are unrounded fractions from 0 to 1. A rate with a zero denominator is
-null, shown as "Insufficient data".
+The daemon only reads, off the main thread. It takes no git lock, runs no hook
+and makes no network request. One git call stops after two seconds, and no new
+folder is asked after four. Evidence never sets a state.
 
-A first acceptance older than `retention_days` is never `mature`. Retention
-has deleted the accepted tasks of that age that nobody touched again, and a
-reopened task was touched and stays. Counting the tasks that remain would
-count only reopened ones. With `retention_days: 7` no acceptance is both 168
-hours old and newer than the retention period, so `mature` is 0 and
-`reopen_rate` is null. For the same reason, when tasks are deleted or
-`retention_days` is raised, the time tracking counts as on starts after the
-limit that applied and after the last activity of every deleted task. An
-acceptance from before that start is not `mature`.
+**`outcomes_report`.** Covers the sessions whose latest turn finished in the
+last `days` times 24 hours.
 
-Each `groups` entry has `dimension`, `label`, `eligible`, `reviewed`,
-`accepted`, `first_pass` and `reworked`. Labels with no eligible task are left
-out. Every dimension covers the same tasks, so clients never add dimensions
-together. Clients never rank providers by these counts.
+```json
+{"version":2,"enabled":true,"days":7,"as_of":1797346800,"complete_from":null,
+ "sessions":10,"kept":5,"not_kept":1,"skipped":1,"unreviewed":3,
+ "projects":[
+  {"project":"parser","sessions":6,"kept":4,"not_kept":1,"skipped":0,"unreviewed":1},
+  {"project":"website","sessions":3,"kept":1,"not_kept":0,"skipped":1,"unreviewed":1},
+  {"project":null,"sessions":1,"kept":0,"not_kept":0,"skipped":0,"unreviewed":1}],
+ "rows":[{"id":"4f1c0a9be27d4c55","finished_at":1797346200,"provider":"codex",
+  "project":"parser","state":"kept","turns":2}]}
+```
 
-- `provider` uses the provider id of the task's first attempt.
-- `category` uses the category, or `uncategorized`.
-- `workflow` uses `delegated` for a task with children, else `multi_session`
-  for more than one top-level session, else `single_session`.
-- `overlap` says whether other work was seen running during the task's first
-  attempt. It is left out of `groups` when no eligible task has a start for
-  its first attempt. A client accepts a report without it.
+- `unreviewed` counts every session without an answer, waiting or not.
+- `projects` has the project with the most sessions first and the unknown one,
+  null, last. Its columns add up to the totals.
+- `complete_from` is null when the records cover the whole range. Otherwise it
+  is when they start: tracking was turned on then, or older records expired.
+- `rows` is empty unless `rows` is true, and holds at most 3,000 rows. The
+  example shows one.
 
-| `overlap` label | meaning |
-| --- | --- |
-| `observed` | The first attempt has a start, and its time overlaps at least one attempt that has a start and belongs to another task. |
-| `none_observed` | The first attempt has a start, and no such attempt overlaps it. An attempt without a start could have. |
-| `unknown` | The first attempt has no start. |
+A project is the last part of a folder's name, which `state` and `list_history`
+already give any connection. A title is not in this reply.
 
-An attempt runs from its start up to, and not including, its completion. Two
-attempts overlap when each starts before the other completes, so one that
-starts as another completes does not overlap it. Any attempt of the other task
-can count, not only its first. The other task can be any retained task that is
-not ignored, also one outside the range, so a label does not depend on the
-dates asked for. Attempts of the same task, attempts of the same session,
-workers and ignored tasks never count. Linked tasks are one task. The time can
-include waiting for the person. `overlap` does not show that the tasks were
-related or that running them together changed the result. No row and no reply
-holds a start.
+**The first version.** Unreleased builds kept a task for each turn, in store
+version 1. The daemon converts that file when it opens it. It first copies the
+file to `outcomes.sqlite3.before-sessions`, readable by the owner only, then
+converts in one transaction, so an interruption leaves the old store as it was.
+Every top-level turn is kept, under one row per session. A session takes the
+answer given to its latest turn: `accepted` becomes `kept`, `discarded`
+`not_kept` and `ignored` `skipped`. Worker runs, minutes, categories, aliases
+and review history are only in the copy. The copy is deleted after seven days or
+with `delete: true`.
 
-`resources.processed_tokens` is the token history index's total for the same
-dates, for all local sessions and not only these tasks. It is a number only
-when `status` is `ready`. Otherwise it is null, and `status` is a
-`token_history_state` word, `disabled` when token history is off, or
-`unavailable`. Reading it never starts or waits for a scan, and a failure
-there never fails the report. An `outcomes_review` read with `queue: true` or
-`scope` shows no token total, so it does not read the index. Its `resources`
-is `{"processed_tokens": null, "status": "unavailable"}`.
-
-**Rows.** `outcomes_report` returns `rows: []` unless `rows` is true. Rows are
-the cohort including ignored tasks, newest `completed_at` first, then by
-`id`. `total` is the count before paging, also when `rows` is empty.
-
-Each row has `id` (random, with no session information in it), `revision`,
-`state` (`unreviewed`, `accepted`, `needs_work`, `discarded` or `ignored`),
-`provider`, `category`, `completed_at` (the first completion), `attempts`,
-`children`, `sessions`, `minutes`, `first_pass`, `reworked` and `reopened`.
-`category` and `minutes` can be null. `first_pass` is null until the task is
-reviewed. `children` counts identified worker sessions. `sessions` counts
-top-level sessions.
-
-An unknown value stays in its row. `provider` is `unknown` when the first
-attempt names none, and `sessions` is null when the count is unknown. The task
-is still listed and still counted.
-
-**One reading for every page.** Each `outcomes_report` request reads every
-retained task, so a client that pages with `offset` alone makes the daemon
-read them once per page. A kept reading avoids that. A reply to a request with
-`rows: true` and an `offset` of 0 or none carries `reading`, a random token,
-when rows remain after its page. The daemon keeps that reply's totals and all
-of its rows in memory. A later request that sends the token as `reading`, with
-`offset` and `limit`, gets its page from the kept reading. The daemon reads no
-record for it and ignores `rows` and the range arguments. Every page of one
-reading has the same `as_of`, `total`, `summary`, `groups` and `resources`,
-and repeats `reading`. A decision or a completion that arrives after `as_of`
-is not in it.
-
-The kept reading holds only what `outcomes_report` sends. It has no alias, no
-history, no `latest_at` and no session digest. The daemon keeps one reading at
-a time, of at most 50,000 rows. A report with more rows gets no `reading`. The
-daemon drops the reading in each of these cases:
-
-- Its last row has been sent.
-- Another first page starts a new reading.
-- An `outcomes_configure` request changes a preference or deletes the
-  records. Turning tracking off is one such change.
-- The store cannot be read or written.
-- It is 60 seconds old, or the clock was set back to before the reading was
-  made. The daemon never serves such a reading. It frees the rows on the next
-  refresh or outcomes command.
-
-A request that names a reading the daemon no longer has is `not_found`. The
-client then reads again from `offset` 0.
-
-`reading` is additive, and the document is still version 1. A reply without
-it comes from a daemon that keeps no reading, or already holds every row. The
-client then pages with `offset` and the first page's dates, and each of those
-requests reads the records again. A client that never sends `reading` gets the
-replies it got before. `outcomes_review` refuses `reading` as `invalid_args`.
-
-`outcomes_review` adds `latest_at`, `alias` (string or null) and `history`,
-oldest first: `{action, at, minutes, undone}`. `minutes` is null when that
-entry recorded none. A client takes the task's time from the row's `minutes`,
-because an `edit` entry corrects an earlier one. `undo` is not an entry of its
-own.
-
-`latest_at` is the task's latest top-level completion, in the same format as
-`completed_at`. The two are equal until another attempt joins the task or is
-linked into it. A worker's completion never moves it. A client that finds no
-`latest_at` uses `completed_at`. `outcomes_report` never sends it.
-
-An `outcomes_review` row can also carry `live_session`, a string. It is the
-`id` of the `state.sessions` row for the session that produced the task's
-latest top-level attempt. The daemon sends it only while tracking is on and
-exactly one row of the last published `state.sessions` matches. That row must
-be a main session on this Mac. A worker, a peer's session and a cloud session
-never match. A row without a match has no `live_session` key.
-
-The store holds a digest of the session id and never the id. When the command
-runs, the daemon compares that digest with the digests of the listed session
-ids, and it keeps none of them afterwards. `live_session` is an id the app
-already has from `state`. No label, title or path comes with it. The app
-offers Open session only when the value equals the `id` of one of its own
-session rows, and then sends the ordinary `open_session`. `outcomes_report`,
-the `state`, `event` and `log` frames, the dashboard feed, peers, webhooks
-and `audit_export` never carry it.
-
-With `queue: true`, `rows` and `total` cover every retained `unreviewed` task
-whatever the range. `summary` and `groups` still describe the range. To offer
-link targets, the app pages `outcomes_review` with `days: 366` and keeps the
-`unreviewed` and `needs_work` rows.
-
-With `scope`, `rows` and `total` cover retained tasks whatever the range, so
-the person can find a new attempt or a reopened task that the dates would
-hide. `all` covers every retained task, ignored ones included. `needs_work`
-covers every retained `needs_work` task. These rows run newest `latest_at`
-first, then by `id`. `summary` and `groups` still describe the range. Any
-other `scope` value is `invalid_args`, and so is `scope` sent with
-`queue: true`. `outcomes_report` ignores `scope`.
-
-**Errors.** `invalid_args` for a wrong type, an unknown action, a bad range or
-a field the action does not take. `invalid_value` for an unsupported
-retention, time zone, category, alias or minutes. `not_found` for an unknown
-or linked-away `id` or `target_id`, and for a `reading` the daemon no longer
-has. `conflict` for an old `revision` or
-`target_revision`; read again and let the person decide again. `refused` for
-an action the state does not allow. `disabled` for a decision while tracking
-is off. `unavailable` when the store cannot be read or written. A refused
-command changes nothing.
+**Errors.** `invalid_args` for a wrong type or a bad range. `invalid_value` for
+an unsupported retention or state. `not_found` for an unknown `id`. `disabled`
+for an answer while tracking is off. `unavailable` when the store cannot be read
+or written. A refused command changes nothing.

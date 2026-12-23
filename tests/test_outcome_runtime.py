@@ -7,6 +7,7 @@ home, the state directory and the socket are temporary.
 import dataclasses
 import json
 import sqlite3
+import threading
 from datetime import timedelta
 from types import SimpleNamespace
 
@@ -19,10 +20,13 @@ from jrbar.core_auth import CoreAuthority
 from jrbar.core_server import CommandError, CommandRouter, CoreServer
 from jrbar.models import AgentMode
 from jrbar.outcome_runtime import MAX_PENDING, OutcomeRuntime, finished_work
+from jrbar.outcome_sessions import SessionLookup
 from tests.hook_sequence import HookSequence
 from tests.test_core_auth import SECRET, _Peer
+from tests.test_core_runtime import headless  # noqa: F401  (the headless daemon fixture)
 
 COMMANDS = ("outcomes_report", "outcomes_review", "outcomes_configure", "outcomes_decide")
+NO_COMMITS = {"status": "ready", "commits": 0, "on_main": None, "main": None}
 
 
 class Bench:
@@ -36,7 +40,7 @@ class Bench:
         self.hooks.monitor = self.monitor()
         self.logs = []
         self.submitted = []
-        self.tokens = None
+        self.evidence = lambda *_asked: NO_COMMITS
         self.runtime = self.open()
 
     def monitor(self):
@@ -51,7 +55,7 @@ class Bench:
     def open(self):
         return OutcomeRuntime(
             self.root / "state" / "outcomes.sqlite3", clock=lambda: self.hooks.wall, log=self.logs.append,
-            tokens=lambda *bounds: self.tokens(*bounds) if self.tokens else (None, "disabled"),
+            sessions=SessionLookup(self.root / "state", home=self.root), evidence=lambda *asked: self.evidence(*asked),
         )
 
     def restart(self):
@@ -64,7 +68,7 @@ class Bench:
         self.refresh()  # The first write opens the store.
 
     def enable(self):
-        self.runtime.configure({"enabled": True, "timezone": "UTC"})
+        self.runtime.configure({"enabled": True})
 
     def refresh(self, snapshot=None):
         """What one daemon refresh does, with the write run right after it."""
@@ -79,11 +83,15 @@ class Bench:
         self.event("UserPromptSubmit", provider, session=session, prompt="synthetic")
         self.event("Stop", provider, session=session)
 
-    def rows(self):
-        return self.runtime.report({"rows": True, "days": 7}, private=True)["rows"]
+    def rows(self, **sources):
+        return self.runtime.review({"all": True}, **sources)["rows"]
+
+    def finished(self):
+        """When each recorded turn finished, oldest first."""
+        return sorted(turn["at"] for row in self.rows() for turn in row["turn_list"])
 
     def counts(self):
-        return [(row["provider"], row["attempts"], row["children"]) for row in self.rows()]
+        return [(row["provider"], row["turns"]) for row in self.rows()]
 
 
 @pytest.fixture
@@ -104,8 +112,8 @@ def test_tracking_off_records_nothing_and_creates_no_file(bench, monkeypatch):
         patch.setattr("jrbar.outcome_runtime.finished_work", lambda _snapshot: pytest.fail("read while off"))
         bench.runtime.capture(bench.hooks.monitor.snapshot(), bench.submitted.append)
     assert bench.submitted == [], "nothing to write until the hourly cleanup is due"
-    report = bench.runtime.report({}, private=False)
-    assert report["enabled"] is False and report["summary"]["eligible"] == 0
+    report = bench.runtime.report({})
+    assert report["enabled"] is False and report["sessions"] == 0 and bench.rows() == []
     assert list((bench.root / "state").iterdir()) == []
 
 
@@ -117,7 +125,7 @@ def test_only_work_finished_after_tracking_went_on_is_recorded(bench):
     assert bench.rows() == []
     bench.turn(session="after")
     bench.refresh()
-    assert bench.counts() == [("claude", 1, 0)]
+    assert bench.counts() == [("claude", 1)]
     bench.hooks.tick(1)
     bench.runtime.configure({"delete": True})
     bench.refresh()
@@ -125,7 +133,7 @@ def test_only_work_finished_after_tracking_went_on_is_recorded(bench):
 
 
 @pytest.mark.parametrize("provider", ["claude", "codex"])
-def test_one_completion_is_one_task_through_refreshes_notes_teardown_and_restart(bench, provider):
+def test_one_completion_is_one_turn_through_refreshes_notes_teardown_and_restart(bench, provider):
     bench.enable()
     bench.turn(provider)
     bench.refresh()
@@ -138,13 +146,13 @@ def test_one_completion_is_one_task_through_refreshes_notes_teardown_and_restart
     bench.refresh()
     bench.restart()
     bench.refresh()
-    assert bench.counts() == [(provider, 1, 0)]
+    assert bench.counts() == [(provider, 1)]
     bench.turn(provider)
     bench.refresh()
-    assert len(bench.rows()) == 2, "the next turn is its own task"
+    assert bench.counts() == [(provider, 2)], "the next turn belongs to the same session"
 
 
-def test_a_session_that_ends_without_a_stop_is_not_a_task(bench):
+def test_a_session_that_ends_without_a_stop_gets_no_line(bench):
     bench.enable()
     bench.event("UserPromptSubmit", prompt="synthetic")
     bench.refresh()
@@ -161,41 +169,21 @@ def test_a_stop_and_a_session_end_in_one_batch_keep_the_stop(bench):
     stopped_at = bench.hooks.wall
     bench.event("SessionEnd")
     bench.refresh()
-    assert [row["completed_at"] for row in bench.rows()] == [stopped_at]
+    assert bench.finished() == [stopped_at]
 
 
-def test_workers_count_with_their_main_session_and_never_alone(bench):
+def test_a_worker_never_gets_a_line_or_a_turn_of_its_own(bench):
     bench.enable()
     bench.event("UserPromptSubmit", prompt="synthetic")
     bench.event("SubagentStart", agent_id="kid1", agent_type="synthetic")
-    bench.event("SubagentStart", agent_id="kid2", agent_type="synthetic")
     bench.event("SubagentStop", agent_id="kid1")
     bench.refresh()
     assert bench.rows() == []
-    bench.event("SubagentStop", agent_id="kid2")
     bench.event("Stop")
     bench.refresh()
-    bench.refresh()
-    assert bench.counts() == [("claude", 1, 2)]
     bench.restart()
     bench.refresh()
-    assert bench.counts() == [("claude", 1, 2)]
-
-
-def test_a_worker_that_leaves_the_roster_before_its_main_session_stops_still_counts(bench):
-    bench.enable()
-    bench.event("UserPromptSubmit", prompt="synthetic")
-    bench.event("SubagentStart", agent_id="kid1", agent_type="synthetic")
-    bench.event("SubagentStop", agent_id="kid1")
-    bench.refresh()
-    for _ in range(5):
-        bench.hooks.tick(900)
-        bench.event("PreToolUse", tool_name="Read", tool_input={})
-        bench.refresh()
-    assert all("kid1" not in row.agent_id for row in bench.hooks.monitor.snapshot().statuses)
-    bench.event("Stop")
-    bench.refresh()
-    assert bench.counts() == [("claude", 1, 1)]
+    assert bench.counts() == [("claude", 1)]
 
 
 def finished(bench, change=lambda row: row, *, keep=lambda row: True):
@@ -290,7 +278,7 @@ def test_a_refused_write_is_kept_logged_once_and_tried_again(bench, monkeypatch)
         bench.refresh()
     assert bench.logs == ["core: outcomes write failed: OperationalError"]
     with pytest.raises(CommandError) as refused:
-        bench.runtime.report({}, private=False)
+        bench.runtime.report({})
     assert refused.value.code == "unavailable" and "/synthetic" not in refused.value.message
     monkeypatch.setattr(store, "observe", real)
     bench.refresh()
@@ -337,31 +325,98 @@ def test_no_session_name_path_or_prompt_reaches_the_file(bench):
         assert word not in stored
 
 
-# The token total.
+# The review and the report.
 
 
-def test_the_token_total_covers_the_report_dates_and_is_null_unless_ready(bench):
+def listed(bench, session="s1", **changes):
+    """The ``state.sessions`` row the daemon publishes for one session."""
+    return {
+        "id": f"claude:session:{session}", "provider": "claude", "kind": "main", "label": "Fix the parser",
+        "project": "demo", "cwd": "/work/demo", "started_at": None, "remote": False, "origin": None, **changes,
+    }
+
+
+def test_a_row_shows_the_live_title_project_and_evidence_and_stores_none_of_it(bench):
     asked = []
+    bench.evidence = lambda *key: asked.append(key) or {"status": "ready", "commits": 3, "on_main": 3, "main": "main"}
+    bench.enable()
+    bench.turn()
+    began, finished_at = bench.hooks.wall - 5, bench.hooks.wall
+    bench.refresh()
+    [row] = bench.rows(roster=[listed(bench)])
+    assert (row["title"], row["project"], row["live_session"]) == ("Fix the parser", "demo", "claude:session:s1")
+    assert row["evidence"]["commits"] == 3 and asked == [("/work/demo", began, finished_at)]
+    assert row["turn_list"] == [{"at": finished_at, "began": began}]
+    assert "session" not in row, "the digest stays in the daemon"
+    stored = b"".join(path.read_bytes() for path in (bench.root / "state").iterdir())
+    for word in (b"parser", b"demo", b"claude:session"):
+        assert word not in stored
+    [row] = bench.rows()
+    assert (row["title"], row["project"], row["live_session"]) == (None, None, None)
 
-    def tokens(start, end, now):
-        asked.append((start, end, now))
-        return 1234, "ready"
 
-    bench.tokens = tokens
-    bench.runtime.configure({"timezone": "America/Chicago"})
-    report = bench.runtime.report({"start": "2026-11-01", "end": "2026-11-01"}, private=False)
-    assert report["resources"] == {"processed_tokens": 1234, "status": "ready"}
-    [(start, end, _now)] = asked
-    assert end - start == 25 * 3600, "the day the clocks go back has 25 hours"
+def test_an_answer_from_git_is_used_again_for_a_minute(bench):
+    asked = []
+    bench.evidence = lambda *key: asked.append(key) or NO_COMMITS
+    bench.enable()
+    bench.turn()
+    bench.refresh()
+    bench.rows()
+    bench.rows()
+    assert len(asked) == 1
+    bench.hooks.tick(61)
+    bench.rows()
+    assert len(asked) == 2
 
-    bench.tokens = lambda *_bounds: (1234, "stale")
-    assert bench.runtime.report({}, private=False)["resources"] == {"processed_tokens": None, "status": "stale"}
 
-    def broken(*_bounds):
-        raise RuntimeError("synthetic")
+def test_slow_folders_never_hold_up_the_whole_review(bench, monkeypatch):
+    monkeypatch.setattr("jrbar.outcome_runtime.EVIDENCE_BUDGET_SECONDS", 0.0)
+    bench.evidence = lambda *_key: pytest.fail("asked after the time was up")
+    bench.enable()
+    bench.turn()
+    bench.refresh()
+    assert [row["evidence"]["status"] for row in bench.rows()] == ["unknown"]
 
-    bench.tokens = broken
-    assert bench.runtime.report({}, private=False)["resources"] == {"processed_tokens": None, "status": "unavailable"}
+
+def test_an_unanswered_session_leaves_the_review_after_seven_days_and_is_still_counted(bench):
+    bench.enable()
+    bench.turn(session="old")
+    bench.refresh()
+    bench.hooks.tick(7 * 86_400 - 1)
+    assert len(bench.runtime.review({})["rows"]) == 1
+    bench.hooks.tick(1)
+    assert bench.runtime.review({})["rows"] == []
+    [row] = bench.rows()
+    assert (row["state"], row["waiting"]) == ("unreviewed", False)
+    report = bench.runtime.report({"days": 30})
+    assert (report["sessions"], report["unreviewed"]) == (1, 1)
+    bench.runtime.decide({"id": row["id"], "state": "kept"})
+    assert bench.runtime.report({"days": 30})["kept"] == 1, "a late answer still counts"
+
+
+def test_the_report_names_projects_and_never_a_title_or_a_session(bench):
+    bench.enable()
+    bench.turn()
+    bench.refresh()
+    report = bench.runtime.report({"rows": True}, roster=[listed(bench)])
+    assert [row["project"] for row in report["projects"]] == ["demo"]
+    assert "parser" not in json.dumps(report) and "claude:session" not in json.dumps(report)
+
+
+def test_the_outcome_record_exists_before_the_socket_takes_commands(headless, monkeypatch):  # noqa: F811
+    at_start = []
+
+    class Server(core_runtime.CoreServer):
+        def start(self):
+            at_start.append(headless._core_outcomes)
+            return super().start()
+
+    monkeypatch.setattr(core_runtime, "CoreServer", Server)
+    assert headless._core_outcomes is None
+    headless.applicationDidFinishLaunching_(None)
+    [made] = at_start
+    assert made is not None and core_runtime._outcomes(headless) is made
+    assert not made.path.exists(), "launch creates no file"
 
 
 # The commands, through a real server on a temporary socket.
@@ -371,7 +426,9 @@ def test_the_token_total_covers_the_report_dates_and_is_null_unless_ready(bench)
 def daemon(bench, short_tmp_path, monkeypatch):
     monkeypatch.setattr(core_runtime, "default_state_dir", lambda *_: bench.root / "state")
     controller = SimpleNamespace(
-        settings=SimpleNamespace(token_history_enabled=False), _core_log=bench.logs.append,
+        _core_log=bench.logs.append, _core_lock=threading.Lock(), last_snapshot=None,
+        _core_documents={"state": {"sessions": [listed(bench)]}},
+        ensure_activity_ledger=lambda: SimpleNamespace(entries=(), last_seen_epoch=0.0),
     )
     bench.runtime = core_runtime._outcomes(controller)
     bench.runtime._clock = lambda: bench.hooks.wall
@@ -411,54 +468,43 @@ def ok(reply):
 def test_a_stranger_reads_totals_and_nothing_else(bench, daemon):
     stranger = daemon.connect(trusted=False)
     assert "outcomes" in stranger.until("hello")["capabilities"]
-    report = ok(stranger.call("outcomes_report"))
-    assert report["resources"] == {"processed_tokens": None, "status": "disabled"}
+    assert ok(stranger.call("outcomes_report"))["sessions"] == 0
     for name in COMMANDS[1:]:
         assert stranger.call(name, {"enabled": True})["error"]["code"] == "unauthenticated"
-    assert stranger.call("outcomes_report", {"queue": True})["error"]["code"] == "invalid_args"
     assert list((bench.root / "state").iterdir()) == []
 
 
-def test_a_person_turns_it_on_reviews_and_undoes_over_the_socket(bench, daemon):
+def test_a_person_turns_it_on_answers_and_undoes_over_the_socket(bench, daemon):
     app, stranger = daemon.connect(trusted=True), daemon.connect(trusted=False)
-    assert ok(app.call("outcomes_configure", {"enabled": True, "timezone": "UTC"})) == {
-        "enabled": True, "retention_days": 30, "timezone": "UTC"}
+    assert ok(app.call("outcomes_configure", {"enabled": True})) == {"enabled": True, "retention_days": 30}
     bench.turn()
     bench.refresh()
-
-    [row] = ok(app.call("outcomes_review", {"queue": True}))["rows"]
-    assert row["state"] == "unreviewed" and row["alias"] is None and row["history"] == []
-    decision = {
-        "id": row["id"], "revision": row["revision"], "action": "accept", "minutes": 12, "alias": "synthetic name"}
-    assert ok(app.call("outcomes_decide", decision)) == {"ok": True}
-    assert app.call("outcomes_decide", decision)["error"]["code"] == "conflict"
-
-    [kept] = ok(app.call("outcomes_review", {"rows": True}))["rows"]
-    assert (kept["state"], kept["alias"], kept["minutes"]) == ("accepted", "synthetic name", 12)
+    [row] = ok(app.call("outcomes_review"))["rows"]
+    assert (row["state"], row["waiting"], row["title"]) == ("unreviewed", True, "Fix the parser")
+    assert ok(app.call("outcomes_decide", {"id": row["id"], "state": "kept"})) == {"ok": True}
+    assert ok(app.call("outcomes_review"))["rows"] == []
     shared = ok(stranger.call("outcomes_report", {"rows": True}))
-    assert shared["summary"]["accepted"] == 1 and shared["total"] == 1
-    assert not {"alias", "history"} & set(shared["rows"][0])
-    assert "synthetic name" not in json.dumps(shared)
-
-    undo = {"id": kept["id"], "revision": kept["revision"], "action": "undo"}
-    assert ok(app.call("outcomes_decide", undo)) == {"ok": True}
-    assert ok(stranger.call("outcomes_report"))["summary"]["unreviewed"] == 1
+    assert (shared["kept"], shared["unreviewed"], shared["rows"][0]["state"]) == (1, 0, "kept")
+    assert "Fix the parser" not in json.dumps(shared)
+    ok(app.call("outcomes_decide", {"id": row["id"], "state": "unreviewed"}))
+    [back] = ok(app.call("outcomes_review"))["rows"]
+    assert back == row
 
 
 def test_refusals_carry_the_protocol_codes_and_change_nothing(bench, daemon):
     app = daemon.connect(trusted=True)
-    decision = {"id": "missing", "revision": 1, "action": "accept"}
+    decision = {"id": "missing", "state": "kept"}
     assert app.call("outcomes_decide", decision)["error"]["code"] == "disabled"
-    before = ok(app.call("outcomes_configure", {"enabled": True, "timezone": "UTC"}))
+    before = ok(app.call("outcomes_configure", {"enabled": True}))
     for name, args, code in (
         ("outcomes_decide", decision, "not_found"),
-        ("outcomes_decide", {**decision, "action": "approve"}, "invalid_args"),
-        ("outcomes_decide", {**decision, "minutes": 1441}, "invalid_value"),
+        ("outcomes_decide", {**decision, "state": "accepted"}, "invalid_value"),
+        ("outcomes_decide", {"id": "missing"}, "invalid_args"),
         ("outcomes_configure", {"retention_days": 8}, "invalid_value"),
         ("outcomes_configure", {"enabled": 1}, "invalid_args"),
         ("outcomes_report", {"days": 0}, "invalid_args"),
-        ("outcomes_report", {"start": "2026-12-01"}, "invalid_args"),
-        ("outcomes_review", {"limit": 101}, "invalid_args"),
+        ("outcomes_report", {"rows": 1}, "invalid_args"),
+        ("outcomes_review", {"all": 1}, "invalid_args"),
     ):
         assert app.call(name, args)["error"]["code"] == code, (name, args)
     assert ok(app.call("outcomes_configure")) == before
