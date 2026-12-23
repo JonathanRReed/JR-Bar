@@ -49,11 +49,12 @@ tails for providers whose hooks say too little. A session the daemon cannot
 confirm is `stale`, shown as such, never silently dropped.
 
 Outcomes are a separate record of what the person decided about finished work.
-With tracking on, the daemon records each top-level local completion as a new
-task or another attempt at one, and works out every total. The app reads tasks with `outcomes_review` and sends
-decisions with `outcomes_decide`. Both commands are privileged. `jrbar outcomes`
-reads the same totals through the open `outcomes_report` command, which never
-returns an alias or a decision history. The wire contract is in
+With tracking on, the daemon records each top-level local completion under its
+session, and works out every total. Titles, projects and git evidence are read
+when asked for and never stored with a record. The app reads sessions with
+`outcomes_review` and sends answers with `outcomes_decide`. Both commands are
+privileged. `jrbar outcomes` reads the same totals through the open
+`outcomes_report` command, which never returns a title. The wire contract is in
 [Outcomes](CORE-PROTOCOL.md#outcomes), and the person's page is
 [user/outcomes.md](user/outcomes.md).
 
@@ -72,7 +73,7 @@ returns an alias or a decision history. The wire contract is in
 | `~/.local/state/jrbar/latest.json` | daemon | the last projected state (the app's offline fallback for the icon) |
 | `~/.local/state/jrbar/usage-samples.json` | daemon | `(at, used_pct)` samples per provider window for the forecast |
 | `~/.local/state/jrbar/usage-percent-history.sqlite3` | daemon | Per-instance quota observations. Migrates the earlier JSONL after a successful transaction. Retention deletes matching rows. |
-| `~/.local/state/jrbar/outcomes.sqlite3` | daemon | Outcome tracking preferences, tasks, attempts and the person's decisions. Mode 0600. Created when the person first turns tracking on. Retention deletes whole tasks. A damaged copy is deleted after 30 days. |
+| `~/.local/state/jrbar/outcomes.sqlite3` | daemon | Outcome tracking preferences, sessions, turn times and the person's answers. Mode 0600. Created when the person first turns tracking on. A damaged copy is deleted after 30 days, and the copy made before the conversion to sessions after 7. |
 | `~/.local/state/jrbar/app-state.json` | app | hooks-installed stamp, login-item marker, Screen Bar flag, icon style, and the Toys and Utilities state |
 | `~/.local/state/jrbar/<provider>.jsonl`, `hook-ingress-rejections.jsonl`, `*.log` | daemon | the per-provider hook event ledgers, rejected hook frames, and logs |
 | `~/.local/state/jrbar/cloud-ingest.token` | daemon | bearer token for the loopback ingest listener |
@@ -143,7 +144,7 @@ Everything not in this list comes from a daemon document.
   which survives a power cut; `fsync` alone only reaches the drive's cache on
   macOS. Hot paths (log lines, state files) keep the cheap flush.
 - An outcome comes only from the person. A permission answer, an exit status or
-  an agent's own claim never accepts a task. Outcome records never appear in
+  an agent's own claim never answers for them, and git evidence is only shown. Outcome records never appear in
   `state`, `settings`, `event` or `log` frames, the dashboard feed, peers,
   webhooks or `audit_export`.
 - TCC grants belong to the signed `JR-Bar.app` identity. An ad-hoc or

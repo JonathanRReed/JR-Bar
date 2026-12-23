@@ -19,7 +19,7 @@ and firmware controls. Advanced holds saved devices and extra Screen Bar
 and dimming controls. Colors, effects and scenes are in Studio.
 
 Track outcomes is in Advanced › Privacy and is off by default. While it is on,
-Keep tasks for and Report time zone show beside it. [Track which agent work you
+Keep outcomes for shows beside it. [Track which agent work you
 kept](outcomes.md) explains what it records and how to delete it.
 
 The menu bar offers Mark, Mark and numbers, and Session dots. The mark
