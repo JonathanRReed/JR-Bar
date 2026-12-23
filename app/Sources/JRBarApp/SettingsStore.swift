@@ -331,6 +331,8 @@ final class SettingsStore {
     var launchAtLoginError: String?
     var loginItemState: LoginItemState = .unknown
     var launchAtLoginBusy = false
+    /// Told every state macOS reports, so the app can record the choice.
+    @ObservationIgnored var onLoginItemState: ((LoginItemState) -> Void)?
     @ObservationIgnored private var launchAtLoginChanging = false
     @ObservationIgnored private var launchAtLoginGeneration = UUID()
     @ObservationIgnored private var launchAtLoginTask: Task<Void, Never>?
@@ -2307,6 +2309,7 @@ final class SettingsStore {
             }
             self.loginItemState = state
             self.launchAtLogin = state.isEnabled
+            self.onLoginItemState?(state)
             self.launchAtLoginError = nil
             self.launchAtLoginBusy = false
         }
@@ -2346,6 +2349,7 @@ final class SettingsStore {
             guard let self, self.launchAtLoginGeneration == generation else { return }
             self.loginItemState = state
             self.launchAtLogin = state.isEnabled
+            self.onLoginItemState?(state)
             self.launchAtLoginError = failure
             self.launchAtLoginBusy = false
             self.launchAtLoginChanging = false

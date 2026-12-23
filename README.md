@@ -179,7 +179,7 @@ installed on the system. The download and the build from source are under
 
 `sudo installer -pkg dist/JR-Bar-<version>.pkg -target /` puts it in
 `/Applications` instead. On first launch the app starts its background service, records
-the installed build, and registers itself as a login item. It does not edit
+the installed build, and asks in Setup whether to keep JR-Bar running. It does not edit
 provider hooks until you choose them in Settings › Agents. Click the icon for
 the panel; right-click for the menu. The command
 line lives inside the bundle; **Settings › Advanced › Shortcuts and links › Command line ›
@@ -309,7 +309,7 @@ to be done by hand:
   refreshes Codex's trust hash where applicable. Upgrades refresh owned
   integrations while preserving disabled flags. The old `io.sidepulse.agentstatus` and
   `com.sidepulse.agentstatus` LaunchAgents are unloaded and removed; the
-  app is a login item now, not a LaunchAgent.
+  app can be a login item, not a LaunchAgent.
 - Keychain secrets are copied forward on first read
   (`io.sidepulse.provider.<id>` → `com.jonathanreed.jrbar.provider.<id>`).
 - `SIDEPULSE_*` environment variables remain fallback names for their

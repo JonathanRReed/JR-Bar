@@ -192,7 +192,7 @@ enum SettingsSearch {
         .init(.integrations, "Compatible apps", "Bartender", keywords: ["installed", "menu bar"]),
         .init(.integrations, "Compatible apps", "Ice", keywords: ["installed", "menu bar"]),
         .init(.integrations, "Compatible apps", "Hidden Bar", keywords: ["installed", "menu bar"]),
-        SettingsFormRows.openAtLogin,
+        SettingsFormRows.keepRunning,
         SettingsFormRows.watch,
         SettingsFormRows.showInMenuBar,
         SettingsFormRows.showInPanel,

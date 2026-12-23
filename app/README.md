@@ -855,7 +855,7 @@ three layers):
   to one write per 120 ms, and shows refused writes in a transient line.
   A key the document lacks renders its default, disabled, with a "Not
   provided by core" caption; with no document at all a banner says so.
-  Pages: General (launch at login via `SMAppService`, Run Setup Again…, the
+  Pages: General (Keep JR-Bar running via `SMAppService`, Run Setup Again…, the
   menu bar icon as one row per style, each drawing the style it names on a
   strip of menu bar — from the reader's own providers when the core is
   live, a sample otherwise — the panel and shelf hotkeys, global
@@ -1119,7 +1119,7 @@ three layers):
   Effect Studio selection and hardware-preview consent). The launch logs
   `JR-Bar app state (…): hooksInstalledFor=… showScreenBar=…` so a
   relaunch can be checked from the console.
-  Launch at login registers with `SMAppService`,
+  Keep JR-Bar running registers with `SMAppService`,
   which only works from a bundled, signed app. `reset_settings` and
   `undo_clear`'s `batch` shape are app-proposed details the mock answers;
   the real daemon has to adopt them. `subscribe` is not surfaced.

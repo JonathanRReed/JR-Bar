@@ -54,7 +54,7 @@ reads.
 | Creator Micro (the "Creator Micro" window) and the Rail for the Creator Micro 2 | Implemented, unverified live (pad verified powered off only) | Creator Micro… in the panel's More menu and the status item's menu once a pad has been seen (always in the app menu), or Settings › Devices & Lighting › Creator Micro 2 |
 | Notifications: ask banners with Approve / Deny, completion banners, quota banners; system sounds; notch HUD for device and peer events | Implemented | Permission asked on first banner |
 | Sparkle updates: manual check, opt-in automatic checks, stable/beta channel, feed on this repository's releases | Implemented; the signed 0.9.16 feed and archive are public. An update between two public versions has not yet been observed live. | Automatic checks off |
-| Login item (`SMAppService`) | Implemented | On, registered on first launch |
+| Keep JR-Bar running: login item (`SMAppService`), opened again after a crash | Implemented | Off until you say yes in Setup |
 | Daemon supervision: restart with backoff, "Core crashed" with Restart, orderly quit | Implemented | Always |
 | Settings transfer (Settings › General › Advanced › Transfer): export every preference to one private (0600) JSON file, import by ticking the parts to take. An import never turns on a request that leaves the Mac, a hook program, a phone link or a permission prompt, and lists what it left off; exports carry no webhook URL or hook programs | Implemented | Manual |
 

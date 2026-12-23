@@ -29,7 +29,7 @@ directory of Python files cannot be sealed, PyInstaller's bundle layout
 `Contents/Helpers/jrbar-core.app/Contents/MacOS/jrbar-core core` as its
 supervised child with `JRBAR_SUPERVISED=1`, `JRBAR_HOOK_EXEC` pointing at the
 bundled shim and `JRBAR_COMMIT` from `JRBarCommit`. On the first launch it
-registers itself as a login item (`SMAppService`); provider hooks are
+asks before it becomes a login item (`SMAppService`); provider hooks are
 installed from Settings > Agents & Usage, and an upgrade refreshes only the hooks it
 already owns.
 

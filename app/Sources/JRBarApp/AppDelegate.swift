@@ -62,7 +62,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     /// holds green for `completionDotWindow` after it.
     private var lastCompletionAt: Date?
     private var completionReset: Timer?
-    /// The app's remembered facts (hooks stamp, login item, Screen Bar) in
+    /// The app's remembered facts (hooks stamp, first launch, Screen Bar) in
     /// `~/.local/state/jrbar/app-state.json`; user defaults are Sparkle's.
     private var appStateFile = AppStateFile()
     private var isolatedPreview: IsolatedPreviewRuntime?
@@ -199,6 +199,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         let settingsStore = SettingsStore(core: core, providerList: providerList)
         settingsStore.seal = sealCoordinator
         settingsStore.onRestartService = store.onRestartCore
+        settingsStore.onLoginItemState = { [weak self] state in
+            guard let self else { return }
+            SingleInstanceLock.setReopens(state.isEnabled, self.instanceLockFD)
+        }
+        if isolatedPreview == nil { settingsStore.refreshLaunchAtLogin() }
         let settingsWindow = SettingsWindowController(store: settingsStore)
         self.settingsStore = settingsStore
         self.settingsWindow = settingsWindow
@@ -862,7 +867,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         watchSocketDirectory(core.socketPath)
 
         // The supervised daemon started at the top of this launch; the
-        // packaged integration refresh and login item wait for the wiring.
+        // packaged integration refresh waits for the wiring.
         if let bundledCore { completePackagedLaunch(with: bundledCore, core: core) }
 
         let shown = appState.showScreenBar
@@ -890,6 +895,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         if isolatedPreview == nil {
             let setup = SetupWindowController.shared
             setup.store.model = .live(core: core)
+            setup.store.settings = settingsStore
             if store.onRestartCore != nil {
                 setup.store.onRestartService = { [weak self] in self?.store?.restartCore() }
             }
@@ -1146,6 +1152,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     func applicationDidBecomeActive(_ notification: Notification) {
         guard isolatedPreview == nil, core != nil else { return }
         events?.notifications.invalidateAuthorization()
+        // Back from approving JR-Bar in System Settings.
+        if settingsStore?.loginItemState == .requiresApproval { settingsStore?.refreshLaunchAtLogin() }
         SetupWindowController.shared.reviewPermissionHealth { [weak self] in
             self?.core?.appendLocalLog(level: "setup", $0)
         }
@@ -1330,25 +1338,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         case .none, .refresh:
             break
         }
-        if !appState.loginItemRegistered {
+        if !appState.firstLaunchDone {
             // The very first launch opens the panel once, so the one
             // surface a menu-bar app has is found without a lucky click.
-            // `loginItemRegistered` is the flag — it is only ever false
-            // before this first run completes. Setup, which presents on
-            // that launch too, goes first: the panel waits until it is
-            // finished or dismissed.
+            // Setup, which presents on that launch too, goes first: the
+            // panel waits until it is finished or dismissed. Setup also
+            // asks about keeping JR-Bar running; nothing is registered here.
             DispatchQueue.main.asyncAfter(deadline: .now() + 1.4) { [weak self] in
                 MainActor.assumeIsolated {
                     SetupWindowController.shared.afterClose { self?.panel?.open() }
                 }
             }
-            do {
-                try SMAppService.mainApp.register()
-                core.appendLocalLog(level: "supervisor", "launch at login: registered (Settings › General turns it off)")
-            } catch {
-                core.appendLocalLog(level: "supervisor", "launch at login: \(error.localizedDescription)")
-            }
-            appState.loginItemRegistered = true
+            appState.firstLaunchDone = true
             persistAppState()
         }
     }
@@ -1417,13 +1418,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
                 appState.showScreenBar = defaults.bool(forKey: Self.showScreenBarKey); seeded = true
             }
             if defaults.bool(forKey: Self.loginItemRegisteredKey) {
-                appState.loginItemRegistered = true; seeded = true
+                appState.firstLaunchDone = true; seeded = true
             }
             if seeded { persistAppState() }
         }
-        NSLog("JR-Bar app state (%@): hooksInstalledFor=%@ showScreenBar=%d loginItemRegistered=%d; defaults: %@=%@",
+        NSLog("JR-Bar app state (%@): hooksInstalledFor=%@ showScreenBar=%d firstLaunchDone=%d; defaults: %@=%@",
               appStateFile.url.path, appState.bundledHooksInstalledFor ?? "nil",
-              appState.showScreenBar ? 1 : 0, appState.loginItemRegistered ? 1 : 0,
+              appState.showScreenBar ? 1 : 0, appState.firstLaunchDone ? 1 : 0,
               SparkleUpdater.automaticChecksDefaultsKey,
               defaults.object(forKey: SparkleUpdater.automaticChecksDefaultsKey).map { "\($0)" } ?? "nil")
     }

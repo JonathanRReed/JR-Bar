@@ -19,27 +19,28 @@ enum LoginItemState: Equatable, Sendable {
 
     var subtitle: String {
         switch self {
-        case .enabled: return "Starts JR-Bar when you log in."
-        case .requiresApproval: return "Waiting for approval in System Settings › General › Login Items. Turn this off to cancel the request."
-        case .notRegistered: return "JR-Bar does not start when you log in."
+        case .enabled: return "Opens JR-Bar when you log in, and again if it crashes."
+        case .requiresApproval: return "Waiting for approval in System Settings › General › Login Items. Turn this off to cancel."
+        case .notRegistered: return "Turn on to open JR-Bar when you log in, and again if it crashes."
         case .notFound: return "macOS could not find this login item. Open the installed JR-Bar app and try again."
         case .unknown: return "Could not confirm the login item state."
         }
     }
 }
 
+/// The "Keep JR-Bar running" switch in Settings › General.
 struct LoginItemRow: View {
     @Bindable var store: SettingsStore
 
     var body: some View {
         if store.launchAtLoginBusy {
-            SettingRow(SettingsFormRows.openAtLogin.title) {
+            SettingRow(SettingsFormRows.keepRunning.title) {
                 ProgressView().controlSize(.small)
             }
         } else {
             Toggle(isOn: Binding(get: { store.loginItemState.isRequested }, set: { store.setLaunchAtLogin($0) })) {
-                SettingLabel(title: SettingsFormRows.openAtLogin.title,
-                             subtitle: store.loginItemState == .requiresApproval ? store.launchAtLoginSubtitle : nil)
+                SettingLabel(title: SettingsFormRows.keepRunning.title,
+                             subtitle: store.launchAtLoginSubtitle)
             }
             .settingRowStyle()
         }

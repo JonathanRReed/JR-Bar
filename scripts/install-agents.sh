@@ -125,7 +125,7 @@ stop_everything() {
     done < <("$PGREP" -x JR-Bar 2>/dev/null || true)
 }
 
-# A packaged app registers itself as a login item; hand that back before the
+# A packaged app may be a login item; hand that back before the
 # dev LaunchAgents take over, or both would start an app at login.
 login_item() {
     local bundle="$1" request="$2"
