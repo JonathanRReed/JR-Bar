@@ -3653,7 +3653,10 @@ read as estimated. The index set aside is then dropped.
 
 The index also records, for each session, the folder of the main repository it
 ran in. Worktrees count as their repository, and a folder that cannot be read
-is unknown. Nothing publishes it: it is in no reply, export or log.
+is unknown. Indexing never touches Desktop, Documents, Downloads, `~/Library`
+(iCloud Drive and cloud folders included) or `/Volumes` for this. A session in
+one of them keeps the path its transcript recorded, not yet grouped by
+repository. Nothing publishes it: it is in no reply, export or log.
 
 Provider rows may include `token_history_state`: `ready`, `stale`, `building`,
 `failed`, `disk_full`, `damaged` or `over_cap`. This describes local token

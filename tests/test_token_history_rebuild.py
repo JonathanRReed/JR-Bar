@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import os
 import sqlite3
 from datetime import datetime
 from functools import partial
@@ -218,6 +219,81 @@ def test_each_session_records_the_main_repository_of_its_folder(tmp_path, monkey
         locked.chmod(0o700)
         index.close()
         project_names.project_folder.cache_clear()
+
+
+class GuardedDisk:
+    """The real file system, which fails the test when a guarded place is touched."""
+
+    def __init__(self, home):
+        self.places = [f"{home}/{name}".lower() for name in ("Desktop", "Documents", "Downloads", "Library")]
+        self.places.append("/volumes")
+        self.touched = []
+
+    def __getattr__(self, name):
+        def call(path, *args):
+            assert not any(str(path).lower().startswith(place) for place in self.places), f"{name} touched {path}"
+            self.touched.append(path)
+            return getattr(os, name)(path, *args)
+
+        return call
+
+
+@pytest.fixture
+def disk(tmp_path):
+    home = tmp_path.resolve() / "home"
+    (home / "Downloads/main/.git/worktrees/side").mkdir(parents=True)
+    (home / "Documents/app").mkdir(parents=True)
+    fs = GuardedDisk(home)
+    return home, fs, partial(project_names.project_folder, home=str(home), fs=fs)
+
+
+@pytest.mark.parametrize("folder", [
+    "{home}/Desktop", "{home}/Documents/app", "{home}/Downloads/main/sub", "{home}/documents/app",
+    "{home}/work/../Documents/app", "{home}/Library/Mobile Documents/com~apple~CloudDocs/app",
+    "{home}/Library/CloudStorage/Drive/app", "/Volumes/share/app", "//Volumes/share/app",
+    "/System/Volumes/Data{home}/Documents/app",
+])
+def test_a_guarded_folder_is_kept_as_recorded_without_touching_the_disk(disk, folder):
+    home, fs, project = disk
+    recorded = folder.format(home=home)
+    assert project(recorded) == recorded
+    assert fs.touched == []
+
+
+def test_links_and_worktrees_that_lead_into_a_guarded_folder_stop_at_its_door(disk):
+    home, _fs, project = disk
+    (home / "code").symlink_to("Documents")
+    (home / "share").symlink_to("/Volumes/share")
+    assert project(f"{home}/code/app") == f"{home}/Documents/app"
+    assert project(f"{home}/share/app") == "/Volumes/share/app"
+    side = home / ".t3/worktrees/side"
+    (side / "sub").mkdir(parents=True)
+    (side / ".git").write_text(f"gitdir: {home}/Downloads/main/.git/worktrees/side\n")
+    assert project(f"{side}/sub") == f"{home}/Downloads/main"
+    linked = home / "linked"
+    linked.mkdir()
+    (linked / ".git").symlink_to(home / "Documents/app")
+    assert project(str(linked)) == str(linked)
+    # Links that stay outside are followed as usual.
+    (home / "Work/repo/.git").mkdir(parents=True)
+    (home / "Work/alias").symlink_to("repo")
+    assert project(f"{home}/Work/alias") == f"{home}/Work/repo"
+    (home / "loop").symlink_to("loop")
+    assert project(f"{home}/loop") is None
+
+
+def test_the_index_keeps_a_guarded_folder_it_never_opened(tmp_path, monkeypatch):
+    monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    recorded = str(tmp_path / "home/Documents/not-there")
+    transcripts = tmp_path / "transcripts"
+    transcripts.mkdir()
+    (transcripts / "a.jsonl").write_text(json.dumps({**json.loads(claude("a", STAMP)), "cwd": recorded}) + "\n")
+    index = Index(tmp_path / "state/history.sqlite3")
+    try:
+        index.scan({"claude": (transcripts,)})
+        assert projects(index) == [recorded]
+    finally:
+        index.close()
 
 
 def usage_document(totals, provider):
