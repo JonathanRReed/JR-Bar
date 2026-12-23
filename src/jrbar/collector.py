@@ -823,10 +823,8 @@ class _CanonicalProjection:
         first_recent = bisect_left(
             self.finished, -horizon, key=lambda row: -(now - row[0]).total_seconds(),
         )
-        # The newest finished row dates the roster when nothing newer does.
-        first_kept = max(0, min(first_recent, len(self.finished) - 1))
         selected = dict(self.unfiltered)
-        selected.update((work.key, work) for _, work in self.finished[first_kept:])
+        selected.update((work.key, work) for _, work in self.finished[first_recent:])
         selected.update((key, state.works_by_key[key]) for key in self.renamed)
         parents: dict[str, set[str]] = {}
         children: dict[str, set[str]] = {}

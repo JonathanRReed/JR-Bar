@@ -720,11 +720,7 @@ else:
                 # The monitor's revision counts every change a snapshot could
                 # show; without it a hook that only moved the operator state
                 # read as "nothing changed" and waited for the heartbeat.
-                CoreDomain.AGENTS: (
-                    monitor_revision,
-                    getattr(monitor, "statuses_by_key", None),
-                    watermark,
-                ),
+                CoreDomain.AGENTS: (monitor_revision, watermark),
                 CoreDomain.OPERATOR: (
                     getattr(self, "canonical_operator_state", None),
                     getattr(self, "activity_ledger", None),

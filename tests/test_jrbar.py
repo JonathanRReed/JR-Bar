@@ -8228,15 +8228,17 @@ class TranscriptFallbackTests(unittest.TestCase):
         self.controller._production_transcript_service = _SyncTranscriptService()
 
         self.controller.ingest_transcript_fallback()
-        first_keys = set(self.controller.monitor.statuses_by_key)
+        first_keys = set(self.controller.monitor.current_statuses_by_key())
         self.assertTrue(
             any("transcript-session" in key for key in first_keys),
             f"transcript record never reached the live monitor: {first_keys}",
         )
         # Watermark: the same records must not re-ingest on later ticks.
-        before = dict(self.controller.monitor.statuses_by_key)
+        before = self.controller.monitor.current_statuses_by_key()
+        revision = self.controller.monitor.revision
         self.controller.ingest_transcript_fallback()
-        self.assertEqual(self.controller.monitor.statuses_by_key, before)
+        self.assertEqual(self.controller.monitor.current_statuses_by_key(), before)
+        self.assertEqual(self.controller.monitor.revision, revision)
         self.assertEqual(fake.calls, 2)
 
     def test_typed_hook_hint_reconciles_the_persisted_source_then_refreshes(self) -> None:

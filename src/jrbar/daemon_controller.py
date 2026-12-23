@@ -6421,7 +6421,6 @@ class StatusBarController(NSObject):
             self.monitor.ingest_record(record)
             if newest is None or record.logged_at > newest:
                 newest = record.logged_at
-        self.monitor.statuses_by_key = self.monitor.current_statuses_by_key()
         self.transcript_watermark = newest
         self.transcript_fallback_signature = signature
 
