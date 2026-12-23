@@ -618,6 +618,25 @@ class UsageHistoryService:
                     started.add(provider)
         return frozenset(started)
 
+    def settled(self) -> dict[str, float]:
+        """When each provider's latest background scan finished, leaving out
+        those still running or failed."""
+        with self._state_lock:
+            return {
+                provider: entry.scanned_at for (provider, days), entry in self._entries.items()
+                if days == RANGE_DAYS[WARM_RANGE] and entry.document is not None
+                and entry.inflight is None and entry.error is None
+            }
+
+    def unfinished(self) -> tuple[str, ...]:
+        """Providers whose background scan stopped with files left to read."""
+        with self._state_lock:
+            return tuple(
+                provider for (provider, days), entry in self._entries.items()
+                if days == RANGE_DAYS[WARM_RANGE] and entry.inflight is None
+                and entry.document is not None and entry.document.get("reading_files", 0) > 0
+            )
+
     def last_scan_at(self) -> float:
         """When the newest successful scan finished, or 0.0 before the first."""
         with self._state_lock:

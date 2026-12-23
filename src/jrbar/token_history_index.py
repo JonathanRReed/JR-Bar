@@ -748,7 +748,7 @@ class TokenHistoryIndex:
                 checked = self.path.stat().st_mtime
             except OSError:
                 return True
-        return time.time() - checked > 120
+        return time.time() - checked > READING_LAG_SECONDS
 
     def _cached_totals(self, roots, since_epoch, *, card_only=False):
         if not self.path.exists() or time.monotonic() < self.retry_at:
@@ -1323,8 +1323,17 @@ def history_state(home):
 
 #: The states the protocol names for a reading that is not available.
 _UNREADY_STATES = frozenset({"building", "failed", "disk_full", "damaged", "over_cap"})
-#: Two missed reconciliations (history_warm_schedule): the reading may be behind.
+#: Two missed background passes (history_warm_schedule): the reading may be behind.
 READING_LAG_SECONDS = 1800.0
+
+
+def note_checked(times):
+    """When each provider's rows were last known to match its files. Scans run
+    in a child, and one that finds nothing new leaves no mark in the file."""
+    with _INDEX_LOCK:
+        for index in _INDEXES.values():
+            for provider, checked in times.items():
+                index.checked_at[provider] = max(checked, index.checked_at.get(provider, 0.0))
 
 
 def indexed_tokens(start_epoch, end_epoch, *, now, scanned_at=0.0, home=None, env=None, extras=None):

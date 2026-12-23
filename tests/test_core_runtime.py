@@ -4774,7 +4774,7 @@ def test_core_shutdown_closes_history_watch_before_teardown(headless, tmp_path) 
         warms.append(providers)
         return providers
 
-    schedule.tick(roots, hour=1, warm=warm)
+    schedule.tick(roots, warm=warm)
     headless._core_usage_history_service = service
     headless._core_usage_warm_schedule = schedule
     headless._core_stop_server()
@@ -4782,7 +4782,7 @@ def test_core_shutdown_closes_history_watch_before_teardown(headless, tmp_path) 
     assert stopped == [(tmp_path.resolve(),)]
     assert headless._core_usage_warm_schedule is None
     callbacks[0](None)
-    schedule.tick(roots, hour=2, warm=warm)
+    schedule.tick(roots, warm=warm)
     assert warms == [("claude",)]
     assert len(callbacks) == 1
 
