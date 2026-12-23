@@ -6,6 +6,7 @@ Python retains at most one bounded parse pass and one compact range view.
 
 from __future__ import annotations
 
+import contextlib
 import fcntl
 import hashlib
 import json
@@ -25,9 +26,14 @@ from pathlib import Path
 from . import local_token_history as local
 from . import usage_stats as usage
 from .private_io import ensure_private_file
+from .project_names import project_folder
 from .provider_ids import is_retired_provider
 
-SCHEMA_VERSION = 7
+SCHEMA_VERSION = 8
+#: Layouts whose totals a rebuild can still read and whose rows it can carry.
+CARRIED_LAYOUTS = (7, 8)
+#: What a rebuild sets aside, as ``previous_<name>``, until it has finished.
+_SET_ASIDE = ("files", "raw", "copies", "lineage", "hours")
 RETENTION_SECONDS = 368 * 86400
 MAX_DATABASE_BYTES = 4 * 1024**3
 VIEW_BYTES = 4 * 1024 * 1024
@@ -94,6 +100,14 @@ def semantics():
         usage._MALFORMED_SEMANTICS,
         local.PARSER_VERSION,
     )
+
+
+def _carried_layout(version):
+    """Whether a rebuild of a file with this version row can keep its totals."""
+    try:
+        return version is not None and json.loads(version[0])[0] in CARRIED_LAYOUTS
+    except (ValueError, TypeError, LookupError):
+        return False
 
 
 class _RebuildRequired(Exception):
@@ -289,6 +303,8 @@ class TokenHistoryIndex:
         if db is None:
             return True
         try:
+            if db.execute("SELECT value FROM meta WHERE key='version'").fetchone() != (json.dumps(semantics()),):
+                return True
             for provider, paths in roots.items():
                 manifest = json.dumps([os.path.realpath(root) for root in paths])
                 if db.execute("SELECT value FROM meta WHERE key=?", ("roots:" + provider,)).fetchone() != (manifest,):
@@ -404,7 +420,8 @@ class TokenHistoryIndex:
                     version = None
                 encoded = json.dumps(semantics())
                 if read_only:
-                    if version != (encoded,):
+                    # An older layout still answers with its own totals.
+                    if version != (encoded,) and not _carried_layout(version):
                         db.close()
                         return None
                     return db
@@ -422,14 +439,9 @@ class TokenHistoryIndex:
                 db.execute(f"PRAGMA max_page_count={MAX_DATABASE_BYTES // page_size}")
                 if version != (encoded,):
                     self._clear_views()
-                    # Rebuild once. No old text columns or redundant indexes survive.
-                    objects = db.execute("SELECT type,name FROM sqlite_master WHERE type IN ('table','view') AND name NOT LIKE 'sqlite_%'").fetchall()
-                    for kind, table in objects:
-                        db.execute(f'DROP {kind} "{table}"')
-                    self._schema(db)
-                    db.executemany("INSERT INTO meta VALUES (?,?)", [("version", encoded), ("secret", secrets.token_hex(32))])
-                    db.commit()
-                    if expected.st_size:
+                    carried = _carried_layout(version)
+                    self._begin_rebuild(db, encoded, carried)
+                    if expected.st_size and not carried:
                         db.execute("VACUUM")
                 self.checked_identity = (expected.st_dev, expected.st_ino)
                 self.writer = db
@@ -444,12 +456,92 @@ class TokenHistoryIndex:
                 db.close()
                 raise
 
+    def _begin_rebuild(self, db, encoded, carried):
+        """Start an empty index, in one transaction, so a stop leaves either
+        the old file or the new one.
+
+        A layout this version can read is set aside first: its totals answer
+        until each provider has been read again, and its rows are the only
+        copy of a transcript that has since been deleted. The secret stays, so
+        a message keeps the same key in both. A rebuild that starts while one
+        is unfinished keeps the rows already set aside.
+        """
+        db.execute("BEGIN IMMEDIATE")
+        objects = dict(db.execute(
+            "SELECT name,type FROM sqlite_master WHERE type IN ('table','view') AND name NOT LIKE 'sqlite_%'"
+        ))
+        meta = []
+        if carried:
+            meta = [(key, value) for key, value in db.execute("SELECT key,value FROM meta")
+                    if key in ("secret", "generation") or key.startswith("roots:")]
+            objects.pop("strings")
+            if objects.pop("facts", None):
+                db.execute("DROP VIEW facts")
+            for name in _SET_ASIDE:
+                if objects.pop("previous_" + name, None):
+                    continue
+                for (index,) in db.execute(
+                    "SELECT name FROM sqlite_master WHERE type='index' AND tbl_name=? AND sql IS NOT NULL", (name,)
+                ).fetchall():
+                    db.execute(f'DROP INDEX "{index}"')
+                db.execute(f"ALTER TABLE {name} RENAME TO previous_{name}")
+                if name in ("raw", "copies"):
+                    db.execute(f"CREATE INDEX previous_{name}_conflicts ON previous_{name}(provider) WHERE active=-1")
+                objects.pop(name)
+            meta += [("previous:" + provider, "True") for (provider,) in
+                     db.execute("SELECT DISTINCT provider FROM previous_files") if not is_retired_provider(provider)]
+        for name, kind in objects.items():
+            db.execute(f'DROP {kind} "{name}"')
+        self._schema(db)
+        if not carried:
+            meta = [("secret", secrets.token_hex(32))]
+        db.executemany("INSERT INTO meta VALUES (?,?)", [("version", encoded), *meta])
+        db.commit()
+
+    @staticmethod
+    def _waiting(db):
+        """Providers whose set-aside totals still answer for them."""
+        return {key.partition(":")[2] for (key,) in db.execute("SELECT key FROM meta WHERE key LIKE 'previous:%'")}
+
+    def _carry_deleted(self, db, provider, roots, cutoff):
+        """Move the set-aside rows of transcripts that are gone into the new
+        index, under the names they had. Rows a surviving transcript still
+        holds are skipped, and lineage is settled by the usual reconcile."""
+        marks = ",".join("?" for _ in roots)
+        # An earlier rebuild may have carried some of these already.
+        db.execute(f"""CREATE TEMP TABLE gone AS SELECT p.id,p.provider,p.root,'~'||ltrim(p.ordering,'~') ordering,
+            CASE WHEN p.key LIKE 'retained:%' THEN p.key ELSE 'retained:'||p.key END key
+            FROM previous_files p WHERE p.provider=? AND p.root IN ({marks})
+            AND NOT EXISTS (SELECT 1 FROM files f WHERE f.key=p.key AND f.metadata IS NOT NULL)""", (provider, *roots))
+        db.execute("DELETE FROM gone WHERE key IN (SELECT key FROM files)")
+        db.execute("""INSERT INTO files(key,provider,root,ordering,retained)
+            SELECT key,provider,root,ordering,1 FROM gone""")
+        db.execute("CREATE TEMP TABLE carried (dedupe BLOB PRIMARY KEY) WITHOUT ROWID")
+        for table in ("raw", "copies"):
+            db.execute(f"""INSERT OR IGNORE INTO carried SELECT r.dedupe FROM previous_{table} r CROSS JOIN gone g ON g.id=r.file
+                WHERE r.bucket>=? AND NOT EXISTS (SELECT 1 FROM raw n WHERE n.dedupe=r.dedupe)""", (int(cutoff // 900),))
+        for table in ("raw", "copies"):
+            db.execute(f"""INSERT INTO {table} SELECT r.dedupe,f.id,seq,r.provider,session,model,bucket,offset,
+                inp,cached,created,out,long_context,0 FROM carried CROSS JOIN previous_{table} r USING(dedupe)
+                CROSS JOIN gone g ON g.id=r.file CROSS JOIN files f ON f.key=g.key""")
+        db.execute("""INSERT OR IGNORE INTO lineage SELECT l.dedupe,l.owner,l.event,l.kind,l.parent,l.root,l.fallback,l.dedupe
+            FROM carried c CROSS JOIN previous_lineage l USING(dedupe)""")
+        db.execute("INSERT OR IGNORE INTO dirty SELECT dedupe FROM carried")
+        db.execute("INSERT OR IGNORE INTO own_dirty SELECT l.owner,l.event FROM carried c CROSS JOIN lineage l USING(dedupe) WHERE l.kind=0")
+        db.execute("INSERT OR IGNORE INTO resolve_dirty SELECT l.owner,l.event FROM carried c CROSS JOIN lineage l USING(dedupe) WHERE l.kind!=0")
+        db.execute("INSERT OR IGNORE INTO parent_dirty SELECT l.owner FROM carried c CROSS JOIN lineage l USING(dedupe) WHERE l.parent IS NOT NULL")
+        for table in ("gone", "carried"):
+            db.execute(f"DROP TABLE {table}")
+
     @staticmethod
     def _schema(db):
-        db.executescript("""
+        # Statement by statement: executescript would commit what came before.
+        for statement in """
         CREATE TABLE meta (key TEXT PRIMARY KEY,value TEXT) WITHOUT ROWID;
-        CREATE TABLE strings (id INTEGER PRIMARY KEY,value TEXT UNIQUE);
-        CREATE TABLE files (id INTEGER PRIMARY KEY,key TEXT UNIQUE,provider TEXT,root TEXT,ordering TEXT,metadata TEXT);
+        CREATE TABLE IF NOT EXISTS strings (id INTEGER PRIMARY KEY,value TEXT UNIQUE);
+        CREATE TABLE files (id INTEGER PRIMARY KEY,key TEXT UNIQUE,provider TEXT,root TEXT,ordering TEXT,metadata TEXT,
+            retained INTEGER DEFAULT 0);
+        CREATE TABLE sessions (session INTEGER PRIMARY KEY,project TEXT);
         CREATE TABLE raw (
             dedupe BLOB PRIMARY KEY,file INTEGER,seq INTEGER,provider INTEGER,session INTEGER,model INTEGER,
             bucket INTEGER,offset REAL,inp INTEGER,cached INTEGER,created INTEGER,out INTEGER,
@@ -480,7 +572,8 @@ class TokenHistoryIndex:
         CREATE TABLE resolve_dirty (owner INTEGER,event BLOB,PRIMARY KEY(owner,event)) WITHOUT ROWID;
         CREATE TABLE resolve_queue (owner INTEGER,event BLOB,PRIMARY KEY(owner,event)) WITHOUT ROWID;
         CREATE VIEW facts AS SELECT * FROM raw UNION ALL SELECT * FROM copies;
-        """)
+        """.split(";"):
+            db.execute(statement)
 
     def _intern(self, db, value):
         if value is None:
@@ -693,6 +786,19 @@ class TokenHistoryIndex:
         for table in ("resolving", "walks", "resolved"):
             db.execute(f"DROP TABLE {table}")
 
+    def _over_last_reading(self, roots, since_epoch, pending=None):
+        """The last committed totals under a pending pass's coverage, so an
+        index being built or rebuilt never answers with an empty history."""
+        pending = pending or self._pending_totals(roots)
+        try:
+            totals = self._cached_totals(roots, since_epoch)
+        except (OSError, ValueError, sqlite3.Error):
+            totals = None
+        if totals is None:
+            return pending
+        totals.source_coverage = pending.source_coverage
+        return totals
+
     def _pending_totals(self, roots):
         totals = usage.UsageTotals()
         totals.source_coverage = {p: usage._CoverageState(p, root_present=True, root_walked=True, pending_files=1).finalize() for p in roots}
@@ -787,6 +893,8 @@ class TokenHistoryIndex:
                         break
                     result = self._background_pass(roots, since_epoch, source_bindings)
                 if result is not None:
+                    if any(c.pending_files for c in result.source_coverage.values()):
+                        return self._over_last_reading(roots, since_epoch, result)
                     return result
             if isinstance(budget, usage.ScanBudget):
                 seconds = budget._seconds if self.parent_pid is not None else min(budget._seconds, INCREMENTAL_CPU_SECONDS)
@@ -796,7 +904,7 @@ class TokenHistoryIndex:
             with self.scan_lock:
                 if not self._stopped() and self.enabled and self.child is None:
                     self._start_child(roots, source_bindings)
-            return self._pending_totals(roots)
+            return self._over_last_reading(roots, since_epoch)
         except (OSError, ValueError, sqlite3.Error) as error:
             self._recover(error)
             return None if cached_only else self._failed_totals(roots)
@@ -806,7 +914,7 @@ class TokenHistoryIndex:
             return self._scan(roots, **kwargs)
         lock_fd = _acquire_build_lock(self.path)
         if lock_fd is None:
-            return self._pending_totals(roots)
+            return self._over_last_reading(roots, kwargs.get("since_epoch", 0.0))
         try:
             return self._scan(roots, **kwargs)
         finally:
@@ -854,11 +962,7 @@ class TokenHistoryIndex:
         across configured homes count once. Incomplete walks retain files.
         """
         if not self.scan_lock.acquire(timeout=0.05):
-            totals = self._cached_totals(roots, since_epoch)
-            if totals is not None:
-                totals.source_coverage = {p: usage._CoverageState(p, root_present=True, root_walked=True, pending_files=1).finalize() for p in roots}
-                return totals
-            return self._pending_totals(roots)
+            return self._over_last_reading(roots, since_epoch)
         try:
             if self._stopped() or not self.enabled:
                 return usage.UsageTotals()
@@ -883,17 +987,23 @@ class TokenHistoryIndex:
                     encoded = json.dumps(binding, sort_keys=True)
                     previous = db.execute("SELECT value FROM meta WHERE key=?", (key,)).fetchone()
                     if previous != (encoded,):
-                        for (file,) in db.execute("SELECT id FROM files WHERE provider=?", (provider,)).fetchall():
+                        for (file,) in db.execute("SELECT id FROM files WHERE provider=? AND retained=0", (provider,)).fetchall():
                             self._remove(db, file)
                         db.execute("INSERT OR REPLACE INTO meta VALUES (?,?)", (key, encoded))
                         changed = True
                 cutoff = time.time() - RETENTION_SECONDS
                 prune_day = str(int(cutoff // 86400))
                 if db.execute("SELECT value FROM meta WHERE key='pruned'").fetchone() != (prune_day,):
-                    for (file,) in db.execute("SELECT DISTINCT file FROM raw WHERE bucket<?", (int(cutoff // 900),)).fetchall():
-                        # Files that still contain current events are reparsed once.
+                    oldest = int(cutoff // 900)
+                    for (file,) in db.execute("""SELECT DISTINCT r.file FROM raw r JOIN files f ON f.id=r.file
+                        WHERE r.bucket<? AND (f.retained=0 OR NOT EXISTS
+                            (SELECT 1 FROM raw n WHERE n.file=r.file AND n.bucket>=?))""", (oldest, oldest)).fetchall():
+                        # Files that still contain current events are reparsed
+                        # once. A deleted transcript cannot be, so its rows
+                        # stay until the last of them is too old.
                         self._remove(db, file)
                         changed = True
+                    db.execute("DELETE FROM sessions WHERE session NOT IN (SELECT session FROM facts)")
                     db.execute("INSERT OR REPLACE INTO meta VALUES ('pruned',?)", (prune_day,))
                 configured = {
                     f"{provider}:{os.path.realpath(root)}" for provider, paths in roots.items() for root in paths
@@ -994,6 +1104,11 @@ class TokenHistoryIndex:
                             if not append and entry is not None:
                                 self._delete_file_rows(db, key)
                             self._append(db, key, (row for row in result.records if row[3] >= cutoff))
+                            # Private to this file: no reply, export or log carries it.
+                            db.executemany("INSERT OR IGNORE INTO sessions VALUES (?,?)", [
+                                (self._intern(db, session), project_folder(folder))
+                                for session, folder in result.folders.items()
+                            ])
                             metadata = {
                                 "size": result.parsed_size,
                                 "next_seq": self.next_seq.get(key, 0),
@@ -1027,7 +1142,7 @@ class TokenHistoryIndex:
                                     self.progress({"phase": "reading", "records": rows_since_commit})
                                 rows_since_commit = 0
                         if source.walk_complete:
-                            for (key,) in db.execute("SELECT id FROM files WHERE root=?", (root_key,)).fetchall():
+                            for (key,) in db.execute("SELECT id FROM files WHERE root=? AND retained=0", (root_key,)).fetchall():
                                 if key not in present:
                                     self._remove(db, key)
                                     changed = True
@@ -1040,6 +1155,17 @@ class TokenHistoryIndex:
                 if self._stopped() or not self.enabled:
                     db.commit()
                     return usage.UsageTotals()
+                waiting = self._waiting(db)
+                # Read to the end, or no longer there: what is still missing
+                # from this provider's files was deleted.
+                finished = {
+                    p for p, c in coverage.items()
+                    if p in waiting and not c.pending_files and (c.root_walked or not c.root_present)
+                }
+                for provider in finished:
+                    self._carry_deleted(
+                        db, provider, [f"{provider}:{os.path.realpath(root)}" for root in roots[provider]], cutoff
+                    )
                 if self.progress is not None and rows_since_commit:
                     db.commit()
                     self.progress({"phase": "reading", "records": rows_since_commit})
@@ -1079,13 +1205,27 @@ class TokenHistoryIndex:
                     db.execute("INSERT INTO meta VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value WHERE value!=excluded.value", ("complete:" + provider, str(complete)))
                     if not unfinished and source_coverage.pending_files == 0:
                         db.execute("INSERT OR IGNORE INTO meta VALUES (?, 'True')", ("built:" + provider,))
+                        if provider in finished:
+                            db.execute("DELETE FROM meta WHERE key=?", ("previous:" + provider,))
+                            waiting.discard(provider)
+                            changed = True
                     db.execute(
                         "INSERT INTO meta VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value WHERE value!=excluded.value",
                         ("roots:" + provider, json.dumps([os.path.realpath(root) for root in roots[provider]])),
                     )
+                settled = not waiting and db.execute(
+                    "SELECT 1 FROM sqlite_master WHERE name='previous_files'").fetchone()
+                if settled:
+                    for name in _SET_ASIDE:
+                        db.execute(f"DROP TABLE previous_{name}")
                 if changed:
                     db.execute("INSERT INTO meta VALUES ('generation','1') ON CONFLICT(key) DO UPDATE SET value=CAST(value AS INTEGER)+1")
                 db.commit()
+                if settled:
+                    # Give the set-aside space back. A reader in the way only
+                    # leaves the file larger; the totals are already in place.
+                    with contextlib.suppress(sqlite3.OperationalError):
+                        db.execute("VACUUM")
                 if changed:
                     self._clear_views()
                 if not unfinished:
@@ -1141,7 +1281,10 @@ class TokenHistoryIndex:
         if roots.get("codex"):
             root = "codex:" + os.path.realpath(roots["codex"][0])
             latest = (0, [])
-            for (metadata,) in db.execute("SELECT metadata FROM files WHERE root=?", (root,)):
+            query = "SELECT metadata FROM files WHERE root=?1"
+            if "codex" in self._waiting(db):
+                query += " UNION ALL SELECT metadata FROM previous_files WHERE root=?1"
+            for (metadata,) in db.execute(query, (root,)):
                 entry = json.loads(metadata) if metadata else {}
                 if entry.get("windows") and entry.get("mtime_ns", 0) > latest[0]:
                     latest = entry["mtime_ns"], entry["windows"]
@@ -1183,38 +1326,37 @@ class TokenHistoryIndex:
         records = []
         if not ids:
             return records
+        waiting = self._waiting(db)
+        previous = {ident for ident in ids if names[ident] in waiting}
         start = datetime.fromtimestamp(since_epoch)
-        marks = ",".join("?" for _ in ids)
-        if since_epoch and (start.hour or start.minute or start.second or start.microsecond):
+        partial_hour = since_epoch and (start.hour or start.minute or start.second or start.microsecond)
+        for prefix, chosen in (("previous_", previous), ("", ids - previous)):
+            if not chosen:
+                continue
+            marks = ",".join("?" for _ in chosen)
+            if not partial_hour:
+                query = f"""SELECT provider,session,model,bucket,inp,cached,created,out,records,long_context,positive_records
+                    FROM {prefix}hours WHERE provider IN ({marks}) AND bucket>=? AND records>0 ORDER BY bucket,model,session"""
+                # Coalesce quarters into local hours without changing the database.
+                grouped = {}
+                last_bucket = None
+                for p, session, model, bucket, inp, cached, created, out, count, long, positive in db.execute(query, (*chosen, int(since_epoch // 900))):
+                    if bucket != last_bucket:
+                        hour = datetime.fromtimestamp(bucket * 900).replace(minute=0, second=0, microsecond=0).timestamp()
+                        last_bucket = bucket
+                    key = (p, session, model, hour, long)
+                    values = grouped.setdefault(key, [0, 0, 0, 0, 0, 0])
+                    for i, value in enumerate((inp, cached, created, out, count, positive)):
+                        values[i] += value
+                for (p, session, model, hour, long), (inp, cached, created, out, count, positive) in grouped.items():
+                    records.append(BucketRecord((names[p], names[session], names[model], hour, inp, cached, created, out, f"{p}:{session}:{model}:{hour}:{long}"), count, bool(long), positive))
             query = f"""SELECT provider,session,model,bucket*900+offset,inp,cached,created,out,canonical,long_context FROM (
                 SELECT r.*,COALESCE(l.canonical,r.dedupe) canonical,
                     ROW_NUMBER() OVER (PARTITION BY COALESCE(l.canonical,r.dedupe) ORDER BY f.ordering,r.seq) position
-                FROM facts r JOIN files f ON f.id=r.file LEFT JOIN lineage l USING(dedupe)
-                WHERE r.provider IN ({marks}) AND bucket*900+offset>=?) WHERE position=1"""
-            for row in db.execute(query, (*ids, since_epoch)):
-                records.append(BucketRecord((names[row[0]], names[row[1]], names[row[2]], *row[3:9]), 1, bool(row[9])))
-        else:
-            query = f"""SELECT provider,session,model,bucket,inp,cached,created,out,records,long_context,positive_records
-                FROM hours WHERE provider IN ({marks}) AND bucket>=? AND records>0 ORDER BY bucket,model,session"""
-            # Coalesce quarters into local hours without changing the database.
-            grouped = {}
-            last_bucket = None
-            for p, session, model, bucket, inp, cached, created, out, count, long, positive in db.execute(query, (*ids, int(since_epoch // 900))):
-                if bucket != last_bucket:
-                    hour = datetime.fromtimestamp(bucket * 900).replace(minute=0, second=0, microsecond=0).timestamp()
-                    last_bucket = bucket
-                key = (p, session, model, hour, long)
-                values = grouped.setdefault(key, [0, 0, 0, 0, 0, 0])
-                for i, value in enumerate((inp, cached, created, out, count, positive)):
-                    values[i] += value
-            for (p, session, model, hour, long), (inp, cached, created, out, count, positive) in grouped.items():
-                records.append(BucketRecord((names[p], names[session], names[model], hour, inp, cached, created, out, f"{p}:{session}:{model}:{hour}:{long}"), count, bool(long), positive))
-            query = f"""SELECT provider,session,model,bucket*900+offset,inp,cached,created,out,canonical,long_context FROM (
-                SELECT r.*,COALESCE(l.canonical,r.dedupe) canonical,
-                    ROW_NUMBER() OVER (PARTITION BY COALESCE(l.canonical,r.dedupe) ORDER BY f.ordering,r.seq) position
-                FROM facts r JOIN files f ON f.id=r.file LEFT JOIN lineage l USING(dedupe)
-                WHERE active=-1 AND r.provider IN ({marks}) AND bucket*900+offset>=?) WHERE position=1"""
-            for row in db.execute(query, (*ids, since_epoch)):
+                FROM (SELECT * FROM {prefix}raw UNION ALL SELECT * FROM {prefix}copies) r
+                JOIN {prefix}files f ON f.id=r.file LEFT JOIN {prefix}lineage l USING(dedupe)
+                WHERE {"" if partial_hour else "active=-1 AND "}r.provider IN ({marks}) AND bucket*900+offset>=?) WHERE position=1"""
+            for row in db.execute(query, (*chosen, since_epoch)):
                 records.append(BucketRecord((names[row[0]], names[row[1]], names[row[2]], *row[3:9]), 1, bool(row[9])))
         size = sys.getsizeof(records) + 256
         for row in records:

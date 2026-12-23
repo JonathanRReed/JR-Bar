@@ -3636,13 +3636,24 @@ History reads use a private SQLite index, shared across ranges and clients.
 Unchanged transcripts require only a stat check. Appends resume a guarded
 byte offset for Claude and Codex. Other adapters replace changed files.
 Rewrites replace that file's contributions. Parser version,
-source identity changes rebuild the index. Schema v7 interns provider,
+source identity changes rebuild the index. Schema v8 interns provider,
 session and exact model names, stores each fact once, and maintains additive UTC
-quarter-hour totals. Local timezone changes affect reads and write nothing. Removed and
+quarter-hour totals. Local timezone changes affect reads and write nothing. After a rebuild, removed and
 rotated files retract their contributions after a complete inventory walk.
 Global deduplication includes copied Claude messages and admitted Codex fork
 lineage. Files and rows older than 368 days are skipped or pruned. Newest
 files are read first. Reconciliation checkpoints survive a pass budget.
+
+A rebuild sets the finished index aside inside the same file. Until a provider
+has been read again, its totals come from the index set aside, and its state
+says `building`. A rebuild that is stopped resumes at the next unread file.
+When a provider finishes, rows whose transcript is no longer on disk are
+carried over under the model names they had, which may be a family name and so
+read as estimated. The index set aside is then dropped.
+
+The index also records, for each session, the folder of the main repository it
+ran in. Worktrees count as their repository, and a folder that cannot be read
+is unknown. Nothing publishes it: it is in no reply, export or log.
 
 Provider rows may include `token_history_state`: `ready`, `stale`, `building`,
 `failed`, `disk_full`, `damaged` or `over_cap`. This describes local token

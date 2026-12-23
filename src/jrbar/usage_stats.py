@@ -720,6 +720,8 @@ class _ParseResult:
     prefix_check: tuple[int, str] | None = None
     #: What a Codex scan needs to carry on mid-file (see ``_scan_codex_lines``).
     resume_state: dict | None = None
+    #: Session id -> the working folder it started in, where the file says.
+    folders: dict[str, str] = field(default_factory=dict, repr=False)
 
 
 @dataclass(frozen=True, slots=True)
@@ -995,6 +997,7 @@ def _records_from_line(line: str, session_id: str, dedupe_secret: bytes) -> list
 
 def _claude_line(
     line: str, session_id: str, dedupe_secret: bytes, model_keys: dict[str, str] | None = None,
+    folders: dict[str, str] | None = None,
 ) -> tuple[list[tuple], bool]:
     """``(records, damaged)`` for one Claude line that carries the usage marker.
 
@@ -1047,6 +1050,8 @@ def _claude_line(
     )
     if counts is None:
         return [], True
+    if folders is not None and session_id not in folders:
+        _note_folder(folders, session_id, row.get("cwd"))
     model = str(message.get("model") or "")
     if model_keys is None or len(model) > 256:
         model_key = _record_model_key(model)
@@ -1072,6 +1077,11 @@ def _claude_line(
             )
         )
     return records, False
+
+
+def _note_folder(folders: dict[str, str], session_id: str, value: object) -> None:
+    if isinstance(value, str) and 0 < len(value) <= 4096:
+        folders[session_id] = value
 
 
 #: Stands in for a line over ``USAGE_RECORD_MAX_BYTES`` that carries a
@@ -1701,6 +1711,7 @@ def _scan_codex_lines(
     initial_model: str | None = None,
     initial_state: dict | None = None,
     state_out: dict | None = None,
+    folders: dict[str, str] | None = None,
 ):
     """Parse Codex token deltas and logical lineage from a rollout.
 
@@ -1809,6 +1820,8 @@ def _scan_codex_lines(
                 logical_session_id = _codex_private_id(
                     "codex-session:", candidate, dedupe_secret
                 )
+                if folders is not None and logical_session_id not in folders:
+                    _note_folder(folders, logical_session_id, payload.get("cwd"))
             forked_from = payload.get("forked_from_id")
             if isinstance(forked_from, str) and forked_from and len(forked_from) <= 256:
                 parent_id = _codex_private_id(
@@ -1960,11 +1973,13 @@ def _parse_codex_file(
         return _ParseResult([], 0, False)
     physical_id = f"codex:{expected_stat.st_dev}:{expected_stat.st_ino}"
     state: dict = {}
+    folders: dict[str, str] = {}
     records, rate_limit_windows, malformed_lines, _eof, _legacy = _scan_codex_lines(
         snapshot.lines(_CODEX_MARKERS, _CODEX_SOFT_MARKERS),
         fallback_session_id=physical_id,
         dedupe_secret=dedupe_secret,
         state_out=state,
+        folders=folders,
     )
     if not snapshot.read_ok:
         return _ParseResult([], 0, False)
@@ -1978,6 +1993,7 @@ def _parse_codex_file(
         snapshot.stopped_early,
         snapshot.prefix_check,
         state or None,
+        folders,
     )
 
 
@@ -2496,13 +2512,14 @@ def _scan_claude_lines(
 ) -> _ParseResult:
     records: list[tuple] = []
     malformed_lines = 0
-    model_keys = {}
+    model_keys: dict[str, str] = {}
+    folders: dict[str, str] = {}
     # T3's mightCarryUsage: the reader skips a line without the marker
     # before it is decoded, let alone parsed.
     for line in snapshot.lines(_CLAUDE_MARKERS):
         found, damaged = (
             ([], True) if line is _OVERSIZED_LINE
-            else _claude_line(line, session_id, dedupe_secret, model_keys)
+            else _claude_line(line, session_id, dedupe_secret, model_keys, folders)
         )
         records.extend(found)
         if damaged:
@@ -2511,7 +2528,7 @@ def _scan_claude_lines(
         return _ParseResult([], 0, False)
     return _ParseResult(
         records, malformed_lines, True, (), True, snapshot.parsed_size,
-        snapshot.stopped_early, snapshot.prefix_check,
+        snapshot.stopped_early, snapshot.prefix_check, folders=folders,
     )
 
 
@@ -2552,6 +2569,7 @@ def _parse_file_tail(
     if provider_id == "codex":
         physical_id = f"codex:{expected_stat.st_dev}:{expected_stat.st_ino}"
         state: dict = {}
+        folders: dict[str, str] = {}
         records, rate_limit_windows, malformed_lines, _eof, legacy_without_baseline = (
             _scan_codex_lines(
                 snapshot.lines(_CODEX_MARKERS, _CODEX_SOFT_MARKERS),
@@ -2563,6 +2581,7 @@ def _parse_file_tail(
                 initial_model=codex_model,
                 initial_state=restored,
                 state_out=state,
+                folders=folders,
             )
         )
         if not snapshot.read_ok:
@@ -2582,6 +2601,7 @@ def _parse_file_tail(
             snapshot.stopped_early,
             snapshot.prefix_check,
             state or None,
+            folders,
         )
     session_id = f"claude:{expected_stat.st_dev}:{expected_stat.st_ino}"
     return _scan_claude_lines(snapshot, session_id, dedupe_secret)
