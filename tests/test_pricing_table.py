@@ -1,7 +1,7 @@
-"""The jrbar-rates-v5 price table (usage_stats.py MODEL_PRICING /
+"""The jrbar-rates-v6 price table (usage_stats.py MODEL_PRICING /
 GPT_MODEL_PRICING / GEMINI_MODEL_PRICING + CACHE_READ_RATE_OVERRIDES),
 pinned row by row so a marker reorder or a rate typo fails loudly.
-Rates checked 2026-11-14; do not relax a pin without re-checking the
+Rates checked 2026-12-23; do not relax a pin without re-checking the
 provider's pricing page."""
 
 from __future__ import annotations
@@ -38,7 +38,7 @@ def _record(provider: str, model: str, when: datetime, *, inp=1000, cached=500, 
         ("claude", "claude-haiku-4-5", 1.0, 5.0, 0.1),
         ("claude", "claude-3-5-haiku", 0.8, 4.0, 0.08),
         # OpenAI: cache reads at 0.1x input.
-        ("codex", "gpt-5.6-sol", 4.0, 20.0, 0.4),
+        ("codex", "gpt-5.6-sol", 5.0, 30.0, 0.5),
         ("codex", "gpt-5.6-cyber", 12.5, 75.0, 1.25),
         ("codex", "gpt-5.5", 5.0, 30.0, 0.5),
         ("codex", "gpt-5.5-pro", 30.0, 180.0, 3.0),
@@ -127,7 +127,7 @@ def test_usage_cache_written_under_an_older_table_goes_cold(tmp_path: Path) -> N
     assert totals.input_tokens == 7 and cache.exists()
 
     payload = json.loads(cache.read_text())
-    assert payload["pricing_semantics_version"] == "jrbar-rates-v5"
+    assert payload["pricing_semantics_version"] == "jrbar-rates-v6"
     assert usage_stats._load_cache(cache)  # warm: the fresh cache loads
 
     # A cache written under the previous table (no stamp, or an old one)
@@ -143,7 +143,7 @@ def test_usage_cache_written_under_an_older_table_goes_cold(tmp_path: Path) -> N
         rescan = usage_stats.scan_usage(root, cache)
         assert rescan.input_tokens == 7
         rewritten = json.loads(cache.read_text())
-        assert rewritten["pricing_semantics_version"] == "jrbar-rates-v5"
+        assert rewritten["pricing_semantics_version"] == "jrbar-rates-v6"
 
     # The result-level guard agrees: a priced result stamped for an
     # older table cannot validate, so callers must rescan.
@@ -158,7 +158,7 @@ def test_usage_cache_written_under_an_older_table_goes_cold(tmp_path: Path) -> N
         and row.observation_invocation_allowed
     )
     result, _ = usage_stats._scan_provider_usage_with_totals(source, root, None, since_epoch=0.0)
-    assert result.pricing_as_of == "2026-11-14"
+    assert result.pricing_as_of == "2026-12-23"
     with pytest.raises(ValueError):
         dataclasses.replace(result, pricing_as_of="2026-08-26")
 

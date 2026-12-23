@@ -49,8 +49,8 @@ def test_an_agent_running_a_gpt_model_is_priced_from_the_openai_table() -> None:
     assert rates is not None
 
     for provider in ("pi", "openclaw", "opencode"):
-        # OpenAI bills a cache write at the plain input rate.
-        assert _cost(provider, model) == pytest.approx(_expected(rates, model, write_multiplier=1.0))
+        # OpenAI bills a GPT-5.6 cache write at 1.25x the input rate.
+        assert _cost(provider, model) == pytest.approx(_expected(rates, model, write_multiplier=1.25))
 
 
 def test_agents_running_gemini_are_priced_from_the_gemini_table() -> None:

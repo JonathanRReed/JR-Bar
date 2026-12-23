@@ -118,7 +118,7 @@ def test_a_missing_home_is_just_empty(tmp_path: Path) -> None:
 
 def test_pi_and_openclaw_records_are_priced_by_the_model_that_ran_them() -> None:
     assert history.price_quote("pi", "claude-sonnet-5").input_per_mtok == 2.0
-    assert history.price_quote("pi", "gpt-5.6-sol").input_per_mtok == 4.0
+    assert history.price_quote("pi", "gpt-5.6-sol").input_per_mtok == 5.0
     assert history.price_quote("openclaw", "gemini-3-flash-preview").input_per_mtok == 0.5
     assert history.price_quote("grok", "grok-4.5-build") is None, "no Grok table: unpriced, never $0"
 

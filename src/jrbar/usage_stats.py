@@ -150,19 +150,19 @@ _CACHE_BYTES_PER_ENTRY = 320
 DEDUPE_DIGEST_HEX_CHARS = 32
 USAGE_MARKER = '"usage"'
 CODEX_MARKER = '"token_count"'
-PRICING_TABLE_VERSION = "jrbar-rates-v5"
-PRICING_TABLE_AS_OF = "2026-11-14"
+PRICING_TABLE_VERSION = "jrbar-rates-v6"
+PRICING_TABLE_AS_OF = "2026-12-23"
 
 
 # (input $/MTok, output $/MTok) by model-id substring, first match wins,
 # so the most specific markers come first. Cache reads bill at 0.1x input
 # unless CACHE_READ_RATE_OVERRIDES says otherwise; cache writes at 1.25x.
-# Rates checked 2026-11-14 against platform.claude.com/docs/en/about-claude/pricing:
+# Rates checked 2026-12-23 against platform.claude.com/docs/en/about-claude/pricing:
 # Fable 5.2 / Mythos 5.2 $8/$40 (cache read 0.025x, $0.20); Fable 5.1 /
 # Mythos 5.1 $10/$50 (cache read 0.025x); Fable 5 / Mythos 5 $10/$50; Opus
-# 5.5 $4/$20 (cache read 0.05x); Opus 4.5-4.8 and Opus 5 $5/$25; Opus 4 /
-# 4.1 $15/$75; Sonnet 5 and 5.5 $2/$10 (Sonnet 5.5 cache read 0.05x,
-# $0.10); Sonnet 4-4.6 $3/$15; Haiku 5.5 $0.10/$0.50 up to a 100,000-token
+# 5.5 and 5.6 $4/$20 (cache read 0.05x); Opus 4.5-4.8 and Opus 5 $5/$25;
+# Opus 4 / 4.1 $15/$75; Sonnet 5, 5.5 and 5.6 $2/$10 (5.5 and 5.6 cache read
+# 0.05x, $0.10); Sonnet 4-4.6 $3/$15; Haiku 5.5 $0.10/$0.50 up to a 100,000-token
 # prompt and five times that over it (LONG_CONTEXT_RULES); Haiku 4.5 $1/$5;
 # Haiku 3.5 $0.80/$4.
 MODEL_PRICING: tuple[tuple[str, float, float], ...] = (
@@ -172,6 +172,8 @@ MODEL_PRICING: tuple[tuple[str, float, float], ...] = (
     ("mythos-5.2", 8.0, 40.0),
     ("fable", 10.0, 50.0),
     ("mythos", 10.0, 50.0),
+    ("opus-5-6", 4.0, 20.0),
+    ("opus-5.6", 4.0, 20.0),
     ("opus-5-5", 4.0, 20.0),
     ("opus-5.5", 4.0, 20.0),
     ("opus-4-5", 5.0, 25.0),
@@ -186,6 +188,8 @@ MODEL_PRICING: tuple[tuple[str, float, float], ...] = (
     # named opus is the current $5/$25 generation.
     ("opus-4", 15.0, 75.0),
     ("opus", 5.0, 25.0),
+    ("sonnet-5-6", 2.0, 10.0),
+    ("sonnet-5.6", 2.0, 10.0),
     ("sonnet-5-5", 2.0, 10.0),
     ("sonnet-5.5", 2.0, 10.0),
     ("sonnet-5", 2.0, 10.0),
@@ -202,8 +206,9 @@ MODEL_PRICING: tuple[tuple[str, float, float], ...] = (
 )
 # Per-marker cache-read multipliers where a model departs from 0.1x.
 # Fable and Mythos 5.1 and 5.2 read cache at 0.025x base input ($0.25 and
-# $0.20/MTok), Sonnet 5.5 at 0.05x ($0.10), GPT-6.1 Terra at 0.05x ($0.05);
-# a model with no row here uses 0.1x.
+# $0.20/MTok); Opus and Sonnet 5.5 and 5.6 at 0.05x ($0.20 and $0.10); GPT-6.1
+# Sol and Terra, GPT-6.2 and GPT-6.3 at 0.05x; a model with no row here uses
+# 0.1x.
 CACHE_READ_RATE_OVERRIDES: dict[str, float] = {
     "fable-5-2": 0.025,
     "fable-5.2": 0.025,
@@ -211,26 +216,37 @@ CACHE_READ_RATE_OVERRIDES: dict[str, float] = {
     "mythos-5.2": 0.025,
     "sonnet-5-5": 0.05,
     "sonnet-5.5": 0.05,
+    "sonnet-5-6": 0.05,
+    "sonnet-5.6": 0.05,
     "gpt-6.1-terra": 0.05,
+    "gpt-6.2": 0.05,
+    "gpt-6.3-astra": 0.05,
     "fable-5-1": 0.025,
     "fable-5.1": 0.025,
     "mythos-5-1": 0.025,
     "mythos-5.1": 0.025,
-    # Opus 5.5 reads cache at 0.05x base input ($0.20/MTok). GPT-6.1 Sol
-    # reads at 0.05x too ($0.10 on $2).
+    "opus-5-6": 0.05,
+    "opus-5.6": 0.05,
     "opus-5-5": 0.05,
     "opus-5.5": 0.05,
     "gpt-6.1-sol": 0.05,
 }
-# Codex models, same substring-match convention. Checked 2026-11-14
-# against developers.openai.com/api/docs/pricing (standard tier, short
-# context, at most 272K input): GPT-6 Astra $10/$50; GPT-6.1 Sol and GPT-6
-# Sol $2/$10; GPT-6.1 Terra $1/$5; GPT-6 Luna $0.10/$0.50; GPT-5.6 Sol $4/$20, Terra $2/$12,
-# Luna $0.20/$1.20; GPT-5.5 $5/$30; GPT-5.4 $2.50/$15; Pro tiers $30/$180
-# (GPT-5.2 Pro $21/$168); GPT-5.3-Codex and GPT-5.2 $1.75/$14; GPT-5.1 and
-# GPT-5 $1.25/$10. Requests past 272K input reprice at 2x input and 1.5x
-# output (LONG_CONTEXT_TOKEN_LIMIT, applied per record).
+# Codex models, same substring-match convention. Checked 2026-12-23
+# against developers.openai.com/api/docs/pricing and each model's own page
+# (standard tier, short context, at most 272K input): GPT-6.3 and 6.2 Astra
+# $8/$40; GPT-6 Astra $10/$50; GPT-6.2, 6.1 and 6 Sol $2/$10; GPT-6.1 Terra
+# $1/$5; GPT-6 Luna $0.10/$0.50; GPT-6.2 Cyber $40/$200, GPT-6 Cyber
+# $20/$100; GPT-5.6 Sol $5/$30, Terra $2/$12, Luna $0.20/$1.20; GPT-5.5
+# $5/$30; GPT-5.4 $2.50/$15; Pro tiers $30/$180 (GPT-5.2 Pro $21/$168);
+# GPT-5.3-Codex and GPT-5.2 $1.75/$14; GPT-5.1 and GPT-5 $1.25/$10. Requests
+# past 272K input reprice at 2x input and 1.5x output
+# (LONG_CONTEXT_TOKEN_LIMIT, applied per record).
 GPT_MODEL_PRICING: tuple[tuple[str, float, float], ...] = (
+    ("gpt-6.3-astra", 8.0, 40.0),
+    ("gpt-6.2-astra", 8.0, 40.0),
+    ("gpt-6.2-sol", 2.0, 10.0),
+    ("gpt-6.2-cyber", 40.0, 200.0),
+    ("gpt-6-cyber", 20.0, 100.0),
     ("gpt-6.1-sol", 2.0, 10.0),
     ("gpt-6.1-terra", 1.0, 5.0),
     ("gpt-6-sol", 2.0, 10.0),
@@ -240,8 +256,8 @@ GPT_MODEL_PRICING: tuple[tuple[str, float, float], ...] = (
     ("gpt-5.6-cyber", 12.5, 75.0),
     ("gpt-5.6-luna", 0.20, 1.20),
     ("gpt-5.6-terra", 2.0, 12.0),
-    ("gpt-5.6-sol", 4.0, 20.0),
-    ("gpt-5.6", 4.0, 20.0),
+    ("gpt-5.6-sol", 5.0, 30.0),
+    ("gpt-5.6", 5.0, 30.0),
     ("gpt-5.5-cyber", 12.5, 75.0),
     ("gpt-5.5-pro", 30.0, 180.0),
     ("gpt-5.5", 5.0, 30.0),
@@ -288,9 +304,10 @@ LONG_CONTEXT_TOKEN_LIMIT = 272_000
 LONG_CONTEXT_INPUT_MULTIPLIER = 2.0
 LONG_CONTEXT_OUTPUT_MULTIPLIER = 1.5
 #: Which models publish that tier (OpenAI's pricing page), by the same
-#: substring match the price table uses; the small and Cyber models do not.
+#: substring match the price table uses; the small models and the Cyber models
+#: before GPT-6 do not.
 _LONG_CONTEXT_MODELS = ("gpt-6", "gpt-5.6", "gpt-5.5", "gpt-5.4")
-_NO_LONG_CONTEXT_MODELS = ("cyber", "mini", "nano")
+_NO_LONG_CONTEXT_MODELS = ("gpt-5.5-cyber", "gpt-5.6-cyber", "mini", "nano")
 #: Every model that reprices a whole request past a prompt size: the markers
 #: that name it, the markers that exclude it, the prompt size it must exceed,
 #: and what the input side and the output then cost, as multiples of the
@@ -819,8 +836,10 @@ def _gemini_pricing_for_model(model: str) -> tuple[float, float] | None:
 
 
 #: How a record's cache writes are billed. Anthropic charges 1.25x the input
-#: rate for them; OpenAI and Google bill them at the plain input rate.
+#: rate for them, and so does OpenAI from GPT-5.6 on (its 30-minute write);
+#: older OpenAI models and Google bill them at the plain input rate.
 _PLAIN_CACHE_WRITE = 1.0
+_PAID_WRITE_GPT_MODELS = ("gpt-6", "gpt-5.6")
 
 
 @dataclass(frozen=True, slots=True)
@@ -855,7 +874,8 @@ def rates_for_record(provider: str, model: str) -> RecordRates | None:
         family = "anthropic"
     if family == "openai":
         rates = _gpt_pricing_for_model(model)
-        write = _PLAIN_CACHE_WRITE
+        paid = any(price_marker_matches(marker, lowered) for marker in _PAID_WRITE_GPT_MODELS)
+        write = CACHE_WRITE_RATE if paid else _PLAIN_CACHE_WRITE
     elif family == "google":
         rates = _gemini_pricing_for_model(model)
         write = _PLAIN_CACHE_WRITE

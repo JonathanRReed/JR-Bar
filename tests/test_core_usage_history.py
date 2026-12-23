@@ -80,15 +80,15 @@ def test_days_and_hours_cover_the_range_and_dedupe_records__and_2_more() -> None
     }
     assert document["estimated"] is False and document["estimated_records"] == 0
 
-    # --- scenario: codex_costs_bill_cache_writes_at_the_input_rate
+    # --- scenario: codex_costs_bill_cache_writes_at_their_published_rate
     document = history.usage_history_document(
         [_record("codex", "gpt-5.6-sol", NOW, inp=100, cached=100, create=100, out=100, dedupe="x")],
         provider="codex", range_name="30d", now=NOW.timestamp(), account={"plan": "Plus"}, state="ready",
     )
     assert len(document["days"]) == 30
-    assert document["days"][-1]["cost_usd"] == pytest.approx((100 * 4.0 + 100 * 0.4 + 100 * 4.0 + 100 * 20.0) / 1e6, abs=1e-4)
+    assert document["days"][-1]["cost_usd"] == pytest.approx((100 * 5.0 + 100 * 0.5 + 100 * 6.25 + 100 * 30.0) / 1e6, abs=1e-4)
     assert document["account"] == {"plan": "Plus"} and document["state"] == "ready"
-    assert document["pricing"]["cache_read_per_mtok"] == pytest.approx(0.4)
+    assert document["pricing"]["cache_read_per_mtok"] == pytest.approx(0.5)
 
     # --- scenario: unknown_models_are_estimated_at_the_reference_rate_not_zero
     document = history.usage_history_document(
@@ -161,10 +161,10 @@ def test_codex_records_are_priced_at_the_configured_default_model(tmp_path) -> N
         [_record("codex", "codex", NOW, inp=100_000, cached=0, create=0, out=10_000, dedupe="k")],
         provider="codex", range_name="7d", now=NOW.timestamp(), codex_default_model="gpt-7-zeta",
     )
-    assert unknown["days"][-1]["cost_usd"] == pytest.approx((100_000 * 4.0 + 10_000 * 20.0) / 1e6, abs=1e-4)
+    assert unknown["days"][-1]["cost_usd"] == pytest.approx((100_000 * 5.0 + 10_000 * 30.0) / 1e6, abs=1e-4)
     assert unknown["pricing"] == {
         **unknown["pricing"], "model": "gpt-5.6", "source": "reference", "estimated": True,
-        "input_per_mtok": 4.0, "output_per_mtok": 20.0, "cache_read_per_mtok": pytest.approx(0.4),
+        "input_per_mtok": 5.0, "output_per_mtok": 30.0, "cache_read_per_mtok": pytest.approx(0.5),
     }
     assert unknown["estimated"] is True and unknown["estimated_records"] == 1
     # No config at all: the same reference fallback.
