@@ -1441,6 +1441,15 @@ def _determine_continuity(
     )
 
 
+def _floor_covers(floor: RetainedOrderMark | None, work: CanonicalWorkTruth) -> bool:
+    return (
+        floor is not None
+        and floor.observed_at_epoch >= work.observed_at_epoch
+        and floor.authority >= work.observation_authority
+        and compare_watermarks(work.watermark, floor.watermark) is not WatermarkOrder.NEWER
+    )
+
+
 def _source_authority(
     works: Mapping[WorkKey, CanonicalWorkTruth],
     source: SourceKey,
@@ -1669,20 +1678,22 @@ def _new_request_truth(
 
 
 def _parent_cycles(works: Mapping[WorkKey, CanonicalWorkTruth]) -> set[WorkKey]:
-    if not any(work.parent_key is not None for work in works.values()):
-        return set()
     cycle_members: set[WorkKey] = set()
-    for origin in sorted(works, key=_work_sort_key):
+    walked: set[WorkKey] = set()
+    for origin, work in works.items():
+        if work.parent_key is None or origin in walked:
+            continue
         positions: dict[WorkKey, int] = {}
         path: list[WorkKey] = []
         current: WorkKey | None = origin
-        while current is not None and current in works:
+        while current is not None and current not in walked and current in works:
             if current in positions:
                 cycle_members.update(path[positions[current] :])
                 break
             positions[current] = len(path)
             path.append(current)
             current = works[current].parent_key
+        walked.update(path)
     return cycle_members
 
 
@@ -1774,8 +1785,15 @@ def reduce_operator_state(
     work_marks = _OrderEdits(previous._tables.work_marks)
     request_marks = _OrderEdits(previous._tables.request_marks)
     floors = _OrderEdits(previous._tables.floors)
+    named_works = {fact.key for fact in batch.work_facts}
     for work in previous.works:
-        if work.key not in work_marks:
+        # A mark past its retention, already counted in the source's floor,
+        # would be retired again below. Only a fact about that work reads it.
+        if work.key not in work_marks and (
+            work.key in named_works
+            or clock.wall_epoch - work.observed_at_epoch <= ORDER_MARK_RETENTION_SECONDS
+            or not _floor_covers(floors.get(work.key.source_key), work)
+        ):
             work_marks[work.key] = RetainedOrderMark(work.watermark, work.observation_authority, work.observed_at_epoch)
     for request in previous.requests:
         if request.key not in request_marks:
@@ -1816,6 +1834,8 @@ def reduce_operator_state(
     if replay_needs_coverage:
         retained_authorities = [mark.authority for mark in chain(work_marks.index.values(), request_marks.index.values())
                                 if mark.watermark.source_key == batch.source_key]
+        retained_authorities.extend(work.observation_authority for work in previous.works
+                                    if work.key not in work_marks and work.key.source_key == batch.source_key)
         if retained_authorities:
             current_source_authority = max(*retained_authorities, current_source_authority or retained_authorities[0])
         floor = floors.get(batch.source_key)
@@ -2408,6 +2428,8 @@ def reduce_operator_state(
     # the fact loops. Retain their accepted order before any truth eviction.
     for work in works.values():
         mark = work_marks.get(work.key)
+        if mark is None and work is previous_works.get(work.key):
+            continue
         if mark is None or compare_watermarks(work.watermark, mark.watermark) is WatermarkOrder.NEWER:
             work_marks[work.key] = RetainedOrderMark(work.watermark, work.observation_authority, work.observed_at_epoch)
     for request in requests.values():

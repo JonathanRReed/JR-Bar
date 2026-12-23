@@ -306,7 +306,6 @@ else:
                 edge = self._event_refresh_edge()
                 for settlement in batch.settlements:
                     self.monitor.ingest_record(settlement)
-                self.monitor.statuses_by_key = self.monitor.current_statuses_by_key()
                 if getattr(self, "_runtime_started", False) and edge != self._event_refresh_edge():
                     self.schedule_event_refresh(urgent=True)
             active = getattr(self, "_transcript_replay", None) or getattr(self, "_transcript_replay_retry", None)
@@ -385,7 +384,6 @@ else:
                 if replay.pending_watermark is None or logged_at > replay.pending_watermark:
                     replay.pending_watermark = logged_at
             if replay.pending_watermark is not None:
-                self.monitor.statuses_by_key = self.monitor.current_statuses_by_key()
                 if getattr(self, "_runtime_started", False):
                     self.schedule_event_refresh(urgent=replay.pending_edge != self._event_refresh_edge())
                 prior = getattr(self, "transcript_watermark", None)

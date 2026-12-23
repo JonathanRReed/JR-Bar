@@ -1153,3 +1153,16 @@ was traced or copied.
 ## App Shortcuts metadata
 
 Swift Build's [App Intents extractor spec](https://github.com/swiftlang/swift-build/blob/151f484/Sources/SWBApplePlatform/Specs/AppIntentsMetadata.xcspec) at `151f484` is Apache 2.0 with the LLVM runtime exception. JR-Bar uses its documented tool arguments to pass the Swift module name, compiled binary, SDK, and constant-value files to the extractor.
+
+## Running cost of the background service, 2026-12-23
+
+- [T3 Code](https://github.com/pingdotgg/t3code/blob/2066100e12fa90181190666c707adb2875398879)
+  at `2066100e` (MIT) leaves settled threads out of its list unless they are
+  an ancestor of one that is kept. JR-Bar's roster keeps the whole family of a
+  visible worker and leaves finished ones out
+  (`collector._CanonicalProjection`).
+- [CodexBar](https://github.com/steipete/CodexBar/blob/902a13f7bd65220f10ad338f5ce1410babb05e67)
+  at `902a13f7` (MIT) scans token history at most every 15 minutes in the
+  background. JR-Bar uses the same floor (`history_warm_schedule`).
+
+The ideas were taken from the source; no code was copied.
