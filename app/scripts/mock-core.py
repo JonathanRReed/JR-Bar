@@ -4221,7 +4221,7 @@ def main() -> int:
                 conn, _ = server.accept()
             # socket.timeout is TimeoutError only from Python 3.10; the
             # system python3 is 3.9, where it would end the loop.
-            except TimeoutError:
+            except (TimeoutError, socket.timeout):
                 continue
             except OSError:
                 break
