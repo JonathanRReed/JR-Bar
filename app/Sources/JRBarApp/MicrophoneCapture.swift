@@ -71,8 +71,14 @@ enum MicrophoneCapture {
     /// Every CoreAudio client, with devices read only for the ones that
     /// run input and are not `skipping` — the rest cannot count anyway.
     nonisolated static func clients(skipping ownPID: pid_t) -> [Client] {
-        processObjects().compactMap { process in
-            guard let pid = pid(of: process) else { return nil }
+        clients(processObjects().map { ($0, pid(of: $0)) }, skipping: ownPID)
+    }
+
+    /// The same over a process list the caller already read.
+    nonisolated static func clients(_ processes: [(object: AudioObjectID, pid: pid_t?)],
+                                    skipping ownPID: pid_t) -> [Client] {
+        processes.compactMap { process, pid in
+            guard let pid else { return nil }
             let runningInput = uint32(process, kAudioProcessPropertyIsRunningInput) == 1
             guard runningInput, pid != ownPID else {
                 return Client(pid: pid, runningInput: runningInput, microphoneDevices: 0)
