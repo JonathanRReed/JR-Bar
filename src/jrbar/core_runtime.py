@@ -39,7 +39,7 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any, Final
 
-from . import __version__, core_deck, scene_leases
+from . import __version__, app_reopen, core_deck, scene_leases
 from .ask_lifetime import stale_after_seconds_for
 from .attention import quiet_waiting_worker_ids
 from .completion_visibility import END_EVENT_NAMES
@@ -5991,6 +5991,12 @@ def build_headless_controller_class() -> type:
         def coreSupervisorExited_(self, _payload) -> None:
             if not getattr(self, "_runtime_termination_started", False):
                 legacy.log_status_bar("core: supervisor vanished; exiting")
+                try:
+                    reopened = app_reopen.reopen_after_crash(default_state_dir(), time.time())
+                except Exception as exc:
+                    reopened = f"JR-Bar could not be opened again: {exc.__class__.__name__}"
+                if reopened:
+                    legacy.log_status_bar(f"core: {reopened}")
                 self.quit_(None)
 
         def coreSupervisionFallback_(self, _payload) -> None:

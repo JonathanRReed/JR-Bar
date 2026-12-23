@@ -100,7 +100,9 @@ enum SingleInstanceLock {
         var waited: TimeInterval = 0
         while true {
             if flock(fd, LOCK_EX | LOCK_NB) == 0 {
-                write(.running, to: fd)
+                // The last known choice holds until macOS answers, so a
+                // crash in the first moments is still seen as one.
+                write(.running, reopens: reopens(fd), to: fd)
                 return fd
             }
             // Read errno before anything can overwrite it.
@@ -141,13 +143,33 @@ enum SingleInstanceLock {
     /// before the slow part, so a relaunch inside the daemon's grace waits
     /// for the lock instead of yielding to a process that is about to go.
     static func markQuitting(_ fd: Int32) {
-        write(.quitting, to: fd)
+        write(.quitting, reopens: reopens(fd), to: fd)
     }
 
-    private static func write(_ state: HolderState, to fd: Int32) {
+    /// Whether the daemon should open JR-Bar again after a crash: the
+    /// person's "Keep JR-Bar running" choice, written where the daemon can
+    /// read it once this process is gone (docs/CORE-PROTOCOL.md).
+    static func setReopens(_ on: Bool, _ fd: Int32) {
+        let text = contents(of: fd)
+        guard !text.isEmpty, on != reopens(fd) else { return }
+        write(text.hasPrefix("quitting") ? .quitting : .running, reopens: on, to: fd)
+    }
+
+    private static func reopens(_ fd: Int32) -> Bool {
+        contents(of: fd).hasSuffix(" reopen\n")
+    }
+
+    private static func contents(of fd: Int32) -> String {
+        guard fd >= 0 else { return "" }
+        var bytes = [UInt8](repeating: 0, count: 64)
+        let count = pread(fd, &bytes, bytes.count, 0)
+        return String(decoding: bytes.prefix(max(count, 0)), as: UTF8.self)
+    }
+
+    private static func write(_ state: HolderState, reopens: Bool, to fd: Int32) {
         guard fd >= 0 else { return }
         let word = state == .quitting ? "quitting" : "running"
-        let line = "\(word) \(ProcessInfo.processInfo.processIdentifier)\n"
+        let line = "\(word) \(ProcessInfo.processInfo.processIdentifier)\(reopens ? " reopen" : "")\n"
         // A read-only fallback fd cannot write; the lock still holds.
         guard ftruncate(fd, 0) == 0 else { return }
         _ = line.withCString { pwrite(fd, $0, strlen($0), 0) }

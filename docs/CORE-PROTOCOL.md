@@ -75,7 +75,17 @@ A saved Factory API key takes priority over its browser session.
   sent are held and follow it, in order: `hello` is always the first frame,
   and a live frame never lands ahead of an older snapshot of its own kind.
   After that it pushes documents as they change.
-  When the daemon terminates (`quit`, SIGTERM, its supervisor gone) it
+- When the app crashes: `app.lock` in the state directory is the app's own
+  single-instance lock, and its one line says how the app stands:
+  `running <pid>` or `quitting <pid>`, with ` reopen` at the end while "Keep
+  JR-Bar running" is on. The app writes `quitting` before every quit,
+  including an update, an install and SIGTERM. When a bundled daemon's
+  supervisor goes, the lock is free and the line still reads
+  `running <pid> reopen`, the daemon opens the app through Launch Services
+  and then exits. After three of those in ten minutes
+  (`app-reopens.json`, a list of times) it shows one macOS alert instead and
+  leaves the app closed.
+- When the daemon terminates (`quit`, SIGTERM, its supervisor gone) it
   writes `off` to every mounted strip, Pro and Dot alike, straight to
   each volume after the legacy teardown, past the controllers' dedupe
   and resting glow, so a quit never leaves a strip looping.
@@ -3096,8 +3106,8 @@ On this Mac the running pair is the packaged app, `~/Applications/JR-Bar.app`
 puts it there without a password): the app supervises
 `Contents/Helpers/jrbar-core.app/Contents/MacOS/jrbar-core core` as its
 child (`JRBAR_SUPERVISED=1`, `JRBAR_HOOK_EXEC` = the bundled shim,
-`JRBAR_COMMIT` from the bundle's `JRBarCommit`) and registers itself as a
-login item. A fresh installation leaves provider configs alone until the
+`JRBAR_COMMIT` from the bundle's `JRBarCommit`). It becomes a login item only
+when the person says yes in Setup or Settings. A fresh installation leaves provider configs alone until the
 person connects a provider in Settings › Agents & Usage. On an upgrade, the app
 asks the live daemon to `refresh_hooks` for its currently owned integrations,
 preserving disabled flags and custom log destinations. It records the new
