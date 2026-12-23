@@ -11,8 +11,19 @@ protocol LidSensorPump: AnyObject, Sendable {
     var reads: SensorReadMeter { get }
     func setPolling(_ on: Bool)
     func setArmingAngle(_ value: Double)
+    func setPace(_ pace: SensorPace)
     func setQuiet(_ center: Double?)
     func close()
+}
+
+/// How much the fold needs from the sensor.
+enum SensorPace {
+    case normal
+    /// Low Power Mode or a hot Mac: a still lid is read twice a second.
+    case eased
+    /// No fold can show wherever the lid sits — the screen is asleep,
+    /// locked, mirrored or gone — and a notification, not the lid, ends it.
+    case parked
 }
 
 /// The MacBook lid-angle sensor: an Apple HID device on usage page 0x20
@@ -74,6 +85,12 @@ final class LidAngleSensor {
         }
     }
 
+    var pace = SensorPace.normal {
+        didSet {
+            if pace != oldValue { pump?.setPace(pace) }
+        }
+    }
+
     /// The last polling state actually pushed to the pump — same
     /// dedup reason as `armingAngle`.
     @ObservationIgnored private var pollingPushed = false
@@ -112,6 +129,7 @@ final class LidAngleSensor {
         }
         self.pump = pump
         pump.setArmingAngle(armingAngle)
+        pump.setPace(pace)
         pump.setPolling(true)
     }
 
@@ -223,7 +241,7 @@ enum FoldSensorSilence {
 ///
 /// A still lid polls every 140 ms, or every 500 ms when it has enough
 /// travel left. A moving lid polls at 10 Hz and the arming band uses 120 Hz.
-/// A shut lid polls at 2 Hz.
+/// A shut lid polls at 2 Hz, and a screen no fold can show on at 0.5 Hz.
 final class SensorPump: LidSensorPump, @unchecked Sendable {
     /// Publishes a sample on the main runloop; set by the shell.
     var publish: (@MainActor @Sendable (LidAngleSensor.Sample) -> Void)?
@@ -236,6 +254,7 @@ final class SensorPump: LidSensorPump, @unchecked Sendable {
     static let quietBand: Double = 1
     /// Queue-side state — only ever touched on `io`.
     private var armingAngle: Double = -.infinity
+    private var pace = SensorPace.normal
     /// The resting reading the toy asked to be left alone about, or nil.
     private var quietCenter: Double?
 
@@ -253,10 +272,11 @@ final class SensorPump: LidSensorPump, @unchecked Sendable {
     /// poll while it does.
     private var wantsPolling = false
     enum Rate {
-        case distant, armed, moving, openRest
+        case parked, distant, armed, moving, openRest
 
         var interval: TimeInterval {
             switch self {
+            case .parked: 2
             case .distant: 0.5
             case .armed: 1.0 / 120
             case .moving: 0.1
@@ -266,6 +286,7 @@ final class SensorPump: LidSensorPump, @unchecked Sendable {
 
         var leewayMilliseconds: Int {
             switch self {
+            case .parked: 400
             case .distant: 50
             case .armed: 2
             case .moving: 15
@@ -310,6 +331,16 @@ final class SensorPump: LidSensorPump, @unchecked Sendable {
         io.async {
             self.armingAngle = value
             self.rateClass = self.wantedRateClass
+        }
+    }
+
+    func setPace(_ pace: SensorPace) {
+        io.async {
+            let wasParked = self.pace == .parked
+            self.pace = pace
+            self.rateClass = self.wantedRateClass
+            // The screen is back: read the lid now, not a beat from now.
+            if wasParked, pace != .parked, let timer = self.timer { self.arm(timer, deadline: .now()) }
         }
     }
 
@@ -366,13 +397,15 @@ final class SensorPump: LidSensorPump, @unchecked Sendable {
     /// Slow only while safely outside the arming margin. Unknown readings
     /// retain the normal cadence so failure detection still takes five seconds.
     static func rateClassFor(rawAngle: Double?, armingAngle: Double, clamshell: Bool?,
-                             isStill: Bool, wasArmed: Bool = false) -> Rate {
+                             isStill: Bool, wasArmed: Bool = false, pace: SensorPace = .normal) -> Rate {
+        guard pace != .parked else { return .parked }
         guard clamshell != true else { return .distant }
         guard let angle = rawAngle else { return .moving }
         guard angle > FoldPause.closedAngle else { return .distant }
         let exitAngle = armingAngle + (wasArmed ? quietBand : 0)
         if angle <= exitAngle { return .armed }
         guard isStill else { return .moving }
+        if pace == .eased { return .distant }
         // At 300 degrees/second, one delayed idle sample must still
         // find the lid open. At the nearer rest rate, leave one beat
         // before the fixed activation angle as well.
@@ -391,7 +424,7 @@ final class SensorPump: LidSensorPump, @unchecked Sendable {
     private var wantedRateClass: Rate {
         Self.rateClassFor(rawAngle: lastRaw, armingAngle: armingAngle, clamshell: clamshell,
                           isStill: motionCadence.isStill(at: CACurrentMediaTime()),
-                          wasArmed: rateClass == .armed)
+                          wasArmed: rateClass == .armed, pace: pace)
     }
 
     private func scheduleTimer() {
