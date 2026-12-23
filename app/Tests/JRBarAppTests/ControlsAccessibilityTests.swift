@@ -57,17 +57,12 @@ struct ControlsAccessibilityTests {
         defer { application.accessibilitySetValue(previous ?? false, forAttribute: attribute) }
 
         let model = OutcomeStore(core: CoreModel(socketPath: NSTemporaryDirectory() + "unused-outcome-ax.sock"))
-        let report = try OutcomeExample.sample()
-        model.report = report
+        model.review = try OutcomeExample.review()
+        model.report = try OutcomeExample.report()
+        model.selection = model.review?.rows.first?.id
         let size = CGSize(width: 680, height: 520)
-        model.review = true
-        for row in [report.rows[0], report.rows[3], report.rows[4]] {
-            model.selection = row.id
-            let content = OutcomeContent(store: model, review: true, hideAlias: false)
-            try Self.audit(content, size: size)
-        }
-        model.review = false
-        try Self.audit(OutcomeContent(store: model, review: false, hideAlias: true), size: size)
+        try Self.audit(OutcomeReviewPage(store: model), size: size)
+        try Self.audit(OutcomeReportPage(store: model), size: size)
     }
 
     @Test func renderedPanelDevicesAndNotchControlsHaveNames() throws {

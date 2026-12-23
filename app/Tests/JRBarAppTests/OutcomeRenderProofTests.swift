@@ -1,5 +1,5 @@
 import AppKit
-import JRBarCore
+@testable import JRBarCore
 import JRBarTestSupport
 import SwiftUI
 import Testing
@@ -8,25 +8,37 @@ import Testing
 @Suite("Outcome views", .serialized, .renderProofAppearance, .hangGuard)
 @MainActor
 struct OutcomeRenderProofTests {
-    @Test(.enabled(if: WindowsRenderProofTests.enabled))
-    func reviewAndReport() throws {
+    private func store(_ review: OutcomeReview? = nil, all: Bool = false) -> OutcomeStore {
+        let core = CoreModel(socketPath: NSTemporaryDirectory() + "unused-outcome-proof.sock")
+        core.handle(.connected)
+        core.apply(.hello(CoreHello(capabilities: ["outcomes"])))
+        core.apply(.state(CoreState(sessions: [CoreSession(id: "live-0", provider: "claude")])))
+        let store = OutcomeStore(core: core)
+        store.review = review
+        store.all = all
+        store.selection = review?.rows.first?.id
+        return store
+    }
+
+    private func save(_ view: some View, _ name: String, height: CGFloat, width: CGFloat = 730) throws {
         let folder = SettingsRenderProofTests.directory
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        for review in [true, false] {
-            let model = OutcomeStore(core: CoreModel(socketPath: NSTemporaryDirectory() + "unused-outcome-proof.sock"))
-            model.review = review
-            model.report = try OutcomeExample.sample(queue: review)
-            model.selection = model.report?.rows.first?.id
-            let content = OutcomeContent(store: model, review: review, hideAlias: false)
-                .background(Color(nsColor: .windowBackgroundColor))
-            for dark in [false, true] {
-                let size = CGSize(width: 730, height: review ? 460 : 590)
-                let rep = try SettingsRenderProofTests.snapshot(content, size: size, dark: dark)
-                let image = try #require(SettingsRenderProofTests.cropped(rep))
-                let png = try #require(NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:]))
-                let name = "outcomes-\(review ? "review" : "report")-\(dark ? "dark" : "light").png"
-                try png.write(to: folder.appendingPathComponent(name))
-            }
+        let page = view.jrbarType(.body).background(Color(nsColor: .windowBackgroundColor))
+        for dark in [false, true] {
+            let rep = try SettingsRenderProofTests.snapshot(page, size: CGSize(width: width, height: height), dark: dark)
+            let png = try #require(rep.representation(using: .png, properties: [:]))
+            try png.write(to: folder.appendingPathComponent("outcomes-\(name)-\(dark ? "dark" : "light").png"))
         }
+    }
+
+    @Test(.enabled(if: WindowsRenderProofTests.enabled))
+    func reviewAndReport() throws {
+        try save(OutcomeReviewPage(store: store(OutcomeExample.review())), "review", height: 660)
+        try save(OutcomeReviewPage(store: store(OutcomeExample.review(answered: true), all: true)), "all", height: 660)
+        try save(OutcomeReviewPage(store: store(OutcomeExample.review())), "review-narrow", height: 400, width: 560)
+        try save(OutcomeReviewPage(store: store(OutcomeExample.review(0))), "review-empty", height: 360)
+        let report = store()
+        report.report = try OutcomeExample.report()
+        try save(OutcomeReportPage(store: report), "report", height: 330)
     }
 }
