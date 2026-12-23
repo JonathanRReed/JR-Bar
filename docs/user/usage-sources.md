@@ -333,6 +333,16 @@ while it runs. `scripts/update_model_pricing.py` refreshes the snapshot
 by hand, from the built-in table or a downloaded copy of LiteLLM's MIT
 price list.
 
+A price is a list price only when the snapshot has a row for that exact
+model. A newer model is priced at the nearest one it does have, and Usage
+Center says so beside the cost: "No price for GPT-6.4 yet. Using GPT-6." It
+also warns when more than 5% of the tokens in view are priced that way.
+
+The snapshot also holds each model's context window. When a model's window is
+unknown, JR-Bar shows the tokens and no percentage. If you hold Claude Code to
+200K with `CLAUDE_CODE_DISABLE_1M_CONTEXT`, its transcripts do not say so and
+the percentage reads low.
+
 To price a model your own way, such as a negotiated rate or a model the
 table does not know yet, add an override in USD per million tokens:
 

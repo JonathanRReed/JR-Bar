@@ -115,7 +115,7 @@ def test_the_one_hour_part_is_not_a_second_model_or_a_second_session(tmp_path: P
     totals = usage_stats.scan_usage(root, None)
 
     assert len(totals.sessions) == 1
-    assert {usage_stats.base_model_key(record[2]) for record in totals.records} == {"sonnet-5"}
+    assert {usage_stats.base_model_key(record[2]) for record in totals.records} == {"claude-sonnet-5"}
 
 
 def test_the_thirty_day_card_prices_the_split_the_same_way(tmp_path: Path) -> None:
@@ -132,7 +132,7 @@ def test_the_thirty_day_card_prices_the_split_the_same_way(tmp_path: Path) -> No
     assert scanned.estimated_cost_usd == pytest.approx(4.0)
     assert totals.estimated_cost_usd == pytest.approx(4.0)
     assert totals.cache_creation_tokens == MILLION
-    assert totals.models == frozenset({"sonnet-5"})
+    assert totals.models == frozenset({"claude-sonnet-5"})
 
 
 def test_a_person_set_cache_write_price_wins_for_both_parts() -> None:

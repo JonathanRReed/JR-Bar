@@ -23,7 +23,7 @@ import time
 from importlib import resources
 from typing import Any
 
-SNAPSHOT_SCHEMA = 1
+SNAPSHOT_SCHEMA = 2
 _FAMILIES = ("anthropic", "openai", "gemini")
 _OVERRIDE_REFRESH_SECONDS = 30.0
 
@@ -49,8 +49,9 @@ def _rows(raw: object) -> tuple[tuple[str, float, float], ...] | None:
 
 def load_snapshot(text: str | None = None) -> dict[str, Any] | None:
     """The packaged snapshot as ``{"anthropic": rows, "openai": rows,
-    "gemini": rows, "cache_read_overrides": {...}, "as_of": str}``, or
-    None when it is missing or malformed (the hand table is then used)."""
+    "gemini": rows, "cache_read_overrides": {...}, "models": {exact id:
+    context window or None}, "as_of": str}``, or None when it is missing or
+    malformed (the hand table is then used)."""
     try:
         if text is None:
             text = resources.files("jrbar.resources").joinpath("model_pricing.json").read_text(encoding="utf-8")
@@ -71,10 +72,16 @@ def load_snapshot(text: str | None = None) -> dict[str, Any] | None:
         for key, value in overrides.items()
     ):
         return None
+    models = document.get("models")
+    if not isinstance(models, dict) or not models or not all(
+        value is None or (type(value) is int and value > 0) for value in models.values()
+    ):
+        return None
     as_of = document.get("asOf")
     return {
         **tables,
         "cache_read_overrides": {key.lower(): float(value) for key, value in overrides.items()},
+        "models": models,
         "as_of": as_of if isinstance(as_of, str) else None,
     }
 

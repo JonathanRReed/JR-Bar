@@ -40,7 +40,11 @@ a stand-in rate marked ``cost_estimated`` for a model with no row, and no
 dollars at all for a provider without a table. Context is the size of the
 newest main-chain turn's prompt; Codex states its window
 (``model_context_window``), Claude does not, so a Claude window is
-``inferred`` from what the transcript has already shown fitting in it.
+``inferred`` from the price table's entry for that exact model, or from a
+larger prompt the transcript shows fitting. A model the table does not name
+has no window, and no percentage. A session held to 200K by
+``CLAUDE_CODE_DISABLE_1M_CONTEXT`` or a gateway leaves no mark in its
+transcript, so it reads against the model's full window.
 
 ``window_tokens`` is the session's share of its provider's quota window in
 tokens: what it spent since that provider's primary usage window opened
@@ -101,9 +105,8 @@ _MAX_TURNS: Final = 20_000
 #: the oldest ids, where refusing new ones would count every later repeat.
 _MAX_SEEN_IDS: Final = 50_000
 
-#: Claude's default prompt window, and the long-context one a transcript
-#: proves it is using by showing a prompt larger than the default.
-CLAUDE_DEFAULT_CONTEXT: Final = 200_000
+#: The long-context window a transcript proves it is using by showing a
+#: prompt larger than its model starts with (Opus 4.6 on ``[1m]``).
 CLAUDE_LONG_CONTEXT: Final = 1_000_000
 
 _USAGE_MARKER: Final = '"usage"'
@@ -134,6 +137,8 @@ class _FileUsage:
     turns: list[tuple[float, int]] = field(default_factory=list)
     context_tokens: int | None = None
     context_window: int | None = None
+    #: The model of the newest main-chain turn, and its largest prompt so far.
+    context_model: str | None = None
     max_context: int = 0
     first_at: float | None = None
     last_at: float | None = None
@@ -259,6 +264,8 @@ def _claude_line(state: _FileUsage, line: str) -> None:
         # sub-agent's sidechain turn has its own, smaller context.
         prompt = parts[0] + parts[1] + parts[2]
         state.context_tokens = prompt
+        if state.context_model != model:
+            state.context_model, state.max_context = model, 0
         state.max_context = max(state.max_context, prompt)
 
 
@@ -511,9 +518,11 @@ def _context_window(state: _FileUsage) -> tuple[int | None, str | None]:
     if state.context_window:
         return state.context_window, "reported"
     if state.provider == "claude" and state.context_tokens is not None:
-        if state.max_context > CLAUDE_DEFAULT_CONTEXT:
-            return CLAUDE_LONG_CONTEXT, "inferred"
-        return CLAUDE_DEFAULT_CONTEXT, "inferred"
+        from .usage_stats import context_window_for_model
+
+        window = context_window_for_model(state.context_model or "")
+        if window is not None:
+            return (CLAUDE_LONG_CONTEXT if state.max_context > window else window), "inferred"
     return None, None
 
 

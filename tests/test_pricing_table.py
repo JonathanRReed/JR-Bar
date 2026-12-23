@@ -1,7 +1,7 @@
-"""The jrbar-rates-v5 price table (usage_stats.py MODEL_PRICING /
+"""The jrbar-rates-v6 price table (usage_stats.py MODEL_PRICING /
 GPT_MODEL_PRICING / GEMINI_MODEL_PRICING + CACHE_READ_RATE_OVERRIDES),
 pinned row by row so a marker reorder or a rate typo fails loudly.
-Rates checked 2026-11-14; do not relax a pin without re-checking the
+Rates checked 2026-12-23; do not relax a pin without re-checking the
 provider's pricing page."""
 
 from __future__ import annotations
@@ -36,9 +36,8 @@ def _record(provider: str, model: str, when: datetime, *, inp=1000, cached=500, 
         ("claude", "claude-opus-4-1", 15.0, 75.0, 1.5),
         ("claude", "claude-sonnet-4-6", 3.0, 15.0, 0.3),
         ("claude", "claude-haiku-4-5", 1.0, 5.0, 0.1),
-        ("claude", "claude-3-5-haiku", 0.8, 4.0, 0.08),
         # OpenAI: cache reads at 0.1x input.
-        ("codex", "gpt-5.6-sol", 4.0, 20.0, 0.4),
+        ("codex", "gpt-5.6-sol", 5.0, 30.0, 0.5),
         ("codex", "gpt-5.6-cyber", 12.5, 75.0, 1.25),
         ("codex", "gpt-5.5", 5.0, 30.0, 0.5),
         ("codex", "gpt-5.5-pro", 30.0, 180.0, 3.0),
@@ -55,10 +54,7 @@ def _record(provider: str, model: str, when: datetime, *, inp=1000, cached=500, 
         # Gemini.
         ("opencode", "gemini-3.1-pro-preview", 2.0, 12.0, 0.2),
         ("opencode", "gemini-3.8-flash", 0.75, 3.75, 0.075),
-        ("opencode", "gemini-3.5-flash", 1.5, 9.0, 0.15),
         ("opencode", "gemini-3.5-flash-lite", 0.30, 2.50, 0.03),
-        ("opencode", "gemini-2.5-pro", 1.25, 10.0, 0.125),
-        ("opencode", "gemini-2.5-flash", 0.30, 2.50, 0.03),
         ("opencode", "gemini-2.5-flash-lite", 0.10, 0.40, 0.01),
         ("opencode", "gemini-3-flash-preview", 0.5, 3.0, 0.05),
         ("opencode", "gemini-3.1-flash-lite", 0.25, 1.5, 0.025),
@@ -77,6 +73,43 @@ def test_table_row_prices_exactly(provider, model, input_rate, output_rate, cach
     assert payload["approximate"] is False
     assert payload["table_version"] == usage_stats.PRICING_TABLE_VERSION
     assert payload["as_of"] == usage_stats.PRICING_TABLE_AS_OF
+
+
+@pytest.mark.parametrize(
+    ("provider", "model", "row", "input_rate", "output_rate"),
+    (
+        # A model that does not exist yet, one per maker.
+        ("codex", "gpt-6.9-nova", "gpt-6", 10.0, 50.0),
+        ("claude", "claude-opus-5-9", "opus", 5.0, 25.0),
+        ("opencode", "gemini-9-flash", "flash", 0.5, 3.0),
+        # Off the providers' price pages by 2026-12-23, so no longer a list price.
+        ("claude", "claude-3-5-haiku-20241022", "3-5-haiku", 0.8, 4.0),
+        ("opencode", "gemini-2.5-pro", "2.5-pro", 1.25, 10.0),
+        # The row names an older index kept, for a transcript since deleted.
+        ("claude", "opus", "opus", 5.0, 25.0),
+        ("claude", "opus-5-5", "opus-5-5", 4.0, 20.0),
+    ),
+)
+def test_a_model_the_table_does_not_name_is_an_estimate(provider, model, row, input_rate, output_rate) -> None:
+    quote = history.price_quote(provider, model)
+    assert (quote.source, quote.estimated, quote.priced_as) == (history.QUOTE_FAMILY, True, row)
+    assert (quote.input_per_mtok, quote.output_per_mtok) == (input_rate, output_rate)
+    assert quote.to_dict()["priced_as"] == row and quote.to_dict()["approximate"] is True
+
+
+def test_a_dated_or_prefixed_name_is_the_same_model() -> None:
+    for name in ("claude-opus-5-6", "claude-opus-5.6", "claude-opus-5-6-20261221", "claude-opus-5-6[1m]",
+                 "anthropic/claude-opus-5-6", "claude-opus-5-6|1h"):
+        assert usage_stats.exact_model(name) == "claude-opus-5-6"
+    assert usage_stats.exact_model("gpt-5.4-2026-03-05") == "gpt-5.4"
+    assert usage_stats.exact_model("claude-opus-5-60") is None
+    assert usage_stats.exact_model("opus-5-6") is None
+
+
+def test_every_named_model_has_a_price() -> None:
+    for model in usage_stats.MODEL_WINDOWS:
+        provider = "claude" if model.startswith("claude") else "codex" if model.startswith("gpt") else "opencode"
+        assert history.price_quote(provider, model).source == history.QUOTE_TABLE, model
 
 
 def test_codex_record_with_a_named_model_prices_from_the_table() -> None:
@@ -127,7 +160,7 @@ def test_usage_cache_written_under_an_older_table_goes_cold(tmp_path: Path) -> N
     assert totals.input_tokens == 7 and cache.exists()
 
     payload = json.loads(cache.read_text())
-    assert payload["pricing_semantics_version"] == "jrbar-rates-v5"
+    assert payload["pricing_semantics_version"] == "jrbar-rates-v6"
     assert usage_stats._load_cache(cache)  # warm: the fresh cache loads
 
     # A cache written under the previous table (no stamp, or an old one)
@@ -143,7 +176,7 @@ def test_usage_cache_written_under_an_older_table_goes_cold(tmp_path: Path) -> N
         rescan = usage_stats.scan_usage(root, cache)
         assert rescan.input_tokens == 7
         rewritten = json.loads(cache.read_text())
-        assert rewritten["pricing_semantics_version"] == "jrbar-rates-v5"
+        assert rewritten["pricing_semantics_version"] == "jrbar-rates-v6"
 
     # The result-level guard agrees: a priced result stamped for an
     # older table cannot validate, so callers must rescan.
@@ -158,7 +191,7 @@ def test_usage_cache_written_under_an_older_table_goes_cold(tmp_path: Path) -> N
         and row.observation_invocation_allowed
     )
     result, _ = usage_stats._scan_provider_usage_with_totals(source, root, None, since_epoch=0.0)
-    assert result.pricing_as_of == "2026-11-14"
+    assert result.pricing_as_of == "2026-12-23"
     with pytest.raises(ValueError):
         dataclasses.replace(result, pricing_as_of="2026-08-26")
 

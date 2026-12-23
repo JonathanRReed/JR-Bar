@@ -69,7 +69,8 @@ from .usage_heatmap import build_usage_heatmap
 
 # 8: the cache carries ``daily``, the 30-day card's per-day totals, and every
 # scan reads at least the card's 30 days whatever window its caller asked for.
-CACHE_VERSION = 8
+# 9: a Claude record keeps the exact model name, not a price-row marker.
+CACHE_VERSION = 9
 # 5: records carry the turn_context model instead of the literal ``codex``.
 # 6: compaction requests the cumulative counter never added are records too.
 CODEX_CACHE_SEMANTICS_VERSION = 6
@@ -150,19 +151,19 @@ _CACHE_BYTES_PER_ENTRY = 320
 DEDUPE_DIGEST_HEX_CHARS = 32
 USAGE_MARKER = '"usage"'
 CODEX_MARKER = '"token_count"'
-PRICING_TABLE_VERSION = "jrbar-rates-v5"
-PRICING_TABLE_AS_OF = "2026-11-14"
+PRICING_TABLE_VERSION = "jrbar-rates-v6"
+PRICING_TABLE_AS_OF = "2026-12-23"
 
 
 # (input $/MTok, output $/MTok) by model-id substring, first match wins,
 # so the most specific markers come first. Cache reads bill at 0.1x input
 # unless CACHE_READ_RATE_OVERRIDES says otherwise; cache writes at 1.25x.
-# Rates checked 2026-11-14 against platform.claude.com/docs/en/about-claude/pricing:
+# Rates checked 2026-12-23 against platform.claude.com/docs/en/about-claude/pricing:
 # Fable 5.2 / Mythos 5.2 $8/$40 (cache read 0.025x, $0.20); Fable 5.1 /
 # Mythos 5.1 $10/$50 (cache read 0.025x); Fable 5 / Mythos 5 $10/$50; Opus
-# 5.5 $4/$20 (cache read 0.05x); Opus 4.5-4.8 and Opus 5 $5/$25; Opus 4 /
-# 4.1 $15/$75; Sonnet 5 and 5.5 $2/$10 (Sonnet 5.5 cache read 0.05x,
-# $0.10); Sonnet 4-4.6 $3/$15; Haiku 5.5 $0.10/$0.50 up to a 100,000-token
+# 5.5 and 5.6 $4/$20 (cache read 0.05x); Opus 4.5-4.8 and Opus 5 $5/$25;
+# Opus 4 / 4.1 $15/$75; Sonnet 5, 5.5 and 5.6 $2/$10 (5.5 and 5.6 cache read
+# 0.05x, $0.10); Sonnet 4-4.6 $3/$15; Haiku 5.5 $0.10/$0.50 up to a 100,000-token
 # prompt and five times that over it (LONG_CONTEXT_RULES); Haiku 4.5 $1/$5;
 # Haiku 3.5 $0.80/$4.
 MODEL_PRICING: tuple[tuple[str, float, float], ...] = (
@@ -172,6 +173,8 @@ MODEL_PRICING: tuple[tuple[str, float, float], ...] = (
     ("mythos-5.2", 8.0, 40.0),
     ("fable", 10.0, 50.0),
     ("mythos", 10.0, 50.0),
+    ("opus-5-6", 4.0, 20.0),
+    ("opus-5.6", 4.0, 20.0),
     ("opus-5-5", 4.0, 20.0),
     ("opus-5.5", 4.0, 20.0),
     ("opus-4-5", 5.0, 25.0),
@@ -186,6 +189,8 @@ MODEL_PRICING: tuple[tuple[str, float, float], ...] = (
     # named opus is the current $5/$25 generation.
     ("opus-4", 15.0, 75.0),
     ("opus", 5.0, 25.0),
+    ("sonnet-5-6", 2.0, 10.0),
+    ("sonnet-5.6", 2.0, 10.0),
     ("sonnet-5-5", 2.0, 10.0),
     ("sonnet-5.5", 2.0, 10.0),
     ("sonnet-5", 2.0, 10.0),
@@ -202,8 +207,9 @@ MODEL_PRICING: tuple[tuple[str, float, float], ...] = (
 )
 # Per-marker cache-read multipliers where a model departs from 0.1x.
 # Fable and Mythos 5.1 and 5.2 read cache at 0.025x base input ($0.25 and
-# $0.20/MTok), Sonnet 5.5 at 0.05x ($0.10), GPT-6.1 Terra at 0.05x ($0.05);
-# a model with no row here uses 0.1x.
+# $0.20/MTok); Opus and Sonnet 5.5 and 5.6 at 0.05x ($0.20 and $0.10); GPT-6.1
+# Sol and Terra, GPT-6.2 and GPT-6.3 at 0.05x; a model with no row here uses
+# 0.1x.
 CACHE_READ_RATE_OVERRIDES: dict[str, float] = {
     "fable-5-2": 0.025,
     "fable-5.2": 0.025,
@@ -211,26 +217,37 @@ CACHE_READ_RATE_OVERRIDES: dict[str, float] = {
     "mythos-5.2": 0.025,
     "sonnet-5-5": 0.05,
     "sonnet-5.5": 0.05,
+    "sonnet-5-6": 0.05,
+    "sonnet-5.6": 0.05,
     "gpt-6.1-terra": 0.05,
+    "gpt-6.2": 0.05,
+    "gpt-6.3-astra": 0.05,
     "fable-5-1": 0.025,
     "fable-5.1": 0.025,
     "mythos-5-1": 0.025,
     "mythos-5.1": 0.025,
-    # Opus 5.5 reads cache at 0.05x base input ($0.20/MTok). GPT-6.1 Sol
-    # reads at 0.05x too ($0.10 on $2).
+    "opus-5-6": 0.05,
+    "opus-5.6": 0.05,
     "opus-5-5": 0.05,
     "opus-5.5": 0.05,
     "gpt-6.1-sol": 0.05,
 }
-# Codex models, same substring-match convention. Checked 2026-11-14
-# against developers.openai.com/api/docs/pricing (standard tier, short
-# context, at most 272K input): GPT-6 Astra $10/$50; GPT-6.1 Sol and GPT-6
-# Sol $2/$10; GPT-6.1 Terra $1/$5; GPT-6 Luna $0.10/$0.50; GPT-5.6 Sol $4/$20, Terra $2/$12,
-# Luna $0.20/$1.20; GPT-5.5 $5/$30; GPT-5.4 $2.50/$15; Pro tiers $30/$180
-# (GPT-5.2 Pro $21/$168); GPT-5.3-Codex and GPT-5.2 $1.75/$14; GPT-5.1 and
-# GPT-5 $1.25/$10. Requests past 272K input reprice at 2x input and 1.5x
-# output (LONG_CONTEXT_TOKEN_LIMIT, applied per record).
+# Codex models, same substring-match convention. Checked 2026-12-23
+# against developers.openai.com/api/docs/pricing and each model's own page
+# (standard tier, short context, at most 272K input): GPT-6.3 and 6.2 Astra
+# $8/$40; GPT-6 Astra $10/$50; GPT-6.2, 6.1 and 6 Sol $2/$10; GPT-6.1 Terra
+# $1/$5; GPT-6 Luna $0.10/$0.50; GPT-6.2 Cyber $40/$200, GPT-6 Cyber
+# $20/$100; GPT-5.6 Sol $5/$30, Terra $2/$12, Luna $0.20/$1.20; GPT-5.5
+# $5/$30; GPT-5.4 $2.50/$15; Pro tiers $30/$180 (GPT-5.2 Pro $21/$168);
+# GPT-5.3-Codex and GPT-5.2 $1.75/$14; GPT-5.1 and GPT-5 $1.25/$10. Requests
+# past 272K input reprice at 2x input and 1.5x output
+# (LONG_CONTEXT_TOKEN_LIMIT, applied per record).
 GPT_MODEL_PRICING: tuple[tuple[str, float, float], ...] = (
+    ("gpt-6.3-astra", 8.0, 40.0),
+    ("gpt-6.2-astra", 8.0, 40.0),
+    ("gpt-6.2-sol", 2.0, 10.0),
+    ("gpt-6.2-cyber", 40.0, 200.0),
+    ("gpt-6-cyber", 20.0, 100.0),
     ("gpt-6.1-sol", 2.0, 10.0),
     ("gpt-6.1-terra", 1.0, 5.0),
     ("gpt-6-sol", 2.0, 10.0),
@@ -240,8 +257,8 @@ GPT_MODEL_PRICING: tuple[tuple[str, float, float], ...] = (
     ("gpt-5.6-cyber", 12.5, 75.0),
     ("gpt-5.6-luna", 0.20, 1.20),
     ("gpt-5.6-terra", 2.0, 12.0),
-    ("gpt-5.6-sol", 4.0, 20.0),
-    ("gpt-5.6", 4.0, 20.0),
+    ("gpt-5.6-sol", 5.0, 30.0),
+    ("gpt-5.6", 5.0, 30.0),
     ("gpt-5.5-cyber", 12.5, 75.0),
     ("gpt-5.5-pro", 30.0, 180.0),
     ("gpt-5.5", 5.0, 30.0),
@@ -280,6 +297,45 @@ GEMINI_MODEL_PRICING: tuple[tuple[str, float, float], ...] = (
     ("2.5-pro", 1.25, 10.0),
     ("pro", 2.0, 12.0),
 )
+#: Every model these tables price by name, and the window one of its sessions
+#: starts with. Only these are list prices: any other name that a marker above
+#: happens to match is an estimate. Checked 2026-12-23 against
+#: platform.claude.com/docs/en/models/overview, the two price pages and
+#: ai.google.dev/gemini-api/docs/pricing. Claude Code runs Fable, Sonnet 5 and
+#: later, Haiku 5.5 and Opus 4.7 and later at 1M, and Opus and Sonnet 4.6 at
+#: 200K unless their ``[1m]`` variant is chosen
+#: (code.claude.com/docs/en/model-config). None is a window JR-Bar never
+#: guesses: Codex writes its own into the transcript, and it is not the API's.
+MODEL_WINDOWS: dict[str, int | None] = {
+    **dict.fromkeys(
+        (
+            "claude-fable-5-2", "claude-mythos-5-2", "claude-fable-5-1", "claude-mythos-5-1",
+            "claude-fable-5", "claude-mythos-5", "claude-opus-5-6", "claude-opus-5-5", "claude-opus-5",
+            "claude-opus-4-8", "claude-opus-4-7", "claude-sonnet-5-6", "claude-sonnet-5-5",
+            "claude-sonnet-5", "claude-haiku-5-5",
+        ),
+        1_000_000,
+    ),
+    **dict.fromkeys(
+        (
+            "claude-opus-4-6", "claude-opus-4-5", "claude-opus-4-1", "claude-opus-4", "claude-sonnet-4-6",
+            "claude-sonnet-4-5", "claude-sonnet-4", "claude-haiku-4-5",
+        ),
+        200_000,
+    ),
+    **dict.fromkeys(
+        (
+            "gpt-6.3-astra", "gpt-6.2-astra", "gpt-6.2-sol", "gpt-6.2-cyber", "gpt-6.1-sol", "gpt-6.1-terra",
+            "gpt-6-astra", "gpt-6-sol", "gpt-6-luna", "gpt-6-cyber", "gpt-5.6", "gpt-5.6-sol", "gpt-5.6-terra",
+            "gpt-5.6-luna", "gpt-5.6-cyber", "gpt-5.5", "gpt-5.5-pro", "gpt-5.4", "gpt-5.4-pro",
+            "gpt-5.4-mini", "gpt-5.4-nano", "gpt-5.3-codex", "gpt-5.2", "gpt-5.2-pro", "gpt-5.2-codex",
+            "gpt-5.1", "gpt-5.1-codex", "gpt-5.1-codex-max", "gpt-5.1-codex-mini", "gpt-5", "gpt-5-codex",
+            "gpt-5-mini", "gpt-5-nano", "gpt-5-pro",
+            "gemini-3.8-flash", "gemini-3.6-flash", "gemini-3.5-flash-lite", "gemini-3.1-flash-lite",
+            "gemini-3.1-pro-preview", "gemini-3-flash-preview", "gemini-2.5-flash-lite",
+        )
+    ),
+}
 CACHE_READ_RATE = 0.1
 CACHE_WRITE_RATE = 1.25
 #: OpenAI reprices a whole request whose prompt (cached tokens included) is
@@ -288,9 +344,10 @@ LONG_CONTEXT_TOKEN_LIMIT = 272_000
 LONG_CONTEXT_INPUT_MULTIPLIER = 2.0
 LONG_CONTEXT_OUTPUT_MULTIPLIER = 1.5
 #: Which models publish that tier (OpenAI's pricing page), by the same
-#: substring match the price table uses; the small and Cyber models do not.
+#: substring match the price table uses; the small models and the Cyber models
+#: before GPT-6 do not.
 _LONG_CONTEXT_MODELS = ("gpt-6", "gpt-5.6", "gpt-5.5", "gpt-5.4")
-_NO_LONG_CONTEXT_MODELS = ("cyber", "mini", "nano")
+_NO_LONG_CONTEXT_MODELS = ("gpt-5.5-cyber", "gpt-5.6-cyber", "mini", "nano")
 #: Every model that reprices a whole request past a prompt size: the markers
 #: that name it, the markers that exclude it, the prompt size it must exceed,
 #: and what the input side and the output then cost, as multiples of the
@@ -317,10 +374,11 @@ HAND_MODEL_PRICING = MODEL_PRICING
 HAND_GPT_MODEL_PRICING = GPT_MODEL_PRICING
 HAND_GEMINI_MODEL_PRICING = GEMINI_MODEL_PRICING
 HAND_CACHE_READ_RATE_OVERRIDES = dict(CACHE_READ_RATE_OVERRIDES)
+HAND_MODEL_WINDOWS = dict(MODEL_WINDOWS)
 
 
 def _apply_pricing_snapshot() -> bool:
-    global MODEL_PRICING, GPT_MODEL_PRICING, GEMINI_MODEL_PRICING, CACHE_READ_RATE_OVERRIDES
+    global MODEL_PRICING, GPT_MODEL_PRICING, GEMINI_MODEL_PRICING, CACHE_READ_RATE_OVERRIDES, MODEL_WINDOWS
     from .model_pricing import load_snapshot
 
     snapshot = load_snapshot()
@@ -330,6 +388,7 @@ def _apply_pricing_snapshot() -> bool:
     GPT_MODEL_PRICING = snapshot["openai"]
     GEMINI_MODEL_PRICING = snapshot["gemini"]
     CACHE_READ_RATE_OVERRIDES = dict(snapshot["cache_read_overrides"])
+    MODEL_WINDOWS = dict(snapshot["models"])
     return True
 
 
@@ -661,6 +720,8 @@ class _ParseResult:
     prefix_check: tuple[int, str] | None = None
     #: What a Codex scan needs to carry on mid-file (see ``_scan_codex_lines``).
     resume_state: dict | None = None
+    #: Session id -> the working folder it started in, where the file says.
+    folders: dict[str, str] = field(default_factory=dict, repr=False)
 
 
 @dataclass(frozen=True, slots=True)
@@ -777,50 +838,56 @@ def price_marker_matches(marker: str, lowered: str) -> bool:
     return False
 
 
-def _pricing_key_for_model(model: str) -> str:
-    lowered = model.lower()
-    for marker, _input_rate, _output_rate in MODEL_PRICING:
-        if price_marker_matches(marker, lowered):
-            return marker
-    return "unknown"
+def _price_row(table: tuple[tuple[str, float, float], ...], model: str) -> tuple[str, float, float] | None:
+    lowered = str(model or "").lower()
+    return next((row for row in table if price_marker_matches(row[0], lowered)), None)
+
+
+def _table_price(table: tuple[tuple[str, float, float], ...], model: str) -> tuple[float, float] | None:
+    override = _override_rates(model)
+    if override is not None:
+        return override
+    row = _price_row(table, model)
+    return None if row is None else row[1:]
 
 
 def _pricing_for_model(model: str) -> tuple[float, float] | None:
-    override = _override_rates(model)
-    if override is not None:
-        return override
-    pricing_key = _pricing_key_for_model(model)
-    for marker, input_rate, output_rate in MODEL_PRICING:
-        if marker == pricing_key:
-            return input_rate, output_rate
-    return None
+    return _table_price(MODEL_PRICING, model)
 
 
 def _gpt_pricing_for_model(model: str) -> tuple[float, float] | None:
-    override = _override_rates(model)
-    if override is not None:
-        return override
-    lowered = str(model or "").lower()
-    for marker, input_rate, output_rate in GPT_MODEL_PRICING:
-        if price_marker_matches(marker, lowered):
-            return input_rate, output_rate
-    return None
+    return _table_price(GPT_MODEL_PRICING, model)
 
 
 def _gemini_pricing_for_model(model: str) -> tuple[float, float] | None:
-    override = _override_rates(model)
-    if override is not None:
-        return override
-    lowered = str(model or "").lower()
-    for marker, input_rate, output_rate in GEMINI_MODEL_PRICING:
-        if price_marker_matches(marker, lowered):
-            return input_rate, output_rate
-    return None
+    return _table_price(GEMINI_MODEL_PRICING, model)
+
+
+_DATED_MODEL = re.compile(r"[-@]20\d{2}-?\d{2}-?\d{2}$")
+
+
+def exact_model(model: str) -> str | None:
+    """The table's own id for ``model``, or None when the table does not name
+    it. A dated snapshot, a ``vendor/`` prefix and Claude Code's ``[1m]`` are
+    the same model; a version the table has never heard of is not."""
+    name = base_model_key(model).lower().rsplit("/", 1)[-1].removesuffix("[1m]")
+    name = _DATED_MODEL.sub("", name)
+    if name.startswith("claude-"):
+        name = name.replace(".", "-")
+    return name if name in MODEL_WINDOWS else None
+
+
+def context_window_for_model(model: str) -> int | None:
+    """The window a session on ``model`` starts with, or None when unknown."""
+    name = exact_model(model)
+    return None if name is None else MODEL_WINDOWS[name]
 
 
 #: How a record's cache writes are billed. Anthropic charges 1.25x the input
-#: rate for them; OpenAI and Google bill them at the plain input rate.
+#: rate for them, and so does OpenAI from GPT-5.6 on (its 30-minute write);
+#: older OpenAI models and Google bill them at the plain input rate.
 _PLAIN_CACHE_WRITE = 1.0
+_PAID_WRITE_GPT_MODELS = ("gpt-6", "gpt-5.6")
 
 
 @dataclass(frozen=True, slots=True)
@@ -831,6 +898,8 @@ class RecordRates:
     output_rate: float
     #: The default cache-write multiplier; a person's override can still win.
     cache_write_rate: float
+    #: The table row that priced it; None when the person's own rate did.
+    row: str | None = None
 
 
 def rates_for_record(provider: str, model: str) -> RecordRates | None:
@@ -854,31 +923,28 @@ def rates_for_record(provider: str, model: str) -> RecordRates | None:
     else:
         family = "anthropic"
     if family == "openai":
-        rates = _gpt_pricing_for_model(model)
-        write = _PLAIN_CACHE_WRITE
+        table = GPT_MODEL_PRICING
+        paid = any(price_marker_matches(marker, lowered) for marker in _PAID_WRITE_GPT_MODELS)
+        write = CACHE_WRITE_RATE if paid else _PLAIN_CACHE_WRITE
     elif family == "google":
-        rates = _gemini_pricing_for_model(model)
+        table = GEMINI_MODEL_PRICING
         write = _PLAIN_CACHE_WRITE
     else:
-        rates = _pricing_for_model(model)
+        table = MODEL_PRICING
         write = CACHE_WRITE_RATE
-    if rates is None:
-        return None
-    return RecordRates(rates[0], rates[1], write)
+    override = _override_rates(model)
+    if override is not None:
+        return RecordRates(*override, write)
+    row = _price_row(table, model)
+    return None if row is None else RecordRates(row[1], row[2], write, row[0])
 
 
 def _record_model_key(model: str) -> str:
-    """The model key a transcript record stores: the cache-read override
-    marker when one matches, so the totals pass can bill that model's own
-    cache rate (``fable-5-1`` reads at 0.025x, ``fable`` at 0.1x -- the
-    plain pricing marker ``fable`` could not tell them apart), else the
-    pricing key. Override markers still contain a pricing marker, so
-    ``_pricing_for_model`` works on them unchanged."""
-    lowered = str(model or "").lower()
-    for marker in CACHE_READ_RATE_OVERRIDES:
-        if price_marker_matches(marker, lowered):
-            return marker
-    return _pricing_key_for_model(model)
+    """The name a transcript record stores: the model exactly as the
+    transcript wrote it, so a later price table can reprice it. A message
+    Claude Code made up itself (``<synthetic>``) names no model."""
+    name = str(model or "").strip()
+    return name if 0 < len(name) <= 256 and name != "<synthetic>" else "unknown"
 
 
 def _token_counts(mapping: dict, keys: tuple[str, ...]) -> tuple[int, ...] | None:
@@ -931,6 +997,7 @@ def _records_from_line(line: str, session_id: str, dedupe_secret: bytes) -> list
 
 def _claude_line(
     line: str, session_id: str, dedupe_secret: bytes, model_keys: dict[str, str] | None = None,
+    folders: dict[str, str] | None = None,
 ) -> tuple[list[tuple], bool]:
     """``(records, damaged)`` for one Claude line that carries the usage marker.
 
@@ -983,6 +1050,8 @@ def _claude_line(
     )
     if counts is None:
         return [], True
+    if folders is not None and session_id not in folders:
+        _note_folder(folders, session_id, row.get("cwd"))
     model = str(message.get("model") or "")
     if model_keys is None or len(model) > 256:
         model_key = _record_model_key(model)
@@ -1008,6 +1077,11 @@ def _claude_line(
             )
         )
     return records, False
+
+
+def _note_folder(folders: dict[str, str], session_id: str, value: object) -> None:
+    if isinstance(value, str) and 0 < len(value) <= 4096:
+        folders[session_id] = value
 
 
 #: Stands in for a line over ``USAGE_RECORD_MAX_BYTES`` that carries a
@@ -1637,6 +1711,7 @@ def _scan_codex_lines(
     initial_model: str | None = None,
     initial_state: dict | None = None,
     state_out: dict | None = None,
+    folders: dict[str, str] | None = None,
 ):
     """Parse Codex token deltas and logical lineage from a rollout.
 
@@ -1745,6 +1820,8 @@ def _scan_codex_lines(
                 logical_session_id = _codex_private_id(
                     "codex-session:", candidate, dedupe_secret
                 )
+                if folders is not None and logical_session_id not in folders:
+                    _note_folder(folders, logical_session_id, payload.get("cwd"))
             forked_from = payload.get("forked_from_id")
             if isinstance(forked_from, str) and forked_from and len(forked_from) <= 256:
                 parent_id = _codex_private_id(
@@ -1896,11 +1973,13 @@ def _parse_codex_file(
         return _ParseResult([], 0, False)
     physical_id = f"codex:{expected_stat.st_dev}:{expected_stat.st_ino}"
     state: dict = {}
+    folders: dict[str, str] = {}
     records, rate_limit_windows, malformed_lines, _eof, _legacy = _scan_codex_lines(
         snapshot.lines(_CODEX_MARKERS, _CODEX_SOFT_MARKERS),
         fallback_session_id=physical_id,
         dedupe_secret=dedupe_secret,
         state_out=state,
+        folders=folders,
     )
     if not snapshot.read_ok:
         return _ParseResult([], 0, False)
@@ -1914,6 +1993,7 @@ def _parse_codex_file(
         snapshot.stopped_early,
         snapshot.prefix_check,
         state or None,
+        folders,
     )
 
 
@@ -2432,13 +2512,14 @@ def _scan_claude_lines(
 ) -> _ParseResult:
     records: list[tuple] = []
     malformed_lines = 0
-    model_keys = {}
+    model_keys: dict[str, str] = {}
+    folders: dict[str, str] = {}
     # T3's mightCarryUsage: the reader skips a line without the marker
     # before it is decoded, let alone parsed.
     for line in snapshot.lines(_CLAUDE_MARKERS):
         found, damaged = (
             ([], True) if line is _OVERSIZED_LINE
-            else _claude_line(line, session_id, dedupe_secret, model_keys)
+            else _claude_line(line, session_id, dedupe_secret, model_keys, folders)
         )
         records.extend(found)
         if damaged:
@@ -2447,7 +2528,7 @@ def _scan_claude_lines(
         return _ParseResult([], 0, False)
     return _ParseResult(
         records, malformed_lines, True, (), True, snapshot.parsed_size,
-        snapshot.stopped_early, snapshot.prefix_check,
+        snapshot.stopped_early, snapshot.prefix_check, folders=folders,
     )
 
 
@@ -2488,6 +2569,7 @@ def _parse_file_tail(
     if provider_id == "codex":
         physical_id = f"codex:{expected_stat.st_dev}:{expected_stat.st_ino}"
         state: dict = {}
+        folders: dict[str, str] = {}
         records, rate_limit_windows, malformed_lines, _eof, legacy_without_baseline = (
             _scan_codex_lines(
                 snapshot.lines(_CODEX_MARKERS, _CODEX_SOFT_MARKERS),
@@ -2499,6 +2581,7 @@ def _parse_file_tail(
                 initial_model=codex_model,
                 initial_state=restored,
                 state_out=state,
+                folders=folders,
             )
         )
         if not snapshot.read_ok:
@@ -2518,6 +2601,7 @@ def _parse_file_tail(
             snapshot.stopped_early,
             snapshot.prefix_check,
             state or None,
+            folders,
         )
     session_id = f"claude:{expected_stat.st_dev}:{expected_stat.st_ino}"
     return _scan_claude_lines(snapshot, session_id, dedupe_secret)

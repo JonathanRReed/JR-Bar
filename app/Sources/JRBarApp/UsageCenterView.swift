@@ -218,18 +218,19 @@ enum UsageCardCopy {
         guard let pricing = history.pricing else { return "Approximate: the background service reported no price table for this provider." }
         var text: String
         if pricing.estimated {
+            let note = pricing.source == "family"
+                ? UsageHistoryModel.estimateNote(model: pricing.model, pricedAs: pricing.pricedAs) : nil
             text = "Approximate: list prices"
             if let input = pricing.inputPerMillion, let output = pricing.outputPerMillion {
                 text += " (\(UsageFormat.price(perMillion: input, currency: pricing.currency)) in / \(UsageFormat.price(perMillion: output, currency: pricing.currency)) out per M tokens"
                 if let cache = pricing.cacheReadPerMillion { text += ", \(UsageFormat.price(perMillion: cache, currency: pricing.currency)) cache" }
                 text += ")"
             }
-            if let model = pricing.model { text += " for \(model)" }
+            if let model = note == nil ? pricing.model : pricing.pricedAs { text += " for \(model)" }
             if let asOf = pricing.asOf { text += ", as of \(asOf)" }
-            text += "."
-            text += " This model has no table row. Priced at the provider's reference rate."
+            text += ". " + (note ?? "This model has no table row. Priced at the provider's reference rate.")
         } else {
-            text = "List price"
+            text = pricing.source == "override" ? "Your price" : "List price"
             if let model = pricing.model { text += " for \(model)" }
             if let input = pricing.inputPerMillion, let output = pricing.outputPerMillion {
                 text += ": \(UsageFormat.price(perMillion: input, currency: pricing.currency)) in / \(UsageFormat.price(perMillion: output, currency: pricing.currency)) out"
@@ -242,6 +243,10 @@ enum UsageCardCopy {
         if history.unpricedRecords > 0 {
             let models = history.unpricedModels.isEmpty ? "" : " (\(history.unpricedModels.joined(separator: ", ")))"
             text += " \(history.unpricedRecords) record\(history.unpricedRecords == 1 ? "" : "s")\(models) ha\(history.unpricedRecords == 1 ? "s" : "ve") no price. Their tokens are counted but add no dollars."
+        }
+        let share = history.estimatedTokenShare
+        if share > 0.05 {
+            text += " \(UsageNumber.roundedPercent(share * 100)) of these tokens use an estimated price. By model says which."
         }
         return text + " Subscription plans are not billed per token."
     }
