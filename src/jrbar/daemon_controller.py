@@ -8284,7 +8284,7 @@ class StatusBarController(NSObject):
         if not devices:
             return
 
-        if time.monotonic() < self.led_animation_until_monotonic:
+        if time.monotonic() < self.led_animation_until_monotonic and not self.current_dnd_projection().lights_off:
             return
         if not self._hardware_write_active:
             return
@@ -9517,7 +9517,11 @@ class StatusBarController(NSObject):
         request: HardwareWriteRequest,
     ) -> HardwareWriteResult:
         device = request.device
-        device_display_kind = request.display_kind
+        # Read at the write, not only when the request was built: one queued
+        # just before quiet began must not light a device after it.
+        device_display_kind = (
+            LED_DISPLAY_DND_DARK if self.current_dnd_projection().lights_off else request.display_kind
+        )
         if self.last_led_display_kind_by_device.get(device.device_id) != device_display_kind:
             self.reset_led_controllers_for_device(device.device_id)
             self.last_led_display_kind_by_device[device.device_id] = device_display_kind
@@ -10706,8 +10710,10 @@ class StatusBarController(NSObject):
         """One finite, expressive moment on the physical strip -- a lid
         open/close look, the charging hello -- then back to live status.
         The grammar every such moment shares: quiet always, expressive
-        exactly once, then quiet again."""
-        if not self.leds_enabled:
+        exactly once, then quiet again. It writes past the display policy,
+        so quiet with the lights off refuses it here: a strip plugged in or
+        a lid opened at night stays dark."""
+        if not self.leds_enabled or self.current_dnd_projection().lights_off:
             return
         try:
             validate_lid_animation(animation)

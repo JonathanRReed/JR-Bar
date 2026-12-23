@@ -233,6 +233,11 @@ class DndProjection:
         object.__setattr__(self, "next_transition_epoch", next_epoch)
 
     @property
+    def lights_off(self) -> bool:
+        """No device and no on-screen light shows anything, asks included."""
+        return self.display_admission is DisplayAdmission.NONE or self.brightness_factor <= 0.0
+
+    @property
     def mode(self) -> DndMode | None:
         modes = tuple(item.mode for item in self.contributions)
         return modes[0] if len(modes) == 1 else None

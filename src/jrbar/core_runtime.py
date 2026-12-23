@@ -7061,6 +7061,7 @@ def build_headless_controller_class() -> type:
                 on_call=core_power.on_call(self),
                 in_meeting=core_power.in_meeting(self),
                 lid_closed=core_power.lid_closed(self) is True,
+                lights_off=self.current_dnd_projection().lights_off,
             )
 
         def _core_dot_plan(
@@ -7406,6 +7407,8 @@ def build_headless_controller_class() -> type:
 
             return (
                 bool(getattr(self.settings, "devices_linked", True))
+                # Nothing to keep in step while quiet holds the pair dark.
+                and not self.current_dnd_projection().lights_off
                 and normalize_dot_role(getattr(self.settings, "dot_role", None)) == DotRole.EXTEND.value
                 and core_power.lid_closed(self) is not True
                 and self._core_linked.epoch is not None

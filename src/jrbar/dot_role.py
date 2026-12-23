@@ -204,6 +204,8 @@ class DotBeaconFacts:
     #: A newly observed failure still owns its finite attention cue.
     failure_active: bool = False
     capacity_active: bool = False
+    #: Quiet holds every light dark (``DndProjection.lights_off``).
+    lights_off: bool = False
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "ask_count", max(0, int(self.ask_count)))
@@ -215,6 +217,7 @@ class DotBeaconFacts:
         object.__setattr__(self, "lid_closed", bool(self.lid_closed))
         object.__setattr__(self, "failure_active", bool(self.failure_active))
         object.__setattr__(self, "capacity_active", bool(self.capacity_active))
+        object.__setattr__(self, "lights_off", bool(self.lights_off))
 
 
 @dataclass(frozen=True, slots=True)
@@ -1038,6 +1041,13 @@ def plan_dot_surface(
     if resolved == DotRole.STATUS.value:
         return None
     facts = facts or DotBeaconFacts()
+    if facts.lights_off:
+        # Every role answers quiet the same way, strip or no strip. The
+        # brightness line is what keeps it dark: a resting glow replaces a
+        # bare ``off`` with an ember.
+        return DotSurfacePlan(
+            program="brightness 0\noff", why="quiet", role=resolved, led_count=led_count, reasons=("quiet",)
+        )
 
     if resolved == DotRole.CALL.value and (facts.on_call or facts.in_meeting):
         # Held, not breathed: the Dot is in view of the camera, and a
