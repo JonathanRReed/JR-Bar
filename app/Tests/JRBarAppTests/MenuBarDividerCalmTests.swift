@@ -146,7 +146,7 @@ struct MenuBarDividerCalmTests {
         utility.hider.shuttersSuppressed = true
         utility.hider.spacerCeiling = { .infinity }
         var now = Date()
-        utility.hider.now = { now += MenuBarItemHider.writeCooldown * 2; return now }
+        utility.hider.now = { now += MenuBarSeat.settle * 2; return now }
         // The hold asks again every beat; each ask moves the clock on.
         utility.hider.pointerSleep = { _ in rig.clock += MenuBarItemHider.pointerPoll }
         utility.hider.onPlan = { [weak utility] plan in
@@ -271,6 +271,7 @@ struct MenuBarDividerCalmTests {
             rig.host.frame = CGRect(x: 1123 - length, y: 0, width: length, height: 24)
         }
         utility.hider.reconcile()
+        rig.clock += 2
         utility.hider.reconcile()
         rig.buttonDown = true
         utility.dividerDragPressed(at: CGPoint(x: 1140, y: 14))
@@ -287,9 +288,10 @@ struct MenuBarDividerCalmTests {
             utility.notePositions(in: utility.hider.lastPlan)
         }
         #expect(rig.settings.concealedApps.isEmpty, "a cached plan cannot finish the drop's wake check")
-        utility.hider.reconcile()
-        rig.clock += 1
-        utility.hider.reconcile()
+        for _ in 0..<4 {
+            utility.hider.reconcile()
+            rig.clock += 1
+        }
         #expect(utility.hider.wake.verdict == .clear)
         for _ in 0..<4 {
             rig.clock += 2
@@ -331,6 +333,8 @@ struct MenuBarDividerCalmTests {
             standing: true, iconFrame: CGRect(x: 952, y: 4, width: 30, height: 24), spacer: 79,
             revealed: true, hidden: 9, shown: 3))
         #expect(revealed.lines.contains("Spacer: folded, the hidden items are drawn."))
+        let beside = MenuBarDividerReadout.make(.init(standing: true, spacer: 37, systemItemLeft: "Battery"))
+        #expect(beside.lines.contains("Battery sits left of the JR-Bar icon, so JR-Bar pushes nothing off the bar and covers the hidden items in place. Hold ⌘ and drag the JR-Bar icon left of Battery to push them off instead."))
         let parked = MenuBarDividerReadout.make(.init(standing: true, room: .noRoom))
         #expect(parked.lines.contains("Icon: not on the bar. macOS parked it for want of room."))
         #expect(MenuBarDividerReadout.make(.init()).lines == ["Engine: starting."])

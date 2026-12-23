@@ -141,17 +141,25 @@ struct MenuBarUltrawideReviewTests {
         #expect(bar.hider.lastPlan.hiddenCovers == [4780...4804])
     }
 
-    @Test("A mode change waits for two passes and the last write's cooldown",
+    @Test("Covers give way to a spacer only after a calm spell, and take over again once the bar is still",
           arguments: [false, true])
     func agreesBeforeChangingMode(pill: Bool) {
         let bar = Bar()
         bar.settle()
-        if pill { bar.pillWidth = 49 } else { bar.right -= 32 }
-        bar.step()
+        // Changes that come and go never swap the covers for a spacer.
+        for _ in 0..<5 {
+            if pill { bar.pillWidth = 49 } else { bar.right -= 32 }
+            bar.settle()
+            #expect(!bar.hider.lastPlan.hiddenCovers.isEmpty)
+            bar.pillWidth = 0
+            bar.right = 4930
+            bar.settle()
+        }
         #expect(bar.writes == [24])
         #expect(bar.hider.usesPositionCovers)
-        #expect(!bar.hider.lastPlan.hiddenCovers.isEmpty)
-        bar.step()
+        if pill { bar.pillWidth = 49 } else { bar.right -= 32 }
+        bar.step(MenuBarSeat.memory)
+        bar.settle()
         let nativeLength: CGFloat = pill ? 2493 : 2524
         #expect(bar.writes == [24, nativeLength])
         #expect(!bar.hider.usesPositionCovers)
@@ -161,7 +169,7 @@ struct MenuBarUltrawideReviewTests {
         #expect(!bar.hider.usesPositionCovers)
         bar.step(0.1)
         #expect(bar.writes == [24, nativeLength])
-        bar.step(1)
+        bar.step(1.5)
         #expect(bar.writes == [24, nativeLength, 24])
         #expect(bar.hider.usesPositionCovers)
     }
@@ -292,38 +300,15 @@ struct MenuBarUltrawideReviewTests {
         let bar = Bar()
         bar.right -= 56
         bar.settle()
-        #expect(bar.writes == [2500])
+        #expect(bar.writes == [2492])
         bar.hider.reveal([.hidden])
         bar.indicator = true
         bar.right += 56
         bar.hider.hide()
-        #expect(bar.writes == [2500, 24, 2536])
+        #expect(bar.writes == [2492, 24, 2492])
         bar.step()
         #expect(!bar.hider.usesPositionCovers)
         #expect(!bar.hider.lastPlan.positionHidingUnavailable)
-    }
-
-    @Test("A refused native spacer leaves the covers and divider in place")
-    func exhaustedBudgetKeepsCoverMode() {
-        let bar = Bar()
-        bar.settle()
-        for _ in 0..<5 {
-            bar.right -= 56
-            bar.step()
-            bar.step()
-            bar.right += 56
-            bar.step()
-            bar.step()
-        }
-        #expect(bar.writes.count == 11)
-        #expect(bar.hider.usesPositionCovers)
-        bar.right -= 56
-        bar.step()
-        bar.step()
-        #expect(bar.hider.writeBudget.held?.length == 24)
-        #expect(bar.hider.usesPositionCovers)
-        #expect(bar.writes.count == 11)
-        #expect(bar.hider.lastPlan.hiddenCovers == [4724...4748])
     }
 
     @Test("Startup waits for a complete listing and counts live activity room",
@@ -336,7 +321,7 @@ struct MenuBarUltrawideReviewTests {
         #expect(!bar.hider.usesPositionCovers)
         if complete {
             bar.settle()
-            #expect(bar.writes == [2493])
+            #expect(bar.writes == [2485])
         } else {
             bar.complete = true
             bar.hider.prepareBoundary()

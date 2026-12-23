@@ -358,12 +358,6 @@ final class MenuBarUtility: Toy {
             guard let self, self.activeOverlay == .showEverything else { return [] }
             return [.hidden, .alwaysHidden]
         }
-        hider.onParkedLesson = { [weak self] in
-            guard let self else { return }
-            let before = self.dividerRoom.room
-            self.dividerRoom.noteParkedLesson(now: self.engineClock())
-            self.publishDividerRoomChange(from: before)
-        }
         reveal.settings = { [weak self] in self?.settings() ?? MenuBarSettings() }
         // The reveal zone is the row minus the *visible* items — the
         // covered stretch is exactly the space a gesture lands on.

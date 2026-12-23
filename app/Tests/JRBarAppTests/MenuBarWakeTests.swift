@@ -94,10 +94,11 @@ struct MenuBarWakeTests {
     }
 
     /// The spacer the fixture settles at: the boundary's right edge (1123)
-    /// less the fit edge (902) is 221, 182 of it past the icon's own 39 pt.
-    private let settledSpacer: CGFloat = 182
+    /// less the fit edge (902) is 221; less the margin and the
+    /// icon's own 39 pt, 174.
+    private let settledSpacer: CGFloat = 174
 
-    /// Let the first length out: two agreeing passes, a cooldown apart.
+    /// Let the first length out: the bar held still between two passes.
     @MainActor
     private func settle(_ rig: Rig) {
         rig.pass()
@@ -453,10 +454,8 @@ struct MenuBarWakeTests {
         rig.fresh(after: 0.5)
         #expect(rig.hider.wake.verdict == .reseated(.overlapped(["Typeless"])))
         #expect(rig.host.spacers.count == before + 1)
-        #expect(rig.host.spacers.last == 0, "a glyph-only recovery must not exceed its assigned width")
-        // The next pass writes the spacer again, at once.
+        #expect(rig.host.spacers.last == settledSpacer - 8, "one small step, and no second movement back")
         rig.fresh(after: 0.4)
-        #expect(rig.host.spacers.last == settledSpacer)
         rig.fresh(after: 3)
         rig.fresh(after: 1)
         #expect(rig.hider.wake.verdict == .stuck(.overlapped(["Typeless"])))
@@ -478,7 +477,7 @@ struct MenuBarWakeTests {
         rig.host.manualFrame = CGRect(x: 1084, y: -40, width: 39, height: 24)   // parked, mid-reflow
         rig.fresh(after: 0.5)
         rig.fresh(after: 0.5)
-        #expect(rig.hider.caps.hidden == .infinity)
+        #expect(!rig.hider.fitEdgeLearned)
         #expect(rig.host.spacers == written)
     }
 
@@ -488,9 +487,7 @@ struct MenuBarWakeTests {
         let rig = makeRig([item("Left", x: 1000), item("Right", x: 1130, w: 12)])
         rig.scanned = false
         settle(rig)
-        // Only a verified rest teaches: a right edge drawn and still for
-        // `restRefreshDelay`, longer than any recording shift.
-        rig.fresh(after: MenuBarItemHider.restRefreshDelay)
+        rig.fresh(after: 15)
         let writes = rig.host.spacers
         rig.showing = false
         rig.host.manualFrame = CGRect(x: 1084, y: -40, width: 39, height: 24)
@@ -503,8 +500,11 @@ struct MenuBarWakeTests {
         rig.fresh(after: 2)
         #expect(rig.host.spacers == writes, "the dark samples did not count toward recovery")
         rig.fresh(after: 2)
-        #expect(rig.hider.fitEdge == 910)
-        #expect(rig.host.spacers == writes + [174])
+        #expect(rig.host.spacers == writes, "nor is the limit up yet")
+        rig.fresh(after: 2)
+        #expect(rig.host.spacers == writes + [0], "the spacer is given up")
+        rig.fresh(after: 2)
+        #expect(rig.hider.fitEdge == 918, "the next look at the bar keeps more room")
     }
 
     @MainActor
@@ -513,18 +513,16 @@ struct MenuBarWakeTests {
         let rig = makeRig([item("Left", x: 1000), item("Right", x: 1130, w: 12)])
         rig.scanned = false
         settle(rig)
-        // Only a verified rest teaches (see `restRefreshDelay`).
-        rig.fresh(after: MenuBarItemHider.restRefreshDelay)
+        rig.fresh(after: 15)
         rig.host.manualFrame = CGRect(x: 1084, y: -40, width: 39, height: 24)
-        rig.fresh(after: 2)
-        rig.fresh(after: 2)
-        #expect(rig.hider.fitEdge == 910)
+        for _ in 0..<4 { rig.fresh(after: 2) }
+        #expect(rig.hider.fitEdge == 918)
         let writes = rig.host.spacers
         rig.host.manualFrame = nil
         rig.hider.noteBarReformed("test wake")
         rig.fresh(after: 3)
         rig.fresh(after: 2)
-        #expect(rig.hider.fitEdge == 910)
+        #expect(rig.hider.fitEdge == 918)
         #expect(rig.host.spacers == writes)
     }
 

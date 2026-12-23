@@ -421,7 +421,9 @@ extension MenuBarUtility {
         let quartzRow = hider.usesPositionCovers ? hider.rowRect() : MenuBarItemLister.menuBarRow()
         let row = NSRect(x: quartzRow.minX, y: height - quartzRow.maxY,
                          width: quartzRow.width, height: quartzRow.height)
-        if hider.usesPositionCovers, let first = hider.standingHiddenCovers.first,
+        // With no blank seat to hover, the covers are the hidden stretch.
+        let noSeat = (host?.boundaryHoverFrame?.width ?? 0) <= 0
+        if hider.usesPositionCovers || noSeat, let first = hider.standingHiddenCovers.first,
            let last = hider.standingHiddenCovers.last {
             return NSRect(x: first.lowerBound, y: row.minY,
                           width: last.upperBound - first.lowerBound, height: row.height)

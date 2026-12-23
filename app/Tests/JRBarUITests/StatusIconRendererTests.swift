@@ -153,6 +153,23 @@ struct StatusMetersTests {
         #expect(three.width > two.width)
     }
 
+    @Test("narrow meters take the mark's width however many there are, and still follow the readings")
+    func narrowMeters() {
+        func spec(_ fractions: [Double]) -> StatusIconSpec {
+            var spec = StatusIconSpec(style: .meters, meters: fractions.enumerated().map { Self.meter("p\($0)", $1) })
+            spec.narrow = true
+            return spec
+        }
+        for count in 1...StatusIconRenderer.maxMeters {
+            let narrow = StatusIconRenderer.size(for: spec(Array(repeating: 0.5, count: count)))
+            #expect(narrow.width == StatusIconRenderer.markSize.width)
+        }
+        let renderer = StatusIconRenderer()
+        let low = renderer.image(for: spec([0.1, 0.1])).tiffRepresentation
+        let high = renderer.image(for: spec([0.9, 0.9])).tiffRepresentation
+        #expect(low != high)
+    }
+
     @Test("meter overflow adds its own width")
     func widths() {
         let meters = [Self.meter("claude", 0.16), Self.meter("codex", 0.83)]

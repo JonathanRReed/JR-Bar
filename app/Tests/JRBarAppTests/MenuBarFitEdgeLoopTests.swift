@@ -68,9 +68,8 @@ struct MenuBarFitEdgeLoopTests {
           arguments: [false, true])
     func staleRestDoesNotLoop(offRow: Bool) {
         let episode = staleRestEpisode(glyph: 17, offRow: offRow)
-        #expect(episode.writes.count <= 2 * MenuBarWriteBudget.perMinute, "lengths written in two minutes: \(episode.writes)")
+        #expect(episode.writes.count <= 2, "lengths written in two minutes: \(episode.writes)")
         #expect(episode.drawn, "the icon is drawn at the end: \(episode.writes)")
-        #expect(MenuBarItemHider.alternatingPair(episode.writes) == nil, "\(episode.writes)")
     }
 
     /// The four faces and a face with a label: the mark (17), numbers
@@ -80,21 +79,8 @@ struct MenuBarFitEdgeLoopTests {
     func everyFaceSettles(glyph: CGFloat) {
         for offRow in [false, true] {
             let episode = staleRestEpisode(glyph: glyph, offRow: offRow)
-            #expect(episode.writes.count <= 2 * MenuBarWriteBudget.perMinute, "glyph \(glyph), offRow \(offRow): \(episode.writes)")
-            #expect(MenuBarItemHider.alternatingPair(episode.writes) == nil,
-                    "glyph \(glyph), offRow \(offRow): \(episode.writes)")
+            #expect(episode.writes.count <= 2, "glyph \(glyph), offRow \(offRow): \(episode.writes)")
         }
-    }
-
-    @Test("the backstop sees only a real A, B, A, B, A turn-taking")
-    func alternationDetector() {
-        #expect(MenuBarItemHider.alternatingPair([83, 47, 83, 47, 83]) == 47)
-        #expect(MenuBarItemHider.alternatingPair([47, 83, 47, 83, 47]) == 47)
-        #expect(MenuBarItemHider.alternatingPair([155, 83, 47, 83, 47, 83]) == 47)
-        #expect(MenuBarItemHider.alternatingPair([83, 47, 83, 47]) == nil, "four writes are not yet a loop")
-        #expect(MenuBarItemHider.alternatingPair([155, 147, 139, 131, 123]) == nil, "a recovery's steps")
-        #expect(MenuBarItemHider.alternatingPair([83, 83, 83, 83, 83]) == nil)
-        #expect(MenuBarItemHider.alternatingPair([83, 47, 83, 47, 60]) == nil)
     }
 
     @Test("a person revealing and hiding again and again never trips the backstop")
@@ -125,7 +111,6 @@ struct MenuBarFitEdgeLoopTests {
             hider.hide()
             ticks(2)
         }
-        #expect(hider.oscillationHold == nil)
         #expect(length == concealed, "\(writes)")
     }
 
@@ -164,7 +149,7 @@ struct MenuBarFitEdgeLoopTests {
             for _ in 0..<4 { await Task.yield() }
         }
         for _ in 0..<60 { await tick() }
-        #expect(length == 218)
+        #expect(length == 210)
         let settled = plans
         for _ in 0..<600 { await tick() }
         #expect(plans - settled <= 1, "600 ticks at rest: \(plans - settled) plans")

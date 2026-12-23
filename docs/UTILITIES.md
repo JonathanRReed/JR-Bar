@@ -88,7 +88,7 @@ Bartender is closed — **clean-room**, no code, no verbatim assets.
 >
 > **A bar too full for the icon.** When macOS parks JR-Bar's own item for
 > want of room (`MenuBarDividerRoomWatch`: off the row for eight seconds with
-> no spacer to blame, or three parked-boundary lessons inside a minute) the
+> no spacer to blame) the
 > card and the icon's menu say so, count the items macOS holds in its «
 > overflow, and say how few items would have to leave the bar to seat the
 > icon (`MenuBarRoomHelp`: the widest first). The person quits or switches
@@ -107,10 +107,10 @@ Bartender is closed — **clean-room**, no code, no verbatim assets.
 > **The bar re-forming.** When the Mac, its displays or the session wake,
 > a display is attached or removed, or a Space changes, macOS rebuilds the
 > row and apps put their items back one at a time. The divider then leaves
-> the spacer alone for about 2.5 s, forgets what it learned about the bar's
-> room, and checks the icon on two fresh listings: on the row, the width
+> the spacer alone for about 2.5 s, waits for the bar to hold still, and
+> checks the icon on two fresh listings: on the row, the width
 > JR-Bar wrote, and clear of other apps' items. A clear icon costs no write.
-> A wrong one is re-seated once (the spacer folded and written again) and,
+> A wrong one is re-seated once (written 8 pt shorter) and,
 > if it is still wrong, "What JR-Bar sees" says so and JR-Bar stops; macOS
 > keeps the order of the row. A spacer held short of the fit edge covers the
 > items it cannot push off, in place, and says how far short it is. The
@@ -130,14 +130,34 @@ Bartender is closed — **clean-room**, no code, no verbatim assets.
 >
 > **The spacer.** JR-Bar's status item reserves space left of its icon.
 > Its fit edge accounts for the notch or app menus, native overflow and
-> the widths of live activity pills. Moving a pill across the bar does
-> not resize the spacer. If macOS parks the icon, JR-Bar shortens the
-> spacer after two fresh readings. A recording-induced shift gets a
-> temporary length. The divider returns to its resting length when the
-> bar returns. The reservation catches new items added left of the icon even when
-> no hidden items have been listed yet. An alert can change the face
-> inside this space without moving its left edge. A crowded alert drops
-> its label, keeping the mark and the alert in the menu and VoiceOver.
+> the widths of live activity pills. Every length write is a movement on
+> the bar, so there is one rule (`MenuBarSeat`): measure the room, wait until
+> the bar has held still for 1.5 s, work out one length, write it once.
+> Nothing is tried out on the bar. The spacer fits the least room the bar
+> rested in over the last ten minutes, so a pill that comes back finds its
+> place free, and the spacer grows again only after a calm spell. Hidden
+> items left drawn meanwhile are covered in place. If macOS keeps the icon
+> off the bar for 2.5 s the spacer goes, and if that is not enough the usage
+> meters are drawn slimmer, in the width of the mark. The reservation
+> catches new items added left of the icon even when no hidden items have
+> been listed yet. An alert can change the face inside this space without
+> moving its left edge. A crowded alert drops its label, keeping the face
+> and the alert in the menu and VoiceOver.
+>
+> **A system item left of the icon.** The spacer pushes off everything to
+> its left, and the battery, Wi-Fi and Control Center are only hidden when
+> the person picks them by name. So while one of them stands left of the
+> icon there is no spacer: the items to hide are covered where they stand,
+> which leaves an empty stretch, and the system item stays drawn. "What
+> JR-Bar sees" names it and says to ⌘-drag the icon left of it to push the
+> hidden items off instead.
+>
+> **Covers in place of a spacer.** On a wide display the spacer would have
+> to be longer than JR-Bar allows, so the hidden items are covered where
+> they stand. Once JR-Bar has changed to
+> covers it goes back to a spacer only after ten minutes without a length
+> write.
+>
 > Revealing collapses the spacer and the run packs back where it was;
 > a click on the blank stretch, a hover on it, or a scroll over the
 > bar can reveal items. Hover has separate entry and exit delays,
@@ -153,12 +173,7 @@ Bartender is closed — **clean-room**, no code, no verbatim assets.
 > spacer's range — and each swap changed the spacer again, a
 > two-state dance at three beats a second. "Always hidden" is an
 > override (a cover where the item sits) rather than a second
-> boundary. Length writes are damped: a length goes out only when two
-> passes in a row want it and a second has passed since the last
-> write, except after a reveal or a hide, which write on the spot. A
-> control found parked (its spacer did not fit under a wide app menu)
-> lowers a learned cap and collapses; caps reset on screen changes and
-> when the frontmost app changes.
+> boundary. A reveal or a hide by the person writes on the spot.
 >
 > Foreign items are never moved by the utility: the person ⌘-drags items
 > across the controls to choose sections, exactly as with Bartender. The

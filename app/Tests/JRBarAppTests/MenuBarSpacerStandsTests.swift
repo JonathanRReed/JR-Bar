@@ -50,11 +50,11 @@ struct MenuBarSpacerStandsTests {
         hider.pointerHolds = { false }
         hider.shuttersSuppressed = true
         var time = Date()
-        hider.now = { time += MenuBarItemHider.writeCooldown * 2; return time }
+        hider.now = { time += MenuBarSeat.settle * 2; return time }
         defer { hider.stop() }
         hider.reconcile()
         hider.reconcile()
-        #expect(host.spacers.last == (tight ? 0 : 182))
+        #expect(host.spacers.last == (tight ? 0 : 174))
         utility.reveal.onReveal()
         #expect(hider.revealed == [.hidden])
         #expect(hider.assignedLengths[.hidden] == host.boundaryGlyphLength)
@@ -63,7 +63,7 @@ struct MenuBarSpacerStandsTests {
         utility.installBoundary()
         #expect(host.spacers.last == 0, "settings writes must not reopen a revealed spacer")
         hider.hide()
-        #expect(host.spacers.last == (tight ? 0 : 182))
+        #expect(host.spacers.last == (tight ? 0 : 174))
         var forced: Set<MenuBarItemSection> = [.hidden]
         hider.forcedReveal = { forced }
         hider.reconcile()
@@ -72,7 +72,8 @@ struct MenuBarSpacerStandsTests {
         #expect(host.spacers.last == 0)
         forced = []
         hider.reconcile()
-        #expect(host.spacers.last == (tight ? 0 : 182))
+        hider.reconcile()
+        #expect(host.spacers.last == (tight ? 0 : 174))
     }
 
     @MainActor
@@ -92,19 +93,19 @@ struct MenuBarSpacerStandsTests {
         hider.shuttersSuppressed = true
         hider.spacerCeiling = { .infinity }
         var t = Date()
-        hider.now = { t += MenuBarItemHider.writeCooldown * 2; return t }
+        hider.now = { t += MenuBarSeat.settle * 2; return t }
         hider.onPlan = { [weak utility] plan in utility?.lastPlan = plan }
         // Before anything is written the host wears the floor.
         utility.installBoundary()
         #expect(host.spacers.last == MenuBarUtility.boundaryAffordance)
         // Two agreeing passes: the boundary's right edge (1123) less the fit
-        // edge (902) is 221, 182 of it past the icon's own 39 pt.
+        // edge (902) is 221; less the margin and the icon's own 39 pt, 174.
         hider.reconcile()
         hider.reconcile()
-        #expect(host.spacers.last == 182)
+        #expect(host.spacers.last == 174)
         // Every settings write lands here (the positional record is one).
         utility.installBoundary()
-        #expect(host.spacers.last == 182,
+        #expect(host.spacers.last == 174,
                 "the floor over a standing spacer drew every item left of the icon")
         // A control reinstalled by a new host starts from the floor again.
         let second = Host()

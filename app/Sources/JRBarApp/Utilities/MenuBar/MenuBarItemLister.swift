@@ -17,6 +17,14 @@ struct MenuBarItem: Equatable, Sendable {
     let ownerName: String
     /// Presentation never falls back to a process slug or bundle id.
     var displayName: String { MenuBarAppNames.displayName(ownerName) }
+    /// Control Center owns the battery, Wi-Fi and more: the item's own
+    /// name where its identifier says which one it is.
+    var systemName: String {
+        let prefix = "com.apple.menuextra."
+        guard let identifier, identifier.hasPrefix(prefix) else { return displayName }
+        let name = identifier.dropFirst(prefix.count)
+        return name == "wifi" ? "Wi-Fi" : name.capitalized
+    }
     /// The item's frame in Quartz screen coordinates (top-left origin).
     /// Items macOS has parked in its own overflow report a position
     /// below the row — they still list, and `AXPress` still reaches them.

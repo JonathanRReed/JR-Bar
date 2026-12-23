@@ -232,7 +232,7 @@ struct MenuBarPositionModelTests {
     @Test("a display change gives the divider's room a fresh look")
     func displayChange() {
         let (utility, _) = makeUtility(MenuBarSettings(enabled: true))
-        for t in [0.0, 1, 2] { utility.dividerRoom.noteParkedLesson(now: t) }
+        for t in [0.0, 8] { utility.dividerRoom.note(iconOnRow: false, spacerIsMinimal: true, now: t) }
         #expect(utility.dividerRoom.room == .noRoom)
         utility.displaysChanged()
         #expect(utility.dividerRoom.room == .unknown)
@@ -466,7 +466,7 @@ struct MenuBarPositionModelTests {
         utility.hider.listingIsComplete = { true }
         utility.hider.listItems = { [self.item("Left", x: 1000), self.item("Right", x: 1130)] }
         var t = Date()
-        utility.hider.now = { t += MenuBarItemHider.writeCooldown * 2; return t }
+        utility.hider.now = { t += MenuBarSeat.settle * 2; return t }
         return (utility, host, box)
     }
 
@@ -476,7 +476,7 @@ struct MenuBarPositionModelTests {
         let (hiding, hostA, _) = dividerRig()
         hiding.hider.reconcile()
         hiding.hider.reconcile()
-        #expect(hostA.spacers.last == 182, "1123 − 902 = 221, less the 39-point icon")
+        #expect(hostA.spacers.last == 174, "1123 − 902 = 221, less the margin and the 39-point icon")
         #expect(hiding.hider.lastPlan.hidden.map(\.id) == ["Left"])
         let (showing, hostB, _) = dividerRig(overlay: .showEverything)
         showing.hider.reconcile()
@@ -489,14 +489,14 @@ struct MenuBarPositionModelTests {
         let (utility, host, box) = dividerRig()
         utility.hider.reconcile()
         utility.hider.reconcile()
-        #expect(host.spacers.last == 182)
+        #expect(host.spacers.last == 174)
         box.settings.curation.overlay = MenuBarOverlay(kind: .showEverything)
         utility.hider.reconcile()
         #expect(host.spacers.last == 0)
         box.settings.curation.overlay = nil
         utility.hider.reconcile()
         utility.hider.reconcile()
-        #expect(host.spacers.last == 182, "restoring puts the divider back")
+        #expect(host.spacers.last == 174, "restoring puts the divider back")
     }
 
     @Test("a spacer never reaches the width where the system drops the item")

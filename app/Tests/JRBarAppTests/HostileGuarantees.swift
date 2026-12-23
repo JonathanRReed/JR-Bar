@@ -27,7 +27,7 @@ struct HostileGuarantees {
                 bar.tick()
                 peak = max(peak, filter(bar.second))
             }
-            print("G1 overlay seed=\(seed) peak=\(peak) recorded=\(bar.hider.writeBudget.writes.count)")
+            print("G1 overlay seed=\(seed) peak=\(peak)")
             if peak > 13 { failed.append(seed) }
         }
         #expect(failed.isEmpty, "G1 overlay seeds \(failed)")
@@ -195,13 +195,12 @@ struct HostileGuarantees {
             hider.listItems = { [extra] }
             hider.rowRect = { row }
             hider.guessedFitEdge = { 902 }
-            hider.holdsMenuRoom = { false }
             hider.spacerCeiling = { width }
             hider.barIsVisible = { true }
             hider.barShowing = { true }
             hider.listingIsScanned = { false }
             hider.now = { Date(timeIntervalSinceReferenceDate: 1000 + ticks) }
-            for _ in 0..<3 { ticks += 1; hider.reconcile() }
+            for _ in 0..<5 { ticks += 1; hider.reconcile() }
             let before = hider.standingCovers
             hider.boundarySeatChanged(to: next)
             let clipped = hider.standingCovers
@@ -241,11 +240,11 @@ struct HostileGuarantees {
             bar.unmeasuredInset = 20 + CGFloat(rng.next(20))
             var increase = false
             for _ in 0..<40 {
-                let old = bar.hider.learnedCorrection
+                let old = bar.hider.extraInset
                 bar.tick()
-                increase = increase || bar.hider.learnedCorrection > old
+                increase = increase || bar.hider.extraInset > old
             }
-            print("G5 seed=\(seed) fakeY=\(y) read=\(String(describing: status)) learned=\(bar.hider.learnedCorrection) increased=\(increase)")
+            print("G5 seed=\(seed) fakeY=\(y) read=\(String(describing: status)) learned=\(bar.hider.extraInset) increased=\(increase)")
             if increase { failed.append(seed) }
         }
         #expect(failed.isEmpty, "G5 seeds \(failed)")
@@ -320,63 +319,4 @@ struct HostileGuarantees {
         bar.hider.stop()
     }
 
-    @Test("G1 the hold expiry makes room available even without a new AX generation")
-    func holdProbeExpiry() {
-        for scanned in [false, true] {
-            let bar = Bar()
-            bar.display = 2
-            bar.menuRight = 1000
-            bar.hider.holdsMenuRoom = { false }
-            bar.tick(5)
-            for _ in 0..<20 {
-                if bar.hider.writeBudget.hold != nil { break }
-                bar.menuRight -= 6
-                bar.tick(2)
-            }
-            let start = bar.second
-            let held = bar.length
-            let target = (bar.right - bar.base).rounded(.down)
-            bar.hider.listingIsScanned = { scanned }
-            bar.hider.listingGeneration = { 0 }
-            var firstGrowth: Int?
-            for _ in 0..<2500 {
-                bar.tick()
-                if firstGrowth == nil && bar.length > held { firstGrowth = bar.second - start }
-                if bar.length == target { break }
-            }
-            print("G1 hold recovery scansStale=\(scanned) held=\(held) target=\(target) firstGrowth=\(firstGrowth ?? -1) final=\(bar.length) elapsed=\(bar.second - start)")
-            #expect(firstGrowth.map { $0 <= 61 } == true)
-        }
-    }
-
-    @Test("G1 a reveal and rehide release a spent hold with unchanged geometry")
-    func expireAndRehide() {
-        let bar = Bar()
-        bar.display = 2
-        bar.menuRight = 1000
-        bar.hider.holdsMenuRoom = { false }
-        bar.tick(5)
-        for _ in 0..<20 {
-            if bar.hider.writeBudget.hold != nil { break }
-            bar.menuRight -= 6
-            bar.tick(2)
-        }
-        let heldWidth = bar.length
-        let rawTarget = (bar.right - bar.base).rounded(.down)
-        let until = bar.hider.writeBudget.hold?.until.timeIntervalSinceReferenceDate ?? 0
-        let start = bar.second
-        bar.tick(70)
-        let afterExpiry = bar.length
-        let capAfterExpiry = bar.hider.seatCap?.length ?? 0
-        bar.hider.reveal([.hidden])
-        let revealed = bar.length
-        bar.hider.hide()
-        let rehidden = bar.length
-        let active = bar.hider.writeBudget.holding(at: Date(timeIntervalSinceReferenceDate: Double(bar.second)))
-        print("G1 hold start=\(start) until=\(until) heldWidth=\(heldWidth) target=\(rawTarget) after70=\(afterExpiry) capAfter70=\(capAfterExpiry) revealed=\(revealed) rehidden=\(rehidden) activeAfterGesture=\(active)")
-        #expect(until > Double(start))
-        #expect(afterExpiry == rawTarget)
-        #expect(revealed == 17)
-        #expect(rehidden == rawTarget)
-    }
 }

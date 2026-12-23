@@ -44,21 +44,6 @@ struct MenuBarDividerRoomTests {
         #expect(watch.room == .unknown)
     }
 
-    @Test("three parked lessons inside a minute mean no room; spread out they do not")
-    func roomLessons() {
-        var tight = MenuBarDividerRoomWatch()
-        tight.noteParkedLesson(now: 0)
-        tight.noteParkedLesson(now: 20)
-        #expect(tight.room == .unknown)
-        tight.noteParkedLesson(now: 40)
-        #expect(tight.room == .noRoom)
-        var spread = MenuBarDividerRoomWatch()
-        for t in [0.0, 50, 110, 170] { spread.noteParkedLesson(now: t) }
-        #expect(spread.room == .unknown)
-        tight.reset()
-        #expect(tight.room == .unknown)
-    }
-
     // MARK: What a crowded bar costs
 
     @Test("the fewest items that free the icon's seat go first, widest first")

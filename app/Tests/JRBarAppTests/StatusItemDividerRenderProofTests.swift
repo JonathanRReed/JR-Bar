@@ -46,6 +46,7 @@ struct StatusItemDividerRenderProofTests {
         var state = StatusMarkState()
         var opacity: CGFloat?
         var dots = 0
+        var narrow = false
         var label: String? { style == .mark || style == .markNumbers ? state.face(for: style).label : nil }
 
         func spec(shapes: Bool = false) -> StatusIconSpec {
@@ -54,9 +55,11 @@ struct StatusItemDividerRenderProofTests {
             }
             let dot: StatusDotState = (state.asks ?? 0) > 0 ? .ask
                 : state.failed > 0 ? .error : (state.working ?? 0) > 0 ? .working : .idle
-            return StatusItemController.faceSpec(style: style, markCap: state.face(for: style).cap,
+            var spec = StatusItemController.faceSpec(style: style, markCap: state.face(for: style).cap,
                 markBarVisible: opacity == nil, meters: StatusItemController.sampleMeters,
                 dot: dot, sessions: sessions, phase: 0.5, shapes: shapes)
+            spec.narrow = narrow
+            return spec
         }
     }
 
@@ -81,6 +84,9 @@ struct StatusItemDividerRenderProofTests {
             Sample(name: "Six sessions", style: .agents, dots: 6),
             Sample(name: "Nine sessions", style: .agents, dots: 9),
             Sample(name: "Usage meters", style: .meters),
+            Sample(name: "Usage meters, narrow", style: .meters, narrow: true),
+            Sample(name: "Narrow, one ask", style: .meters, state: .init(asks: 1), narrow: true),
+            Sample(name: "Narrow, failure", style: .meters, state: .init(failed: 1), narrow: true),
         ]
     }
 

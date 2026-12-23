@@ -79,10 +79,6 @@ final class StatusItemController: NSObject, NSMenuDelegate, MenuBarBoundaryHost 
     /// folded in — what `redraw` decided, kept so a spacer change can
     /// re-fold without re-deciding.
     private var naturalImage: NSImage?
-    /// The plain mark, worn instead of the chosen face while the Menu Bar
-    /// utility's seat is too narrow for that face (a crowded bar during
-    /// recovery). The chosen style itself never changes.
-    private var markFallback: (spec: StatusIconSpec, image: NSImage)?
     private var naturalWidth: CGFloat = 0
     /// What the button wears when it is the icon — the natural image, or
     /// the folded composite with a spacer out. `dressButton` decides
@@ -626,14 +622,14 @@ final class StatusItemController: NSObject, NSMenuDelegate, MenuBarBoundaryHost 
         naturalWidth > 0 ? naturalWidth : StatusIconRenderer.markSize.width
     }
 
-    /// The narrowest the item can be: the plain mark. On a crowded bar the
-    /// seat can fall below a wider face, and the mark stands in for it
-    /// rather than the icon going missing (R7 N5).
+    /// The narrowest the item can be. On a crowded bar the seat can fall
+    /// below a wider face, and `narrowFaceSpec` stands in for it rather
+    /// than the icon going missing.
     var minimumBoundaryGlyphLength: CGFloat {
         min(styleFaceWidth, StatusIconRenderer.markSize.width)
     }
 
-    /// Whether the chosen face fits the seat; the plain mark is worn
+    /// Whether the chosen face fits the seat; the narrow face is worn
     /// when it does not.
     nonisolated static func wearsChosenFace(seat: CGFloat?, faceWidth: CGFloat) -> Bool {
         seat.map { $0 >= faceWidth } ?? true
@@ -739,7 +735,7 @@ final class StatusItemController: NSObject, NSMenuDelegate, MenuBarBoundaryHost 
             seat: managedBoundaryLength, wasVisible: visibleLabelWidth > 0)
         guard let button = statusItem.button, let chosen = naturalImage else { return }
         let wearsChosen = Self.wearsChosenFace(seat: managedBoundaryLength, faceWidth: styleFaceWidth)
-        let source = wearsChosen ? chosen : markFallbackImage()
+        let source = wearsChosen ? chosen : renderer.image(for: narrowFaceSpec)
         if wearsChosen != woreChosenFace {
             woreChosenFace = wearsChosen
             syncAccessibilityLabel()
@@ -764,7 +760,7 @@ final class StatusItemController: NSObject, NSMenuDelegate, MenuBarBoundaryHost 
         refreshFaceLayers(button)
     }
 
-    /// Whether the last fold wore the chosen face (false: the plain mark).
+    /// Whether the last fold wore the chosen face (false: the narrow one).
     private var woreChosenFace = true
 
     /// What VoiceOver hears: the face the item wears. The plain mark
@@ -772,7 +768,7 @@ final class StatusItemController: NSObject, NSMenuDelegate, MenuBarBoundaryHost 
     /// mark carries.
     private func syncAccessibilityLabel() {
         guard let button = statusItem.button, let spec = currentSpec else { return }
-        if woreChosenFace {
+        if woreChosenFace || narrowFaceSpec.style == iconStyle {
             let face = markState.face(for: iconStyle)
             button.setAccessibilityLabel(StatusIconRenderer.accessibilityLabel(
                 spec, markStatus: showsMark ? face.description : nil))
@@ -783,16 +779,16 @@ final class StatusItemController: NSObject, NSMenuDelegate, MenuBarBoundaryHost 
         }
     }
 
-    /// The plain mark standing in for a wider face, in the mark's own
-    /// attention cap (an ask, a failure), rendered once per cap. The
-    /// chosen face's spec carries a neutral cap for styles that are not
-    /// the mark, so the cap is read from the mark state itself.
-    private func markFallbackImage() -> NSImage {
-        let spec = Self.faceSpec(style: .mark, markCap: markState.face(for: .mark).cap)
-        if let fallback = markFallback, fallback.spec == spec { return fallback.image }
-        let image = renderer.image(for: spec)
-        markFallback = (spec, image)
-        return image
+    /// The face for a seat too narrow for the chosen one. The meters keep
+    /// their columns, slimmer. For the session dots and the mark with
+    /// numbers the plain mark stands in, in its own attention cap (an ask,
+    /// a failure): the chosen face's spec can have a neutral cap.
+    private var narrowFaceSpec: StatusIconSpec {
+        if var meters = currentSpec, meters.style.isMeters, !meters.meters.isEmpty {
+            meters.narrow = true
+            return meters
+        }
+        return Self.faceSpec(style: .mark, markCap: markState.face(for: .mark).cap)
     }
 
     private func refreshFaceLayers(_ button: NSStatusBarButton) {
@@ -900,7 +896,7 @@ final class StatusItemController: NSObject, NSMenuDelegate, MenuBarBoundaryHost 
         if breathSource !== wornImage || breathLayer.superlayer !== parent || scale != breathScale {
             var frames: [CGImage] = []
             for phase in StatusBreathTrack.phases {
-                var frameSpec = spec
+                var frameSpec = woreChosenFace ? spec : narrowFaceSpec
                 frameSpec.phase = phase
                 let source = renderer.image(for: frameSpec)
                 let width = min(source.size.width, boundaryGlyphLength)

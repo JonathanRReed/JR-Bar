@@ -41,15 +41,12 @@ func noOpGestureToken() {
     bar.tick(25)
     hider.reveal([.hidden], by: .person)
     let initialWrites = bar.writes.count
-    let initialBudget = hider.writeBudget.writes.count
     hider.reveal([.hidden], by: .person)
     #expect(bar.writes.count == initialWrites)
     hider.hide(by: .automatic)
-    let writes = Array(bar.writes.dropFirst(initialWrites)).map(\.1)
-    let charged = hider.writeBudget.writes.count - initialBudget
-    print("P4 token automatic writes=\(writes) charged=\(charged)")
-    #expect(writes == [218])
-    #expect(charged == writes.count)
+    #expect(bar.writes.count == initialWrites, "an automatic rehide waits for the bar to hold still")
+    bar.tick(5)
+    #expect(Array(bar.writes.dropFirst(initialWrites)).map(\.1) == [210])
 }
 
 @Test("translation of an old width does not confirm a host expansion")

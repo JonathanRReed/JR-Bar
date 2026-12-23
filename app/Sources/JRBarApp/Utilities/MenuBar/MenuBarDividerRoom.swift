@@ -22,15 +22,10 @@ struct MenuBarDividerRoomWatch: Equatable, Sendable {
     nonisolated static let missingGrace: TimeInterval = 8
     /// How long the icon must stand on the row to count as holding.
     nonisolated static let holdGrace: TimeInterval = 3
-    /// Spacer lessons (the boundary found parked) that, inside
-    /// `lessonWindow`, mean no room.
-    nonisolated static let lessonLimit = 3
-    nonisolated static let lessonWindow: TimeInterval = 60
 
     private(set) var room: MenuBarDividerRoom = .unknown
     private var missingSince: TimeInterval?
     private var onRowSince: TimeInterval?
-    private var lessons: [TimeInterval] = []
 
     nonisolated init() {}
 
@@ -43,14 +38,13 @@ struct MenuBarDividerRoomWatch: Equatable, Sendable {
             onRowSince = since
             if now - since >= Self.holdGrace, room != .holds {
                 room = .holds
-                lessons.removeAll()
             }
             return
         }
         onRowSince = nil
         guard spacerIsMinimal else {
-            // Parked under a long spacer: the cap and the fit edge deal
-            // with it (`noteParkedLesson`), not a verdict on the bar.
+            // Parked under a longer item: the seat gives way first
+            // (`MenuBarSeat`), so this is no verdict on the bar.
             missingSince = nil
             return
         }
@@ -59,20 +53,12 @@ struct MenuBarDividerRoomWatch: Equatable, Sendable {
         if now - since >= Self.missingGrace { room = .noRoom }
     }
 
-    /// The boundary was found parked under a spacer and the cap lowered.
-    nonisolated mutating func noteParkedLesson(now: TimeInterval) {
-        lessons.append(now)
-        lessons.removeAll { now - $0 > Self.lessonWindow }
-        if lessons.count >= Self.lessonLimit { room = .noRoom }
-    }
-
     /// A new geometry (another display, another front app's menus) starts
     /// the question over.
     nonisolated mutating func reset() {
         room = .unknown
         missingSince = nil
         onRowSince = nil
-        lessons.removeAll()
     }
 }
 

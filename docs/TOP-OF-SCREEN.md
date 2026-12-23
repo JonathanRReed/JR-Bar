@@ -384,14 +384,14 @@ it (`MenuBarItemHider`, `MenuBarWakeRecovery`, `MenuBarUtility`):
 
 | Event | What the code does | What the bar looks like |
 | --- | --- | --- |
-| Launch or login | `start()` installs the 30 pt floor, then the hider reconciles at once and every second; the spacer goes out after two passes agree and a second has passed since the last write (`writeCooldown`). The positional record waits 20 s (`startSettle`) and three agreeing passes. | The spacer pushes items left of the icon into native overflow. |
+| Launch or login | `start()` installs the 30 pt floor, then the hider reconciles at once and every second; the spacer goes out once the bar has held still for 1.5 s (`MenuBarSeat.settle`). The positional record waits 20 s (`startSettle`) and three agreeing passes. | The spacer pushes items left of the icon into native overflow. |
 | Any settings write (the record, a card toggle) | `applySettings()` re-installs the boundary. It reapplies the last assigned native length. | Unchanged. Before the fix every item left of the icon came back, 24 s after launch, until the next reveal or hide. |
-| System sleep, wake | `willSleep` marks the bar dark (the check is dropped). `didWake` drops the cached listing and the parked caps, wakes the listing loop, and opens a wake episode: 2.5 s of quiet (no spacer write, no parked or fit-edge lesson), one clean re-measure, then the check below. | While the Mac wakes apps put their items back one at a time and the row moves: the spacer is left as it was, so items arriving left of the icon are pushed off as they come. After about 3 s the icon is checked. |
+| System sleep, wake | `willSleep` marks the bar dark (the check is dropped). `didWake` drops the cached listing, wakes the listing loop, and opens a wake episode: 2.5 s of quiet (no spacer write, nothing learned), then the wait for a still bar, then the check below. | While the Mac wakes apps put their items back one at a time and the row moves: the spacer is left as it was, so items arriving left of the icon are pushed off as they come. After about 3 s the icon is checked. |
 | Displays sleep, wake | `screensDidSleep` parks the 1 Hz pass and the listing loop (nobody can see the bar). `screensDidWake` resumes both and opens a wake episode. | As above. |
 | Lock, unlock; session resign, become active | The same dark and re-formed pair, from the session notices and the distributed lock notices. The hover reveal parks with them (`MenuBarReveal`). | As above. |
 | Display attached, removed, rearranged | The screen-parameters notice compares display IDs, frames, scales and notch positions. A changed layout resets the cached geometry and opens the wake check. | After the quiet period, the divider measures the new bar and writes a new spacer if needed. |
-| Space or full-screen change | `activeSpaceDidChange` opens an episode too. While a full-screen app hides the menu bar (`barShowing` false) no parked-cap or overflow lesson is learned and nothing is judged: a boundary found off the row then is the bar leaving, not a spacer too long. | The divider keeps its length while the bar is out of view. |
-| Another app adds or removes a status item | The launch or quit bumps the bar's activity; the next scan reconciles. The icon's right edge moves, and the spacer follows it: longer after two agreeing passes and a second, shorter only after 5 s (`shrinkHold`, so the screen-recording indicator does not make it dance). | An item added left of the icon is hidden at once by position. For about a second after an item leaves the right side the spacer is a little short and an item may peek out at the « end. |
+| Space or full-screen change | `activeSpaceDidChange` opens an episode too. While a full-screen app hides the menu bar (`barShowing` false) nothing is learned or judged: a boundary found off the row then is the bar leaving, not a spacer too long. | The divider keeps its length while the bar is out of view. |
+| Another app adds or removes a status item | The launch or quit bumps the bar's activity; the next scan reconciles. The icon's right edge moves. Once the bar has held still the spacer is shortened at most once, to the least room of the last ten minutes; it grows back at least ten minutes after it last moved. | An item added left of the icon is hidden at once by position. After an item leaves the right side the spacer stays a little short for a while, and a hidden item that peeks out is covered in place. |
 
 **After the bar re-forms** (`MenuBarWakeRecovery`, the wake, display, session,
 unlock and Space rows). The hider leaves the spacer alone while the bar forms
@@ -399,9 +399,8 @@ unlock and Space rows). The hider leaves the spacer alone while the bar forms
 then looks at the icon on two fresh listings in a row:
 on the row, the width JR-Bar wrote, and clear of other apps' items (only the
 icon's own face counts, not the spacer's stretch, where pushed items pass).
-All three hold: nothing is written. If not, the spacer is folded and written
-again once, which makes macOS sort the row afresh, and the icon is checked
-again. If it is still wrong JR-Bar stops there and "What JR-Bar sees" says
+All three hold: nothing is written. If not, the item is written 8 pt
+shorter once, which makes macOS sort the row afresh, and is checked again. If it is still wrong JR-Bar stops there and "What JR-Bar sees" says
 which of the three it is, and that macOS keeps the order. The next wake earns
 one new try. An icon that is the wrong width for three passes with no event at
 all opens one such check of its own. Nothing polls: the checks ride the scans,
@@ -409,16 +408,16 @@ the 1 Hz pass and at most three timed passes per episode.
 
 **When macOS parks the icon.** The fit edge includes the notch or app
 menus, the native overflow allowance and the widths and gaps of live
-activity pills. Two fresh readings of a parked or covered icon shorten
-its spacer until the mark fits or only the mark remains. A recording
-shift uses a temporary length. JR-Bar keeps a correction only when
-fresh readings confirm the bar is at its resting edge.
+activity pills. An icon off the bar for 2.5 s gives up the spacer, and 1.5 s
+later, if that was not enough, the full face: the usage meters are drawn
+slimmer, never swapped for the mark. Both come back after ten calm minutes.
+An icon that is still drawn is shortened only after the bar has held still
+for 5 s, so a recording indicator that comes and goes moves nothing.
+A length that should have fitted on a still bar, with no recording under way,
+makes JR-Bar keep 16 pt more on that screen.
 
-On an external or notchless display, switching to menus that clear the
-spacer keeps its length. The divider covers any hidden items exposed
-by the held reservation. Alert text drops out on a tight seat and
-returns when it fits with a small margin. The saved positions update
-only while the divider is drawn.
+Alert text drops out on a tight seat and returns when it fits with a small
+margin. The saved positions update only while the divider is drawn.
 
 ## Persistence
 

@@ -38,16 +38,10 @@ struct MenuBarControlFrames: Equatable, Sendable {
     }
 }
 
-/// The longest spacer the control may claim before macOS parks the
-/// control itself — learned live: a control found off the row while it
-/// should stand on it lowers its cap. Reset when the bar's geometry
-/// changes (a screen reconfigure, another app's menus taking the left).
+/// The longest spacer the control may claim: what has been written, while
+/// the plan works out what it leaves drawn.
 struct MenuBarSpacerCaps: Equatable, Sendable {
     var hidden: CGFloat = .infinity
-
-    init(hidden: CGFloat = .infinity) {
-        self.hidden = hidden
-    }
 }
 
 enum MenuBarDividerSeat: Equatable, Sendable {
@@ -91,9 +85,10 @@ struct MenuBarHidePlan: Equatable, Sendable {
     /// row (leave it be).
     var hiddenControlLength: CGFloat?
     /// How far the spacer falls short of what would push every item left
-    /// of the icon off the row: a learned cap or the system's ceiling holds
-    /// it back. 0 when it reaches (or the run is revealed). While it is
-    /// short the items it cannot push off are covered in place.
+    /// of the icon off the row: a tight moment, a system item left of the
+    /// icon or the system's ceiling holds it back. 0 when it reaches (or
+    /// the run is revealed). While it is short the items it cannot push off
+    /// are covered in place.
     var spacerShortBy: CGFloat = 0
     var positionHidingUnavailable = false
     /// macOS's own « while it stands beside a hidden run — the Screen
@@ -163,6 +158,9 @@ final class MenuBarItemHider {
         }
     }
 
+    /// The seat: what the bar's room says the item's length should be.
+    private(set) var seat = MenuBarSeat()
+
     /// Seams so a test can drive `reconcile` without a screen, an AX
     /// scan, or control items: the row, the items the list would
     /// report, the controls' live frames, the fit edge's first guess,
@@ -211,10 +209,7 @@ final class MenuBarItemHider {
     func baseFitEdge(on screen: CGRect, notchRight: CGFloat?) -> CGFloat {
         Self.baseFitEdge(screen: screen, notchRight: notchRight, menuRight: menuRight(on: rowRect()))
     }
-    lazy var holdsMenuRoom: @MainActor () -> Bool = { [unowned self] in
-        self.screen?.auxiliaryTopRightArea == nil
-    }
-    /// The screen that owns the last usable concealed length.
+    /// The screen, for the cover colour's context.
     lazy var edgeKey: @MainActor () -> String = { [unowned self] in
         guard let screen = self.screen else { return "none" }
         let display = self.usesPositionCovers ? ScreenBarGeometry.displayID(of: screen) : CGMainDisplayID()
@@ -250,9 +245,6 @@ final class MenuBarItemHider {
     lazy var spacerCeiling: @MainActor () -> CGFloat = { [unowned self] in
         self.screen.map { Self.spacerCeiling(screenWidth: $0.frame.width) } ?? .infinity
     }
-    /// The boundary was found parked under its spacer and the cap
-    /// lowered — the divider's room watch counts these.
-    var onParkedLesson: @MainActor () -> Void = {}
     var effectiveRevealedSections: Set<MenuBarItemSection> { revealed.union(lastForced) }
     /// Whether a ⌘-drag has the bar in motion, or just finished (see
     /// `MenuBarPointerGate`). While it does, `reconcile` writes nothing,
@@ -296,10 +288,7 @@ final class MenuBarItemHider {
     private(set) var lastPlan = MenuBarHidePlan()
     /// The section membership the plan log last named.
     private var loggedSections: [MenuBarItemSection: Set<String>]?
-    /// A recovery fold can limit this reservation without teaching a fit edge.
-    var caps: MenuBarSpacerCaps { MenuBarSpacerCaps(hidden: seatCap?.length ?? .infinity) }
-    /// The lengths last handed to `setControlLength`, so a parked
-    /// control's cap can be derived from what it was asked to claim.
+    /// The lengths last handed to `setControlLength`.
     private(set) var assignedLengths: [MenuBarItemSection: CGFloat] = [:]
     private var writtenHiddenRevealed: Bool?
     /// The listing generation at the last length write — frames from
@@ -313,23 +302,13 @@ final class MenuBarItemHider {
     }
     private var coverSeat: CoverSeat?
     private var lastControlRefreshAttempt: Int?
-    private var lastConcealedLength: CGFloat?
-    private var lastConcealedEdgeKey: String?
     var hasFreshControlListing: Bool {
         listingIsComplete() && (!listingIsScanned() || controlListingRevision == controlWriteRevision)
     }
-    /// An overflow lesson needs two fresh listings after the last write.
-    private var overflowStreak = 0
-    private var overflowSeenAtGeneration = -1
-    private var reportedParked = false
-    /// The length the last pass wanted but did not write yet — a write
-    /// needs two passes in a row to agree (see `request`).
-    private var pendingWrite: (length: CGFloat, coverMode: Bool?)?
-    var pendingLength: CGFloat? { pendingWrite?.length }
-    /// When the last length went out; the next waits `writeCooldown`.
+    /// When the last length went out.
     private var lastWriteAt: MenuBarElapsed?
-    /// A reveal or a hide writes on the very next pass — the person is
-    /// waiting on it. Set by `reveal`/`hide`, spent by the next write.
+    /// A person's own reveal or hide writes on this very pass; so does a
+    /// Show everything that takes hold.
     private var writeAtOnce = false
     /// The wall clock: only for what is shown or logged (a colour sample's
     /// date). Every decision runs on `elapsedNow()`; a test that sets no
@@ -338,76 +317,18 @@ final class MenuBarItemHider {
         didSet { wallInjected = true }
     }
     private var wallInjected = false
-    private struct RestingSeat {
-        let right: CGFloat
-        let neighbors: [MenuBarItem]
-    }
-    private var restingSeat: RestingSeat?
-    private var restMaxX: CGFloat? { restingSeat?.right }
-    private var planningMaxX: CGFloat?
-    private var learningAfter: MenuBarElapsed?
+    /// The icon's nearest neighbours on the right and how far off they
+    /// stand: where the icon would end while macOS has it parked.
+    private var neighbors: [(id: String, offset: CGFloat)] = []
+    /// The system item that keeps the spacer folded, for the card.
+    private(set) var systemItemLeftName: String?
+    /// System items that have been drawn on this bar.
+    private var systemItemsSeen: Set<String> = []
+    /// Since when the icon has been off the bar.
     private var missingSince: MenuBarElapsed?
-    private var missingRight: CGFloat?
-    /// The one limit on the divider's length below what the plan would
-    /// claim: set by a park, by a fold to the mark, or by the backstop.
-    /// The planner and the writer read the same cap, so whatever it leaves
-    /// drawn the plan covers. It lets go when the independent geometry
-    /// changes, when the room grows with no write of ours, when the rest
-    /// probe proves the longer seat draws, or — a fold to the mark — once
-    /// a seat is drawn again. Every separate latch this file had (a
-    /// temporary seat, an oscillation hold) left a stuck state somewhere.
-    struct SeatCap: Equatable {
-        enum Kind: Equatable { case park, held, mark }
-        var length: CGFloat
-        /// The right edge the park was read at; nil until known.
-        var right: CGFloat?
-        var revealed: Bool
-        /// `independentGeometry` when the cap was set.
-        var geometry: String
-        var kind: Kind
-    }
-    private(set) var seatCap: SeatCap?
-    private var stableSince: MenuBarElapsed?
-    /// The right edge of the last seat drawn on this geometry: what the
-    /// plan measures from, so recovery measures from it too. A resting
-    /// edge read on a shifted bar disagreed with the plan by the shift,
-    /// and the two took turns writing (R7 B2: 83 ↔ 47 pt for minutes).
-    private var lastDrawnRight: CGFloat?
-    /// The length drawn at `lastDrawnRight`: a park right after a write
-    /// longer than it is our own overshoot, not a shifted bar.
-    private var lastDrawnLength: CGFloat?
-    /// Steps shortened in the current park; past `stepsBeforeDoubling`
-    /// each step doubles, so a reservation sized for another screen does
-    /// not take minutes to come down.
-    private var episodeSteps = 0
-    nonisolated static let stepsBeforeDoubling = 5
-    nonisolated static let longestStep: CGFloat = 64
-    /// A drawn right edge, and since when it has held without a missing
-    /// pass: past `restRefreshDelay` it becomes the rest. A recording
-    /// shift lasts a few seconds, so a rest is never read off a shifted
-    /// bar, and only a rest teaches a correction.
-    private var restCandidate: (right: CGFloat, since: MenuBarElapsed)?
-    nonisolated static let restRefreshDelay: TimeInterval = 15
-    /// What our own length write cannot move: the screen, the measured
-    /// base edge and pill room, and which items stand right of the icon.
-    private(set) var independentGeometry = ""
-    private var rightHandSet = "-"
-    /// The last fresh right-edge reading and the length written when it
-    /// was read. A move between two readings at the same length is the
-    /// bar's doing, not ours; `independentMoves` counts them.
-    private var lastReading: (right: CGFloat, length: CGFloat?)?
-    private var independentMoves = 0
-    /// Concealed lengths written lately, for the oscillation backstop.
-    private var recentWrites: [(at: MenuBarElapsed, length: CGFloat, geometry: String, moves: Int)] = []
-    /// The backstop's hold, when the cap is one.
-    var oscillationHold: (length: CGFloat, geometry: String)? {
-        seatCap.flatMap { $0.kind == .held ? ($0.length, $0.geometry) : nil }
-    }
-    nonisolated static let oscillationWindow: TimeInterval = 60
-    /// The rest probe's wait: 60 s, doubling after each failed probe up
-    /// to `probeWaitLongest`, back to 60 s when the geometry changes.
-    private var probeWait: TimeInterval = MenuBarItemHider.correctionProbeDelay
-    nonisolated static let probeWaitLongest: TimeInterval = 2_400
+    /// Room this screen keeps past the first guess: added when a length
+    /// that should have fitted, on a bar that held still, parked the icon.
+    private(set) var extraInset: CGFloat = 0
     /// The seat span a write has put in motion, until a listing taken
     /// after it lands: no cover is painted in it meanwhile.
     private var pendingSeatSpan: CGRect?
@@ -416,38 +337,15 @@ final class MenuBarItemHider {
     /// when the hider wrote it (the frame must show that width).
     private var pendingSpanFrame: CGRect?
     private var pendingSpanWidth: CGFloat?
-    // MARK: Guarantees — hold whatever macOS does (see `MenuBarWriteBudget`)
-
-    /// G1: at most `MenuBarWriteBudget.perMinute` automatic writes a minute.
-    private(set) var writeBudget = MenuBarWriteBudget()
-    /// G2: passes in a row the icon has not been drawn; at
-    /// `iconPasses` it folds to the bare mark, listing or not, anchor or not.
-    private var unseenPasses = 0
-    private var unseenGeneration = -1
-    nonisolated static let iconPasses = 4
-    nonisolated static let iconPassesWhileRecording = 6
-    /// Since when the bare mark, folded to, has been drawn still; past
-    /// `markSettle` it may grow, one drawn step at a time.
-    private var markDrawnSince: MenuBarElapsed?
-    nonisolated static let markSettle: TimeInterval = 4
-    /// The length that last failed to draw while climbing back; nil when
-    /// the climb heads for the plan's length, halving the way each step.
-    private var climbCeiling: CGFloat?
-    /// The step being tried, and when the drawn steps may go on.
-    private var climbTrial: CGFloat?
-    private var climbDrawnSince: MenuBarElapsed?
-    nonisolated static let climbSettle: TimeInterval = 2
     /// G3: from our own capture's start until the bar has been still
     /// after it, nothing is learned, judged, written or repainted.
     private var captureQuietUntil: MenuBarElapsed?
     nonisolated static let captureSettle: TimeInterval = 3
     private var captureTimes: [MenuBarElapsed] = []
-    /// A person's gesture asked for the next write.
-    private var personWritePending = false
     /// The one clock every timestamp and every wait in the hider runs on:
     /// monotonic in production (`elapsedSource`, the system's uptime, set
-    /// by `start`), so a wall clock jumped forward or back moves no budget,
-    /// quota, hold, lease or timer. A test that cranks `now()` and sets no
+    /// by `start`), so a wall clock jumped forward or back moves no wait,
+    /// quota, lease or timer. A test that cranks `now()` and sets no
     /// source gets elapsed time derived from its wall clock, which never
     /// runs backwards and believes no jump past `MenuBarElapsedClock.maxStep`.
     /// A new source continues the same timeline.
@@ -463,27 +361,14 @@ final class MenuBarItemHider {
     nonisolated static let capturesPerHour = 4
     /// G5: whether macOS shows its screen-recording indicator — the
     /// `StatusIndicator` windows WindowServer puts at the top right while
-    /// any app captures. nil where it cannot be read (tests): then no
-    /// correction is learned at all, only temporary caps.
+    /// any app captures. nil where it cannot be read (tests): then
+    /// nothing is learned about the screen.
     var recordingIndicatorShown: @MainActor () -> Bool? = {
         WindowPresenter.suppressesDesktop ? nil : MenuBarItemHider.statusIndicatorOnScreen()
     }
-    private var retrySeat: CGFloat?
-    nonisolated static let anchorSlack: CGFloat = 2
-    /// The rest probe looks for room that came back unseen; nothing waits
-    /// on it, so it waits five minutes, then doubles.
-    nonisolated static let correctionProbeDelay: TimeInterval = 300
-
-    /// Since when a shorter length has been wanted.
-    private var shrinkWantedSince: MenuBarElapsed?
-    private var measuredFitEdge: CGFloat?
-    private var measuredPillRoom: CGFloat?
-    private var measuredBaseEdge: CGFloat?
-    private var fitCorrection: CGFloat = 0
-    var fitEdge: CGFloat? { (measuredFitEdge ?? guessedFitEdge()).map { $0 + fitCorrection } }
-    var fitEdgeLearned: Bool { fitCorrection != 0 }
-    /// The learned correction itself, for diagnostics and tests.
-    var learnedCorrection: CGFloat { fitCorrection }
+    /// Where a spacer's left edge may land and still be drawn.
+    var fitEdge: CGFloat? { seat.current?.edge ?? guessedFitEdge().map { $0 + extraInset } }
+    var fitEdgeLearned: Bool { extraInset > 0 }
 
     /// What the bar needs after something re-formed it (wake, displays,
     /// session, Space): a quiet spell, a clean re-measure, and one re-seat
@@ -521,18 +406,7 @@ final class MenuBarItemHider {
     func glyphWidthChanged(to width: CGFloat) {
         guard width != desiredFaceWidth else { return }
         desiredFaceWidth = width
-        // A divider with a spacer can repaint its face inside the same seat.
-        if boundaryFolded {
-            pendingWrite = nil
-            scheduleSettle()
-        }
-    }
-
-    private func revealedLength(controls: MenuBarControlFrames) -> CGFloat {
-        let desired = desiredFaceWidth ?? controls.hiddenGlyph
-        let naturalRoom = planningMaxX.flatMap { right in fitEdge.map { (right - $0).rounded(.down) } }
-        let room = min(naturalRoom ?? desired, seatCap?.length ?? .infinity)
-        return max(controls.minimumGlyph, min(desired, room))
+        scheduleSettle()
     }
 
     /// The AX listing's refresh cadence driver.
@@ -559,16 +433,11 @@ final class MenuBarItemHider {
             guard layout != self.displayLayout else { return }
             self.displayLayout = layout
             MenuBarItemLister.invalidateGeometry()
-            self.lastConcealedLength = nil
-            self.measuredFitEdge = nil
-            self.measuredPillRoom = nil
-            self.measuredBaseEdge = nil
-            self.seatCap = nil
-            self.fitCorrection = 0
-            self.writeBudget.reset()
-            self.climbCeiling = nil
-            self.climbTrial = nil
-            self.resetRecoveryEvidence()
+            self.seat.forget()
+            self.extraInset = 0
+            self.neighbors = []
+            self.systemItemsSeen = []
+            self.systemItemLeftName = nil
             self.noteBarReformed("the displays changed")
             self.onDisplayChange?()
             self.reconcile()
@@ -590,27 +459,11 @@ final class MenuBarItemHider {
     /// left edge may land and still be drawn: the room macOS keeps for
     /// its own « plus its gaps. Measured on a notched MacBook Pro
     /// (2026-09-15): 54 pt held, 46 pt overflowed. A screen that needs
-    /// more learns it in `overflowStep`s.
+    /// more learns it (`extraInset`).
     nonisolated static let fitInset: CGFloat = 54
-    /// How far right the fit edge moves each time the « lands on the
-    /// boundary's glyph.
-    nonisolated static let overflowStep: CGFloat = 8
     /// The beat after a length change before the plan is re-read —
     /// the bar reflows asynchronously.
     nonisolated static let settleDelay: TimeInterval = 0.35
-    /// The least time between two length writes. A write reflows the
-    /// bar; frames read while it settles disagree with frames read at
-    /// rest, and acting on each one is what a dance is made of.
-    nonisolated static let writeCooldown: TimeInterval = 1.0
-    /// How long a shorter length must be wanted before it goes out.
-    /// The bar shifts left for a few seconds when macOS shows its
-    /// screen-recording indicator (every Dock thumbnail capture); a
-    /// spacer that chased it shrank, the indicator left, the spacer
-    /// grew — a reflow each way, several times a preview. Keep that
-    /// hold while the icon is visible. Fresh native overflow over its
-    /// glyph bypasses the hold so the app's own control stays reachable.
-    nonisolated static let shrinkHold: TimeInterval = 5.0
-
     var isRunning: Bool { started }
     private var started = false
     /// The 1 Hz tick stands down at rest when nothing is hidden and no
@@ -626,7 +479,6 @@ final class MenuBarItemHider {
             elapsedSource = { ProcessInfo.processInfo.systemUptime }
         }
         displayLayout = readDisplayLayout()
-        learningAfter = elapsedNow() + MenuBarUtility.startSettle
         noteBarReformed("the divider started")
         startTimer()
         observers.append(NotificationCenter.default.addObserver(
@@ -660,7 +512,6 @@ final class MenuBarItemHider {
                     }
                     MenuBarItemLister.invalidateGeometry()
                     if let presence { MenuBarItemLister.notePresence(presence) }
-                    self?.resetRecoveryEvidence()
                     if reforms == true {
                         self?.noteBarReformed(name.rawValue)
                     } else if reforms == false {
@@ -791,7 +642,7 @@ final class MenuBarItemHider {
             // every scan that sees a change. A pass with nothing pending would
             // re-plan the same listing and run the whole `onPlan` pipeline
             // for nothing, 60 times a minute.
-            if quietAtRest(frame: frame) {
+            if quietAtRest(controls: controls) {
                 suspendTimerIfIdle(controls: controls)
                 return
             }
@@ -836,30 +687,23 @@ final class MenuBarItemHider {
     private var lastPaintedContext = ""
 
     /// Nothing can change without the bar telling us: the same frame as
-    /// the last tick, a settled rest, no write pending or recent, no park
-    /// being judged, no check open, no cap or correction whose probe is
-    /// due, no cover waiting for its colour, nothing revealed.
-    private func quietAtRest(frame: CGRect?) -> Bool {
-        guard let frame, let last = tickFrame,
+    /// the last tick, a seat that has settled with no longer length due,
+    /// no check open, no cover waiting for its colour, nothing revealed.
+    private func quietAtRest(controls: MenuBarControlFrames) -> Bool {
+        guard let frame = controls.hidden, let last = tickFrame,
               abs(frame.maxX - last.maxX) <= 0.5, abs(frame.width - last.width) <= 0.5,
               abs(frame.minY - last.minY) <= 0.5 else { return false }
-        let time = elapsedNow()
-        let probeDue = (seatCap != nil || fitCorrection > 0)
-            && (stableSince.map { time - $0 >= probeWait - Self.writeCooldown } ?? true)
         // Split for the CI compiler's type checker (Swift 6.3.3).
-        let settled = restingSeat != nil && revealed.isEmpty && !wake.isOpen
-        let nothingPending = pendingLength == nil && shrinkWantedSince == nil && retrySeat == nil
+        let settled = seat.still && missingSince == nil && revealed.isEmpty && !wake.isOpen
         let refreshingCovers = usesPositionCovers && settleNeedsFreshListing
-        let nothingRunning = settleTask == nil && pointerTask == nil && !blendProbeInFlight && !refreshingCovers
-        let nothingJudged = missingSince == nil && overflowStreak == 0 && pendingSeatSpan == nil
-        let quietSinceWrite = lastWriteAt.map { time - $0 >= Self.restRefreshDelay } ?? true
+        let nothingRunning = settleTask == nil && pointerTask == nil && !captureLeaseHeld() && !refreshingCovers
+        let written = assignedLengths[.hidden] ?? 0
+        let lengthDue = seat.worthWriting(seatLength(controls), over: written, face: faceWidth(controls),
+                                          missing: false, at: elapsedNow())
         // A colour context that changed under standing covers (appearance,
         // Reduce Transparency) needs a pass even at a quiet bar.
         let colourCurrent = standingCovers.isEmpty || blendContext() == lastPaintedContext
-        let guaranteesIdle = unseenPasses == 0 && climbTrial == nil && seatCap?.kind != .mark
-            && !captureLeaseHeld()
-        return settled && nothingPending && nothingRunning && nothingJudged && quietSinceWrite
-            && !probeDue && colourCurrent && guaranteesIdle
+        return settled && nothingRunning && pendingSeatSpan == nil && !lengthDue && colourCurrent
     }
 
     /// Stops reconciling, collapses the spacers, lifts the covers and
@@ -935,21 +779,11 @@ final class MenuBarItemHider {
         lastForced = []
         barCoveringShown = false
         orderOutCovers()
-        pendingWrite = nil
-        assign(.hidden, length: desiredFaceWidth ?? controlFrames().hiddenGlyph, exempt: true)
+        assign(desiredFaceWidth ?? controlFrames().hiddenGlyph)
         usesPositionCovers = false
         lastPlan = MenuBarHidePlan()
         loggedSections = nil
         onPlan?(lastPlan)
-    }
-
-    /// A fresh geometry reading needs its own recovery proofs.
-    private func resetRecoveryEvidence() {
-        missingSince = nil
-        overflowStreak = 0
-        overflowSeenAtGeneration = -1
-        pendingWrite = nil
-        shrinkWantedSince = nil
     }
 
     /// The controls were torn down and reinstalled (a host arrived):
@@ -957,17 +791,10 @@ final class MenuBarItemHider {
     func controlsReinstalled() {
         assignedLengths = [:]
         usesPositionCovers = false
-        seatCap = nil
-        recentWrites = []
-        lastReading = nil
         desiredFaceWidth = nil
-        reportedParked = false
-        lastConcealedLength = nil
-        lastConcealedEdgeKey = nil
         writtenHiddenRevealed = nil
-        pendingWrite = nil
         lastWriteAt = nil
-        resetRecoveryEvidence()
+        missingSince = nil
         noteBarReformed("the divider host changed")
         scheduleSettle()
     }
@@ -995,6 +822,11 @@ final class MenuBarItemHider {
         guard !Self.dividerMissing(controls: controls, row: row, items: items) else { return nil }
         if usesPositionCovers, let length = assignedLengths[.hidden],
            !Self.spanLanded(frame: frame, startFrame: nil, width: length) { return nil }
+        // The covers hide the same items at the shorter length: a spacer
+        // comes back only after a calm spell.
+        if usesPositionCovers, let lastWriteAt, elapsedNow() - lastWriteAt < MenuBarSeat.memory {
+            return (true, nativeLength)
+        }
         if let native, native.needed <= native.ceiling { return (false, nativeLength) }
         guard let host else { return native.map { _ in (true, nativeLength) } }
         let base = Self.baseFitEdge(screen: row, notchRight: nil, menuRight: readMenuRight(row))
@@ -1021,108 +853,30 @@ final class MenuBarItemHider {
     }
 
 
-    private func measureFitEdge(naturalEdge: CGFloat?, base: CGFloat?, pillRoom: CGFloat,
-                                missing: Bool, remeasure: Bool) {
-        var edge = naturalEdge
-        if let previous = measuredFitEdge {
-            // A parked run can omit a pill. Accept extra chrome while recovering.
-            if missing, (edge ?? -.infinity) < previous { return }
-            if let natural = edge, !missing, !remeasure, !writeAtOnce, holdsMenuRoom(),
-               measuredPillRoom == pillRoom, let right = restMaxX ?? lastDrawnRight,
-               let length = assignedLengths[.hidden] {
-                let standing = right - length
-                if natural <= standing + Self.anchorSlack {
-                    edge = max(natural, min(previous, standing - fitCorrection))
-                }
-            }
-            if let edge, abs(edge - previous) < Self.anchorSlack { return }
-        }
-        guard edge != measuredFitEdge else { return }
-        let sameBase = base.flatMap { value in
-            measuredBaseEdge.map { abs($0 - value) < Self.anchorSlack }
-        } ?? false
-        if !sameBase {
-            fitCorrection = 0
-        }
-        measuredFitEdge = edge
-        measuredBaseEdge = base
-        measuredPillRoom = pillRoom
-        stableSince = nil
-        probeWait = Self.correctionProbeDelay
-        retrySeat = nil
-        resetRecoveryEvidence()
-    }
-
     /// A gesture asks for these sections back for a while; `hide`
     /// pushes them off again.
     /// Who asked for a reveal or a hide. A person's own gesture — a click,
-    /// a key, a hover on the stretch — is the one thing the write budget
-    /// lets through; a rule, a scene, a timed rehide or show-for-updates is
-    /// automatic and pays for its writes like any other. Callers say which;
-    /// nothing is inferred from `forcedReveal` or `writeAtOnce`.
+    /// a key, a hover on the stretch — is written at once; a rule, a scene,
+    /// a timed rehide or show-for-updates waits for the bar to hold still
+    /// like any other change.
     enum Actor: Sendable { case person, automatic }
 
     func reveal(_ sections: Set<MenuBarItemSection>, by actor: Actor = .person) {
-        if actor == .person { personActed() }
+        if actor == .person { writeAtOnce = true }
         revealed.formUnion(sections)
         MenuBarItemLister.noteBarActivity()
-        writeOnce()
+        reconcile()
         scheduleSettle()
     }
 
     /// A rehide: a person's, or the rehide timer's landing.
     func hide(by actor: Actor = .person) {
         guard !revealed.isEmpty else { return }
-        if actor == .person { personActed() }
+        if actor == .person { writeAtOnce = true }
         revealed = []
         MenuBarItemLister.noteBarActivity()
-        writeOnce()
-        scheduleSettle()
-    }
-
-    /// The one pass a reveal or a hide asks for, written at once. Its
-    /// permission — to skip the damping, and a person's to pass the budget
-    /// — is for this request alone: written, a no-op at a width already in
-    /// place, or refused, it ends here, so no later automatic write
-    /// inherits it. Deferred while the pointer holds the bar, it goes with
-    /// the request to the one pass that runs at the drop, and ends there.
-    private func writeOnce() {
-        writeAtOnce = true
         reconcile()
-        if pointerTask != nil, pointerHolds() {
-            deferredRequest = (writeAtOnce, personWritePending)
-        }
-        retireRequest()
-    }
-
-    private func retireRequest() {
-        writeAtOnce = false
-        personWritePending = false
-    }
-
-    /// A reveal or hide deferred for the pointer, and whether it was a
-    /// person's; the pass at the drop takes it.
-    private var deferredRequest: (atOnce: Bool, person: Bool)?
-
-    /// A person acted: in one step the budget's hold and backoff lift, the
-    /// cap that rode on the hold goes with it, any climb or retry in hand is
-    /// dropped, and the next write — theirs — passes the budget.
-    private func personActed() {
-        writeBudget.reset()
-        releaseHoldState()
-        personWritePending = true
-    }
-
-    /// Everything that rode on a hold, cleared together: when a hold ends
-    /// or a person acts, the next plan may write its target.
-    private func releaseHoldState() {
-        if let cap = seatCap, cap.kind != .mark { seatCap = nil }
-        climbTrial = nil
-        climbDrawnSince = nil
-        climbCeiling = nil
-        retrySeat = nil
-        pendingWrite = nil
-        shrinkWantedSince = nil
+        scheduleSettle()
     }
 
     /// The Item Bar opened or closed — the `.bar`-style half of the
@@ -1178,13 +932,7 @@ final class MenuBarItemHider {
         guard pointerHolds() else { return false }
         guard pointerTask == nil else { return true }
         invalidatePositionCovers()
-        if pendingWrite?.coverMode != nil { pendingWrite = nil }
-        restingSeat = nil
-        stableSince = nil
         missingSince = nil
-        overflowStreak = 0
-        retrySeat = nil
-        seatCap = nil
         pointerTask = Task { [weak self] in
             var polls = 0
             while let self, !Task.isCancelled, self.pointerHolds(), polls < 400 {
@@ -1194,15 +942,9 @@ final class MenuBarItemHider {
             guard let self, !Task.isCancelled else { return }
             self.pointerTask = nil
             Self.log.notice("drag: the bar is still again — reading it once")
-            if let request = self.deferredRequest {
-                self.deferredRequest = nil
-                self.writeAtOnce = request.atOnce
-                self.personWritePending = request.person
-                self.reconcile()
-                self.retireRequest()
-            } else {
-                self.reconcile()
-            }
+            // A reveal or hide asked for meanwhile still stands
+            // (`writeAtOnce`): this one pass takes it.
+            self.reconcile()
         }
         return true
     }
@@ -1212,39 +954,31 @@ final class MenuBarItemHider {
         if timerSuspended, started { startTimer() }
         observePositionCoverSeat()
         if deferForPointer() { return }
-        expireHoldIfDue()
         if settleNeedsFreshListing, settleTask == nil, barIsVisible(), barShowing(), listingIsScanned(),
            lastControlRefreshAttempt != listingGeneration() {
             scheduleSettle(refreshListing: true)
         }
-        guard listingIsComplete() else {
-            expireWakeCheck()
-            overflowStreak = 0
-            overflowSeenAtGeneration = -1
-            if usesPositionCovers || !captureLeaseHeld() { orderOutCovers() }
-            if pendingWrite?.coverMode != nil { pendingWrite = nil }
-            foldWhenEdgeLeavesNoRoom(controls: controlFrames(), row: rowRect())
-            guardIcon(controls: controlFrames(), row: rowRect(), items: nil)
-            let forced = forcedReveal()
-            if forced != lastForced {
-                lastForced = forced
-                writeAtOnce = true
-            }
-            if writeAtOnce || effectiveRevealedSections.contains(.hidden) {
-                let row = rowRect()
-                let controls = controlFrames()
-                planningMaxX = controls.hidden.flatMap { $0.intersects(row) ? $0.maxX : nil }
-                if boundaryFolded {
-                    request(revealedLength(controls: controls), holdShrink: false)
-                } else if barIsVisible(), barShowing(), planningMaxX != nil,
-                          lastConcealedEdgeKey == edgeKey(), let length = lastConcealedLength {
-                    assign(.hidden, length: max(controls.hiddenGlyph, min(length, spacerCeiling())))
-                }
-            }
-            return
+        let forced = forcedReveal()
+        if forced != lastForced {
+            // The person is waiting on a Show everything; its end waits for
+            // the bar like any other change.
+            if forced.contains(.hidden) { writeAtOnce = true }
+            lastForced = forced
         }
         let row = rowRect()
         let controls = controlFrames()
+        guard listingIsComplete() else {
+            expireWakeCheck()
+            if usesPositionCovers || !captureLeaseHeld() { orderOutCovers() }
+            // Without a listing AppKit's frame can still read the old seat
+            // although macOS parked it: a length the notch and the menus
+            // alone leave no room for counts as off the bar too.
+            let onRow = controls.hidden.map { $0.intersects(row) } ?? false
+            let fits = (controls.hidden?.maxX ?? 0) - (assignedLengths[.hidden] ?? 0)
+                >= (guessedFitEdge() ?? -.infinity) - MenuBarSeat.margin
+            settleSeat(controls: controls, row: row, items: nil, missing: !onRow || !fits)
+            return
+        }
         let items = listItems()
         // A listing taken after the last write: the seat it put in motion
         // has landed, and the plan's frames know where.
@@ -1265,71 +999,41 @@ final class MenuBarItemHider {
         // mid-move, and read clean afterwards.
         let remeasure = wake.takeRemeasure(now: clock)
         if remeasure {
-            resetRecoveryEvidence()
-            // A re-formed bar (wake, Space, display) may be another
-            // colour: the next cover reads it again, once.
+            seat.unsettle(at: elapsedNow())
             Self.log.notice("bar: settled after a change — measuring it again")
         }
         let settling = wake.isQuiet(now: clock)
         let showing = barShowing()
         let missing = Self.dividerMissing(controls: controls, row: row, items: items)
-        planningMaxX = controls.hidden.flatMap { $0.intersects(row) ? $0.maxX : nil }
-        let canRecover = !settling && showing && barIsVisible()
-        let openForRecovery = planRevealed.contains(.hidden)
-        let base = guessedFitEdge()
-        let pillRoom = Self.pillReservation(items: items, row: row)
-        let naturalEdge = base.map { $0 + pillRoom }
-        if !settling, showing {
-            measureFitEdge(naturalEdge: naturalEdge, base: base, pillRoom: pillRoom,
-                           missing: missing, remeasure: remeasure)
-        }
-        noteIndependentGeometry(items: items, row: row, controls: controls)
-        // G3: while our own capture runs and just after, nothing is judged,
-        // learned or written by the geometry rules, and the covers stay.
+        let canJudge = !settling && showing && barIsVisible()
+        let naturalEdge = guessedFitEdge().map { $0 + Self.pillReservation(items: items, row: row) }
+        // While our own capture runs and just after, nothing is judged or
+        // written, and the covers stay.
         let quiet = captureLeaseHeld()
-        let proposal = canRecover && !quiet && !openForRecovery
-            ? positionCoverProposal(controls: controls, items: items, edge: fitEdge) : nil
-        let changingMode = proposal.map { $0.covers != usesPositionCovers } == true
-            && recordingIndicatorShown() != true
-        if pendingWrite?.coverMode != nil, !changingMode { pendingWrite = nil }
-        if canRecover, controls.hasHost, !quiet, !changingMode {
-            let settledSinceStart = learningAfter.map { elapsedNow() >= $0 } ?? true
-            let canLearn = !openForRecovery && !wake.isOpen && settledSinceStart
-            reconcileSeat(controls: controls, row: row, items: items, missing: missing,
-                          canLearn: canLearn, revealed: openForRecovery)
-        } else {
-            stableSince = nil
-        }
-        guardIcon(controls: controls, row: row, items: items)
-        let edge = fitEdge
-        let forced = forcedReveal()
-        if forced != lastForced {
-            lastForced = forced
-            writeAtOnce = true
-        }
-        let open = revealed.union(forced)
+        let open = planRevealed
+        let proposal = canJudge && !quiet && !open.contains(.hidden) && recordingIndicatorShown() != true
+            ? positionCoverProposal(controls: controls, items: items, edge: naturalEdge.map { $0 + extraInset }) : nil
         let inPlace = usesPositionCovers
-        let foldedLength = revealedLength(controls: controls)
-        let foldedDrawn = inPlace && !missing && canRecover && hasFreshControlListing
+        settleSeat(controls: controls, row: row, items: items, missing: missing, proposal: proposal)
+        let changingMode = proposal.map { $0.covers != usesPositionCovers } == true
+        let edge = fitEdge
+        let length = seatLength(controls)
+        let foldedDrawn = inPlace && !missing && canJudge && hasFreshControlListing
             && pendingSeatSpan == nil && displayChangeWork == nil
-            && controls.hidden.map { Self.spanLanded(frame: $0, startFrame: nil, width: foldedLength) } == true
+            && controls.hidden.map { Self.spanLanded(frame: $0, startFrame: nil, width: length) } == true
         let coverShown = settings().hideShownWhileRevealing
             && (open.contains(.hidden) || barCoveringShown)
-        var cappedAt = caps
-        cappedAt.hidden = min(caps.hidden, spacerCeiling())
-        var planControls = controls
-        planControls.hiddenGlyph = max(controls.minimumGlyph, min(controls.hiddenGlyph, cappedAt.hidden))
         let otherRows = MenuBarItemLister.menuBarRows().filter { $0 != row }
         var plan = Self.plan(items: items,
                              sections: settings().sections, row: row,
                              otherRows: otherRows,
-                             controls: planControls, fitEdge: edge,
+                             controls: controls, fitEdge: edge,
                              // Coverage measures from the natural edge: a
-                             // learned correction or a cap that holds the
-                             // spacer short leaves items drawn, and they
-                             // are covered.
+                             // spacer held short leaves items drawn, and
+                             // they are covered.
                              coverageEdge: naturalEdge,
-                             revealed: open, caps: cappedAt,
+                             revealed: open,
+                             caps: MenuBarSpacerCaps(hidden: assignedLengths[.hidden] ?? length),
                              protectedFrames: protectedFrames(),
                              obscuredFrames: obscuredFrames(),
                              coverShown: coverShown,
@@ -1345,27 +1049,12 @@ final class MenuBarItemHider {
                 plan = Self.unzonedPlan(items: items, rows: [row] + otherRows)
                 plan.positionHidingUnavailable = controls.hasHost && !open.contains(.hidden)
             }
-            plan.hiddenControlLength = controls.hasHost ? foldedLength : nil
             plan.spacerShortBy = 0
-        } else if open.contains(.hidden), plan.hiddenControlLength != nil {
-            plan.hiddenControlLength = foldedLength
         }
+        plan.hiddenControlLength = controls.hasHost ? length : nil
         let coverTargetsChanged = lastPlan.coverTargets != plan.coverTargets
         lastPlan = plan
         if coverTargetsChanged, started { watchInventoryGeometry() }
-        if !changingMode, !open.contains(.hidden), let length = plan.hiddenControlLength {
-            lastConcealedLength = length
-            lastConcealedEdgeKey = edgeKey()
-        }
-        let recovering = !inPlace && canRecover && missing
-            && (assignedLengths[.hidden] ?? .infinity) > controls.minimumGlyph
-        if changingMode, let proposal {
-            let length = proposal.covers ? foldedLength : proposal.nativeLength ?? foldedLength
-            request(length, holdShrink: false, coverMode: proposal.covers)
-        } else if let length = plan.hiddenControlLength, !recovering, (inPlace || retrySeat == nil),
-           (!missing || inPlace || writeAtOnce), !settling || writeAtOnce, !quiet || writeAtOnce {
-            request(length, holdShrink: !boundaryFolded)
-        }
         if inPlace != usesPositionCovers {
             lastPlan = Self.unzonedPlan(items: items, rows: [row] + otherRows)
             onPlan?(lastPlan)
@@ -1377,7 +1066,7 @@ final class MenuBarItemHider {
         } else if !quiet {
             updateShutters(plan: plan, row: row, open: open, controls: controls)
         }
-        if !recovering, !changingMode {
+        if !changingMode {
             checkIcon(controls: controls, row: row, items: items, showing: showing, missing: missing)
         }
         // Debug, and only when an item changes section: on every plan
@@ -1393,124 +1082,6 @@ final class MenuBarItemHider {
             let tag = { (i: MenuBarItem) in "\(i.id)@\(Int(i.bounds.minX))" }
             Self.log.debug("plan: boundary \(describe(controls.hidden), privacy: .public) → \(plan.hiddenControlLength.map { String(format: "%.0f", $0) } ?? "–", privacy: .public); fit edge \(edge.map { String(format: "%.0f", $0) } ?? "nil", privacy: .public)\(self.fitEdgeLearned ? " (corrected)" : " (measured)", privacy: .public); revealed \(self.revealed.map(\.rawValue).sorted().joined(separator: ","), privacy: .public); shown \(plan.shown.map(tag).joined(separator: " | "), privacy: .public); hidden \(plan.hidden.map(tag).joined(separator: " | "), privacy: .public); always \(plan.alwaysHidden.map(tag).joined(separator: " | "), privacy: .public); covers \(plan.hiddenCovers.count + plan.alwaysHiddenCovers.count, privacy: .public)")
         }
-    }
-
-    /// The geometry our own length write cannot move, read once per
-    /// complete pass. The cap and the backstop's history are tied to it:
-    /// when it changes, the room changed for a reason of the bar's own.
-    private func noteIndependentGeometry(items: [MenuBarItem], row: CGRect,
-                                         controls: MenuBarControlFrames) {
-        if let frame = controls.hidden, frame.intersects(row), !Self.dividerMissing(controls: controls, row: row, items: items) {
-            let right = items.filter {
-                $0.bounds.intersects(row) && !$0.isLiveActivity && !$0.isNativeOverflowControl
-                    && $0.ownerPID != ourPID && $0.bounds.minX >= frame.maxX - 1
-            }.sorted { $0.bounds.minX < $1.bounds.minX }
-            rightHandSet = right.map { "\($0.id):\(Int($0.bounds.width.rounded()))" }.joined(separator: ",")
-        }
-        let fmt = { (value: CGFloat?) in value.map { String(format: "%.0f", $0) } ?? "-" }
-        independentGeometry = "\(edgeKey())|\(fmt(measuredBaseEdge))|\(fmt(measuredPillRoom))|\(rightHandSet)"
-        // A fold to the mark is not a lesson about any geometry: it stays
-        // until the mark has drawn and held still, then only the checked
-        // climb grows it — whatever changed, the listing coming back
-        // complete included.
-        if let cap = seatCap, cap.kind != .mark, cap.geometry != independentGeometry {
-            Self.log.notice("divider: the bar changed — letting go of the \(cap.length, privacy: .public)pt limit")
-            seatCap = nil
-            climbCeiling = nil
-        }
-    }
-
-    /// G2, the icon wins: whatever the listing says — complete or not —
-    /// and with or without an anchor, an icon not drawn for `iconPasses`
-    /// passes in a row folds to the bare mark. Not drawn means AppKit puts
-    /// it off the row or gives no frame at all for a host that exists, or
-    /// a complete listing shows macOS's « over its glyph. It does not
-    /// grow again until the mark has been drawn and still for
-    /// `markSettle`; then it climbs, one drawn step at a time. Persistence
-    /// and learning stay gated on a complete listing elsewhere.
-    private func guardIcon(controls: MenuBarControlFrames, row: CGRect, items: [MenuBarItem]?) {
-        let mark = controls.minimumGlyph
-        guard controls.hasHost, barIsVisible(), barShowing(),
-              !effectiveRevealedSections.contains(.hidden) else {
-            unseenPasses = 0
-            return
-        }
-        // A re-forming bar or a ⌘-drag cannot be judged: the count waits,
-        // it does not start again.
-        guard !pointerHolds(), !wake.isQuiet(now: wakeClock) else { return }
-        let unseen: Bool
-        // AppKit's own word (off the row, no frame) counts every pass; the
-        // « over our glyph is a listing's word and counts once per fresh
-        // listing — a listing from before a write proves nothing.
-        var native = true
-        if let frame = controls.hidden, frame.intersects(row) {
-            unseen = items.map { Self.controlOverflowed(controlFrame: frame, items: $0, row: row,
-                                                        glyph: controls.hiddenGlyph) } ?? false
-            native = false
-        } else {
-            unseen = true
-        }
-        guard unseen else {
-            unseenPasses = 0
-            return
-        }
-        let generation = listingIsScanned() ? listingGeneration() : passes
-        if native || generation != unseenGeneration {
-            unseenGeneration = generation
-            unseenPasses += 1
-        }
-        let written = assignedLengths[.hidden]
-        // While macOS shows its recording indicator the bar is shifted by a
-        // capture for a few seconds: wait that out, still bounded.
-        let passesAllowed = recordingIndicatorShown() == true ? Self.iconPassesWhileRecording : Self.iconPasses
-        guard unseenPasses >= passesAllowed, written.map({ $0 > mark + 1 }) ?? true else { return }
-        // What failed is the ceiling of the climb back, unless the bar
-        // was moved by something else meanwhile.
-        if let written, written > mark + 1 { climbCeiling = min(climbCeiling ?? written, written) }
-        climbTrial = nil
-        retrySeat = nil
-        Self.log.notice("divider: the icon is not drawn — folding to the mark")
-        seatCap = SeatCap(length: mark, right: nil, revealed: false,
-                          geometry: listingIsComplete() ? independentGeometry : "incomplete", kind: .mark)
-        markDrawnSince = nil
-        pendingWrite = nil
-        shrinkWantedSince = nil
-        assign(.hidden, length: mark, fold: true)
-        // The budget never refuses a fold to the mark; should anything else
-        // have, the count stands and the next pass folds again.
-        if let folded = assignedLengths[.hidden], abs(folded - mark) < 1 { unseenPasses = 0 }
-    }
-
-    /// G2's climb: from a drawn seat, the next step is half the way to the
-    /// plan's length (or to the last length that failed), never less than
-    /// one `overflowStep`; it must draw and hold still for `climbSettle`
-    /// before the next. A failed step falls back to the last length that
-    /// drew (`retrySeat`), never walking down. The rest probe climbs the
-    /// same way, so room that comes back part of the way is used.
-    private func climbStep(frame: CGRect, controls: MenuBarControlFrames, target: CGFloat) -> Bool {
-        guard let standing = assignedLengths[.hidden], target > standing + 1 else { return false }
-        let ceiling = min(target + 1, climbCeiling ?? .infinity)
-        guard ceiling - standing > Self.overflowStep else { return false }
-        let half = ((ceiling - standing) / 2).rounded(.down)
-        let trial = min(target, standing + max(Self.overflowStep, half))
-        guard trial > standing + 1 else { return false }
-        assign(.hidden, length: trial, probe: true)
-        // Only a step that was written is a step: the budget or a lease
-        // may have refused it.
-        guard let written = assignedLengths[.hidden], abs(written - trial) < 1 else { return false }
-        climbTrial = trial
-        retrySeat = standing
-        climbDrawnSince = nil
-        Self.log.notice("divider: climbing from \(standing, privacy: .public)pt to \(trial, privacy: .public)pt")
-        return true
-    }
-
-    /// The length the plan would claim from this drawn frame: the learned
-    /// edge to the frame's right edge, under the screen's ceiling.
-    private func plannedLength(frame: CGRect, controls: MenuBarControlFrames) -> CGFloat {
-        guard let edge = fitEdge else { return frame.width }
-        return Self.spacerLength(controlFrame: frame, fitEdge: edge, cap: spacerCeiling(),
-                                 glyph: controls.hiddenGlyph)
     }
 
     /// Now, on the hider's one clock (see `elapsedSource`).
@@ -1552,13 +1123,6 @@ final class MenuBarItemHider {
         blendProbeSerial += 1
         blendProbeInFlight = false
         noteBlendFailure(context: blendProbeContext)
-    }
-
-    /// A hold that ran out ends here, and what rode on it goes with it.
-    private func expireHoldIfDue() {
-        guard writeBudget.expireHold(at: elapsedNow()) else { return }
-        Self.log.notice("divider: the write budget's hold is over — the plan may write again")
-        releaseHoldState()
     }
 
     /// The window list's word on macOS's recording indicator: WindowServer's
@@ -1622,29 +1186,6 @@ final class MenuBarItemHider {
         Self.log.debug("bar: nothing hidden and nothing moving — the tick stands down")
     }
 
-    /// While the inventory is incomplete AppKit's frame can still read the
-    /// old seat on the row although macOS has parked it. The edge measured
-    /// without the listing (notch, menus, the last pill room) is evidence of
-    /// its own: when the written seat no longer fits it, fold to the mark
-    /// at once. Nothing is learned or saved from it.
-    private func foldWhenEdgeLeavesNoRoom(controls: MenuBarControlFrames, row: CGRect) {
-        let mark = controls.minimumGlyph
-        guard controls.hasHost, barIsVisible(), barShowing(), !effectiveRevealedSections.contains(.hidden),
-              !wake.isQuiet(now: wakeClock), let written = assignedLengths[.hidden], written > mark + 1,
-              let base = guessedFitEdge() else { return }
-        let right = controls.hidden.flatMap { $0.intersects(row) ? $0.maxX : nil } ?? lastDrawnRight
-        guard let right else { return }
-        let edge = base + (measuredPillRoom ?? 0) + fitCorrection
-        guard right - written < edge - Self.overflowStep else { return }
-        if let written = assignedLengths[.hidden] { climbCeiling = min(climbCeiling ?? written, written) }
-        Self.log.notice("divider: the measured edge leaves no room while the listing is incomplete — folding to the mark")
-        seatCap = SeatCap(length: mark, right: nil, revealed: false, geometry: "incomplete", kind: .mark)
-        markDrawnSince = nil
-        climbTrial = nil
-        retrySeat = nil
-        pendingWrite = nil
-        assign(.hidden, length: mark, fold: true)
-    }
 
     // MARK: When the bar re-forms
 
@@ -1657,20 +1198,9 @@ final class MenuBarItemHider {
     /// icon once (`MenuBarWakeRecovery`).
     func noteBarReformed(_ why: String, light: Bool = false) {
         invalidatePositionCovers()
-        restingSeat = nil
-        restCandidate = nil
-        lastReading = nil
-        // A Space change moves no item: the last drawn edge still holds.
-        if !light {
-            lastDrawnRight = nil
-            lastDrawnLength = nil
-        }
         // A re-formed bar (wake, Space, display) may be another colour:
         // the next cover reads it once.
         blendEpoch += 1
-        stableSince = nil
-        retrySeat = nil
-        probeWait = Self.correctionProbeDelay
         wake.noteEvent(now: wakeClock, light: light)
         wakeGenerationFloor = listingGeneration()
         wakePassFloor = passes
@@ -1679,6 +1209,13 @@ final class MenuBarItemHider {
         standingSince = nil
         Self.log.notice("bar: \(why, privacy: .public) — leaving the spacer alone for a few seconds, then checking the icon")
         scheduleWakeCheck()
+    }
+
+    /// The person moved an item with a ⌘-drag: what was remembered about
+    /// the bar's room is about the old order.
+    func itemPlaced() {
+        seat.forget()
+        noteBarReformed("a menu bar item was placed")
     }
 
     /// The bar went dark: nothing to judge until it is back.
@@ -1777,33 +1314,27 @@ final class MenuBarItemHider {
             health: health)
         if action == .reseat, let trouble = health.trouble,
            !missing || (assignedLengths[.hidden] ?? 0) > controls.minimumGlyph {
-            reseat(because: trouble, glyph: controls.hiddenGlyph)
+            reseat(because: trouble, controls: controls)
         } else if case .stuck(let trouble) = wake.verdict {
             Self.log.notice("bar: the icon is still wrong after one re-seat (\(String(describing: trouble), privacy: .public)) — leaving it")
         }
     }
 
-    /// Fold the spacer and write it again, once: a length write makes macOS
-    /// sort the row afresh. Caps and lessons are forgotten with it.
-    private func reseat(because trouble: MenuBarWakeRecovery.Trouble, glyph: CGFloat) {
+    /// One small length change makes macOS sort the row afresh. An icon off
+    /// the row needs a shorter length instead, which the seat gives it.
+    private func reseat(because trouble: MenuBarWakeRecovery.Trouble, controls: MenuBarControlFrames) {
+        guard trouble != .offRow, let standing = assignedLengths[.hidden] else { return }
         Self.log.notice("bar: re-seating the icon once (\(String(describing: trouble), privacy: .public))")
-        resetRecoveryEvidence()
-        let floor = glyph + MenuBarUtility.boundaryAffordance
-        // Fold to the floor; when the item already wears it, a hair more,
-        // so the write is a change the bar can feel.
-        let standing = assignedLengths[.hidden] ?? 0
-        let fold = standing > floor + 1 ? glyph : floor + 2
-        assignedLengths[.hidden] = nil
-        assign(.hidden, length: fold)
-        writeAtOnce = true
+        let step = MenuBarSeat.margin
+        assign(standing > faceWidth(controls) + step ? standing - step : standing + MenuBarSeat.slack)
     }
-
     func dividerSeatNow() -> MenuBarDividerSeat {
         let controls = controlFrames()
         guard controls.hasHost, barIsVisible(), barShowing(),
               listingIsComplete(), !isRunning || hasFreshControlListing else { return .unknown }
         if !Self.dividerMissing(controls: controls, row: rowRect(), items: listItems()) { return .drawn }
-        if let written = assignedLengths[.hidden], written <= controls.minimumGlyph { return .parkAtMinimum }
+        let written = assignedLengths[.hidden] ?? controls.hidden?.width
+        if let written, written <= controls.minimumGlyph { return .parkAtMinimum }
         return .parked
     }
 
@@ -1827,441 +1358,162 @@ final class MenuBarItemHider {
         return overflow.bounds.minX >= controlFrame.maxX - glyph - 4
     }
 
-    /// Use right-hand neighbors only while AppKit cannot place the icon.
-    /// A neighbor's current x revalidates the old anchor on this listing.
-    private func observedRight(items: [MenuBarItem], row: CGRect) -> CGFloat? {
-        guard let seat = restingSeat else { return planningMaxX }
-        let deltas = seat.neighbors.compactMap { old -> CGFloat? in
-            guard let item = items.first(where: { $0.id == old.id && $0.ownerPID == old.ownerPID }),
-                  item.bounds.intersects(row), abs(item.bounds.width - old.bounds.width) <= Self.anchorSlack
-            else { return nil }
-            return item.bounds.minX - old.bounds.minX
-        }
-        guard let delta = deltas.first else { return planningMaxX }
-        guard deltas.allSatisfy({ abs($0 - delta) <= Self.anchorSlack }) else { return nil }
-        let neighborRight = seat.right + delta
-        // AppKit can still report the last visible frame while overflow is drawn.
-        if let planningMaxX {
-            if abs(planningMaxX - neighborRight) <= Self.anchorSlack { return planningMaxX }
-            // Conflicting frames may justify a safety fold. They cannot
-            // establish that the divider is at its unshifted position.
-            if abs(delta) <= Self.anchorSlack { return nil }
-        }
-        return neighborRight
-    }
+    // MARK: The seat
 
-    private func reconcileSeat(controls: MenuBarControlFrames, row: CGRect, items: [MenuBarItem],
-                               missing: Bool, canLearn: Bool, revealed: Bool) {
-        let scanned = listingIsScanned()
-        let generation = scanned ? listingGeneration() : passes
-        let floor = scanned ? lengthWrittenAtGeneration : lengthWrittenAtPass
-        let right = observedRight(items: items, row: row)
-        let atRest = right.flatMap { current in restMaxX.map { abs(current - $0) <= Self.anchorSlack } } ?? false
-        let fresh = generation > floor && (!scanned || hasFreshControlListing || (!isRunning && atRest))
-        let time = elapsedNow()
-        if !revealed, seatCap?.revealed == true {
-            seatCap = nil
-            overflowStreak = 0
-            missingSince = nil
-        }
-        // Two fresh readings at the same written length that disagree are
-        // the bar moving on its own (a recording shift, an item to our
-        // right coming or going), never our write. More room that way lets
-        // a park's cap go; a move either way breaks the backstop's count.
-        if fresh, let right {
-            let length = assignedLengths[.hidden]
-            if let previous = lastReading, previous.length == length,
-               abs(right - previous.right) > Self.anchorSlack {
-                independentMoves += 1
-                if right > previous.right, let cap = seatCap, cap.kind != .mark {
-                    Self.log.notice("divider: the bar gave back room — letting go of the \(cap.length, privacy: .public)pt limit")
-                    seatCap = nil
-                    climbCeiling = nil
-                }
-            }
-            lastReading = (right, length)
-        }
-
-        if !missing {
-            missingSince = nil
-            overflowStreak = 0
-            reportedParked = false
-            guard let frame = controls.hidden,
-                  MenuBarWakeRecovery.widthStands(frame: frame, written: assignedLengths[.hidden]) else { return }
-            // The rest is a right edge that has held still, drawn on every
-            // pass, for `restRefreshDelay` — longer than any recording
-            // shift — so nothing is ever learned from a shifted bar. It is
-            // AppKit's own frame, so it needs no fresh AX listing.
-            if !revealed {
-                if let candidate = restCandidate, abs(candidate.right - frame.maxX) <= Self.anchorSlack {
-                    let settled = time - candidate.since >= Self.restRefreshDelay
-                    let moved = restMaxX.map { abs($0 - frame.maxX) > Self.anchorSlack } ?? true
-                    if settled, moved || atRest {
-                        let neighbors = items.filter {
-                            !$0.isNativeOverflowControl && !$0.isLiveActivity && $0.bounds.intersects(row)
-                                && $0.bounds.minX >= frame.maxX - 1 && $0.ownerPID != ourPID
-                        }.sorted { $0.bounds.minX < $1.bounds.minX }
-                        restingSeat = RestingSeat(right: frame.maxX, neighbors: Array(neighbors.prefix(3)))
-                    }
-                } else {
-                    restCandidate = (frame.maxX, time)
-                }
-            }
-            // AppKit's own frame at the written width, on the row and clear
-            // of the «, is the length that drew; no AX listing is needed.
-            if let written = assignedLengths[.hidden], abs(frame.width - written) <= 1 {
-                lastDrawnLength = frame.width
-            }
-            guard fresh else { return }
-            lastDrawnRight = frame.maxX
-            lastDrawnLength = frame.width
-            episodeSteps = 0
-            // The budget runs on the elapsed clock only; a wall date here
-            // read as a jump each time and ran its minute fast.
-            writeBudget.noteDrawn(frame.width, at: time)
-            if seatCap != nil, seatCap?.right == nil {
-                seatCap?.right = frame.maxX
-            }
-            if usesPositionCovers { return }
-            // G2: the folded mark grows only once it has drawn and held
-            // still; until then its cap stands.
-            if seatCap?.kind == .mark {
-                let since = markDrawnSince ?? time
-                markDrawnSince = since
-                guard time - since >= Self.markSettle else { return }
-                let target = plannedLength(frame: frame, controls: controls)
-                climbTrial = nil
-                retrySeat = nil
-                if climbStep(frame: frame, controls: controls, target: target) {
-                    // The first step went out: the mark is the climb's floor.
-                    markDrawnSince = nil
-                    seatCap?.kind = .park
-                    seatCap?.right = frame.maxX
-                    seatCap?.geometry = independentGeometry
-                } else if target <= frame.width + 1 {
-                    // Nothing to climb to: the mark is the seat.
-                    markDrawnSince = nil
-                    seatCap = nil
-                }
-                // A step the budget or a lease refused leaves the mark's cap
-                // standing; the climb starts when it can.
-                return
-            }
-            // A climb step that drew: once it has held still, it is the new
-            // floor, and the next step goes on toward the plan.
-            if let trial = climbTrial, abs(frame.width - trial) <= 1 {
-                let since = climbDrawnSince ?? time
-                climbDrawnSince = since
-                guard time - since >= Self.climbSettle else { return }
-                climbTrial = nil
-                climbDrawnSince = nil
-                retrySeat = nil
-                let target = plannedLength(frame: frame, controls: controls)
-                if trial >= target - 1 {
-                    // All the room the plan wants draws: no cap, no lesson.
-                    Self.log.notice("divider: \(trial, privacy: .public)pt draws — the limit is gone")
-                    seatCap = nil
-                    fitCorrection = 0
-                    climbCeiling = nil
-                    probeWait = Self.correctionProbeDelay
-                    return
-                }
-                seatCap = SeatCap(length: trial, right: frame.maxX, revealed: false,
-                                  geometry: independentGeometry, kind: .park)
-                _ = climbStep(frame: frame, controls: controls, target: target)
-                return
-            }
-            // A climb that has a ceiling goes on from the floor it fell back
-            // to, halving the gap below the step that failed, once the floor
-            // has drawn and held still.
-            // A ceiling within one step of the floor is converged: it stays,
-            // so no probe asks again for a length known to fail, until a
-            // real change lets it go.
-            if let ceiling = climbCeiling, climbTrial == nil, seatCap?.kind == .park,
-               let floor = seatCap?.length, abs(frame.width - floor) <= 1,
-               ceiling - floor > Self.overflowStep {
-                let since = climbDrawnSince ?? time
-                climbDrawnSince = since
-                if time - since >= Self.climbSettle {
-                    climbDrawnSince = nil
-                    _ = climbStep(frame: frame, controls: controls,
-                                  target: plannedLength(frame: frame, controls: controls))
-                    return
-                }
-            }
-            let drawnAtRest = restMaxX.map { abs(frame.maxX - $0) <= Self.anchorSlack } ?? false
-            guard canLearn, atRest, drawnAtRest else {
-                stableSince = nil
-                return
-            }
-            // G5: a lesson outlives its cap only on positive evidence that the
-            // bar is not shifted by a recording: the indicator is not shown.
-            // A park's cap that a verified rest proves — drawn at the cap, at
-            // the right edge the park was read at — becomes the lesson then.
-            if let cap = seatCap, cap.kind == .park, !cap.revealed, let parkedRight = cap.right,
-               abs(parkedRight - frame.maxX) <= Self.anchorSlack, abs(frame.width - cap.length) <= 1,
-               let edge = measuredFitEdge, recordingIndicatorShown() == false {
-                fitCorrection = max(fitCorrection, (frame.maxX - edge - cap.length).rounded(.down))
-                seatCap = nil
-            }
-            let since = stableSince ?? time
-            stableSince = since
-            guard fitCorrection > 0 || seatCap != nil,
-                  time - since >= probeWait,
-                  let edge = measuredFitEdge else { return }
-            let target = Self.spacerLength(controlFrame: frame, fitEdge: edge, cap: spacerCeiling(),
-                                           glyph: controls.minimumGlyph)
-            // The rest probe climbs: half the way to the full length, step by
-            // drawn step, so room that came back part of the way is used.
-            // Each probe that starts doubles the wait for the next.
-            probeWait = min(probeWait * 2, Self.probeWaitLongest)
-            stableSince = nil
-            // The probe looks all the way up again, half the way per step.
-            climbCeiling = nil
-            _ = climbStep(frame: frame, controls: controls, target: target)
-            return
-        }
-
-        stableSince = nil
-        restCandidate = nil
-        guard fresh, !usesPositionCovers else { return }
-        let minimum = controls.minimumGlyph
-        let initialPark = assignedLengths[.hidden] == nil
-        let asked = assignedLengths[.hidden] ?? (minimum + MenuBarUtility.boundaryAffordance)
-        guard asked > minimum else { return }
-        if missingRight != right {
-            if missingRight == nil || right == nil || abs((missingRight ?? 0) - (right ?? 0)) > Self.anchorSlack {
-                overflowStreak = 0
-                missingSince = nil
-            }
-            missingRight = right
-        }
-        let since = missingSince ?? time
-        missingSince = since
-        if generation != overflowSeenAtGeneration {
-            overflowSeenAtGeneration = generation
-            overflowStreak = min(overflowStreak + 1, 2)
-            if overflowStreak == 1, isRunning, scanned, settleTask == nil {
-                scheduleSettle(refreshListing: true)
-            }
-        }
-        guard overflowStreak == 2, lastWriteAt.map({ time - $0 >= Self.writeCooldown }) ?? true else { return }
-        // The old coordinate can bound a fold for newly measured chrome.
-        // It still cannot prove that the bar is at rest.
-        let available = (right ?? lastDrawnRight ?? restMaxX).flatMap { anchor in
-            measuredFitEdge.map { max(minimum, (anchor - $0 - fitCorrection).rounded(.down)) }
-        }
-        let measuredShrink = available.map { $0 < asked } ?? false
-        // No anchor at all — a display change, a wake, a re-created item —
-        // and stepping 8 pt at a time down from a reservation sized for
-        // another screen took minutes. Fold to the mark, which draws if
-        // anything does, and plan again from the seat it finds.
-        if !initialPark, available == nil, retrySeat == nil, seatCap?.kind != .mark {
-            overflowStreak = 0
-            Self.log.notice("divider: parked with nothing to measure from — folding to the mark")
-            seatCap = SeatCap(length: minimum, right: nil, revealed: revealed,
-                              geometry: independentGeometry, kind: .mark)
-            markDrawnSince = nil
-            climbCeiling = asked
-            pendingWrite = nil
-            shrinkWantedSince = nil
-            assign(.hidden, length: minimum, fold: true)
-            return
-        }
-        // Without a current seat or neighbor, a short-lived park provides no
-        // way to distinguish a shifted bar from one that needs less spacer.
-        // A park right after our own write grew the item past the last
-        // drawn length is our overshoot: nothing to wait out.
-        let overshoot = lastDrawnLength.map { asked > $0 + 1 } ?? false
-        if right == nil, !initialPark, !measuredShrink, retrySeat == nil, !overshoot,
-           time - since < Self.shrinkHold { return }
-        overflowStreak = 0
-        if initialPark {
-            Self.log.notice("divider: starting seat is parked; trying the mark")
-            assign(.hidden, length: minimum, fold: true)
-            return
-        }
-        let doublings = max(0, episodeSteps - Self.stepsBeforeDoubling + 1)
-        let step = min(Self.longestStep, Self.overflowStep * CGFloat(1 << min(doublings, 4)))
-        episodeSteps += 1
-        var shorter = max(minimum, asked - step)
-        // Our own write grew the item past the last length that drew: the
-        // icon comes back first, at that length, and the climb goes on
-        // from there with the overshoot as its ceiling.
-        var fellBack = false
-        if overshoot, retrySeat == nil, let drawn = lastDrawnLength, drawn >= minimum, drawn < asked - 1 {
-            shorter = drawn
-            fellBack = true
-            climbCeiling = min(climbCeiling ?? asked, asked)
-        }
-        let trialLength = retrySeat
-        retrySeat = nil
-        if let trialLength {
-            // A climb step that failed: back to the last length that drew,
-            // and the step is the new ceiling.
-            shorter = max(minimum, trialLength)
-            climbCeiling = min(climbCeiling ?? asked, asked)
-            // A step that failed says the room is tight: the next probe
-            // waits at least two minutes.
-            probeWait = max(probeWait, 2 * Self.correctionProbeDelay)
-            climbTrial = nil
-            climbDrawnSince = nil
-        }
-        if trialLength != nil {
-            // A failed climb step falls back to the last length that drew,
-            // never to a measured guess below it.
-        } else if let available, measuredShrink {
-            shorter = available
-        } else if let right, let measuredFitEdge, canLearn, atRest, trialLength == nil, !fellBack,
-                  recordingIndicatorShown() == false {
-            fitCorrection = max(fitCorrection, right - measuredFitEdge - shorter)
-        }
-        // A chrome-derived width is already in the planner. Unknown extra
-        // shortening is temporary until we can place the divider again.
-        // The park is a cap for this geometry, measured shrink or not:
-        // the plan must not ask for the parked length again until the
-        // chrome, the menus or the display change, or the rest probe
-        // proves it draws.
-        if !canLearn || !atRest || measuredFitEdge == nil || trialLength != nil || revealed
-            || (right == nil && measuredShrink) || fellBack || recordingIndicatorShown() != false {
-            seatCap = SeatCap(length: shorter, right: right, revealed: revealed,
-                              geometry: independentGeometry, kind: .park)
-        }
-        Self.log.notice("boundary parked at \(asked, privacy: .public)pt; shortening to \(shorter, privacy: .public)pt")
-        if !reportedParked {
-            reportedParked = true
-            onParkedLesson()
-        }
-        pendingWrite = nil
-        shrinkWantedSince = nil
-        // Back to a length that drew is a fold toward the icon: it passes
-        // the write budget's hold.
-        assign(.hidden, length: shorter, fold: trialLength != nil)
-    }
-
-    /// Automatic spacer changes and all mode changes wait for two agreeing
-    /// passes and the write cooldown. A reveal or hide can write at once
-    /// within the current mode.
-    private func request(_ length: CGFloat, holdShrink: Bool, coverMode: Bool? = nil) {
-        let rounded = length.rounded()
-        if coverMode == nil, let current = assignedLengths[.hidden], abs(current - rounded) < 1,
-           writtenHiddenRevealed == boundaryFolded {
-            pendingWrite = nil
-            shrinkWantedSince = nil
-            return
-        }
-        if coverMode == nil, writeAtOnce {
-            pendingWrite = nil
-            shrinkWantedSince = nil
-            assign(.hidden, length: rounded)
-            return
-        }
-        if coverMode == nil, usesPositionCovers, let written = assignedLengths[.hidden], rounded < written {
-            pendingWrite = nil
-            shrinkWantedSince = nil
-            assign(.hidden, length: rounded, fold: true)
-            return
-        }
-        // A held budget writes nothing; the agreement the plan builds up
-        // stands, so the write goes out the moment the hold ends.
-        let time = elapsedNow()
-        let agrees = pendingWrite.map { abs($0.length - rounded) < 1 && $0.coverMode == coverMode } == true
-        if writeBudget.holding(at: time) {
-            pendingWrite = (rounded, coverMode)
-            return
-        }
-        if holdShrink, let current = assignedLengths[.hidden], rounded < current {
-            // A shorter spacer waits out `shrinkHold` — see there.
-            let since = shrinkWantedSince ?? time
-            shrinkWantedSince = since
-            guard time - since >= Self.shrinkHold else { return }
+    /// Everything the item's length follows from, or nil while the bar
+    /// cannot say where the icon ends.
+    private func readBar(items: [MenuBarItem], row: CGRect, controls: MenuBarControlFrames,
+                         missing: Bool, covers: Bool) -> MenuBarSeat.Reading? {
+        guard let base = guessedFitEdge() else { return nil }
+        let right: CGFloat
+        if !missing, let frame = controls.hidden {
+            right = frame.maxX
+            neighbors = items.filter {
+                !$0.isNativeOverflowControl && !$0.isLiveActivity && $0.ownerPID != ourPID
+                    && $0.bounds.intersects(row) && $0.bounds.minX >= right - 1
+            }.sorted { $0.bounds.minX < $1.bounds.minX }.prefix(3).map { ($0.id, $0.bounds.minX - right) }
         } else {
-            shrinkWantedSince = nil
+            // macOS parked the icon: its neighbours on the right still say
+            // where it would end.
+            let places = neighbors.compactMap { neighbor in
+                items.first { $0.id == neighbor.id && $0.bounds.intersects(row) }
+                    .map { $0.bounds.minX - neighbor.offset }
+            }
+            // Under the overflow button AppKit's own frame is still on the row.
+            let onRow = controls.hidden.flatMap { $0.intersects(row) ? $0.maxX : nil }
+            guard let place = places.min() ?? onRow else { return nil }
+            right = place
         }
-        let cooled = lastWriteAt.map { time - $0 >= Self.writeCooldown } ?? true
-        guard coverMode != nil || cooled else { return }
-        if agrees, cooled {
-            pendingWrite = nil
-            assign(.hidden, length: rounded, coverMode: coverMode)
-        } else {
-            pendingWrite = (rounded, coverMode)
-        }
+        systemItemLeftName = systemItemLeft(of: right - controls.hiddenGlyph, items: items, row: row)
+        return MenuBarSeat.Reading(
+            right: right, edge: base + Self.pillReservation(items: items, row: row) + extraInset,
+            systemLeft: systemItemLeftName != nil,
+            face: faceWidth(controls), revealed: planRevealed.contains(.hidden), covers: covers)
     }
 
-    /// A reveal can fold the affordance even when the planned width
-    /// stays glyph-only. Deduplicate the width and reveal state together.
-    private func assign(_ section: MenuBarItemSection, length: CGFloat, probe: Bool = false,
-                        fold: Bool = false, exempt: Bool = false, coverMode: Bool? = nil) {
-        let requested = length.rounded()
-        var rounded = requested
-        let asked = writeAtOnce
+    /// A system item left of the icon: drawn there, or off the bar although
+    /// it has been drawn before, which only something to its right can have
+    /// done. One the person hid by name does not count.
+    private func systemItemLeft(of icon: CGFloat, items: [MenuBarItem], row: CGRect) -> String? {
+        let sections = settings().sections
+        let system = items.filter {
+            MenuBarItemLister.isSystemOwner(ownerName: $0.ownerName) && !$0.isLiveActivity
+                && !$0.isNativeOverflowControl && $0.bounds.width >= MenuBarItemLister.minItemWidth
+                && (sections[$0.id] ?? .shown) == .shown
+        }
+        let overflow = items.filter { $0.isNativeOverflowControl && $0.bounds.intersects(row) }.map(\.bounds)
+        let rows = [row] + MenuBarItemLister.menuBarRows()
+        var found: String?
+        // From the right, so the leftmost drawn one is named last.
+        for item in system.sorted(by: { $0.bounds.minX > $1.bounds.minX }) {
+            let drawn = rows.contains { $0.intersects(item.bounds) }
+                && !overflow.contains { $0.intersection(item.bounds).width >= 4 }
+            if drawn {
+                systemItemsSeen.insert(item.id)
+                if item.bounds.intersects(row), item.bounds.minX < icon { found = item.systemName }
+            } else if systemItemsSeen.contains(item.id) {
+                found = found ?? item.systemName
+            }
+        }
+        return found
+    }
+
+    private func faceWidth(_ controls: MenuBarControlFrames) -> CGFloat {
+        max(controls.minimumGlyph, desiredFaceWidth ?? controls.hiddenGlyph)
+    }
+
+    /// The length the bar as it is asks for.
+    private func seatLength(_ controls: MenuBarControlFrames) -> CGFloat {
+        seat.length(spacer: !usesPositionCovers && !planRevealed.contains(.hidden), face: faceWidth(controls),
+                    narrow: controls.minimumGlyph, ceiling: spacerCeiling(), at: elapsedNow())
+    }
+
+    /// The control loop: look, wait for the bar to hold still, write once
+    /// (see `MenuBarSeat`). A person's own reveal or hide does not wait.
+    private func settleSeat(controls: MenuBarControlFrames, row: CGRect, items: [MenuBarItem]?, missing: Bool,
+                            proposal: (covers: Bool, nativeLength: CGFloat?)? = nil) {
+        let atOnce = writeAtOnce
         writeAtOnce = false
-        let hiddenRevealed = (coverMode ?? usesPositionCovers) || effectiveRevealedSections.contains(.hidden)
-        // The writer reads the planner's cap: nothing but the rest probe
-        // and the climb claims more than it.
-        if section == .hidden, !probe, let cap = seatCap, cap.revealed == hiddenRevealed {
-            rounded = min(rounded, cap.length)
+        guard controls.hasHost || atOnce else { return }
+        let time = elapsedNow()
+        let judgeable = barIsVisible() && barShowing() && !wake.isQuiet(now: wakeClock) && !captureLeaseHeld()
+        let changesMode = proposal.map { $0.covers != usesPositionCovers } == true
+        var read = false
+        if judgeable, let items,
+           let reading = readBar(items: items, row: row, controls: controls, missing: missing,
+                                 covers: proposal?.covers ?? usesPositionCovers) {
+            seat.read(reading, at: time)
+            read = true
         }
-        guard coverMode == nil || rounded == requested else { return }
-        if coverMode == nil, let current = assignedLengths[section], abs(current - rounded) < 1,
-           section != .hidden || writtenHiddenRevealed == hiddenRevealed { return }
-        // The person's token covers the one write their gesture asked for.
-        let person = section == .hidden && personWritePending && asked
-        if section == .hidden { personWritePending = false }
-        // G3: our own capture holds a lease on the bar; only a fold toward
-        // the icon or a person's gesture writes under it.
-        if section == .hidden, !exempt, !person, !fold, captureLeaseHeld() { return }
-        // G1: every automatic write passes the budget, revealed or not,
-        // whatever asked for it — a rule's overlay, a timed rehide and a
-        // re-seat included. Only a person's gesture and the documented
-        // lifecycle writes (`exempt`: stop's restore) do not.
-        if section == .hidden, !person, !exempt {
-            let mark = controlFrames().minimumGlyph
-            let clock = elapsedNow()
-            let held = writeBudget.holding(at: clock)
-            switch writeBudget.admit(rounded, fold: fold, mark: mark, at: clock) {
-            case .blocked:
+        if atOnce {
+            assign(seatLength(controls))
+            return
+        }
+        guard judgeable else {
+            // An icon that was off the bar before a quiet spell waits only
+            // for the bar to settle after it.
+            missingSince = missing && missingSince != nil
+                ? time + (MenuBarSeat.settle - MenuBarSeat.missingLimit) : nil
+            return
+        }
+        let still = read && seat.still
+        if still, changesMode, let proposal {
+            assign(proposal.covers ? faceWidth(controls) : proposal.nativeLength ?? faceWidth(controls),
+                   coverMode: proposal.covers)
+            return
+        }
+        let face = faceWidth(controls)
+        let written = assignedLengths[.hidden] ?? controls.hidden?.width ?? .infinity
+        let target = seatLength(controls)
+        missingSince = missing ? missingSince ?? time : nil
+        // An icon off the bar does not wait past the limit, and each step
+        // after the first only waits to see the last one land.
+        let landed = lastWriteAt.map { time - $0 >= MenuBarSeat.settle } ?? true
+        let lost = landed && missingSince.map { time - $0 >= MenuBarSeat.missingLimit } == true
+        let due = (still || lost && read)
+            && seat.worthWriting(target, over: written, face: face, missing: missing, at: time)
+        if lost, !due, written > controls.minimumGlyph + 1 {
+            let hadSpacer = written > face + 1
+            // The length should have fitted what was last read, and no
+            // recording shifted the bar: this screen keeps more room than
+            // the first guess. Where a recording cannot be read nothing is
+            // learned, but the next try still waits longer.
+            let known = still || (!read && items != nil)
+            let fitted = known && hadSpacer && seat.current.map { written <= $0.room } == true
+            let recording = fitted ? recordingIndicatorShown() : nil
+            if fitted, recording == false { extraInset += 2 * MenuBarSeat.margin }
+            Self.log.notice("divider: the icon is off the bar, giving up the \(hadSpacer ? "spacer" : "full face", privacy: .public)")
+            seat.iconLost(faceToo: !hadSpacer, unexplained: fitted && recording != true, at: time)
+            assign(seatLength(controls))
+            return
+        }
+        guard still || due else { return }
+        if assignedLengths[.hidden] != nil {
+            if due {
+                seat.wrote(at: time)
+            } else if writtenHiddenRevealed == boundaryFolded {
                 return
-            case .write(let admitted):
-                guard coverMode == nil || admitted == requested else { return }
-                if fold, admitted < rounded - 0.5 {
-                    // A spent budget writes a fold as a fold to the bare
-                    // mark: from there the only way up is the checked climb.
-                    seatCap = SeatCap(length: admitted, right: nil, revealed: false,
-                                      geometry: listingIsComplete() ? independentGeometry : "incomplete",
-                                      kind: .mark)
-                    markDrawnSince = nil
-                    climbTrial = nil
-                    retrySeat = nil
-                }
-                if !held, writeBudget.holding(at: clock) {
-                    Self.log.notice("divider: the write budget is spent — holding \(admitted, privacy: .public)pt for a while")
-                    // A fold to the mark keeps its cap: after a fold the
-                    // only way up is the checked climb, hold or no hold.
-                    if seatCap?.kind != .mark {
-                        seatCap = SeatCap(length: admitted, right: planningMaxX, revealed: false,
-                                          geometry: independentGeometry, kind: .held)
-                    }
-                    climbTrial = nil
-                    retrySeat = nil
-                }
-                rounded = admitted
             }
-            if coverMode == nil, let current = assignedLengths[section], abs(current - rounded) < 1,
-               writtenHiddenRevealed == hiddenRevealed { return }
+        } else if missing, target > written {
+            return
         }
+        assign(target)
+    }
+    /// One native write. A reveal can fold the blank seat even when the
+    /// width stays, so the width and the reveal state are compared together.
+    private func assign(_ length: CGFloat, coverMode: Bool? = nil) {
+        let rounded = length.rounded()
+        let folded = (coverMode ?? usesPositionCovers) || effectiveRevealedSections.contains(.hidden)
+        if coverMode == nil, let current = assignedLengths[.hidden], abs(current - rounded) < 1,
+           writtenHiddenRevealed == folded { return }
         if let coverMode {
             orderOutCovers()
             usesPositionCovers = coverMode
             coverSeat = nil
-            measuredFitEdge = nil
-            measuredBaseEdge = nil
-            measuredPillRoom = nil
-            fitCorrection = 0
-            lastConcealedLength = nil
-            resetRecoveryEvidence()
+            seat.forget()
+            missingSince = nil
         }
-        if section == .hidden, let before = controlFrames().hidden {
+        if let before = controlFrames().hidden {
             // The bar packs the item from its right edge: until AppKit shows
             // the written width (and a listing taken after it lands), the
             // item may be anywhere in the old seat or the new one, and no
@@ -2269,68 +1521,19 @@ final class MenuBarItemHider {
             let after = CGRect(x: before.maxX - rounded, y: before.minY, width: rounded, height: before.height)
             holdSpan(before.union(after), width: rounded)
         }
-        let widthChanged = assignedLengths[section] != rounded
-        assignedLengths[section] = rounded
-        if section == .hidden { writtenHiddenRevealed = hiddenRevealed }
+        if let written = assignedLengths[.hidden], written != rounded {
+            Self.log.notice("divider: \(written, privacy: .public)pt to \(rounded, privacy: .public)pt")
+        }
+        assignedLengths[.hidden] = rounded
+        writtenHiddenRevealed = folded
         controlWriteRevision += 1
         lastControlRefreshAttempt = nil
         lengthWrittenAtGeneration = listingGeneration()
         lengthWrittenAtPass = passes
         lastWriteAt = elapsedNow()
-        setControlLength(section, rounded)
-        if widthChanged {
-            Self.log.debug("divider length: \(rounded, privacy: .public)pt")
-        }
-        if section == .hidden, !hiddenRevealed, !asked, !probe {
-            noteConcealedWrite(rounded)
-        }
+        setControlLength(.hidden, rounded)
         scheduleSettle(refreshListing: true)
     }
-
-    /// The backstop: a concealed length the hider wrote on its own —
-    /// never a person's reveal or hide, never the rest probe — that takes
-    /// turns with one other length A, B, A, B, A inside a minute, while
-    /// nothing the bar did on its own changed (the same independent
-    /// geometry, no independent move of the right edge), is a loop driven
-    /// by our own writes, whatever caused it. A pill coming and going, an
-    /// item to our right, a recording shift all change one of those and
-    /// clear the count. Hold the shorter length as the cap, say so once;
-    /// the cap's own rules let it go.
-    private func noteConcealedWrite(_ length: CGFloat) {
-        let time = elapsedNow()
-        recentWrites.append((time, length, independentGeometry, independentMoves))
-        recentWrites.removeAll {
-            time - $0.at > Self.oscillationWindow
-                || $0.geometry != independentGeometry || $0.moves != independentMoves
-        }
-        if recentWrites.count > 5 { recentWrites.removeFirst(recentWrites.count - 5) }
-        guard seatCap?.kind != .held,
-              let shorter = Self.alternatingPair(recentWrites.map(\.length)) else { return }
-        recentWrites = []
-        seatCap = SeatCap(length: shorter, right: planningMaxX, revealed: false,
-                          geometry: independentGeometry, kind: .held)
-        Self.log.notice("divider: lengths kept taking turns — holding \(shorter, privacy: .public)pt until the bar changes")
-        if length > shorter {
-            pendingWrite = nil
-            shrinkWantedSince = nil
-            assign(.hidden, length: shorter)
-        }
-    }
-
-    /// The shorter of two lengths that alternate over the last five
-    /// writes (A, B, A, B, A); nil for anything else. Pure so a test
-    /// pins it.
-    nonisolated static func alternatingPair(_ lengths: [CGFloat]) -> CGFloat? {
-        guard lengths.count >= 5 else { return nil }
-        let last = Array(lengths.suffix(5))
-        let a = last[0], b = last[1]
-        guard abs(a - b) >= 1 else { return nil }
-        for (index, value) in last.enumerated() where abs(value - (index.isMultiple(of: 2) ? a : b)) >= 1 {
-            return nil
-        }
-        return min(a, b)
-    }
-
     /// The bar colour `.blend` covers fill with: the last good sample and
     /// the context it was read in. A probe is a screen capture, and every
     /// capture lights macOS's recording indicator, which shifts the whole
@@ -2414,9 +1617,8 @@ final class MenuBarItemHider {
             (underQuota, "hourly cap"), (notTimerParked, "waiting for an event"),
             (backendFree, "an abandoned capture has not answered"),
             (!captureLeaseHeld(), "a capture holds the lease"), (onRow && plan.dividerDrawn, "not drawn"),
-            (unseenPasses == 0, "unseen"), (pendingSeatSpan == nil, "seat in motion"),
-            (retrySeat == nil && climbTrial == nil, "climbing"), (seatCap?.kind != .mark, "mark"),
-            (!wake.isOpen, "check open"), (!writeBudget.holding(at: time), "budget hold"),
+            (pendingSeatSpan == nil, "seat in motion"), (seat.still, "bar in motion"),
+            (!wake.isOpen, "check open"),
             (lastWriteAt.map { time - $0 >= Self.captureSettle } ?? true, "recent write"),
         ]
         if let blocked = reasons.first(where: { !$0.0 }) {
@@ -2676,8 +1878,8 @@ final class MenuBarItemHider {
     // MARK: Plan (pure)
 
     /// How far short a spacer may fall before the items it leaves are
-    /// covered: a few points is the rounding of a length, not a gap.
-    nonisolated static let spacerShortSlack: CGFloat = 8
+    /// covered: within the seat's own margin no item is drawn.
+    nonisolated static let spacerShortSlack: CGFloat = 2 * MenuBarSeat.margin
 
     /// The spacer a control on the row should claim so that every item
     /// left of it is pushed off: from the fit edge to the control's

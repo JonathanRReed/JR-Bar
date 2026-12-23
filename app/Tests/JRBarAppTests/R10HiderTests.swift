@@ -90,7 +90,6 @@ struct R10HiderTests {
             hider.guessedFitEdge = { [unowned self] in self.base }
             hider.edgeKey = { [unowned self] in "display-\(self.display)" }
             hider.spacerCeiling = { [unowned self] in self.ceiling }
-            hider.holdsMenuRoom = { [unowned self] in self.notch == nil }
             hider.listItems = { [unowned self] in self.items() }
             hider.controlFrames = { [unowned self] in
                 MenuBarControlFrames(hidden: self.frame, hiddenGlyph: self.glyph, minimumGlyph: 17)
@@ -171,18 +170,10 @@ struct R10HiderTests {
                 wanted: label, mark: wornFace, seat: length, wasVisible: labelShowing) > 0
         }
 
-        func correction() -> CGFloat {
-            let fields = Mirror(reflecting: hider).children
-            guard let value = fields.first(where: { $0.label == "fitCorrection" })?.value as? CGFloat else {
-                preconditionFailure("MenuBarItemHider no longer stores fitCorrection as a CGFloat")
-            }
-            return value
-        }
-
         func read() {
-            let previous = recording ? correction() : 0
+            let previous = hider.extraInset
             hider.timerTick()
-            if recording && correction() > previous { fitCorrectionChangesDuringRecording += 1 }
+            if recording && hider.extraInset > previous { fitCorrectionChangesDuringRecording += 1 }
         }
 
         func tick(_ seconds: Int = 1) {
@@ -258,13 +249,14 @@ struct R10HiderTests {
             bar.pills = widths
             bar.tick(9)
         }
-        let locked = bar.hider.oscillationHold?.length
         bar.rightApp = false
         bar.tick(180)
+        #expect(!bar.hider.lastPlan.hiddenCovers.isEmpty, "the spacer waits, and what peeks out is covered in place")
+        // It grows past the 49 pt pill first, then past the app on the right.
+        bar.tick(Int(2 * MenuBarSeat.memory))
         let visibleExtras = bar.packed(length: bar.length).kept
         let widths = bar.writes.map(\.1)
-        print("R10 legitimate changes widths=\(widths) hold=\(String(describing: locked)) final=\(bar.length) visibleExtras=\(visibleExtras) covers=\(bar.hider.lastPlan.hiddenCovers)")
-        #expect(locked == nil)
+        print("R10 legitimate changes widths=\(widths) final=\(bar.length) visibleExtras=\(visibleExtras) covers=\(bar.hider.lastPlan.hiddenCovers)")
         #expect(visibleExtras == 0)
     }
 
@@ -275,7 +267,7 @@ struct R10HiderTests {
         bar.responsiveRightChrome = true
         bar.tick(180)
         let lastMinute = bar.writes.filter { $0.0 > bar.second - 60 }.map(\.1)
-        print("R10 responsive chrome lastMinute=\(lastMinute) hold=\(String(describing: bar.hider.oscillationHold?.length))")
+        print("R10 responsive chrome lastMinute=\(lastMinute)")
         #expect(lastMinute.isEmpty)
     }
 
