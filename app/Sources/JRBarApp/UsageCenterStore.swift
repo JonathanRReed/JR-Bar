@@ -979,10 +979,7 @@ final class UsageCenterStore {
     }
 
     /// The forecast every usage surface reads: the window's own daemon
-    /// forecast (else the provider's, else a local fit), then made aware
-    /// of what is running — a pace with no agent working here holds
-    /// instead of promising a run-out, and the working count rides along
-    /// for "room for one more".
+    /// forecast, else the provider's when it is about this window.
     static func forecast(for provider: CoreProviderUsage, window: CoreUsageWindow,
                          core: CoreModel, now: Date) -> UsageForecast {
         // A window's own `forecast` wins. The provider-level one is about
@@ -996,21 +993,13 @@ final class UsageCenterStore {
         }
         let primary = window.id == Self.conventionalWindow(of: provider)?.id
         let daemon = window.forecast ?? (primary ? provider.forecast : nil)
-        let samples = core.usageSamples.samples(provider: provider.identity, window: window.name)
-        var forecast = UsageForecaster.forecast(window: window, daemon: daemon, samples: samples, now: now.timeIntervalSince1970)
+        var forecast = UsageForecaster.forecast(window: window, daemon: daemon, now: now.timeIntervalSince1970)
         let settings = core.settings.map { SettingsDocument($0.document) }
         forecast.runOutStyle = UsageRunOutStyle(setting: settings?.string("usage_run_out_style"))
-        // A hub account is spent by whoever uses the proxy, not by this
-        // Mac's agents: they neither pace it nor hold it idle.
-        guard core.isLive, !UsageSourceNotes.isHubInstance(provider.instance) else { return forecast }
-        return SessionAwarePace.adjust(forecast, working: workingAgents(provider: provider.id, core: core))
+        return forecast
     }
 
-    /// Every local worker spends its own provider's quota, including across groups.
-    static func workingAgents(provider: String, core: CoreModel) -> Int {
-        localQuotaSessions(provider: provider, core: core).filter { !$0.stale && $0.quotaWorking != false && SessionActivity.reduce($0) == .working }.count
-    }
-
+    /// This Mac's sessions of a provider, workers in any group included.
     static func localQuotaSessions(provider: String, core: CoreModel) -> [CoreSession] {
         core.allSessions.filter { $0.provider == provider && !$0.isRemote }
     }

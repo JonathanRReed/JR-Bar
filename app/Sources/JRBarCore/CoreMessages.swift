@@ -1276,18 +1276,21 @@ public struct CoreUsageForecast: Codable, Hashable, Sendable {
     public var reason: String?
     public var samples: Int?
     public var ratePctPerHour: Double?
+    /// This Mac's agents spending the window now; nil when nobody counted.
+    public var working: Int?
 
     public init(exhaustsAt: Double? = nil, pace: String? = nil, reason: String? = nil,
-                samples: Int? = nil, ratePctPerHour: Double? = nil) {
+                samples: Int? = nil, ratePctPerHour: Double? = nil, working: Int? = nil) {
         self.exhaustsAt = exhaustsAt
         self.pace = pace
         self.reason = reason
         self.samples = samples
         self.ratePctPerHour = ratePctPerHour
+        self.working = working
     }
 
     enum CodingKeys: String, CodingKey {
-        case pace, reason, samples
+        case pace, reason, samples, working
         case exhaustsAt = "exhausts_at"
         case ratePctPerHour = "rate_pct_per_hour"
     }

@@ -1668,7 +1668,7 @@ class World:
         # graph first, then one that reports windows but keeps no local
         # transcripts, then the one that is about to run out.
         self.usage = {
-            "claude": {"h5": 42.0, "d7": 61.0, "d30": 37.0, "fidelity": "official", "pace": "ahead", "rate": 12.0, "state": "ok"},
+            "claude": {"h5": 42.0, "d7": 61.0, "d30": 37.0, "fidelity": "official", "rate": 12.0, "state": "ok"},
             # Signed in and reporting windows, but nothing to scan on this
             # Mac: `usage_history` answers `records: 0` and the Usage
             # Center says so instead of drawing a month of zero. Second, so
@@ -1676,10 +1676,10 @@ class World:
             # Devin's weekly window is the third state: present, and
             # reported without a number (`used_pct: null`). The app has to
             # draw it as unread -- not as a window at zero with plenty left.
-            "devin": {"h5": 4.0, "d7": None, "d30": None, "fidelity": "official", "pace": "on_pace", "rate": 0.4, "state": "ok"},
-            "antigravity": {"h5": 91.0, "d7": 48.0, "d30": None, "fidelity": "derived", "pace": "ahead", "rate": 14.0, "state": "warning"},
-            "codex": {"h5": 12.0, "d7": 30.0, "d30": 22.0, "fidelity": "derived", "pace": "on_pace", "rate": 6.0, "state": "ok"},
-            "cursor": {"h5": None, "d7": None, "d30": None, "fidelity": "manual", "pace": None, "rate": 0.0, "state": "not_signed_in"},
+            "devin": {"h5": 4.0, "d7": None, "d30": None, "fidelity": "official", "rate": 0.4, "state": "ok"},
+            "antigravity": {"h5": 91.0, "d7": 48.0, "d30": None, "fidelity": "derived", "rate": 14.0, "state": "warning"},
+            "codex": {"h5": 12.0, "d7": 30.0, "d30": 22.0, "fidelity": "derived", "rate": 6.0, "state": "ok"},
+            "cursor": {"h5": None, "d7": None, "d30": None, "fidelity": "manual", "rate": 0.0, "state": "not_signed_in"},
         }
         self.usage_refreshed_at = now - 45
         # `state.provider_updates`: what each agent CLI's updater last did, and
@@ -1895,8 +1895,11 @@ class World:
                 # primary window's; each extrapolates its own used_pct.
                 forecast = None
                 if pct is not None:
+                    # A date only when it comes before the reset, as the daemon sends it.
                     exhausts = now + (100.0 - pct) / rate * 3600 if rate > 0 and pct < 100 else None
-                    forecast = {"exhausts_at": exhausts, "pace": u["pace"]}
+                    runs_out = exhausts is not None and exhausts < now + resets_in
+                    forecast = {"exhausts_at": exhausts if runs_out else None,
+                                "pace": "ahead" if runs_out else "under", "rate_pct_per_hour": rate}
                 row = {"used_pct": None if pct is None else round(pct, 1), "resets_at": now + resets_in}
                 if forecast is not None:
                     row["forecast"] = forecast
@@ -1908,7 +1911,6 @@ class World:
             ]
             if u.get("d30") is not None:
                 windows.append(dict(window(u["d30"], 19 * 86400 + 7 * 3600), name="30d"))
-            exhausts_at = now + (100.0 - u["h5"]) / rate * 3600 if rate > 0 and u["h5"] < 100 else None
             providers.append({
                 "id": pid,
                 "instance": "default",
@@ -1918,7 +1920,7 @@ class World:
                 "windows": windows,
                 "fidelity": u["fidelity"],
                 "state": "warning" if u["h5"] >= 85 else u["state"],
-                "forecast": {"exhausts_at": exhausts_at, "pace": u["pace"]},
+                "forecast": windows[0]["forecast"],
                 "account": USAGE_ACCOUNTS.get(pid),
             })
         # `linked` means different things per kind: the Screen Bar's own
@@ -4219,7 +4221,7 @@ def main() -> int:
                 conn, _ = server.accept()
             # socket.timeout is TimeoutError only from Python 3.10; the
             # system python3 is 3.9, where it would end the loop.
-            except (TimeoutError, socket.timeout):
+            except TimeoutError:
                 continue
             except OSError:
                 break

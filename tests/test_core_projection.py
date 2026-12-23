@@ -453,12 +453,12 @@ def test_state_document_carries_the_deck_when_given__and_2_more() -> None:
     assert codex["windows"][0]["resets_at"] is None
     # The forecast is about the primary (5h) window, from the sample buffer.
     assert claude["forecast"]["window_id"] == "five_hour" and claude["forecast"]["pace"] == "under"
-    assert claude["forecast"]["exhausts_at"] == pytest.approx(NOW + 58.0 / 12.0 * 3600.0, abs=30.0)
+    assert claude["forecast"]["exhausts_at"] is None and claude["forecast"]["rate_pct_per_hour"] == 12.0
     assert claude["forecast"]["remaining_pct"] == 58.0 and claude["forecast"]["samples"] == 13
-    # No history for codex yet: a measured window reports its absence of
-    # pace as a guarded forecast, never a fabricated date (T28).
+    # Codex's reading is retained from an earlier success: a guarded
+    # forecast with the reason, never a fabricated date (T28).
     assert codex["forecast"]["pace"] == "guarded"
-    assert codex["forecast"]["reason"] == "insufficient_samples"
+    assert codex["forecast"]["reason"] == "stale_samples"
     assert codex["forecast"]["exhausts_at"] is None and codex["forecast"]["samples"] == 0
     # Without a sample buffer there is no forecast at all.
     assert usage_document(fixture_inputs()["usage_state"])["providers"][0]["forecast"] is None
@@ -1734,6 +1734,7 @@ def test_forecast_projection_uses_current_account_history(instance: str) -> None
                           account_discriminator=account)
     state = _usage_state_with(_measured_lane("five_hour", "5h", 60.0, NOW + 3600))
     snapshot = state.snapshots[0]
+    snapshot.state = SimpleNamespace(value="ready")
     snapshot.source_instance_id = instance
     snapshot.account_discriminator = "account-B"
     fresh = usage_document(state, usage_samples=buffer, now=NOW)["providers"][0]

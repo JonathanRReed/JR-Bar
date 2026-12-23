@@ -4,7 +4,8 @@ It reads what the running monitor already knows (the ``usage`` block of
 its state over core.sock), and when no monitor answers, the last readings
 it saved. It never asks a provider anything itself.
 
-    jrbar usage                  one line per window: "Claude  5h 42% used · resets in 2h 14m"
+    jrbar usage                  one line per window: "Claude  5h 42% used · resets in 2h 14m
+                                 · resets first"
     jrbar usage --brief          a table
     jrbar usage --json           the usage block with "schema": 1
     jrbar usage --provider codex only one provider
@@ -19,12 +20,14 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import sys
 import time
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any, TextIO
 
+from .core_usage_samples import IDLE_RATE_PCT_PER_HOUR
 from .duration_words import duration
 from .terminal_text import sanitize_terminal_text
 
@@ -91,6 +94,38 @@ def _used(window: dict[str, Any]) -> str:
     return f"{min(100.0, max(0.0, float(used))):.0f}% used"
 
 
+#: Why a window has no run-out time, in the app's words (``guardText``).
+_GUARD_WORDS = {
+    "insufficient_samples": "pace needs more readings",
+    "insufficient_span": "pace needs about 30 min of readings",
+    "reset_boundary": "window just reset; pace resumes as readings arrive",
+    "stale_samples": "readings stopped; pace paused",
+    "clock_regressed": "clock moved backwards; pace paused",
+}
+
+
+def forecast_words(window: dict[str, Any], now: float) -> str | None:
+    """The monitor's forecast in the app's words; None when it sent none."""
+    forecast = window.get("forecast")
+    if not isinstance(forecast, dict):
+        return None
+    pace = forecast.get("pace")
+    if pace == "exhausted":
+        return "used up"
+    if pace == "guarded":
+        return _GUARD_WORDS.get(str(forecast.get("reason")), "no pace yet")
+    if pace == "holding":
+        return "holding: no agent is working on it here"
+    exhausts_at = forecast.get("exhausts_at")
+    if isinstance(exhausts_at, (int, float)):
+        if exhausts_at <= now:
+            return "forecast passed: waiting for a new reading"
+        return f"runs out in about {duration(max(1, math.ceil((exhausts_at - now) / 60)) * 60)}"
+    if (forecast.get("rate_pct_per_hour") or 0) <= IDLE_RATE_PCT_PER_HOUR:
+        return "not burning"
+    return "resets first"
+
+
 def _source_note(provider: dict[str, Any]) -> str | None:
     for window in provider.get("windows") or []:
         note = _SOURCE_WORDS.get(str(window.get("source") or ""))
@@ -137,6 +172,9 @@ def render_lines(document: dict[str, Any], *, now: float) -> list[str]:
             reset = reset_words(window.get("resets_at"), now)
             if reset:
                 parts.append(reset)
+            forecast = forecast_words(window, now)
+            if forecast:
+                parts.append(forecast)
             if window.get("detail") is True:
                 parts.append("detail")
             parts.extend(suffix)
@@ -145,14 +183,14 @@ def render_lines(document: dict[str, Any], *, now: float) -> list[str]:
 
 
 def render_brief(document: dict[str, Any], *, now: float) -> str:
-    rows = [("Provider", "Window", "Used", "Resets in")]
+    rows = [("Provider", "Window", "Used", "Resets in", "Forecast")]
     for provider in document.get("providers") or []:
         if not isinstance(provider, dict):
             continue
         name = provider_name(str(provider.get("id")), provider.get("instance"))
         windows = [window for window in provider.get("windows") or [] if isinstance(window, dict)]
         if not windows:
-            rows.append((name, "-", _why_empty(provider), "-"))
+            rows.append((name, "-", _why_empty(provider), "-", "-"))
             continue
         for window in windows:
             reset = reset_words(window.get("resets_at"), now) or "-"
@@ -163,9 +201,10 @@ def render_brief(document: dict[str, Any], *, now: float) -> str:
                     window_label,
                     _used(window).replace(" used", ""),
                     reset.removeprefix("resets in ").removeprefix("resets "),
+                    forecast_words(window, now) or "-",
                 )
             )
-    widths = [max(len(row[column]) for row in rows) for column in range(4)]
+    widths = [max(len(row[column]) for row in rows) for column in range(5)]
     return "\n".join(
         "  ".join(cell.ljust(widths[index]) for index, cell in enumerate(row)).rstrip() for row in rows
     )
@@ -278,6 +317,7 @@ def main(
 __all__ = [
     "USAGE_JSON_SCHEMA",
     "any_error",
+    "forecast_words",
     "load_usage",
     "main",
     "provider_name",

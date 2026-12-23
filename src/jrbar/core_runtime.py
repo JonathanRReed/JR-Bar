@@ -62,6 +62,7 @@ from .core_projection import (
     terminal_from_command,
     why_detail,
     why_for_glance,
+    working_by_provider,
 )
 from .core_server import (
     CORE_SOCKET_IN_USE_EXIT,
@@ -3759,12 +3760,11 @@ def _build_dashboard_feed(controller, policy):
         usage = getattr(controller, "provider_usage_state", None)
         return (
             controller._core_documents.get("state", {}), snapshot, usage,
-            dashboard_feed.capture_usage_samples(usage, controller._core_usage_samples),
             controller.ensure_activity_ledger().entries, controller.settings,
             getattr(controller, "_t3_read_only_policy", None),
         )
 
-    state, snapshot, usage, samples, entries, settings, t3_policy = controller._core_on_main(capture)
+    state, snapshot, usage, entries, settings, t3_policy = controller._core_on_main(capture)
     now = time.time()
     statuses = {
         status.agent_id: status
@@ -3801,7 +3801,8 @@ def _build_dashboard_feed(controller, policy):
         load_usage=lambda: dashboard_feed.read_history_usage(settings, t3_policy),
     )
     return dashboard_feed.build_bundle(
-        privacy, state, energy, session_usage, dashboard_feed.usage_projection(usage, samples, now=now), entries, history
+        privacy, state, energy, session_usage, dashboard_feed.usage_projection(usage, state.get("usage"), now=now),
+        entries, history,
     )
 
 
@@ -9354,6 +9355,12 @@ def build_headless_controller_class() -> type:
         def _core_brightness_percent(self, device) -> int | None:
             code = self._core_brightness_code(device)
             return None if code is None else int(round(code / 255.0 * 100.0))
+
+        def _core_working_by_provider(self) -> dict[str, int] | None:
+            """Working agents by provider in the published state; None before one."""
+            with self._core_lock:
+                state = self._core_documents.get("state")
+            return None if state is None else working_by_provider(state.get("sessions") or ())
 
         def _core_acknowledged_keys(self):
             """The Clear Agents receipts that keep cleared rows off the list."""

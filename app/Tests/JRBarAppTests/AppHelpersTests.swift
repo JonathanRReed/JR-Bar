@@ -259,7 +259,7 @@ import JRBarUI
         #expect(leading?.id == "seven_day")
         #expect(leading?.usedPct == 100)
         let window = provider.windows[1]
-        let forecast = UsageForecaster.forecast(window: window, daemon: nil, samples: [], now: 1_800_000_000)
+        let forecast = UsageForecaster.forecast(window: window, daemon: nil, now: 1_800_000_000)
         let reading = UsageGaugeReading(window: window, provider: provider, now: 1_800_000_000, forecast: forecast)
         #expect(reading.captionTone == .failure)
         // The convention still answers 5h — that is what the card's

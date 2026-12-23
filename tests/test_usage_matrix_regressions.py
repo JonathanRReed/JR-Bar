@@ -11,13 +11,13 @@ import pytest
 
 from jrbar import provider_usage_runtime as runtime
 from jrbar.core_projection import usage_document
+from jrbar.core_usage_samples import UsageSampleBuffer
 from jrbar.provider_usage_codex_claude import collect_codex
 from jrbar.provider_usage_collectors import ProviderHttpError, collect_opencode
 from jrbar.provider_usage_consent import ConsentGatedCollector
-from jrbar.provider_usage_feedback import alert_new_critical_pace
+from jrbar.provider_usage_feedback import alert_new_critical_pace, critical_pace_transitions
 from jrbar.provider_usage_qol import confirm_reset_events, detect_reset_events, threshold_crossings
 from jrbar.provider_usage_settings import default_provider_usage_settings
-from jrbar.usage_pace import critical_pace_transitions
 from tests.test_codex_usage_lineage import _meta, _tokens, _write
 from tests.test_usage_account_identity import NOW, WEEK, _codex_auth, _reading
 
@@ -118,7 +118,7 @@ def _rotated_readings(tmp_path, provider):
 
 @pytest.mark.parametrize("provider", ["kimi", "kilo", "kiro"])
 def test_refresh_does_not_repeat_a_pace_alert_in_the_same_window(rotated_readings, provider):
-    from jrbar.usage_pace import critical_pace_transitions, pace_window_key
+    from jrbar.provider_usage_feedback import pace_window_key
 
     first, second = rotated_readings(provider)
     if provider == "kiro":
@@ -135,11 +135,13 @@ def test_refresh_does_not_repeat_a_pace_alert_in_the_same_window(rotated_reading
     first = replace(first, lanes=(original_lane,))
     second = replace(second, lanes=(original_lane,), observed_at=NOW + 60)
     alerts = critical_pace_transitions((first,), (second,), now=NOW + 60,
-                                       seen_keys=frozenset({pace_window_key(first, original_lane)}))
+                                       seen_keys=frozenset({pace_window_key(first, original_lane)}),
+                                       samples=UsageSampleBuffer())
     assert alerts == ()
     if provider != "kiro":
         healthy = replace(second, lanes=(replace(original_lane, remaining_percent=100),))
-        alerts = critical_pace_transitions((healthy,), (second,), now=NOW + 60, seen_keys=frozenset())
+        alerts = critical_pace_transitions((healthy,), (second,), now=NOW + 60, seen_keys=frozenset(),
+                                           samples=UsageSampleBuffer())
         assert len(alerts) == 1
 
 
@@ -246,7 +248,7 @@ def _edges(before, after, candidates=()):
     return (
         threshold_crossings(before.snapshots, after.snapshots, {after.snapshots[0].provider_id: 20}),
         critical_pace_transitions(before.snapshots, after.snapshots,
-                                  now=after.refreshed_at, seen_keys=frozenset()),
+                                  now=after.refreshed_at, seen_keys=frozenset(), samples=UsageSampleBuffer()),
         confirmed,
     )
 

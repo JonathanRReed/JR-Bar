@@ -7,6 +7,9 @@ to ``~/.local/state/jrbar/usage-samples.json`` so a restart does not
 forget the last hour. The forecast is the CodexBar reading: a straight
 line through the recent samples, where it crosses 100 %, and whether
 that comes before the window's reset.
+
+This is the only forecast. The app, the quota alert, the dashboard feed
+and ``jrbar usage`` show what it says and never fit a line of their own.
 """
 
 from __future__ import annotations
@@ -15,6 +18,7 @@ import hashlib
 import json
 import math
 import time
+from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Final
@@ -61,6 +65,9 @@ PACE_EXHAUSTED: Final = "exhausted"
 #: forecast is a real object, not a null: ``reason`` says exactly which
 #: guard fired (T28).
 PACE_GUARDED: Final = "guarded"
+#: The recent pace would run the window out, but none of this Mac's agents
+#: is working on it: it stays where it is until one starts.
+PACE_HOLDING: Final = "holding"
 
 GUARD_INSUFFICIENT_SAMPLES: Final = "insufficient_samples"
 GUARD_INSUFFICIENT_SPAN: Final = "insufficient_span"
@@ -105,8 +112,18 @@ class _FitGuard:
     span_seconds: float
 
 
-def _fit(samples: list[UsageSample], *, now: float) -> tuple[float, int] | _FitGuard:
+def _fit(
+    samples: list[UsageSample], *, now: float, opened_at: float | None = None,
+) -> tuple[float, int] | _FitGuard:
     recent = [sample for sample in samples if now - sample.at <= LOOKBACK_SECONDS]
+    saw_reset = False
+    if opened_at is not None:
+        # Spending from the window before this one, seen across a reset the
+        # Mac slept through. An empty window's readings are kept: some
+        # providers open one only at its first use.
+        current = [s for s in recent if s.at >= opened_at or s.used_pct <= 1.0]
+        saw_reset = len(current) != len(recent)
+        recent = current
     # A clock jump backwards leaves future-dated samples: dropping them is
     # honest, and when that empties the window the guard says why.
     clock_regressed = False
@@ -114,7 +131,6 @@ def _fit(samples: list[UsageSample], *, now: float) -> tuple[float, int] | _FitG
     if len(usable) != len(recent):
         clock_regressed = True
         recent = usable
-    saw_reset = False
     for index in range(len(recent) - 1, 0, -1):
         if recent[index].used_pct < recent[index - 1].used_pct - 1.0:
             recent = recent[index:]
@@ -170,17 +186,26 @@ def forecast_window(
     used_pct: float | None,
     resets_at: float | None,
     now: float,
+    opened_at: float | None = None,
+    working: int | None = None,
+    live: bool = True,
 ) -> dict[str, Any] | None:
-    """The ``forecast`` block for one window, or None while there is not
-    enough history for a pace (an exhausted window needs none).
+    """The ``forecast`` block for one window, or None when it has no
+    reading or its reset has passed.
+
+    ``exhausts_at`` is a date only when the window runs out before its
+    reset, so a reader shows it without judging it again.
 
     ``pace``: ``exhausted`` at or above 99.5 % used; ``under`` when
     nothing is burning or the reset comes first by a clear margin; ``on``
     when the projected exhaustion lands within 10 % of the time left
     until the reset; ``ahead`` when it comes before that. Without a
-    known reset, a window heading for 100 % is ``ahead``.
+    known reset, a window heading for 100 % is ``ahead``. ``holding``
+    replaces a run-out while ``working``, the agents spending this window
+    here, is zero; None means nobody counted. ``live`` is False for a
+    retained reading, which carries no pace.
     """
-    if used_pct is None:
+    if used_pct is None or (resets_at is not None and resets_at <= now):
         return None
     used = max(0.0, min(100.0, float(used_pct)))
     base: dict[str, Any] = {
@@ -192,9 +217,13 @@ def forecast_window(
         "samples": 0,
         "reason": None,
     }
+    if working is not None:
+        base["working"] = working
+    if not live:
+        return {**base, "pace": PACE_GUARDED, "reason": GUARD_STALE_SAMPLES, "span_seconds": 0.0}
     if used >= EXHAUSTED_PCT:
         return {**base, "exhausts_at": _to_the_minute(now), "pace": PACE_EXHAUSTED}
-    fit = _fit(samples, now=now)
+    fit = _fit(samples, now=now, opened_at=opened_at)
     if isinstance(fit, _FitGuard):
         # T28: a measured window whose evidence cannot carry a pace is a
         # guarded forecast with the reason, never a fabricated date.
@@ -221,6 +250,10 @@ def forecast_window(
             pace = PACE_ON
         else:
             pace = PACE_UNDER
+    if resets_at is not None and exhausts_at >= float(resets_at):
+        return {**base, "pace": pace}
+    if working == 0:
+        return {**base, "pace": PACE_HOLDING}
     return {**base, "exhausts_at": _to_the_minute(exhausts_at), "pace": pace}
 
 
@@ -314,18 +347,45 @@ class UsageSampleBuffer:
 
     def forecast(
         self,
-        provider: str,
-        window_id: str | None,
+        snapshot: object,
+        lane: object,
         *,
-        used_pct: float | None,
-        resets_at: float | None,
         now: float,
-        instance: str | None = None,
-        account_discriminator: str | None = None,
+        working: Mapping[str, int] | None = None,
+        live: bool = True,
+        as_of: float | None = None,
     ) -> dict[str, Any] | None:
-        samples = self.samples(provider, window_id, instance,
-                               account_discriminator=account_discriminator) if window_id else []
-        return forecast_window(samples, window_id=window_id, used_pct=used_pct, resets_at=resets_at, now=now)
+        """One lane's forecast at ``now``, or what it was at ``as_of``.
+
+        ``working`` counts this Mac's working agents by provider. A hub
+        account is spent by whoever uses the proxy, so they never hold it.
+        """
+        from .provider_usage_platform import lane_window_minutes
+
+        provider = getattr(snapshot, "provider_id", "unknown")
+        instance = getattr(snapshot, "source_instance_id", None)
+        window_id = getattr(lane, "lane_id", None)
+        remaining = getattr(lane, "remaining_percent", None)
+        resets_at = getattr(lane, "reset_at", None)
+        minutes = lane_window_minutes(lane)
+        samples = self.samples(
+            provider, window_id, instance,
+            account_discriminator=getattr(snapshot, "account_discriminator", None),
+        ) if window_id else []
+        if as_of is not None:
+            samples = [sample for sample in samples if sample.at <= as_of]
+            now = as_of
+        count = None if working is None or str(instance or "").startswith("cliproxy:") else working.get(provider, 0)
+        return forecast_window(
+            samples,
+            window_id=window_id,
+            used_pct=None if remaining is None else round(100.0 - float(remaining), 1),
+            resets_at=resets_at,
+            now=now,
+            opened_at=resets_at - minutes * 60.0 if resets_at is not None and minutes is not None else None,
+            working=count,
+            live=live,
+        )
 
     @property
     def is_empty(self) -> bool:
@@ -416,6 +476,7 @@ __all__ = [
     "PACE_AHEAD",
     "PACE_EXHAUSTED",
     "PACE_GUARDED",
+    "PACE_HOLDING",
     "PACE_ON",
     "PACE_UNDER",
     "SAMPLE_LIMIT",

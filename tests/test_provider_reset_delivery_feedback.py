@@ -5,6 +5,7 @@ from jrbar import provider_usage_feedback
 from jrbar.provider_reset_events import ResetChannel, ResetChannelOutcome
 from jrbar.provider_usage_feedback import deliver_reset_channels, play_reset_sound_off_loop
 from jrbar.provider_usage_qol import ResetEvent
+from tests.usage_burn import burned
 
 
 def test_quiet_visuals_do_not_block_notification_fallback__and_1_more() -> None:
@@ -131,10 +132,11 @@ def test_a_lane_turning_critical_reaches_the_app_as_a_quota_pace_event__and_2_mo
 
     def state(remaining: float) -> ProviderUsageState:
         # Halfway through a five-hour window; heavy use turns it critical.
+        read_at = base if remaining == 30.0 else base - hour
         snapshot = ProviderUsageSnapshot(
             provider_id="codex",
             account_label=None,
-            observed_at=base,
+            observed_at=read_at,
             state=ProviderSourceState.READY,
             reason_code=None,
             action_label=None,
@@ -163,6 +165,7 @@ def test_a_lane_turning_critical_reaches_the_app_as_a_quota_pace_event__and_2_mo
         delivered: list[tuple] = []
         return published, delivered, SimpleNamespace(
             settings=SimpleNamespace(**settings),
+            _core_usage_samples=burned(*state(30.0).snapshots, at=base),
             quiet_active=lambda: False,
             _notification_client_for_use=lambda: SimpleNamespace(
                 deliver=lambda *args: delivered.append(args) or False

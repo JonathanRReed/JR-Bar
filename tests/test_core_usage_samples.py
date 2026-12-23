@@ -24,6 +24,12 @@ def climb(start_pct: float, rate_per_hour: float, *, minutes: int = 60, step: in
     return rows
 
 
+def _lane(used: float, resets_at: float | None = None, *, lane_id: str | None = "five-hour",
+          instance: str = "default", account: str | None = None) -> tuple[SimpleNamespace, SimpleNamespace]:
+    snapshot = SimpleNamespace(provider_id="claude", source_instance_id=instance, account_discriminator=account)
+    return snapshot, SimpleNamespace(lane_id=lane_id, remaining_percent=100.0 - used, reset_at=resets_at)
+
+
 def test_a_steady_climb_that_beats_the_reset_is_ahead__and_2_more() -> None:
     # --- scenario: a_steady_climb_that_beats_the_reset_is_ahead
     rows = climb(40.0, 20.0)
@@ -39,10 +45,12 @@ def test_a_steady_climb_that_beats_the_reset_is_ahead__and_2_more() -> None:
     # --- scenario: a_reset_before_exhaustion_is_under_and_within_ten_percent_is_on
     rows = climb(40.0, 20.0)
     # Two hours to exhaustion; the reset comes in one: under.
-    assert forecast_window(rows, window_id="five-hour", used_pct=60.0, resets_at=NOW + HOUR, now=NOW)["pace"] == "under"
+    under = forecast_window(rows, window_id="five-hour", used_pct=60.0, resets_at=NOW + HOUR, now=NOW)
+    # No date: the window never gets there.
+    assert under["pace"] == "under" and under["exhausts_at"] is None and under["rate_pct_per_hour"] == 20.0
     # The reset lands 2h05m out, exhaustion at 2h: inside the 10 % band, on pace.
     on = forecast_window(rows, window_id="five-hour", used_pct=60.0, resets_at=NOW + 2 * HOUR + 300, now=NOW)
-    assert on["pace"] == "on"
+    assert on["pace"] == "on" and on["exhausts_at"] == pytest.approx(NOW + 2 * HOUR, abs=30.0)
     # Exhaustion a touch after the reset still counts as on pace.
     assert forecast_window(rows, window_id="five-hour", used_pct=60.0, resets_at=NOW + 2 * HOUR - 300, now=NOW)["pace"] == "on"
     # Without a known reset a window heading for 100 % is ahead.
@@ -58,6 +66,26 @@ def test_a_steady_climb_that_beats_the_reset_is_ahead__and_2_more() -> None:
     # A trickle below the idle rate reads the same way.
     assert forecast_window(climb(37.0, 0.02), window_id="weekly", used_pct=37.0, resets_at=None, now=NOW)["pace"] == "under"
 
+
+
+def test_a_run_out_holds_while_no_agent_spends_the_window() -> None:
+    buffer = UsageSampleBuffer()
+    for sample in climb(40.0, 20.0):
+        buffer.record("claude", "five-hour", sample.used_pct, at=sample.at)
+        buffer.record("claude", "five-hour", sample.used_pct, at=sample.at, instance="cliproxy:0123456789ab")
+    lane = _lane(60.0, NOW + 4 * HOUR)
+    held = buffer.forecast(*lane, now=NOW, working={"codex": 3})
+    assert held["pace"] == "holding" and held["exhausts_at"] is None and held["working"] == 0
+    busy = buffer.forecast(*lane, now=NOW, working={"claude": 2})
+    assert busy["pace"] == "ahead" and busy["exhausts_at"] is not None and busy["working"] == 2
+    # A hub account is spent by whoever uses the proxy, so nothing here holds it.
+    hub = buffer.forecast(*_lane(60.0, NOW + 4 * HOUR, instance="cliproxy:0123456789ab"), now=NOW, working={})
+    assert hub["pace"] == "ahead" and "working" not in hub
+    # A reset that comes first was never a run-out to hold.
+    assert buffer.forecast(*_lane(60.0, NOW + HOUR), now=NOW, working={})["pace"] == "under"
+    # A retained reading and a window that is over carry no pace.
+    assert buffer.forecast(*lane, now=NOW, live=False)["reason"] == "stale_samples"
+    assert buffer.forecast(*_lane(100.0, NOW), now=NOW) is None
 
 
 def test_exhausted_needs_no_history__and_2_more() -> None:
@@ -148,9 +176,9 @@ def test_buffer_records_on_change_or_heartbeat_and_stays_bounded__and_2_more(tmp
     loaded = UsageSampleBuffer.load(path)
     assert loaded.samples("claude", "five-hour") == buffer.samples("claude", "five-hour")
     assert loaded.path == path
-    forecast = loaded.forecast("claude", "five-hour", used_pct=70.0, resets_at=NOW + 5 * HOUR, now=NOW)
+    forecast = loaded.forecast(*_lane(70.0, NOW + 4 * HOUR), now=NOW)
     assert forecast["pace"] == "ahead" and forecast["exhausts_at"] == pytest.approx(NOW + HOUR, abs=30.0)
-    guarded = loaded.forecast("claude", None, used_pct=60.0, resets_at=None, now=NOW)
+    guarded = loaded.forecast(*_lane(60.0, lane_id=None), now=NOW)
     assert guarded["pace"] == "guarded" and guarded["reason"] == "insufficient_samples"
 
     # Garbage and a missing file both give an empty buffer.
@@ -213,12 +241,10 @@ def test_known_account_switch_cannot_borrow_forecast_history(instance: str) -> N
     current = _snapshot(instance, 74.0)
     current.account_discriminator = "opaque-account-B"
     buffer.record_state(SimpleNamespace(snapshots=(current,)), now=NOW)
-    switched = buffer.forecast("claude", "five-hour", used_pct=26.0, resets_at=None,
-                               now=NOW, instance=instance, account_discriminator="opaque-account-B")
+    switched = buffer.forecast(*_lane(26.0, instance=instance, account="opaque-account-B"), now=NOW)
     assert switched["pace"] == "guarded"
     assert switched["reason"] == "insufficient_samples" and switched["samples"] == 1
-    stable = buffer.forecast("claude", "five-hour", used_pct=26.0, resets_at=None,
-                             now=NOW, instance=instance, account_discriminator="opaque-account-A")
+    stable = buffer.forecast(*_lane(26.0, instance=instance, account="opaque-account-A"), now=NOW)
     assert stable["rate_pct_per_hour"] == pytest.approx(6.0)
     assert stable["samples"] == 13
     assert buffer.samples("claude", "five-hour", instance, account_discriminator="unseen") == []
@@ -265,8 +291,8 @@ def test_two_instances_of_one_provider_keep_their_own_samples() -> None:
         work = 80.0 - 6.0 * step / 60.0
         state = SimpleNamespace(snapshots=(_snapshot("work", work), _snapshot("default", 90.0)))
         buffer.record_state(state, now=at)
-    work_forecast = buffer.forecast("claude", "five-hour", used_pct=26.0, resets_at=None, now=NOW, instance="work")
-    default_forecast = buffer.forecast("claude", "five-hour", used_pct=10.0, resets_at=None, now=NOW, instance="default")
+    work_forecast = buffer.forecast(*_lane(26.0, instance="work"), now=NOW)
+    default_forecast = buffer.forecast(*_lane(10.0), now=NOW)
     assert work_forecast["rate_pct_per_hour"] == pytest.approx(6.0, abs=0.1)
     assert default_forecast["pace"] == "under"
     assert default_forecast["rate_pct_per_hour"] == 0.0

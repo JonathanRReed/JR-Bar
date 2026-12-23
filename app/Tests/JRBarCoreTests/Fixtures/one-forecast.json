@@ -1,0 +1,469 @@
+{
+ "cases": {
+  "holding": {
+   "next_refresh_at": null,
+   "providers": [
+    {
+     "account": null,
+     "action": null,
+     "action_kind": null,
+     "availability": "available",
+     "constrained": {
+      "candidates": 1,
+      "id": "five-hour",
+      "name": "5h",
+      "reason": "only_measured",
+      "resets_at": 1800014400.0,
+      "used_pct": 70.0
+     },
+     "credits_remaining": null,
+     "estimated_cost_usd": null,
+     "fidelity": "official",
+     "forecast": {
+      "exhausts_at": null,
+      "pace": "holding",
+      "rate_pct_per_hour": 15.0,
+      "reason": null,
+      "remaining_pct": 30.0,
+      "samples": 13,
+      "window_id": "five-hour",
+      "working": 0
+     },
+     "id": "claude",
+     "incident": null,
+     "instance": "default",
+     "last_good_age_seconds": 0.0,
+     "observed_at": 1800000000.0,
+     "panel_visible": true,
+     "quota_source": true,
+     "read_at": 1800000000.0,
+     "reason": null,
+     "reset_credits": null,
+     "state": "ready",
+     "status_text": null,
+     "token_history_state": null,
+     "tokens": {
+      "cached_input": 0,
+      "input": 0,
+      "output": 0
+     },
+     "windows": [
+      {
+       "bindable": true,
+       "detail": false,
+       "elapsed": false,
+       "forecast": {
+        "exhausts_at": null,
+        "pace": "holding",
+        "rate_pct_per_hour": 15.0,
+        "reason": null,
+        "remaining_pct": 30.0,
+        "samples": 13,
+        "window_id": "five-hour",
+        "working": 0
+       },
+       "id": "five-hour",
+       "last_used_pct": null,
+       "model": null,
+       "name": "5h",
+       "resets_at": 1800014400.0,
+       "scope": "all",
+       "source": "fixture",
+       "used_pct": 70.0
+      }
+     ]
+    }
+   ],
+   "refreshed_at": 1800000000.0,
+   "refreshing": false
+  },
+  "not_burning": {
+   "next_refresh_at": null,
+   "providers": [
+    {
+     "account": null,
+     "action": null,
+     "action_kind": null,
+     "availability": "available",
+     "constrained": {
+      "candidates": 1,
+      "id": "five-hour",
+      "name": "5h",
+      "reason": "only_measured",
+      "resets_at": 1800014400.0,
+      "used_pct": 70.0
+     },
+     "credits_remaining": null,
+     "estimated_cost_usd": null,
+     "fidelity": "official",
+     "forecast": {
+      "exhausts_at": null,
+      "pace": "under",
+      "rate_pct_per_hour": 0.0,
+      "reason": null,
+      "remaining_pct": 30.0,
+      "samples": 13,
+      "window_id": "five-hour",
+      "working": 1
+     },
+     "id": "claude",
+     "incident": null,
+     "instance": "default",
+     "last_good_age_seconds": 0.0,
+     "observed_at": 1800000000.0,
+     "panel_visible": true,
+     "quota_source": true,
+     "read_at": 1800000000.0,
+     "reason": null,
+     "reset_credits": null,
+     "state": "ready",
+     "status_text": null,
+     "token_history_state": null,
+     "tokens": {
+      "cached_input": 0,
+      "input": 0,
+      "output": 0
+     },
+     "windows": [
+      {
+       "bindable": true,
+       "detail": false,
+       "elapsed": false,
+       "forecast": {
+        "exhausts_at": null,
+        "pace": "under",
+        "rate_pct_per_hour": 0.0,
+        "reason": null,
+        "remaining_pct": 30.0,
+        "samples": 13,
+        "window_id": "five-hour",
+        "working": 1
+       },
+       "id": "five-hour",
+       "last_used_pct": null,
+       "model": null,
+       "name": "5h",
+       "resets_at": 1800014400.0,
+       "scope": "all",
+       "source": "fixture",
+       "used_pct": 70.0
+      }
+     ]
+    }
+   ],
+   "refreshed_at": 1800000000.0,
+   "refreshing": false
+  },
+  "resets_first": {
+   "next_refresh_at": null,
+   "providers": [
+    {
+     "account": null,
+     "action": null,
+     "action_kind": null,
+     "availability": "available",
+     "constrained": {
+      "candidates": 1,
+      "id": "five-hour",
+      "name": "5h",
+      "reason": "only_measured",
+      "resets_at": 1800014400.0,
+      "used_pct": 70.0
+     },
+     "credits_remaining": null,
+     "estimated_cost_usd": null,
+     "fidelity": "official",
+     "forecast": {
+      "exhausts_at": null,
+      "pace": "under",
+      "rate_pct_per_hour": 5.0,
+      "reason": null,
+      "remaining_pct": 30.0,
+      "samples": 13,
+      "window_id": "five-hour",
+      "working": 1
+     },
+     "id": "claude",
+     "incident": null,
+     "instance": "default",
+     "last_good_age_seconds": 0.0,
+     "observed_at": 1800000000.0,
+     "panel_visible": true,
+     "quota_source": true,
+     "read_at": 1800000000.0,
+     "reason": null,
+     "reset_credits": null,
+     "state": "ready",
+     "status_text": null,
+     "token_history_state": null,
+     "tokens": {
+      "cached_input": 0,
+      "input": 0,
+      "output": 0
+     },
+     "windows": [
+      {
+       "bindable": true,
+       "detail": false,
+       "elapsed": false,
+       "forecast": {
+        "exhausts_at": null,
+        "pace": "under",
+        "rate_pct_per_hour": 5.0,
+        "reason": null,
+        "remaining_pct": 30.0,
+        "samples": 13,
+        "window_id": "five-hour",
+        "working": 1
+       },
+       "id": "five-hour",
+       "last_used_pct": null,
+       "model": null,
+       "name": "5h",
+       "resets_at": 1800014400.0,
+       "scope": "all",
+       "source": "fixture",
+       "used_pct": 70.0
+      }
+     ]
+    }
+   ],
+   "refreshed_at": 1800000000.0,
+   "refreshing": false
+  },
+  "runs_out": {
+   "next_refresh_at": null,
+   "providers": [
+    {
+     "account": null,
+     "action": null,
+     "action_kind": null,
+     "availability": "available",
+     "constrained": {
+      "candidates": 1,
+      "id": "five-hour",
+      "name": "5h",
+      "reason": "only_measured",
+      "resets_at": 1800014400.0,
+      "used_pct": 70.0
+     },
+     "credits_remaining": null,
+     "estimated_cost_usd": null,
+     "fidelity": "official",
+     "forecast": {
+      "exhausts_at": 1800007200.0,
+      "pace": "ahead",
+      "rate_pct_per_hour": 15.0,
+      "reason": null,
+      "remaining_pct": 30.0,
+      "samples": 13,
+      "window_id": "five-hour",
+      "working": 2
+     },
+     "id": "claude",
+     "incident": null,
+     "instance": "default",
+     "last_good_age_seconds": 0.0,
+     "observed_at": 1800000000.0,
+     "panel_visible": true,
+     "quota_source": true,
+     "read_at": 1800000000.0,
+     "reason": null,
+     "reset_credits": null,
+     "state": "ready",
+     "status_text": null,
+     "token_history_state": null,
+     "tokens": {
+      "cached_input": 0,
+      "input": 0,
+      "output": 0
+     },
+     "windows": [
+      {
+       "bindable": true,
+       "detail": false,
+       "elapsed": false,
+       "forecast": {
+        "exhausts_at": 1800007200.0,
+        "pace": "ahead",
+        "rate_pct_per_hour": 15.0,
+        "reason": null,
+        "remaining_pct": 30.0,
+        "samples": 13,
+        "window_id": "five-hour",
+        "working": 2
+       },
+       "id": "five-hour",
+       "last_used_pct": null,
+       "model": null,
+       "name": "5h",
+       "resets_at": 1800014400.0,
+       "scope": "all",
+       "source": "fixture",
+       "used_pct": 70.0
+      }
+     ]
+    }
+   ],
+   "refreshed_at": 1800000000.0,
+   "refreshing": false
+  },
+  "too_new": {
+   "next_refresh_at": null,
+   "providers": [
+    {
+     "account": null,
+     "action": null,
+     "action_kind": null,
+     "availability": "available",
+     "constrained": {
+      "candidates": 1,
+      "id": "five-hour",
+      "name": "5h",
+      "reason": "only_measured",
+      "resets_at": 1800014400.0,
+      "used_pct": 70.0
+     },
+     "credits_remaining": null,
+     "estimated_cost_usd": null,
+     "fidelity": "official",
+     "forecast": {
+      "exhausts_at": null,
+      "pace": "guarded",
+      "rate_pct_per_hour": null,
+      "reason": "insufficient_samples",
+      "remaining_pct": 30.0,
+      "samples": 0,
+      "span_seconds": 0.0,
+      "window_id": "five-hour",
+      "working": 1
+     },
+     "id": "claude",
+     "incident": null,
+     "instance": "default",
+     "last_good_age_seconds": 0.0,
+     "observed_at": 1800000000.0,
+     "panel_visible": true,
+     "quota_source": true,
+     "read_at": 1800000000.0,
+     "reason": null,
+     "reset_credits": null,
+     "state": "ready",
+     "status_text": null,
+     "token_history_state": null,
+     "tokens": {
+      "cached_input": 0,
+      "input": 0,
+      "output": 0
+     },
+     "windows": [
+      {
+       "bindable": true,
+       "detail": false,
+       "elapsed": false,
+       "forecast": {
+        "exhausts_at": null,
+        "pace": "guarded",
+        "rate_pct_per_hour": null,
+        "reason": "insufficient_samples",
+        "remaining_pct": 30.0,
+        "samples": 0,
+        "span_seconds": 0.0,
+        "window_id": "five-hour",
+        "working": 1
+       },
+       "id": "five-hour",
+       "last_used_pct": null,
+       "model": null,
+       "name": "5h",
+       "resets_at": 1800014400.0,
+       "scope": "all",
+       "source": "fixture",
+       "used_pct": 70.0
+      }
+     ]
+    }
+   ],
+   "refreshed_at": 1800000000.0,
+   "refreshing": false
+  },
+  "used_up": {
+   "next_refresh_at": null,
+   "providers": [
+    {
+     "account": null,
+     "action": null,
+     "action_kind": null,
+     "availability": "available",
+     "constrained": {
+      "candidates": 1,
+      "id": "five-hour",
+      "name": "5h",
+      "reason": "only_measured",
+      "resets_at": 1800014400.0,
+      "used_pct": 100.0
+     },
+     "credits_remaining": null,
+     "estimated_cost_usd": null,
+     "fidelity": "official",
+     "forecast": {
+      "exhausts_at": 1800000000.0,
+      "pace": "exhausted",
+      "rate_pct_per_hour": null,
+      "reason": null,
+      "remaining_pct": 0.0,
+      "samples": 0,
+      "window_id": "five-hour",
+      "working": 1
+     },
+     "id": "claude",
+     "incident": null,
+     "instance": "default",
+     "last_good_age_seconds": 0.0,
+     "observed_at": 1800000000.0,
+     "panel_visible": true,
+     "quota_source": true,
+     "read_at": 1800000000.0,
+     "reason": null,
+     "reset_credits": null,
+     "state": "ready",
+     "status_text": null,
+     "token_history_state": null,
+     "tokens": {
+      "cached_input": 0,
+      "input": 0,
+      "output": 0
+     },
+     "windows": [
+      {
+       "bindable": true,
+       "detail": false,
+       "elapsed": false,
+       "forecast": {
+        "exhausts_at": 1800000000.0,
+        "pace": "exhausted",
+        "rate_pct_per_hour": null,
+        "reason": null,
+        "remaining_pct": 0.0,
+        "samples": 0,
+        "window_id": "five-hour",
+        "working": 1
+       },
+       "id": "five-hour",
+       "last_used_pct": null,
+       "model": null,
+       "name": "5h",
+       "resets_at": 1800014400.0,
+       "scope": "all",
+       "source": "fixture",
+       "used_pct": 100.0
+      }
+     ]
+    }
+   ],
+   "refreshed_at": 1800000000.0,
+   "refreshing": false
+  }
+ },
+ "now": 1800000000.0
+}

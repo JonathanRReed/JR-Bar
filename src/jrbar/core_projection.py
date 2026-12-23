@@ -1366,17 +1366,40 @@ def _is_detail_lane(lane: object) -> bool:
             or (getattr(lane, "provider_id", None) == "factory" and getattr(lane, "scope", None) == "core"))
 
 
+def working_by_provider(rows: Iterable[Mapping[str, Any]]) -> dict[str, int]:
+    """How many of this Mac's agents are spending each provider's quota now.
+
+    Workers count under their own provider. A worker that says it waits with
+    no ask on its row is working: nobody was given a question.
+    """
+    counts: dict[str, int] = {}
+    working = {mode.value for mode in _WORKING_MODES}
+    for row in rows:
+        if row.get("remote") or row.get("stale") or row.get("quota_working") is False:
+            continue
+        ask = row.get("ask")
+        if ask and not ask.get("quieted"):
+            continue
+        mode = row.get("mode")
+        if mode in working or (row.get("kind") == "worker" and mode == AgentMode.WAITING_FOR_INPUT.value):
+            provider = str(row.get("provider"))
+            counts[provider] = counts.get(provider, 0) + 1
+    return counts
+
+
 def usage_document(
     usage_state: object,
     *,
     usage_samples: object = None,
+    working: Mapping[str, int] | None = None,
     now: float | None = None,
     privacy_mode: bool | None = None,
     detected_agents: Mapping[str, bool] | None = None,
     hidden_usage_instances: frozenset[tuple[str, str]] = frozenset(),
 ) -> dict[str, Any] | None:
-    """``state.usage``. With a ``UsageSampleBuffer`` the primary window of
-    each provider gets a ``forecast``; without one it stays null."""
+    """``state.usage``. With a ``UsageSampleBuffer`` every measured window
+    gets a ``forecast``; without one it stays null. ``working`` is
+    ``working_by_provider`` for the sessions beside it."""
     if usage_state is None:
         return None
     providers = []
@@ -1418,13 +1441,8 @@ def usage_document(
             if usage_samples is not None and now is not None:
                 try:
                     window_forecast = usage_samples.forecast(
-                        provider_id,
-                        getattr(lane, "lane_id", None),
-                        used_pct=used_pct,
-                        resets_at=reset,
-                        now=now,
-                        instance=getattr(snapshot, "source_instance_id", None),
-                        account_discriminator=getattr(snapshot, "account_discriminator", None),
+                        snapshot, lane, now=now, working=working,
+                        live=getattr(getattr(snapshot, "state", None), "value", None) != "stale",
                     )
                 except Exception:
                     window_forecast = None
@@ -1972,6 +1990,7 @@ def build_state_document(
         "devices": (projection_memo.devices(devices) if projection_memo is not None
                     else [device_document(device) for device in devices]),
         "usage": usage_document(usage_state, usage_samples=usage_samples, now=now,
+                                working=working_by_provider(sessions),
                                 privacy_mode=usage_privacy_mode, detected_agents=detected_agents,
                                 hidden_usage_instances=hidden_usage_instances),
         "power": {
@@ -2206,4 +2225,5 @@ __all__ = [
     "usage_window_name",
     "why_detail",
     "why_for_glance",
+    "working_by_provider",
 ]

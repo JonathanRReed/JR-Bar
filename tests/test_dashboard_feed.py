@@ -7,9 +7,9 @@ import pytest
 
 from jrbar.activity_ledger import ActivityEntry, ActivityKind
 from jrbar.core_runtime import settings_from_document
-from jrbar.core_usage_samples import UsageSample
 from jrbar.provider_usage_platform import ProviderSourceState, ProviderUsageSnapshot, UsageLane
 from jrbar.settings import AgentMonitorSettings
+from tests.usage_burn import burned
 
 
 def _usage_source(now=200.0):
@@ -147,32 +147,48 @@ def test_dashboard_at_the_byte_limit_drops_a_row():
     assert bundle["truncated"] and bundle["recent"] == []
 
 
-def test_quota_projection_requires_a_positive_pace_in_the_same_window():
-    from jrbar.dashboard_feed import quota_projection
+def _published(usage, buffer, now, working):
+    from jrbar.core_projection import usage_document
 
-    now = 100_000.0
-    samples = [UsageSample(now - 3600, 30), UsageSample(now, 50)]
-    assert quota_projection(samples, used=50, reset=now + 10_000, now=now) == (20, now + 9000)
-    assert quota_projection(samples, used=50, reset=now + 9000, now=now) == (20, None)
-    assert quota_projection(samples[:1], used=30, reset=None, now=now) == (None, None)
-    assert quota_projection([UsageSample(now - 3600, 50), samples[1]], used=50, reset=None, now=now) == (None, None)
-    assert quota_projection(samples, used=50, reset=now, now=now) == (None, None)
-    assert quota_projection(samples, used=50, reset=now + 10_000, now=now, opened=now - 600) == (None, None)
-    assert quota_projection([UsageSample(now - 3600, 55), samples[1]], used=50, reset=None, now=now) == (None, None)
+    return usage_document(usage, usage_samples=buffer, now=now, working=working)
+
+
+@pytest.mark.parametrize(("rate", "reset", "working", "expected"), [
+    (20, 10_000, 1, (20, 9000)),
+    (20, 9000, 1, (20, None)),   # the reset comes first
+    (20, 10_000, 0, (20, None)), # nothing here is spending it
+    (0, None, 1, (None, None)),  # not burning
+])
+def test_the_feed_shows_the_published_forecast(rate, reset, working, expected):
+    from jrbar.dashboard_feed import usage_projection
+
+    now = 99_960.0
+    source = _usage_source(now)
+    lane = replace(source.lanes[0], remaining_percent=50, reset_at=None if reset is None else now + reset)
+    usage = SimpleNamespace(snapshots=(replace(source, lanes=(lane,)),))
+    published = _published(usage, burned(*usage.snapshots, at=now, rate=rate), now, {source.provider_id: working})
+    row, = usage_projection(usage, published, now=now)["providers"]
+    window, = row["windows"]
+    empty = None if expected[1] is None else now + expected[1]
+    assert (window["burn_per_hour"], window["projected_empty_at"]) == (expected[0], empty)
+    # Nothing published yet: the feed has no forecast of its own.
+    assert usage_projection(usage, None, now=now)["providers"][0]["windows"][0]["burn_per_hour"] is None
 
 
 def test_retained_quota_reports_original_success_and_suppresses_the_projection():
     from jrbar.dashboard_feed import usage_projection
 
-    now = 100_000.0
+    now = 99_960.0
     ready = _usage_source(now)
+    ready = replace(ready, lanes=(replace(ready.lanes[0], remaining_percent=50, reset_at=now + 10_000),))
     stale = replace(ready, state=ProviderSourceState.STALE, observed_at=now + 90,
                     read_at=now, reason_code="network_unavailable")
-    samples = {(ready.identity, "five_hour"): [UsageSample(now - 3600, 30), UsageSample(now, 50)]}
-    row, = usage_projection(SimpleNamespace(snapshots=(ready,)), samples, now=now)["providers"]
+    usage = SimpleNamespace(snapshots=(ready,))
+    published = _published(usage, burned(ready, at=now, rate=20), now, {ready.provider_id: 1})
+    row, = usage_projection(usage, published, now=now)["providers"]
     assert row["windows"][0]["projected_empty_at"] == now + 9000
     assert row["last_success_at"] == now
-    row, = usage_projection(SimpleNamespace(snapshots=(stale,)), samples, now=now + 90)["providers"]
+    row, = usage_projection(SimpleNamespace(snapshots=(stale,)), published, now=now + 90)["providers"]
     assert row["windows"][0]["used_pct"] == 50
     assert row["windows"][0]["projected_empty_at"] is None
     assert row["last_error_reason"] == "network"

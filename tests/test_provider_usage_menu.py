@@ -13,6 +13,7 @@ from jrbar.provider_usage_platform import (
     UsageLane,
 )
 from jrbar.provider_usage_runtime import ProviderUsageState
+from tests.usage_burn import burned
 
 
 def snapshot(
@@ -132,7 +133,7 @@ def test_refreshing_state_has_stable_title__and_2_more() -> None:
         ProviderUsageState((snapshot("claude", "5-hour", 74),), 1000, 1100, False),
         now=1000,
     ).rows[0]
-    assert row.lane_lines == ("5-hour · 26% used · resets in 33m · surplus",)
+    assert row.lane_lines == ("5-hour · 26% used · resets in 33m",)
 
     # The meter option no longer changes a line: there is no bar to draw.
     from jrbar.provider_usage_settings import MenuUsageDisplay
@@ -161,7 +162,7 @@ def test_lane_without_percent_still_lists_its_reset__and_2_more() -> None:
             show_meters=False, show_totals=False, show_cost=False
         ),
     ).rows[0]
-    assert quiet.lane_lines == ("5-hour · 26% used · resets in 33m · surplus",)
+    assert quiet.lane_lines == ("5-hour · 26% used · resets in 33m",)
     assert quiet.usage_detail is None
 
     no_cost = project_usage_menu(
@@ -457,114 +458,23 @@ def test_privacy_mode_keeps_multiple_aliased_accounts_distinguishable__and_2_mor
     assert all(row.usage_detail == "175 tokens · 2 models · est. $1.25" for row in projection.account_rows)
     assert all("tokens" not in line for row in projection.account_rows for line in row.lane_lines)
 
-    # --- scenario: menu_bar_glance_prefers_running_providers_then_tightest
-    from jrbar.provider_usage_menu import menu_bar_quota_glance
 
-    state = ProviderUsageState(
-        (snapshot("claude", "5-hour", 36), snapshot("codex", "Weekly", 71)),
-        1000,
-        1100,
-        False,
-    )
-    # Nobody running: the tightest visible provider speaks.
-    assert menu_bar_quota_glance(state, now=1000).text == "36%"
-    assert (
-        menu_bar_quota_glance(
-            state, hidden_providers=frozenset({"claude"}), now=1000
-        ).text
-        == "71%"
-    )
-    # Codex is the one RUNNING: its runway owns the glance even though
-    # Claude is tighter overall.
-    assert (
-        menu_bar_quota_glance(
-            state, active_providers=frozenset({"codex"}), now=1000
-        ).text
-        == "71%"
-    )
-    # Both running: the lowest among the active ones wins.
-    assert (
-        menu_bar_quota_glance(
-            state,
-            active_providers=frozenset({"codex", "claude"}),
-            now=1000,
-        ).text
-        == "36%"
-    )
-    # No numbers anywhere -> no glance, never "unknown%".
-    empty = ProviderUsageState(
-        (
-            snapshot(
-                "claude",
-                "Weekly",
-                None,
-                state=ProviderSourceState.NEEDS_CONSENT,
-                action="Connect Claude usage",
-            ),
-        ),
-        1000,
-        1100,
-        False,
-    )
-    assert menu_bar_quota_glance(empty, now=1000) is None
-
-
-
-def test_pace_verdicts_cover_fast_surplus_on_pace_and_critical__and_2_more() -> None:
-    # --- scenario: pace_verdicts_cover_fast_surplus_on_pace_and_critical
-    from jrbar.usage_pace import lane_pace, pace_phrase
-
-    hour = 3600.0
-    # Halfway through a 5-hour window (2.5h elapsed, 2.5h to reset).
-    def pace(remaining):
-        return lane_pace(
-            remaining_percent=remaining,
-            reset_at=1_000_000.0 + 2.5 * hour,
-            lane_id="five-hour",
-            now=1_000_000.0,
-        )
-
-    assert pace(55.0).verdict == "on_pace"  # used 45% at 50% elapsed
-    assert pace(90.0).verdict == "surplus"  # used 10% at 50% elapsed
-    # Used 60% at 50% elapsed: fast (ratio 1.2 < 1.25 is on_pace, so use 65)
-    fast = pace(30.0)  # used 70% -> runs dry before reset
-    assert fast.verdict == "critical"
-    assert "runs out in ~" in pace_phrase(fast, now=1_000_000.0)
-    assert pace(0.2).verdict == "out"
-    # Unknown window duration -> no reading, never a guess.
-    assert (
-        lane_pace(
-            remaining_percent=50.0,
-            reset_at=1_000_000.0 + hour,
-            lane_id="mystery-lane",
-            now=1_000_000.0,
-        )
-        is None
-    )
-
-    # --- scenario: lane_lines_carry_the_pace_tag
-    row = project_usage_menu(
-        ProviderUsageState((snapshot("claude", "Weekly", 36),), 1000, 1100, False),
-        now=1000,
-    ).rows[0]
-    assert row.lane_lines[0].endswith("· on pace")
-
-    # --- scenario: a_lane_alerts_once_per_reset_window_when_it_turns_critical
-    from jrbar.usage_pace import critical_pace_transitions
+def test_a_lane_alerts_once_per_reset_window_when_it_turns_critical() -> None:
+    from jrbar.provider_usage_feedback import critical_pace_transitions
 
     hour = 3600.0
     base = 1_000_000.0
 
-    def snap(remaining):
+    def snap(remaining, observed_at=base):
         # Halfway through a 5-hour window; heavy use turns it critical.
         return snapshot_with_lane("codex", "5-hour", "five-hour", remaining,
-                                  reset_at=base + 2.5 * hour)
+                                  reset_at=base + 2.5 * hour, observed_at=observed_at)
 
-    def snapshot_with_lane(provider, label, lane_id, remaining, *, reset_at):
+    def snapshot_with_lane(provider, label, lane_id, remaining, *, reset_at, observed_at):
         return ProviderUsageSnapshot(
             provider_id=provider,
             account_label=None,
-            observed_at=base,
+            observed_at=observed_at,
             state=ProviderSourceState.READY,
             reason_code=None,
             action_label=None,
@@ -587,11 +497,12 @@ def test_pace_verdicts_cover_fast_surplus_on_pace_and_critical__and_2_more() -> 
             credits_remaining=None, incident=None,
         )
 
-    healthy = (snap(55.0),)   # on pace
-    critical = (snap(30.0),)  # projected dry before reset
+    healthy = (snap(70.0, base - hour),)
+    critical = (snap(30.0),)  # 40% an hour: dry in 45 minutes
+    samples = burned(*critical, at=base)
 
     alerts = critical_pace_transitions(
-        healthy, critical, now=base, seen_keys=frozenset()
+        healthy, critical, now=base, seen_keys=frozenset(), samples=samples
     )
     assert len(alerts) == 1
     key, provider_id, label = alerts[0]
@@ -599,42 +510,13 @@ def test_pace_verdicts_cover_fast_surplus_on_pace_and_critical__and_2_more() -> 
 
     # Same critical state again: not news.
     assert critical_pace_transitions(
-        critical, critical, now=base, seen_keys=frozenset()
+        critical, critical, now=base, seen_keys=frozenset(), samples=samples
     ) == ()
     # And the seen-set silences even a fresh transition for that window.
     assert critical_pace_transitions(
-        healthy, critical, now=base, seen_keys=frozenset({key})
+        healthy, critical, now=base, seen_keys=frozenset({key}), samples=samples
     ) == ()
 
-
-
-def test_one_heavy_evening_cannot_condemn_a_fresh_weekly_window():
-    """'Why is it red for codex' (2026-08-21): ~5% into a 7-day window,
-    one heavy session extrapolated to runs-dry-before-reset and painted
-    93%-left RED. A critical verdict needs a baseline: before 15% of
-    the window has elapsed the worst pace may say is 'spending fast'."""
-    from jrbar.usage_pace import lane_pace
-
-    day = 86_400.0
-    now = 1_000_000.0
-    # 8 hours into a 7-day window, 7% already used -- burns dry in ~4
-    # days at that rate, well before the reset 6.7 days away.
-    early = lane_pace(
-        remaining_percent=93.0,
-        reset_at=now + 7 * day - 8 * 3600.0,
-        lane_id="weekly",
-        now=now,
-    )
-    assert early is not None and early.verdict == "fast"
-
-    # The same projection PAST the baseline is honestly critical.
-    seasoned = lane_pace(
-        remaining_percent=50.0,
-        reset_at=now + 4 * day,  # 3 of 7 days elapsed (43%)
-        lane_id="weekly",
-        now=now,
-    )
-    assert seasoned is not None and seasoned.verdict == "critical"
 
 
 def _titles(*snapshots):
@@ -715,16 +597,16 @@ def test_a_provider_with_no_usable_number_says_what_would_fix_it() -> None:
 def test_a_stale_reading_never_raises_a_new_pace_alert():
     from dataclasses import replace
 
-    from jrbar.usage_pace import critical_pace_transitions
+    from jrbar.provider_usage_feedback import critical_pace_transitions
 
     hour = 3600.0
     base = 1_000_000.0
 
-    def snap(remaining, state):
+    def snap(remaining, state, observed_at=base):
         return ProviderUsageSnapshot(
             provider_id="codex",
             account_label=None,
-            observed_at=base,
+            observed_at=observed_at,
             state=state,
             reason_code=None,
             action_label=None,
@@ -747,10 +629,11 @@ def test_a_stale_reading_never_raises_a_new_pace_alert():
             credits_remaining=None, incident=None,
         )
 
-    healthy = (snap(55.0, ProviderSourceState.READY),)
+    healthy = (snap(70.0, ProviderSourceState.READY, base - hour),)
     stale_critical = (snap(30.0, ProviderSourceState.STALE),)
     live_critical = (replace(stale_critical[0], state=ProviderSourceState.READY),)
+    samples = burned(*live_critical, at=base)
     # The numbers on a stale snapshot were read earlier, so projecting them
     # to now is not news about this moment.
-    assert critical_pace_transitions(healthy, stale_critical, now=base, seen_keys=frozenset()) == ()
-    assert len(critical_pace_transitions(healthy, live_critical, now=base, seen_keys=frozenset())) == 1
+    assert critical_pace_transitions(healthy, stale_critical, now=base, seen_keys=frozenset(), samples=samples) == ()
+    assert len(critical_pace_transitions(healthy, live_critical, now=base, seen_keys=frozenset(), samples=samples)) == 1

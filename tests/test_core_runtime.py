@@ -1296,7 +1296,8 @@ def test_state_builds_feed_the_usage_sample_buffer(headless, tmp_path: Path) -> 
     buffer._table["claude|five-hour"] = [UsageSample(now - offset * 60.0, 42.0 - offset * 0.2) for offset in range(60, 0, -5)]
     document = controller._core_build_state()
     forecast = document["usage"]["providers"][0]["forecast"]
-    assert forecast["window_id"] == "five-hour" and forecast["pace"] == "ahead"
+    # No agent is working here, so the climb is held rather than dated.
+    assert forecast["window_id"] == "five-hour" and forecast["pace"] == "holding"
     assert forecast["rate_pct_per_hour"] == pytest.approx(12.0, abs=0.1)
     assert len(buffer.samples("claude", "five-hour")) <= SAMPLE_LIMIT
     # Quitting writes the buffer out, whatever the save throttle says.

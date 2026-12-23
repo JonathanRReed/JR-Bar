@@ -96,18 +96,4 @@ struct RunOutWordingTests {
             #expect(!forecast.headline(now: Date(timeIntervalSince1970: 100)).contains("Runs out"))
         }
     }
-
-    @Test func resetWinsForBothForecastSources() {
-        let now = 1_800_000_000.0
-        let samples: [UsageSample] = [UsageSample(at: now - 1800, usedPct: 50), UsageSample(at: now, usedPct: 60)]
-        for offset: Double in [3600, 7200, 7201] {
-            let window = CoreUsageWindow(name: "7d", usedPct: 60, resetsAt: now + offset)
-            let daemon = CoreUsageForecast(exhaustsAt: now + 7200, pace: "on")
-            for source: CoreUsageForecast? in [nil, daemon] {
-                let forecast = UsageForecaster.forecast(window: window, daemon: source, samples: samples, now: now)
-                if offset <= 7200 { #expect(forecast.verdict == .comfortable) }
-                else { #expect(forecast.verdict == .runsOut(exhaustsAt: now + 7200)) }
-            }
-        }
-    }
 }

@@ -111,7 +111,7 @@ reads.
 | --- | --- | --- |
 | Windows (5 h, 7 d, daily, weekly, monthly, credits) with reset times for Claude, Codex, Devin, Grok, Antigravity, OpenCode, Cursor and an optional OpenAI API org, where the provider exposes them | Implemented (Codex real turns pending the quota reset) | Providers shown: all with data |
 | Claude official usage endpoint via Claude Code's OAuth | Implemented | Off (consent in Settings › Agents & Usage) |
-| Forecast: one sample per window (and per account) when the percentage moves or five minutes pass, least-squares over the last 90 minutes, `pace` and `exhausts_at`; the app extrapolates locally until the background service has enough spread | Implemented | On |
+| Forecast: one sample per window (and per account) when the percentage moves or five minutes pass, least-squares over the last 90 minutes, `pace` and `exhausts_at`; the app, the quota alert, the dashboard feed and `jrbar usage` all show this one forecast | Implemented | On |
 | Tokens and cost by day or hour from local transcripts (7d–365d), cache savings, list-price disclosure | Implemented (every dollar figure is a list-price estimate from the price snapshot that ships with the app, marked ≈; a provider with no table reads as approximate) | On |
 | Quota alerts: threshold effects, pace notifications, reset sunrise sweep and banner | Implemented | Off |
 | Reset countdown on the quota ear (drain arc inside the ring + words in the peek and island card) | Implemented | On |

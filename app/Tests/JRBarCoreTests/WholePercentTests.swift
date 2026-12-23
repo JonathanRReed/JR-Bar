@@ -45,7 +45,7 @@ struct WholePercentTests {
     @Test("the forecast headline never says 100% used for a window with room")
     func forecastHeadline() {
         let window = CoreUsageWindow(key: "five-hour", name: "5h", usedPct: 99.6, resetsAt: nil)
-        let forecast = UsageForecaster.forecast(window: window, daemon: nil, samples: [], now: 1_788_982_892)
+        let forecast = UsageForecaster.forecast(window: window, daemon: nil, now: 1_788_982_892)
         #expect(forecast.headline(now: Date(timeIntervalSince1970: 1_788_982_892)).contains("99% used"))
         #expect(!forecast.headline(now: Date(timeIntervalSince1970: 1_788_982_892)).contains("100% used"))
     }
@@ -74,12 +74,12 @@ struct SaturatingNumberTests {
     func pastResetHeadline() {
         let now = 1_788_982_892.0
         let window = CoreUsageWindow(key: "five-hour", name: "5h", usedPct: 100, resetsAt: now - 3 * 3600)
-        let forecast = UsageForecaster.forecast(window: window, daemon: nil, samples: [], now: now)
+        let forecast = UsageForecaster.forecast(window: window, daemon: nil, now: now)
         let line = forecast.headline(now: Date(timeIntervalSince1970: now))
         #expect(!line.contains("resets now"))
         #expect(line.contains("waiting for a new reading"))
         let spent = CoreUsageWindow(key: "five-hour", name: "5h", usedPct: 100, resetsAt: now + 10)
-        let soon = UsageForecaster.forecast(window: spent, daemon: nil, samples: [], now: now)
+        let soon = UsageForecaster.forecast(window: spent, daemon: nil, now: now)
         #expect(soon.headline(now: Date(timeIntervalSince1970: now)) == "Used up: the 5h window resets now")
     }
 }

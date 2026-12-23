@@ -8,7 +8,7 @@ struct DishonestForecastAndFormattingTests {
         let now = 1_700_000_000.0
         let daemon = CoreUsageForecast(exhaustsAt: exhaustsAt, pace: "ahead")
         let window = CoreUsageWindow(name: "5h", usedPct: 20, resetsAt: now + 7200, forecast: daemon)
-        let verdict = UsageForecaster.forecast(window: window, daemon: daemon, samples: [], now: now)
+        let verdict = UsageForecaster.forecast(window: window, daemon: daemon, now: now)
         #expect(verdict.verdict == .unknown)
     }
 

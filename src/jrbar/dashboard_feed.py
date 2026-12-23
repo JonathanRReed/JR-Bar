@@ -14,9 +14,7 @@ from typing import Final
 
 from .activity_ledger import ActivityKind
 from .core_projection import usage_document
-from .core_usage_samples import linear_rate
 from .provider_ids import provider_display_name
-from .session_usage import window_span
 
 MAX_BUNDLE_BYTES: Final = 128 * 1024
 REFRESH_SECONDS: Final = 15
@@ -132,58 +130,34 @@ def cap_bundle(bundle: dict) -> None:
         raise ValueError("dashboard envelope exceeds its size limit")
 
 
-def quota_projection(samples, *, used, reset, now, opened=None):
-    if used is None or (reset is not None and reset <= now):
-        return None, None
-    fit = linear_rate(
-        [sample for sample in samples if sample.at <= now and (opened is None or sample.at >= opened)],
-        now=now,
-    )
-    if fit is None or fit[0] <= 0:
-        return None, None
-    rate = fit[0]
-    empty_at = now + (100 - used) * 3600 / rate
-    if reset is not None and empty_at >= reset:
-        empty_at = None
-    return rate, empty_at
-
-
 def usage_error_reason(state, reason):
     if state in ("ready", "disabled", "unsupported"):
         return None
     return _ERROR_CODES.get(state) or _ERROR_CODES.get(reason) or "other"
 
 
-def capture_usage_samples(usage, sample_buffer):
-    return {
-        (source.identity, lane.lane_id): sample_buffer.samples(
-            source.provider_id, lane.lane_id, source.source_instance_id,
-            account_discriminator=source.account_discriminator,
-        )
-        for source in getattr(usage, "snapshots", ())
-        for lane in source.lanes
+def usage_projection(usage, published, *, now: float) -> dict:
+    """The feed's quota rows. ``published`` is ``state.usage``: each window
+    shows the forecast the app is showing, never one worked out here."""
+    forecasts = {
+        (row["id"], row["instance"], window["id"]): window.get("forecast") or {}
+        for row in (published or {}).get("providers", ())
+        for window in row["windows"]
     }
-
-
-def usage_projection(usage, samples, *, now: float) -> dict:
     projected = usage_document(usage, now=now) or {}
     providers = []
     for snapshot, row in zip(getattr(usage, "snapshots", ()), projected.get("providers", ()), strict=True):
         state = row["state"]
         windows = []
         for window in row["windows"]:
-            used = window["used_pct"]
-            reset = window["resets_at"]
-            rate = empty_at = None
-            if state == "ready" and window["bindable"]:
-                span = window_span(window["id"], window["name"])
-                rate, empty_at = quota_projection(
-                    samples.get((snapshot.identity, window["id"]), ()), used=used, reset=reset, now=now,
-                    opened=reset - span if reset is not None and span is not None else None,
-                )
+            forecast = {}
+            if state == "ready" and window["bindable"] and window["used_pct"] is not None:
+                forecast = forecasts.get((row["id"], row["instance"], window["id"]), {})
+            rate = forecast.get("rate_pct_per_hour") or None
             windows.append({
                 "name": _plain_text(window["name"]) or window["id"],
-                "used_pct": used, "resets_at": reset, "burn_per_hour": rate, "projected_empty_at": empty_at,
+                "used_pct": window["used_pct"], "resets_at": window["resets_at"], "burn_per_hour": rate,
+                "projected_empty_at": forecast.get("exhausts_at") if rate else None,
             })
         providers.append({
             "id": row["id"], "instance": row["instance"], "state": state, "reason": row["reason"],

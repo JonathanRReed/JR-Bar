@@ -608,7 +608,7 @@ produce a `device_connected` event.
                                    {"name":"7d","id":"seven_day","used_pct":61.0,"resets_at":…}],
                         "fidelity":"official","state":"ready","incident":null,"reason":null,"action":null,"observed_at":…,"read_at":…,
                         "tokens":{"input":1200,"cached_input":800,"output":300},"estimated_cost_usd":null,"credits_remaining":null,
-                        "forecast":{"window_id":"five_hour","remaining_pct":58.0,"exhausts_at":1789000292.4,"pace":"under","rate_pct_per_hour":12.0,"samples":13}}]},
+                        "forecast":{"window_id":"five_hour","remaining_pct":58.0,"exhausts_at":null,"pace":"under","rate_pct_per_hour":12.0,"samples":13,"working":1}}]},
  "power":{"keep_awake":true,"closed_lid":{"policy":"agents","holding":false,"helper_installed":true}},
  "focus":{"mode":"dim","source":"schedule","until":…,"display":"all","outbound":"all","brightness_factor":0.15,"banner_allowed":true,"audible_allowed":false,"summary":"Dim until 07:00"},
  "escalation":{"stage":"menu_bar","since":1788982800.0},
@@ -1166,28 +1166,37 @@ Vocabulary:
   `estimated_cost_usd` is null unless every counted record was priced.
 - `usage.providers[].forecast` is the CodexBar reading for the provider's
   primary window (the `5h` one when reported, else the first; `window_id`
-  names it): `exhausts_at` (epoch, or null when nothing is burning),
-  `pace` (`ahead`: the line through the recent samples crosses 100 %
-  before `resets_at`; `on`: within 10 % of the time left until the reset,
-  either side; `under`: the reset comes first, or nothing is burning;
-  `exhausted`: `used_pct` at or above 99.5), `remaining_pct`,
+  names it). It is the only run-out forecast: the app, the `quota_pace`
+  alert, the dashboard feed and `jrbar usage` show it and work out none of
+  their own. `exhausts_at` is an epoch only when the window runs out before
+  its reset, or already has; otherwise it is null and `rate_pct_per_hour`
+  still says how fast it is going.
+  `pace` is `ahead` (the line through the recent samples crosses 100 %
+  before `resets_at`), `on` (within 10 % of the time left until the reset,
+  either side), `under` (the reset comes first, or nothing is burning),
+  `exhausted` (`used_pct` at or above 99.5) or `holding` (it would run out,
+  but none of this Mac's agents is working on this provider, so it stays
+  where it is; no date). `working` is how many of this Mac's agents are
+  working on the provider, absent when nobody counted them and on a proxy
+  hub's accounts, which other machines spend too. The rest are `remaining_pct`,
   `rate_pct_per_hour` and `samples` (how many shaped the line). The
   daemon keeps its own history: one `(at, used_pct)` sample per provider
   window whenever the percentage moves or five minutes pass, at most 48
   per window, in `~/.local/state/jrbar/usage-samples.json` (saved at most
   once a minute and on quit). The pace is a least-squares line over the
   samples of the last 90 minutes after the last reset (a drop of more
-  than a point), and needs 30 minutes of spread. A *measured* window
-  whose evidence cannot carry a pace is not null and is never left to a
-  weaker client-side fit: `pace` is `guarded`, `exhausts_at` is null, and
+  than a point, or the window's own opening when its length is known), and
+  needs 30 minutes of spread. A *measured* window whose evidence cannot
+  carry a pace is not null: `pace` is `guarded`, `exhausts_at` is null, and
   `reason` says which guard fired — `insufficient_samples` (no usable
   readings), `insufficient_span` (readings without the 30-minute spread),
   `reset_boundary` (a reset just truncated the history), `stale_samples`
-  (the newest reading is over 15 minutes old) or `clock_regressed` (the
+  (the newest reading is over 15 minutes old, or the reading is a kept
+  one) or `clock_regressed` (the
   clock moved backwards and the window's samples are future-dated);
   `samples` and `span_seconds` report what survived. `forecast` is null
-  only when the window's percentage was never reported at all or the
-  sample buffer is absent. Without a known reset a window heading for
+  only when the window's percentage was never reported at all, its reset
+  has passed, or the sample buffer is absent. Without a known reset a window heading for
   100 % is `ahead`.
   `exhausts_at` (here and in `windows[].forecast`) is rounded to the
   minute (additive precision note, 2026-09-25): the line through the
@@ -1812,8 +1821,8 @@ ended window) and that now reads 90% or more waits for the same
 confirmation — `provider_usage_qol.confirm_reset_events`); `quota_pace` (`provider`,
 `lane`, `label` the lane's name, `remaining_percent`, `runs_out_at` and
 `resets_at` as epochs, and `detail` in words, "30% left · runs out around
-3:40 PM · resets 5:30 PM"; once per reset window, when a lane is newly
-projected to run out before it resets, only while `quota_alerts_enabled`
+3:40 PM · resets 5:30 PM"; once per reset window, when the lane's
+`forecast` newly carries an `exhausts_at`, only while `quota_alerts_enabled`
 is on and the courtesy and quiet gates let it through: the daemon's own
 banner posts nothing headless, so the app's `EventPolicy` banners this
 and History lists it); `peer_arrived` / `peer_departed`
@@ -2627,12 +2636,11 @@ including today, grouped by local hour. A streak counts consecutive
 days with a completion. The current streak may end yesterday when today
 has no completion yet. Bounded local history can leave older days empty.
 
-Each quota window uses its own provider, instance, account and lane
-samples. Burn is percentage points per hour. It uses the existing
-90-minute least-squares fit, with at least 30 minutes of samples and a
-sample in the last 15 minutes. Known window boundaries and drops in
-usage cut off older samples. Projection is null when the daemon lacks a
-positive pace, the reading is stale, or the reset comes first.
+Each quota window uses its own provider, instance, account and lane's
+forecast. Burn is that forecast's `rate_pct_per_hour` and the projection
+is its `exhausts_at`, so the feed never disagrees with `state.usage`.
+Projection is null whenever that date is null, and on a window already
+used up.
 `last_success_at` is the last successful reading time known for the
 provider instance. It stays on the original reading when a failed poll
 retains it. `last_error_reason` is `sign_in_expired`, `rate_limited`,

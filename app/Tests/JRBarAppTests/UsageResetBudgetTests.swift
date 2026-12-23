@@ -9,15 +9,16 @@ struct UsageResetBudgetTests {
 
     private func forecast(used: Double? = 72, resetIn: Double? = 4 * 3600,
                           rate: Double? = 9, verdict: UsageForecast.Verdict = .comfortable,
-                          source: UsageForecast.Source = .local) -> UsageForecast {
+                          source: UsageForecast.Source = .daemon) -> UsageForecast {
         UsageForecast(window: "5h", usedPct: used, resetsAt: resetIn.map { now + $0 },
                       verdict: verdict, ratePctPerHour: rate, source: source)
     }
 
-    private func budget(_ forecast: UsageForecast, provider: CoreProviderUsage = CoreProviderUsage(id: "claude"),
+    private func budget(_ forecast: UsageForecast, provider: CoreProviderUsage? = nil,
                         window: CoreUsageWindow = CoreUsageWindow(name: "5h", usedPct: 72),
                         live: Bool = true) -> UsageResetBudget? {
-        UsageResetBudget.make(provider: provider, window: window, forecast: forecast, isLive: live, now: now)
+        let reported = CoreProviderUsage(id: "claude", forecast: CoreUsageForecast(pace: "under", ratePctPerHour: forecast.ratePctPerHour))
+        return UsageResetBudget.make(provider: provider ?? reported, window: window, forecast: forecast, isLive: live, now: now)
     }
 
     @Test("rate comparison uses the quota left and time to its reset")
@@ -57,8 +58,8 @@ struct UsageResetBudgetTests {
         let window = CoreUsageWindow(name: "5h", usedPct: 72, resetsAt: now + 6 * 3600)
         let daemon = CoreUsageForecast(exhaustsAt: now + 4 * 3600, pace: "under")
         let provider = CoreProviderUsage(id: "claude", forecast: daemon, observedAt: now + 3600, readAt: now)
-        let firstForecast = UsageForecaster.forecast(window: window, daemon: daemon, samples: [], now: now)
-        let laterForecast = UsageForecaster.forecast(window: window, daemon: daemon, samples: [], now: now + 3600)
+        let firstForecast = UsageForecaster.forecast(window: window, daemon: daemon, now: now)
+        let laterForecast = UsageForecaster.forecast(window: window, daemon: daemon, now: now + 3600)
         let first = try #require(UsageResetBudget.make(provider: provider, window: window, forecast: firstForecast, isLive: true, now: now))
         let later = try #require(UsageResetBudget.make(provider: provider, window: window, forecast: laterForecast, isLive: true, now: now + 3600))
         #expect(first.recentRate == 7)
