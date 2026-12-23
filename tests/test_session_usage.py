@@ -9,7 +9,6 @@ import pytest
 
 from jrbar import session_usage
 from jrbar.session_usage import (
-    CLAUDE_DEFAULT_CONTEXT,
     CLAUDE_LONG_CONTEXT,
     session_usage_document,
 )
@@ -75,7 +74,7 @@ def test_claude_counts_each_message_once_and_names_the_model(tmp_path):
     assert doc["estimated_cost_usd"] == pytest.approx(expected, abs=1e-4)
     assert doc["cost_estimated"] is False
     assert doc["context_tokens"] == 10 + 1000 + 100
-    assert doc["context_window"] == CLAUDE_DEFAULT_CONTEXT
+    assert doc["context_window"] == 200_000
     assert doc["context_window_source"] == "inferred"
 
 
@@ -131,6 +130,37 @@ def test_a_prompt_past_the_default_window_infers_long_context(tmp_path):
     _write(path, [_assistant("msg_1", cache_read=350_000)])
     doc, _ = session_usage.session_usage("claude", SID, cwd="/tmp/work", home=tmp_path)
     assert doc["context_window"] == CLAUDE_LONG_CONTEXT
+
+
+@pytest.mark.parametrize(
+    ("model", "window"),
+    (
+        ("claude-opus-5-6", 1_000_000), ("claude-sonnet-5-6", 1_000_000), ("claude-haiku-5-5", 1_000_000),
+        ("claude-opus-4-6", 200_000), ("claude-haiku-4-5-20251001", 200_000),
+        ("claude-opus-6-1", None),
+    ),
+)
+def test_the_window_is_the_models_own_and_an_unknown_one_stays_unknown(tmp_path, model, window):
+    path = _claude_path(tmp_path)
+    _write(path, [_assistant("msg_1", model=model, inp=0, cache_read=150_000, cache_create=0)])
+    doc, _ = session_usage.session_usage("claude", SID, cwd="/tmp/work", home=tmp_path)
+    assert doc["context_tokens"] == 150_000
+    assert doc["context_window"] == window
+    assert doc["context_window_source"] == ("inferred" if window else None)
+
+
+def test_the_window_follows_the_main_chains_model_not_a_sub_agents(tmp_path):
+    path = _claude_path(tmp_path)
+    _write(path, [
+        _assistant("msg_1", model="claude-opus-5-6", cache_read=300_000),
+        _assistant("msg_2", model="claude-haiku-4-5", sidechain=True),
+    ])
+    doc, _ = session_usage.session_usage("claude", SID, cwd="/tmp/work", home=tmp_path)
+    assert doc["context_window"] == 1_000_000
+    with path.open("a") as handle:
+        handle.write(json.dumps(_assistant("msg_3", model="claude-haiku-4-5", cache_read=1_000)) + "\n")
+    doc, _ = session_usage.session_usage("claude", SID, cwd="/tmp/work", home=tmp_path)
+    assert doc["context_window"] == 200_000, "a larger prompt on another model proves nothing about this one"
 
 
 def test_an_unknown_model_is_priced_as_a_labelled_stand_in(tmp_path):

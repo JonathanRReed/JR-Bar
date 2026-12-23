@@ -69,7 +69,8 @@ from .usage_heatmap import build_usage_heatmap
 
 # 8: the cache carries ``daily``, the 30-day card's per-day totals, and every
 # scan reads at least the card's 30 days whatever window its caller asked for.
-CACHE_VERSION = 8
+# 9: a Claude record keeps the exact model name, not a price-row marker.
+CACHE_VERSION = 9
 # 5: records carry the turn_context model instead of the literal ``codex``.
 # 6: compaction requests the cumulative counter never added are records too.
 CODEX_CACHE_SEMANTICS_VERSION = 6
@@ -296,6 +297,45 @@ GEMINI_MODEL_PRICING: tuple[tuple[str, float, float], ...] = (
     ("2.5-pro", 1.25, 10.0),
     ("pro", 2.0, 12.0),
 )
+#: Every model these tables price by name, and the window one of its sessions
+#: starts with. Only these are list prices: any other name that a marker above
+#: happens to match is an estimate. Checked 2026-12-23 against
+#: platform.claude.com/docs/en/models/overview, the two price pages and
+#: ai.google.dev/gemini-api/docs/pricing. Claude Code runs Fable, Sonnet 5 and
+#: later, Haiku 5.5 and Opus 4.7 and later at 1M, and Opus and Sonnet 4.6 at
+#: 200K unless their ``[1m]`` variant is chosen
+#: (code.claude.com/docs/en/model-config). None is a window JR-Bar never
+#: guesses: Codex writes its own into the transcript, and it is not the API's.
+MODEL_WINDOWS: dict[str, int | None] = {
+    **dict.fromkeys(
+        (
+            "claude-fable-5-2", "claude-mythos-5-2", "claude-fable-5-1", "claude-mythos-5-1",
+            "claude-fable-5", "claude-mythos-5", "claude-opus-5-6", "claude-opus-5-5", "claude-opus-5",
+            "claude-opus-4-8", "claude-opus-4-7", "claude-sonnet-5-6", "claude-sonnet-5-5",
+            "claude-sonnet-5", "claude-haiku-5-5",
+        ),
+        1_000_000,
+    ),
+    **dict.fromkeys(
+        (
+            "claude-opus-4-6", "claude-opus-4-5", "claude-opus-4-1", "claude-opus-4", "claude-sonnet-4-6",
+            "claude-sonnet-4-5", "claude-sonnet-4", "claude-haiku-4-5",
+        ),
+        200_000,
+    ),
+    **dict.fromkeys(
+        (
+            "gpt-6.3-astra", "gpt-6.2-astra", "gpt-6.2-sol", "gpt-6.2-cyber", "gpt-6.1-sol", "gpt-6.1-terra",
+            "gpt-6-astra", "gpt-6-sol", "gpt-6-luna", "gpt-6-cyber", "gpt-5.6", "gpt-5.6-sol", "gpt-5.6-terra",
+            "gpt-5.6-luna", "gpt-5.6-cyber", "gpt-5.5", "gpt-5.5-pro", "gpt-5.4", "gpt-5.4-pro",
+            "gpt-5.4-mini", "gpt-5.4-nano", "gpt-5.3-codex", "gpt-5.2", "gpt-5.2-pro", "gpt-5.2-codex",
+            "gpt-5.1", "gpt-5.1-codex", "gpt-5.1-codex-max", "gpt-5.1-codex-mini", "gpt-5", "gpt-5-codex",
+            "gpt-5-mini", "gpt-5-nano", "gpt-5-pro",
+            "gemini-3.8-flash", "gemini-3.6-flash", "gemini-3.5-flash-lite", "gemini-3.1-flash-lite",
+            "gemini-3.1-pro-preview", "gemini-3-flash-preview", "gemini-2.5-flash-lite",
+        )
+    ),
+}
 CACHE_READ_RATE = 0.1
 CACHE_WRITE_RATE = 1.25
 #: OpenAI reprices a whole request whose prompt (cached tokens included) is
@@ -334,10 +374,11 @@ HAND_MODEL_PRICING = MODEL_PRICING
 HAND_GPT_MODEL_PRICING = GPT_MODEL_PRICING
 HAND_GEMINI_MODEL_PRICING = GEMINI_MODEL_PRICING
 HAND_CACHE_READ_RATE_OVERRIDES = dict(CACHE_READ_RATE_OVERRIDES)
+HAND_MODEL_WINDOWS = dict(MODEL_WINDOWS)
 
 
 def _apply_pricing_snapshot() -> bool:
-    global MODEL_PRICING, GPT_MODEL_PRICING, GEMINI_MODEL_PRICING, CACHE_READ_RATE_OVERRIDES
+    global MODEL_PRICING, GPT_MODEL_PRICING, GEMINI_MODEL_PRICING, CACHE_READ_RATE_OVERRIDES, MODEL_WINDOWS
     from .model_pricing import load_snapshot
 
     snapshot = load_snapshot()
@@ -347,6 +388,7 @@ def _apply_pricing_snapshot() -> bool:
     GPT_MODEL_PRICING = snapshot["openai"]
     GEMINI_MODEL_PRICING = snapshot["gemini"]
     CACHE_READ_RATE_OVERRIDES = dict(snapshot["cache_read_overrides"])
+    MODEL_WINDOWS = dict(snapshot["models"])
     return True
 
 
@@ -794,45 +836,49 @@ def price_marker_matches(marker: str, lowered: str) -> bool:
     return False
 
 
-def _pricing_key_for_model(model: str) -> str:
-    lowered = model.lower()
-    for marker, _input_rate, _output_rate in MODEL_PRICING:
-        if price_marker_matches(marker, lowered):
-            return marker
-    return "unknown"
+def _price_row(table: tuple[tuple[str, float, float], ...], model: str) -> tuple[str, float, float] | None:
+    lowered = str(model or "").lower()
+    return next((row for row in table if price_marker_matches(row[0], lowered)), None)
+
+
+def _table_price(table: tuple[tuple[str, float, float], ...], model: str) -> tuple[float, float] | None:
+    override = _override_rates(model)
+    if override is not None:
+        return override
+    row = _price_row(table, model)
+    return None if row is None else row[1:]
 
 
 def _pricing_for_model(model: str) -> tuple[float, float] | None:
-    override = _override_rates(model)
-    if override is not None:
-        return override
-    pricing_key = _pricing_key_for_model(model)
-    for marker, input_rate, output_rate in MODEL_PRICING:
-        if marker == pricing_key:
-            return input_rate, output_rate
-    return None
+    return _table_price(MODEL_PRICING, model)
 
 
 def _gpt_pricing_for_model(model: str) -> tuple[float, float] | None:
-    override = _override_rates(model)
-    if override is not None:
-        return override
-    lowered = str(model or "").lower()
-    for marker, input_rate, output_rate in GPT_MODEL_PRICING:
-        if price_marker_matches(marker, lowered):
-            return input_rate, output_rate
-    return None
+    return _table_price(GPT_MODEL_PRICING, model)
 
 
 def _gemini_pricing_for_model(model: str) -> tuple[float, float] | None:
-    override = _override_rates(model)
-    if override is not None:
-        return override
-    lowered = str(model or "").lower()
-    for marker, input_rate, output_rate in GEMINI_MODEL_PRICING:
-        if price_marker_matches(marker, lowered):
-            return input_rate, output_rate
-    return None
+    return _table_price(GEMINI_MODEL_PRICING, model)
+
+
+_DATED_MODEL = re.compile(r"[-@]20\d{2}-?\d{2}-?\d{2}$")
+
+
+def exact_model(model: str) -> str | None:
+    """The table's own id for ``model``, or None when the table does not name
+    it. A dated snapshot, a ``vendor/`` prefix and Claude Code's ``[1m]`` are
+    the same model; a version the table has never heard of is not."""
+    name = base_model_key(model).lower().rsplit("/", 1)[-1].removesuffix("[1m]")
+    name = _DATED_MODEL.sub("", name)
+    if name.startswith("claude-"):
+        name = name.replace(".", "-")
+    return name if name in MODEL_WINDOWS else None
+
+
+def context_window_for_model(model: str) -> int | None:
+    """The window a session on ``model`` starts with, or None when unknown."""
+    name = exact_model(model)
+    return None if name is None else MODEL_WINDOWS[name]
 
 
 #: How a record's cache writes are billed. Anthropic charges 1.25x the input
@@ -850,6 +896,8 @@ class RecordRates:
     output_rate: float
     #: The default cache-write multiplier; a person's override can still win.
     cache_write_rate: float
+    #: The table row that priced it; None when the person's own rate did.
+    row: str | None = None
 
 
 def rates_for_record(provider: str, model: str) -> RecordRates | None:
@@ -873,32 +921,28 @@ def rates_for_record(provider: str, model: str) -> RecordRates | None:
     else:
         family = "anthropic"
     if family == "openai":
-        rates = _gpt_pricing_for_model(model)
+        table = GPT_MODEL_PRICING
         paid = any(price_marker_matches(marker, lowered) for marker in _PAID_WRITE_GPT_MODELS)
         write = CACHE_WRITE_RATE if paid else _PLAIN_CACHE_WRITE
     elif family == "google":
-        rates = _gemini_pricing_for_model(model)
+        table = GEMINI_MODEL_PRICING
         write = _PLAIN_CACHE_WRITE
     else:
-        rates = _pricing_for_model(model)
+        table = MODEL_PRICING
         write = CACHE_WRITE_RATE
-    if rates is None:
-        return None
-    return RecordRates(rates[0], rates[1], write)
+    override = _override_rates(model)
+    if override is not None:
+        return RecordRates(*override, write)
+    row = _price_row(table, model)
+    return None if row is None else RecordRates(row[1], row[2], write, row[0])
 
 
 def _record_model_key(model: str) -> str:
-    """The model key a transcript record stores: the cache-read override
-    marker when one matches, so the totals pass can bill that model's own
-    cache rate (``fable-5-1`` reads at 0.025x, ``fable`` at 0.1x -- the
-    plain pricing marker ``fable`` could not tell them apart), else the
-    pricing key. Override markers still contain a pricing marker, so
-    ``_pricing_for_model`` works on them unchanged."""
-    lowered = str(model or "").lower()
-    for marker in CACHE_READ_RATE_OVERRIDES:
-        if price_marker_matches(marker, lowered):
-            return marker
-    return _pricing_key_for_model(model)
+    """The name a transcript record stores: the model exactly as the
+    transcript wrote it, so a later price table can reprice it. A message
+    Claude Code made up itself (``<synthetic>``) names no model."""
+    name = str(model or "").strip()
+    return name if 0 < len(name) <= 256 and name != "<synthetic>" else "unknown"
 
 
 def _token_counts(mapping: dict, keys: tuple[str, ...]) -> tuple[int, ...] | None:

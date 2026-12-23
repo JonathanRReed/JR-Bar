@@ -41,6 +41,7 @@ def hand_tables() -> dict[str, object]:
         "openai": [list(row) for row in usage_stats.HAND_GPT_MODEL_PRICING],
         "gemini": [list(row) for row in usage_stats.HAND_GEMINI_MODEL_PRICING],
         "cacheReadOverrides": dict(usage_stats.HAND_CACHE_READ_RATE_OVERRIDES),
+        "models": dict(usage_stats.HAND_MODEL_WINDOWS),
         "asOf": usage_stats.PRICING_TABLE_AS_OF,
         "source": f"usage_stats hand table ({usage_stats.PRICING_TABLE_VERSION})",
     }
@@ -89,7 +90,7 @@ def build(arguments: argparse.Namespace) -> tuple[dict[str, object], list[str]]:
         changes = apply_litellm(tables, litellm)
         tables["asOf"] = date.today().isoformat()
         tables["source"] = "LiteLLM model_prices_and_context_window.json (MIT), our markers"
-    document = {"schemaVersion": 1, **tables}
+    document = {"schemaVersion": 2, **tables}
     return document, changes
 
 
@@ -99,7 +100,12 @@ def render(document: dict[str, object]) -> str:
     items = list(document.items())
     for index, (key, value) in enumerate(items):
         comma = "," if index < len(items) - 1 else ""
-        if isinstance(value, list):
+        if key == "models":
+            lines.append(f"  {json.dumps(key)}: {{")
+            lines.extend(f"    {json.dumps(name)}: {json.dumps(window)}," for name, window in value.items())
+            lines[-1] = lines[-1].removesuffix(",")
+            lines.append(f"  }}{comma}")
+        elif isinstance(value, list):
             lines.append(f"  {json.dumps(key)}: [")
             for row_index, row in enumerate(value):
                 row_comma = "," if row_index < len(value) - 1 else ""

@@ -29,7 +29,7 @@ def test_indexed_rows_share_clock_conversion_without_shifting_their_buckets(monk
     monkeypatch.setattr(history, "datetime", CountedDatetime)
     earlier = NOW - timedelta(hours=1)
     rows = [
-        _record("claude", "sonnet", when, inp=100, cached=0, create=0, out=0, dedupe=str(index))
+        _record("claude", "claude-sonnet-4-5", when, inp=100, cached=0, create=0, out=0, dedupe=str(index))
         for index, when in enumerate([earlier] * 10 + [NOW] * 10 + [earlier])
     ]
     document = history.usage_history_document(rows, provider="claude", range_name="7d", now=NOW.timestamp())
@@ -43,10 +43,10 @@ def test_days_and_hours_cover_the_range_and_dedupe_records__and_2_more() -> None
     # --- scenario: days_and_hours_cover_the_range_and_dedupe_records
     hour_ago = NOW - timedelta(hours=1)
     records = [
-        _record("claude", "fable", hour_ago, dedupe="a"),
-        _record("claude", "fable", hour_ago, dedupe="a"),  # duplicate
-        _record("claude", "sonnet", NOW - timedelta(days=2), inp=10, cached=0, create=0, out=5, dedupe="b"),
-        _record("claude", "fable", NOW - timedelta(days=40), dedupe="old"),
+        _record("claude", "claude-fable-5", hour_ago, dedupe="a"),
+        _record("claude", "claude-fable-5", hour_ago, dedupe="a"),  # duplicate
+        _record("claude", "claude-sonnet-4-5", NOW - timedelta(days=2), inp=10, cached=0, create=0, out=5, dedupe="b"),
+        _record("claude", "claude-fable-5", NOW - timedelta(days=40), dedupe="old"),
         _record("codex", "gpt-5.6-sol", hour_ago, dedupe="c"),
         ("broken",),
     ]
@@ -74,9 +74,10 @@ def test_days_and_hours_cover_the_range_and_dedupe_records__and_2_more() -> None
         "table_version": usage_stats.PRICING_TABLE_VERSION,
         "approximate": False,
         "currency": "USD",
-        "model": "fable",
+        "model": "claude-fable-5",
         "source": "table",
         "estimated": False,
+        "priced_as": None,
     }
     assert document["estimated"] is False and document["estimated_records"] == 0
 
@@ -124,7 +125,7 @@ def test_days_and_hours_cover_the_range_and_dedupe_records__and_2_more() -> None
     # rows labeled estimated, and the unpriced count stays zero.
     document = history.usage_history_document(
         [
-            _record("claude", "fable", NOW, dedupe="a"),
+            _record("claude", "claude-fable-5", NOW, dedupe="a"),
             _record("claude", "mystery-9", NOW, dedupe="b"),
         ],
         provider="claude", range_name="7d", now=NOW.timestamp(),
@@ -192,15 +193,15 @@ def test_default_codex_model_reads_the_configured_home(tmp_path, monkeypatch):
 def test_models_split_tokens_and_dollars_by_model_most_tokens_first() -> None:
     hour_ago = NOW - timedelta(hours=1)
     records = [
-        _record("claude", "fable", hour_ago, dedupe="a"),
-        _record("claude", "fable", NOW - timedelta(days=1), dedupe="b"),
-        _record("claude", "haiku", hour_ago, inp=10, cached=0, create=0, out=5, dedupe="c"),
+        _record("claude", "claude-fable-5", hour_ago, dedupe="a"),
+        _record("claude", "claude-fable-5", NOW - timedelta(days=1), dedupe="b"),
+        _record("claude", "claude-haiku-4-5", hour_ago, inp=10, cached=0, create=0, out=5, dedupe="c"),
         _record("claude", "mystery", hour_ago, inp=1, cached=0, create=0, out=1, dedupe="d"),
-        _record("claude", "fable", NOW - timedelta(days=40), dedupe="old"),
+        _record("claude", "claude-fable-5", NOW - timedelta(days=40), dedupe="old"),
     ]
     document = history.usage_history_document(records, provider="claude", range_name="7d", now=NOW.timestamp())
     models = document["models"]
-    assert [row["model"] for row in models] == ["fable", "haiku", "mystery"]
+    assert [row["model"] for row in models] == ["claude-fable-5", "claude-haiku-4-5", "mystery"]
     fable = models[0]
     assert fable["tokens"] == 2 * 2000 and fable["records"] == 2
     assert fable["priced"] is True and fable["estimated"] is False
@@ -511,7 +512,7 @@ def test_scan_provider_pass_reports_what_the_bounded_scan_left(tmp_path, monkeyp
     )
     totals = usage_stats.UsageTotals()
     totals.records.append(_record("codex", "gpt-5.6", NOW))
-    totals.records.append(_record("claude", "fable", NOW))
+    totals.records.append(_record("claude", "claude-fable-5", NOW))
     totals.source_coverage["codex"] = pending
     seen: dict = {}
 

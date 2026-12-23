@@ -148,9 +148,12 @@ public struct SessionUsage: Codable, Hashable, Sendable {
     }
 
     /// "62% of 200k" / "62% of ~200k" — the tilde when the window was
-    /// inferred rather than stated.
+    /// inferred rather than stated. "124k tokens" when the window is
+    /// unknown: never a percentage of a guess.
     public var contextText: String? {
-        guard let fraction = contextFraction, let window = contextWindow else { return nil }
+        guard let fraction = contextFraction, let window = contextWindow else {
+            return contextTokens.map { "\(UsageFormat.tokens($0)) tokens" }
+        }
         let approx = contextWindowSource == "inferred" ? "~" : ""
         return "\(UsageNumber.roundedPercent(fraction * 100)) of \(approx)\(UsageFormat.tokens(window))"
     }

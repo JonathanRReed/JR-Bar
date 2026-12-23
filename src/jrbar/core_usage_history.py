@@ -15,7 +15,7 @@ import threading
 import time
 import tomllib
 from collections.abc import Callable, Iterable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any, Final
@@ -58,6 +58,8 @@ REFERENCE_MODEL: Final = {"claude": "sonnet", "codex": "gpt-5.6"}
 QUOTE_TABLE: Final = "table"
 QUOTE_CODEX_DEFAULT: Final = "codex_default"
 QUOTE_REFERENCE: Final = "reference"
+QUOTE_FAMILY: Final = "family"
+QUOTE_OVERRIDE: Final = "override"
 
 
 @dataclass(frozen=True, slots=True)
@@ -68,12 +70,15 @@ class PriceQuote:
     input_per_mtok: float
     output_per_mtok: float
     cache_read_per_mtok: float
-    #: ``table`` (the model's own row), ``codex_default`` (a ``codex``
+    #: ``table`` (the table names this exact model), ``family`` (it does
+    #: not, and ``priced_as`` is the related row used instead),
+    #: ``override`` (the person's own rate), ``codex_default`` (a ``codex``
     #: record priced at the configured default model), ``reference`` (an
     #: unknown model priced at the provider's reference rate).
     source: str
     #: True when the price is a stand-in, not the model's own row.
     estimated: bool
+    priced_as: str | None = None
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -87,6 +92,7 @@ class PriceQuote:
             "model": self.model,
             "source": self.source,
             "estimated": self.estimated,
+            "priced_as": self.priced_as,
         }
 
 
@@ -108,32 +114,34 @@ def default_codex_model(home: Path | None = None) -> str | None:
     return model.strip() if isinstance(model, str) and model.strip() else None
 
 
-def _table_rates(provider: str, model: str) -> tuple[float, float] | None:
-    """The table rates for a record; the graph prices records the same way."""
+def _model_quote(provider: str, model: str) -> PriceQuote | None:
+    """The quote for a model some row or override prices; None for no row.
+    The graph prices records from the same rates."""
     rates = usage_stats.rates_for_record(provider, model)
-    return None if rates is None else (rates.input_rate, rates.output_rate)
+    if rates is None:
+        return None
+    cache = rates.input_rate * usage_stats.cache_read_rate_for_model(model)
+    if rates.row is None:
+        source, stand_in = QUOTE_OVERRIDE, None
+    elif usage_stats.exact_model(model) is not None:
+        source, stand_in = QUOTE_TABLE, None
+    else:
+        source, stand_in = QUOTE_FAMILY, rates.row
+    return PriceQuote(model, rates.input_rate, rates.output_rate, cache, source, stand_in is not None, stand_in)
 
 
 def price_quote(provider: str, model: str, *, codex_default_model: str | None = None) -> PriceQuote | None:
     """The quote a record is billed at; None for a provider with no table."""
-
-    def cache(priced_model: str, input_rate: float) -> float:
-        return input_rate * usage_stats.cache_read_rate_for_model(priced_model)
-
     if provider == "codex" and str(model or "").lower() == CODEX_RECORD_MODEL and codex_default_model:
-        rates = _table_rates(provider, codex_default_model)
-        if rates is not None:
-            return PriceQuote(codex_default_model, rates[0], rates[1], cache(codex_default_model, rates[0]), QUOTE_CODEX_DEFAULT, False)
-    rates = _table_rates(provider, str(model or ""))
-    if rates is not None:
-        return PriceQuote(str(model), rates[0], rates[1], cache(str(model), rates[0]), QUOTE_TABLE, False)
+        quote = _model_quote(provider, codex_default_model)
+        if quote is not None:
+            return replace(quote, source=QUOTE_CODEX_DEFAULT)
+    quote = _model_quote(provider, str(model or ""))
+    if quote is not None:
+        return quote
     reference = REFERENCE_MODEL.get(provider)
-    if reference is None:
-        return None
-    rates = _table_rates(provider, reference)
-    if rates is None:
-        return None
-    return PriceQuote(reference, rates[0], rates[1], cache(reference, rates[0]), QUOTE_REFERENCE, True)
+    quote = _model_quote(provider, reference) if reference else None
+    return None if quote is None else replace(quote, source=QUOTE_REFERENCE, estimated=True, priced_as=reference)
 
 
 def record_rates(provider: str, model: str, *, codex_default_model: str | None = None) -> tuple[float, float, float] | None:
@@ -273,6 +281,7 @@ def usage_history_document(
                 if priced_quote is not None:
                     write_rates[priced_name] = quote_write_rate(provider, priced_quote)
         quote = quotes[model_name]
+        total = int(inp) + int(cached_in) + int(cache_create) + int(out)
         if quote is None:
             # No price at all: the tokens are counted, the $0 is NOT a
             # price. Unpriced coverage stays its own number (T24) --
@@ -281,7 +290,7 @@ def usage_history_document(
                 unpriced_records += getattr(record, "record_count", 1)
             if display_name not in unpriced_models:
                 unpriced_models.append(display_name)
-        elif quote.estimated and not companion:
+        elif quote.estimated and total and not companion:
             estimated_records += getattr(record, "record_count", 1)
         long_context = getattr(record, "long_context", None)
         if long_context is None:
@@ -293,7 +302,6 @@ def usage_history_document(
             write_rate=write_rates.get(model_name),
             long_context=long_context,
         )
-        total = int(inp) + int(cached_in) + int(cache_create) + int(out)
         model_tokens[display_name] = model_tokens.get(display_name, 0) + total
         model_split = model_rows.setdefault(display_name, {"tokens": 0, "cost_usd": 0.0, "records": 0})
         model_split["tokens"] += total
@@ -318,7 +326,7 @@ def usage_history_document(
         reference = REFERENCE_MODEL.get(provider)
         quote = price_quote(provider, reference, codex_default_model=codex_default_model) if reference else None
         if quote is not None:
-            quote = PriceQuote(quote.model, quote.input_per_mtok, quote.output_per_mtok, quote.cache_read_per_mtok, QUOTE_REFERENCE, True)
+            quote = replace(quote, source=QUOTE_REFERENCE, estimated=True, priced_as=reference)
     return {
         "provider": provider,
         "range": range_name,
@@ -358,6 +366,7 @@ def usage_history_document(
                 "records": row["records"],
                 "priced": quotes.get(name) is not None,
                 "estimated": bool(quotes.get(name) and quotes[name].estimated),
+                "priced_as": quotes[name].priced_as if quotes.get(name) else None,
             }
             for name, row in sorted(model_rows.items(), key=lambda item: -item[1]["tokens"])
         ],

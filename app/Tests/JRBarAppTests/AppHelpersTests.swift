@@ -307,6 +307,32 @@ import JRBarUI
         #expect(text.contains("reference rate"))
     }
 
+    @Test func aFamilyMatchNamesTheModelAndTheRowItUsed() {
+        let text = UsageCardCopy.pricingDisclosure(Self.history(pricing: UsagePricing(
+            inputPerMillion: 10, outputPerMillion: 50, model: "gpt-6.9-nova", source: "family",
+            estimated: true, pricedAs: "gpt-6")))
+        #expect(text.hasPrefix("Approximate: list prices"))
+        #expect(text.contains("No price for GPT-6.9 Nova yet. Using GPT-6."))
+        #expect(!text.contains("List price"))
+    }
+
+    @Test func aRangeWarnsPastFivePercentEstimated() {
+        func text(_ estimated: Int) -> String {
+            var history = Self.history(pricing: UsagePricing(inputPerMillion: 8, outputPerMillion: 40, model: "gpt-6.3-astra", source: "table"))
+            history.models = [UsageHistoryModel(model: "gpt-6.3-astra", tokens: 100 - estimated),
+                              UsageHistoryModel(model: "gpt-6.9-nova", tokens: estimated, estimated: true, pricedAs: "gpt-6")]
+            return UsageCardCopy.pricingDisclosure(history)
+        }
+        #expect(!text(5).contains("estimated price"))
+        #expect(text(6).contains("6% of these tokens use an estimated price."))
+    }
+
+    @Test func aRowWhoseModelWasNotRecordedSaysSo() {
+        let row = UsageHistoryModel(model: "opus", tokens: 1, estimated: true, pricedAs: "opus")
+        #expect(row.estimateNote == "The exact model was not recorded. Using Opus.")
+        #expect(UsageHistoryModel(model: "claude-opus-5-6", tokens: 1).estimateNote == nil)
+    }
+
     @Test func unpricedRecordsStillDisclose() {
         let text = UsageCardCopy.pricingDisclosure(Self.history(
             pricing: UsagePricing(inputPerMillion: 10, outputPerMillion: 50, model: "gpt-6-astra", estimated: false),
