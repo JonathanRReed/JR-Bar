@@ -59,12 +59,16 @@ def process_resources(pid: int | None = None) -> dict[str, int]:
                 "wired_bytes", "rss_bytes", "footprint_bytes", "start", "exit",
                 "child_user_ns", "child_system_ns", "child_idle_wakeups", "child_interrupt_wakeups",
                 "child_pageins", "child_elapsed", "disk_bytes_read", "disk_bytes_written",
+                "qos_default", "qos_maintenance", "qos_background", "qos_utility", "qos_legacy",
+                "qos_user_initiated", "qos_user_interactive", "billed_system", "serviced_system",
+                "logical_writes", "lifetime_footprint_bytes", "instructions", "cycles",
+                "billed_energy", "serviced_energy", "interval_footprint_bytes", "runnable",
             )
         ]
 
     usage = Usage()
     library = ctypes.CDLL("/usr/lib/libproc.dylib")
-    if library.proc_pid_rusage(os.getpid() if pid is None else pid, 2, ctypes.byref(usage)) != 0:
+    if library.proc_pid_rusage(os.getpid() if pid is None else pid, 4, ctypes.byref(usage)) != 0:
         raise OSError("proc_pid_rusage failed")
     return {name: int(getattr(usage, name)) for name, _ in Usage._fields_[1:]}
 
@@ -305,6 +309,7 @@ def child(root: Path, seconds: float, sessions: int, trace: bool, profile: bool 
         measure(CoreServer, "_fan_out", "server_delivery")
         measure(HookIngressService, "_handle_connection", "hook_connection")
         measure(AppOwnedHookIngressProcessor, "__call__", "hook_processing")
+        measure(AppOwnedHookIngressProcessor, "process_batch", "hook_processing")
         measure(AgentMonitor, "_cached_transcript_records", "transcript_cache")
         measure(TranscriptFallbackService, "_scan", "transcript_scan")
         if real_shaped:
@@ -364,7 +369,6 @@ def child(root: Path, seconds: float, sessions: int, trace: bool, profile: bool 
                 return payload.get("session_id") if payload.get("hook_event_name") == "SessionStart" else None
 
             submit = HookIngressService.submit
-            process = AppOwnedHookIngressProcessor.__call__
             publish = CoreServer.publish_state
             fan_out = CoreServer._fan_out
 
@@ -374,15 +378,21 @@ def child(root: Path, seconds: float, sessions: int, trace: bool, profile: bool 
                     hook_stages[identity]["queued"] = time.monotonic()
                 return submit(service, request)
 
-            def stamped_process(processor, request):
-                identity = latency_identity(request)
-                if identity is not None:
-                    hook_stages[identity]["worker"] = time.monotonic()
-                try:
-                    return process(processor, request)
-                finally:
-                    if identity is not None:
-                        hook_stages[identity]["applied"] = time.monotonic()
+            def stamped_process(name):
+                process = getattr(AppOwnedHookIngressProcessor, name)
+
+                def stamped(processor, hooks, **admission):
+                    requests = hooks if isinstance(hooks, tuple) else (hooks,)
+                    identities = [identity for identity in map(latency_identity, requests) if identity is not None]
+                    for identity in identities:
+                        hook_stages[identity]["worker"] = time.monotonic()
+                    try:
+                        return process(processor, hooks, **admission)
+                    finally:
+                        for identity in identities:
+                            hook_stages[identity]["applied"] = time.monotonic()
+
+                setattr(AppOwnedHookIngressProcessor, name, stamped)
 
             def stamped_publish(server, document):
                 at = time.monotonic()
@@ -401,7 +411,8 @@ def child(root: Path, seconds: float, sessions: int, trace: bool, profile: bool 
                 return fan_out(server, frame, *args, **kwargs)
 
             HookIngressService.submit = stamped_submit
-            AppOwnedHookIngressProcessor.__call__ = stamped_process
+            stamped_process("__call__")
+            stamped_process("process_batch")
             CoreServer.publish_state = stamped_publish
             CoreServer._fan_out = stamped_fan_out
         for listener in (core_server, hook_ingress, ipc):
@@ -537,6 +548,8 @@ def child(root: Path, seconds: float, sessions: int, trace: bool, profile: bool 
             "source_commit": (root / "revision.txt").read_text().strip(),
             "source_sha256": (root / "source-sha256.txt").read_text().strip(),
             "cpu_seconds": cpu_seconds, "cpu_seconds_per_minute": cpu_seconds * 60 / elapsed,
+            # Unlike CPU time, these hardly move with what else the Mac runs.
+            "instructions": resource_end["instructions"] - resource_start["instructions"],
             "cpu_percent": 100 * cpu_seconds / elapsed, "rss_max_mb": max(rss) / 1048576,
             "child_cpu_seconds_per_minute": child_cpu * 60 / elapsed,
             "launches_per_minute": {name: count * 60 / elapsed for name, count in launches.items()},
