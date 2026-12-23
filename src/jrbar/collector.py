@@ -86,6 +86,7 @@ from .operator_state import (
     semantic_event_key_from_payload,
     semantic_event_key_to_payload,
     stop_completes_recent_teardown,
+    without_parent_cycles,
 )
 from .origin import is_cloud_ingested, origin_label_from_payload
 from .private_io import (
@@ -3721,7 +3722,7 @@ def _v2_state_from_document(
         for work in state.works
     ):
         raise ValueError("invalid latest-state request linkage")
-    return state
+    return without_parent_cycles(state)
 
 
 def _legacy_lifecycle(value: object) -> WorkLifecycle | None:

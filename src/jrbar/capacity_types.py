@@ -147,12 +147,31 @@ def _valid_timestamp(value: object) -> bool:
     return _is_finite_number(value) and value >= 0.0
 
 
+class HashedOnce:
+    """A frozen key that remembers its hash: the reducer looks up nested keys
+    thousands of times for one event. The slot is not a dataclass field, so
+    pickling and copying leave it behind; another process hashes strings
+    differently."""
+
+    __slots__ = ("_hash",)
+
+    def __hash__(self) -> int:
+        try:
+            return self._hash
+        except AttributeError:
+            value = hash(tuple(getattr(self, name) for name in self.__match_args__))
+            object.__setattr__(self, "_hash", value)
+            return value
+
+
 @dataclass(frozen=True, order=True, slots=True)
-class SourceKey:
+class SourceKey(HashedOnce):
     provider_id: str
     adapter_id: str
     source_instance_id: str
     capability_id: str
+
+    __hash__ = HashedOnce.__hash__
 
     def __post_init__(self) -> None:
         if not (

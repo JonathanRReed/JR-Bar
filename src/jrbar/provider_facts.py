@@ -15,6 +15,7 @@ from typing import Final
 
 from .capacity_types import (
     CapacityValidationError,
+    HashedOnce,
     QuotaLaneKey,
     SourceKey,
     _is_finite_number,
@@ -116,16 +117,20 @@ def _validate_source_key(value: object) -> bool:
 
 
 @dataclass(frozen=True, order=True, slots=True)
-class WorkIdentifier:
+class WorkIdentifier(HashedOnce):
     value: str
+
+    __hash__ = HashedOnce.__hash__
 
     def __post_init__(self) -> None:
         _validate_opaque_identifier(self.value)
 
 
 @dataclass(frozen=True, order=True, slots=True)
-class RequestIdentifier:
+class RequestIdentifier(HashedOnce):
     value: str
+
+    __hash__ = HashedOnce.__hash__
 
     def __post_init__(self) -> None:
         _validate_opaque_identifier(self.value)
@@ -146,9 +151,11 @@ class WatermarkOrder(IntEnum):
 
 
 @dataclass(frozen=True, order=True, slots=True)
-class WorkKey:
+class WorkKey(HashedOnce):
     source_key: SourceKey
     work_id: WorkIdentifier
+
+    __hash__ = HashedOnce.__hash__
 
     def __post_init__(self) -> None:
         if not _validate_source_key(self.source_key) or type(self.work_id) is not WorkIdentifier:
@@ -156,9 +163,11 @@ class WorkKey:
 
 
 @dataclass(frozen=True, order=True, slots=True)
-class RequestKey:
+class RequestKey(HashedOnce):
     work_key: WorkKey
     request_id: RequestIdentifier
+
+    __hash__ = HashedOnce.__hash__
 
     def __post_init__(self) -> None:
         if type(self.work_key) is not WorkKey or type(self.request_id) is not RequestIdentifier:

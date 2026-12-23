@@ -12,7 +12,7 @@ import math
 import re
 import time
 from bisect import bisect_left
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import InitVar, dataclass, field, replace
 from enum import Enum
 from functools import total_ordering
@@ -1677,12 +1677,11 @@ def _new_request_truth(
     )
 
 
-def _parent_cycles(works: Mapping[WorkKey, CanonicalWorkTruth]) -> set[WorkKey]:
+def _parent_cycles(works: Mapping[WorkKey, CanonicalWorkTruth], origins: Iterable[WorkKey]) -> set[WorkKey]:
+    """The works in a parent loop that can be reached from ``origins``."""
     cycle_members: set[WorkKey] = set()
     walked: set[WorkKey] = set()
-    for origin, work in works.items():
-        if work.parent_key is None or origin in walked:
-            continue
+    for origin in origins:
         positions: dict[WorkKey, int] = {}
         path: list[WorkKey] = []
         current: WorkKey | None = origin
@@ -1695,6 +1694,17 @@ def _parent_cycles(works: Mapping[WorkKey, CanonicalWorkTruth]) -> set[WorkKey]:
             current = works[current].parent_key
         walked.update(path)
     return cycle_members
+
+
+def without_parent_cycles(state: CanonicalOperatorState) -> CanonicalOperatorState:
+    """Clear loops from a restored state: the reducer expects none in the
+    state it is given, and looks only where a parent changed."""
+    cycles = _parent_cycles(state.works_by_key, state.works_by_key)
+    if not cycles:
+        return state
+    return replace(state, works=tuple(
+        replace(work, parent_key=None) if work.key in cycles else work for work in state.works
+    ))
 
 
 def _diagnostic_tuple(items: dict[str, int]) -> tuple[ReducerDiagnostic, ...]:
@@ -2436,7 +2446,12 @@ def reduce_operator_state(
         mark = request_marks.get(request.key)
         if mark is None or compare_watermarks(request.watermark, mark.watermark) is WatermarkOrder.NEWER:
             request_marks[request.key] = RetainedOrderMark(request.watermark, request._observation_authority, request.observed_at_epoch)
-    cycles = _parent_cycles(works)
+    # Parents come only from facts, so only a named work can close a loop.
+    cycles = _parent_cycles(works, (
+        key for key in named_works
+        if key in works and works[key].parent_key is not None
+        and (key not in previous_works or previous_works[key].parent_key != works[key].parent_key)
+    ))
     if cycles:
         diagnostics["parent_cycle_removed"] = len(cycles)
         for key in cycles:
