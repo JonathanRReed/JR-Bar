@@ -586,10 +586,12 @@ class ProviderRequestFact:
     watermark: ProviderWatermark
     _transcript_admission: ProviderWatermark | None = field(default=None, compare=False, repr=False)
     permission_transcript: PermissionTranscript | None = None
+    host_settles: bool = False
 
     def __post_init__(self) -> None:
         if not (
             type(self.key) is RequestKey
+            and type(self.host_settles) is bool
             and type(self.state) is ProviderRequestState
             and type(self.request_kind) is RequestKind
             and type(self.next_actor) is NextActor

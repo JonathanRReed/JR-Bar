@@ -667,6 +667,63 @@ def _bound_query_budget(connection: sqlite3.Connection) -> None:
     connection.set_progress_handler(query_budget_exhausted, T3_QUERY_PROGRESS_INTERVAL)
 
 
+_NATIVE_THREAD = ("CASE WHEN json_valid(bound.payload_json) "
+                  "THEN json_extract(bound.payload_json, '$.nativeThreadRef.nativeId') END")
+
+
+def t3_answers_approvals(session_id: str, *, base_dir: Path | str | None = None) -> bool:
+    """Whether a running T3 Code is working on this Claude or Codex session in
+    Full access, where it answers approvals itself and records the few it asks
+    a person about. A thread at rest does not count: the same session may have
+    been resumed in a terminal. Only the v2 database can say."""
+    from .t3_process import t3_code_running
+
+    if not t3_code_running(base_dir=base_dir):
+        return False
+    modes = _bounded_v2_rows(
+        base_dir,
+        "SELECT threads.runtime_mode FROM orchestration_v2_projection_provider_threads AS bound "
+        "JOIN orchestration_v2_projection_threads AS threads ON threads.thread_id = bound.thread_id "
+        f"WHERE bound.driver IN ('codex', 'claudeAgent') AND {_NATIVE_THREAD} = ? "
+        "AND threads.deleted_at IS NULL AND ("
+        "EXISTS (SELECT 1 FROM orchestration_v2_projection_runs AS runs "
+        f"WHERE runs.thread_id = threads.thread_id AND runs.status IN {_V2_ACTIVE_RUN}) "
+        "OR json_array_length(bound.payload_json, '$.pendingBackgroundTasks') > 0) LIMIT 8",
+        session_id,
+    )
+    return bool(modes) and all(row[0] == "full-access" for row in modes)
+
+
+def t3_pending_approvals(*, base_dir: Path | str | None = None) -> frozenset[str] | None:
+    """The Claude and Codex sessions T3 is asking a person to approve something
+    for, or None when its v2 database cannot say. Much cheaper than a snapshot,
+    which a large database may never finish within its time budget."""
+    rows = _bounded_v2_rows(
+        base_dir,
+        f"SELECT DISTINCT {_NATIVE_THREAD} FROM orchestration_v2_projection_runtime_requests AS requests "
+        "JOIN orchestration_v2_projection_provider_threads AS bound ON bound.thread_id = requests.thread_id "
+        "WHERE requests.status = 'pending' "
+        "AND requests.kind NOT IN ('user_input', 'dynamic_tool_call', 'auth_refresh') LIMIT 256",
+    )
+    return None if rows is None else frozenset(row[0] for row in rows if type(row[0]) is str)
+
+
+def _bounded_v2_rows(base_dir: Path | str | None, query: str, *parameters: str) -> list | None:
+    database, layout = select_t3_database(base_dir)
+    if layout != LAYOUT_V2:
+        return None
+    connection = None
+    try:
+        connection = _open_read_only(database)
+        _bound_query_budget(connection)
+        return connection.execute(query, parameters).fetchall()
+    except (OSError, ValueError, sqlite3.Error):
+        return None
+    finally:
+        if connection is not None:
+            connection.close()
+
+
 def read_t3_snapshot(
     *,
     base_dir: Path | str | None = None,

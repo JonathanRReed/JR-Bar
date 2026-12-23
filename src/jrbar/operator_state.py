@@ -447,6 +447,9 @@ class CanonicalRequestTruth:
     restored_episode: bool = False
     permission_transcript: PermissionTranscript | None = None
     quieted: bool = False
+    #: Opened quiet because no person was expected to answer it. T3 Code's own
+    #: pending request can still make it an alert.
+    host_settles: bool = False
 
     def __post_init__(self) -> None:
         if type(self.watermark) is not ProviderWatermark:
@@ -474,6 +477,7 @@ class CanonicalRequestTruth:
             and type(self._observation_authority) is ObservationAuthority
             and (self.permission_transcript is None or type(self.permission_transcript) is PermissionTranscript)
             and type(self.quieted) is bool
+            and type(self.host_settles) is bool
         ):
             raise OperatorStateValidationError("invalid canonical request truth")
         if self.opened_at_epoch is not None:
@@ -1627,7 +1631,7 @@ def _new_request_truth(
                 if phase is RequestPhase.LIVE_UNACKNOWLEDGED
                 else 0.0
             )
-            if not restored and phase in {
+            if not restored and not fact.host_settles and phase in {
                 RequestPhase.LIVE_UNACKNOWLEDGED,
                 RequestPhase.LIVE_ACKNOWLEDGED,
             }:
@@ -1663,6 +1667,8 @@ def _new_request_truth(
                 and semantic_key == previous.semantic_event_key
             ),
             permission_transcript=transcript,
+            quieted=fact.host_settles,
+            host_settles=fact.host_settles,
         ),
         transition,
     )

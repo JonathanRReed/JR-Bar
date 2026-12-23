@@ -180,6 +180,29 @@ permission hook. Terminal answers to a quieted ask return `stale_ask`.
 A fresh prompt for that request clears `quieted` and can emit `ask_opened`
 again. Replayed prompts leave it quiet.
 
+Some permission hooks fire for an approval no person will be asked about. The
+daemon decides this once, when it first reads the hook (`ask_authority.py`),
+and saves `host_settles: true` on the normalized record. Such an ask opens
+already `quieted`: its session keeps working, no `ask_opened` is sent, and the
+agent's hook is not held for a verdict. The cases are:
+
+- Claude Code in `dontAsk` mode and Codex with approval policy `never`, which
+  refuse instead of asking.
+- A Codex turn whose rollout names `auto_review` as its approvals reviewer.
+  App connector tools are left out because each can name its own reviewer.
+- A Claude or Codex session that a running T3 Code is working on in Full
+  access. T3 answers those itself, or records a pending request when a person
+  must. A pending approval in T3's database clears `quieted` on that session's
+  newest such ask and sends `ask_opened`; when T3's request is gone, the ask is
+  quiet again. The daemon checks for one on every refresh while such an ask is
+  open, and every second for the first few seconds.
+
+Questions and plan approvals (`AskUserQuestion`, `ExitPlanMode`,
+`request_user_input`) and MCP elicitations are never `host_settles`. Neither is
+a Claude prompt in `bypassPermissions` outside T3: Claude raises that hook only
+for what the mode refuses to approve, so a person is being asked. Missing or
+unreadable evidence always means the ask alerts.
+
 ## Provider identities
 
 Provider IDs use the explicit alias table in `src/jrbar/provider_ids.py`.

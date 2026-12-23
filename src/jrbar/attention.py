@@ -186,9 +186,12 @@ def quiet_worker_request_keys(
     A request stays quiet only when its parent can be resolved. Unlinked
     workers always reach the person. Turning the setting on empties the set.
     The requests stay in canonical state either way.
+
+    A request already marked ``quieted`` is included whatever the setting.
     """
+    quieted = frozenset(request.key for request in state.requests if request.quieted)
     if subagent_asks_alert:
-        return frozenset()
+        return quieted
     from .agent_groups import resolve_agent_groups
 
     statuses = tuple(statuses)
@@ -210,8 +213,8 @@ def quiet_worker_request_keys(
             and (work.key.source_key.provider_id, work.key.work_id.value) not in observed_ids)
     )
     if not worker_works:
-        return frozenset()
-    return frozenset(
+        return quieted
+    return quieted | frozenset(
         request.key
         for request in state.requests
         if request.key.work_key in worker_works

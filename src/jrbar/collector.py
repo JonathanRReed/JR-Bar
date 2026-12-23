@@ -238,6 +238,8 @@ CODEX_FAILED_TURN_CLASSIFICATIONS = frozenset(
 LATEST_STATE_MAX_BYTES = 4 * 1_024 * 1_024
 MAX_PENDING_OPERATOR_EVENTS = 2_000
 MAX_EXTERNAL_STATUS_SOURCES = 16
+#: How long after a settled ask T3 is read every second, in case it asks a person.
+T3_ASK_WATCH_SECONDS = 6.0
 MAX_EXTERNAL_STATUSES_PER_SOURCE = 1_024
 MAX_EXTERNAL_STATUSES_TOTAL = 4_096
 _EXTERNAL_SOURCE_ID = re.compile(r"[a-z][a-z0-9._-]{0,63}\Z")
@@ -2623,6 +2625,45 @@ class LiveAgentMonitor(LiveSessionMemory):
                 replace(request, quieted=True) if request.key in quiet else request for request in state.requests
             ))
 
+    def follow_t3_asks(self, read_pending: Callable[[], frozenset[str] | None]) -> bool:
+        """Alert for a settled ask only while T3 has an approval pending for its session.
+
+        ``read_pending`` names those sessions, or is None when T3 cannot be
+        read, which changes nothing. It is called only when a settled ask is
+        open. True asks the caller to look again soon."""
+        with self.lock:
+            if not self._settled_asks_locked():
+                return False
+        pending = read_pending()
+        now = self._clock_sampler().wall_epoch
+        with self.lock:
+            settled = self._settled_asks_locked()
+            quiet: dict[RequestKey, bool] = {}
+            for session, requests in settled.items() if pending is not None else ():
+                # T3 names no call the hook knows. Keep the ask already alerting,
+                # else take the newest, so one pending approval is one alert.
+                asked = max(requests, key=lambda request: (not request.quieted, request.watermark.occurred_at_epoch))
+                quiet.update((request.key, not (session in pending and request is asked)) for request in requests)
+            self._save_permission_presentation(tuple(
+                replace(request, quieted=quiet[request.key]) if request.key in quiet else request
+                for request in self.operator_state.requests
+            ))
+            return any(now - request.watermark.occurred_at_epoch < T3_ASK_WATCH_SECONDS
+                       for requests in settled.values() for request in requests)
+
+    def _settled_asks_locked(self) -> dict[str, list[CanonicalRequestTruth]]:
+        """Open asks their host was expected to settle, by the session T3 would name."""
+        state = self.operator_state
+        settled: dict[str, list[CanonicalRequestTruth]] = {}
+        for request in state.requests:
+            if request.host_settles and request.phase in {
+                RequestPhase.LIVE_UNACKNOWLEDGED, RequestPhase.LIVE_ACKNOWLEDGED,
+            }:
+                work = state.works_by_key.get(request.key.work_key)
+                owner = request.key.work_key if work is None or work.parent_key is None else work.parent_key
+                settled.setdefault(owner.work_id.value, []).append(request)
+        return settled
+
     def replace_external_statuses(
         self,
         source_id: str,
@@ -3211,6 +3252,7 @@ def _request_to_payload(request: CanonicalRequestTruth) -> dict[str, object]:
         "eligible_elapsed_seconds": request.eligible_elapsed_seconds,
         "observation_authority": int(request._observation_authority),
         **({"quieted": True} if request.quieted else {}),
+        **({"host_settles": True} if request.host_settles else {}),
         **({"permission_transcript": request.permission_transcript.payload()}
            if request.permission_transcript else {}),
     }
@@ -3448,6 +3490,8 @@ def _request_from_payload(
         expected_fields = expected_fields | {"permission_transcript"}
     if type(payload) is dict and "quieted" in payload:
         expected_fields = expected_fields | {"quieted"}
+    if type(payload) is dict and "host_settles" in payload:
+        expected_fields = expected_fields | {"host_settles"}
     if not _has_exact_fields(payload, expected_fields):
         raise ValueError("invalid request restore row")
     key = request_key_from_payload(payload["key"])
@@ -3499,6 +3543,7 @@ def _request_from_payload(
         permission_transcript=(PermissionTranscript.from_payload(payload["permission_transcript"])
                                if "permission_transcript" in payload else None),
         quieted=payload.get("quieted", False),
+        host_settles=payload.get("host_settles", False),
     )
 
 
@@ -4660,6 +4705,8 @@ def mode_for_event(record: HookEvent) -> AgentMode | None:
     if explicit_mode is not None:
         return explicit_mode
 
+    if raw.get("host_settles") is True:
+        return AgentMode.WORKING
     if event == "StopFailure":
         lifecycle, _cause = hook_stop_failure_outcome(record)
         return AgentMode.BLOCKED_ERROR if lifecycle is WorkLifecycle.FAILED else AgentMode.ENDED_UNCONFIRMED

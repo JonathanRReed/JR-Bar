@@ -2854,11 +2854,20 @@ class StatusBarController(NSObject):
     def _request_t3_snapshot(self) -> None:
         try:
             from .integration_settings import load_integration_settings
-            from .t3_compat import update_t3_snapshot_runtime
+            from .t3_compat import t3_pending_approvals, update_t3_snapshot_runtime
 
-            update_t3_snapshot_runtime(self, load_integration_settings().settings)
+            policy = update_t3_snapshot_runtime(self, load_integration_settings().settings)
+            again = self.monitor.follow_t3_asks(lambda: t3_pending_approvals(base_dir=policy.base_dir))
+            if again and not getattr(self, "_t3_ask_follow_up", False):
+                self._t3_ask_follow_up = True
+                self.performSelector_withObject_afterDelay_("t3AskFollowUp:", None, 1.0)
         except Exception as exc:
             log_status_bar(f"t3 snapshot error: {exc}")
+
+    def t3AskFollowUp_(self, _payload) -> None:
+        """Read T3 again soon: a blocked agent sends no hook to refresh on."""
+        self._t3_ask_follow_up = False
+        self.refresh_(None)
 
     def merged_ledger_for(self, snapshot) -> MergedLedger:
         """This desk's rows and every peer's, in one ordered ledger.
