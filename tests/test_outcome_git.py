@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import errno
 import os
 import shutil
 import subprocess
@@ -106,6 +107,36 @@ def test_what_cannot_be_known_says_so(repository, tmp_path, monkeypatch):
     assert commit_evidence(str(repository.folder), None, START + 1)["status"] == "unknown"
     monkeypatch.setattr(outcome_git, "GIT_PATHS", ())
     assert repository.evidence()[0] == "unknown"
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root may read everything")
+def test_refused_access_is_not_called_a_missing_folder_or_repository(repository, tmp_path):
+    tree = tmp_path / "tree"
+    repository.git("worktree", "add", "-q", "-b", "work", str(tree))
+    inside = repository.folder / "inside"
+    inside.mkdir()
+    refused = ("no_access", None, None, None)
+    for closed, asked in (
+        (repository.folder, (repository.folder, inside, tree)),
+        (repository.folder / ".git", (repository.folder, inside, tree)),
+        (repository.folder / ".git" / "HEAD", (repository.folder, inside)),
+        (tree / ".git", (tree,)),
+    ):
+        mode = closed.stat().st_mode
+        closed.chmod(0)
+        try:
+            assert [repository.evidence(folder) for folder in asked] == [refused] * len(asked), closed.name
+        finally:
+            closed.chmod(mode)
+    assert repository.evidence(tree)[0] == "ready"
+
+
+def test_what_macos_refuses_reads_as_no_access(repository, monkeypatch):
+    def refuse(_folder):
+        raise PermissionError(errno.EPERM, "Operation not permitted")
+
+    monkeypatch.setattr(outcome_git.os, "scandir", refuse)
+    assert repository.evidence()[0] == "no_access"
 
 
 def test_a_slow_git_is_stopped(repository, tmp_path, monkeypatch):

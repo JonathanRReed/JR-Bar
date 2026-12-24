@@ -4,9 +4,13 @@ The monitor, the store, the report and the socket server are the real ones. The
 home, the state directory and the socket are temporary.
 """
 
+import builtins
 import dataclasses
+import io
 import json
+import os
 import sqlite3
+import subprocess
 import threading
 from datetime import timedelta
 from types import SimpleNamespace
@@ -19,7 +23,8 @@ from jrbar.collector import LiveAgentMonitor
 from jrbar.core_auth import CoreAuthority
 from jrbar.core_server import CommandError, CommandRouter, CoreServer
 from jrbar.models import AgentMode
-from jrbar.outcome_runtime import MAX_PENDING, OutcomeRuntime, finished_work
+from jrbar.outcome_git import commit_evidence
+from jrbar.outcome_runtime import EVIDENCE_WORKERS, MAX_PENDING, OutcomeRuntime, finished_work
 from jrbar.outcome_sessions import SessionLookup
 from tests.hook_sequence import HookSequence
 from tests.test_core_auth import SECRET, _Peer
@@ -369,13 +374,84 @@ def test_an_answer_from_git_is_used_again_for_a_minute(bench):
     assert len(asked) == 2
 
 
-def test_slow_folders_never_hold_up_the_whole_review(bench, monkeypatch):
-    monkeypatch.setattr("jrbar.outcome_runtime.EVIDENCE_BUDGET_SECONDS", 0.0)
-    bench.evidence = lambda *_key: pytest.fail("asked after the time was up")
+def test_folders_waiting_for_the_person_hold_up_nothing(bench, monkeypatch):
+    """A macOS access dialog holds the first read of a folder until it is answered."""
+    answered, asked = threading.Event(), []
+
+    def held(*key):
+        asked.append(key)
+        assert threading.current_thread().daemon, "a held check would keep JR-Bar from quitting"
+        with bench.runtime._checked:
+            bench.runtime._checked.notify_all()
+        assert answered.wait(30)
+        return NO_COMMITS
+
+    bench.evidence = held
+    bench.enable()
+    for index in range(EVIDENCE_WORKERS + 2):
+        bench.turn(session=f"s{index}")
+    bench.refresh()
+    try:
+        with monkeypatch.context() as patch:
+            # The time runs out once every checker is held.
+            wait_for, checking = bench.runtime._checked.wait_for, bench.runtime._checking
+            patch.setattr(bench.runtime._checked, "wait_for", lambda _done, *, timeout: wait_for(
+                lambda: len(checking) == EVIDENCE_WORKERS, timeout=30))
+            assert {row["evidence"]["status"] for row in bench.rows()} == {"unknown"}
+        with monkeypatch.context() as patch:
+            # So a later review does not wait at all.
+            patch.setattr(bench.runtime._checked, "wait_for", lambda *_args, **_more: pytest.fail("waited again"))
+            [first, *_rest] = bench.rows()
+            bench.runtime.decide({"id": first["id"], "state": "kept"})
+            bench.turn(session="later")
+            bench.refresh()
+            report = bench.runtime.report({})
+            assert (report["kept"], report["sessions"]) == (1, EVIDENCE_WORKERS + 3)
+        assert len(asked) == EVIDENCE_WORKERS, "a held folder keeps one thread, and there are only so many"
+    finally:
+        answered.set()
+    with bench.runtime._checked:
+        assert bench.runtime._checked.wait_for(lambda: bench.runtime._checkers == 0, timeout=30)
+    monkeypatch.setattr("jrbar.outcome_runtime.EVIDENCE_BUDGET_SECONDS", 30.0)
+    assert {row["evidence"]["status"] for row in bench.rows()} == {"ready"}
+
+
+def test_only_the_review_looks_inside_a_folder(bench, monkeypatch):
+    folder = bench.root / "Documents" / "project"
+    (folder / ".git").mkdir(parents=True)
+    (folder / ".git" / "HEAD").write_text("ref: refs/heads/main\n")
+    touched = []
+
+    def watched(module, name):
+        real = getattr(module, name)
+
+        def call(path, *args, **kwargs):
+            if str(folder) in str(path):
+                touched.append(name)
+            return real(path, *args, **kwargs)
+        monkeypatch.setattr(module, name, call)
+
+    for name in ("stat", "lstat", "scandir", "listdir", "open"):
+        watched(os, name)
+    watched(io, "open")
+    watched(builtins, "open")
+    watched(subprocess, "Popen")
+
+    bench.evidence = commit_evidence
     bench.enable()
     bench.turn()
-    bench.refresh()
-    assert [row["evidence"]["status"] for row in bench.rows()] == ["unknown"]
+    snapshot, roster = bench.hooks.monitor.snapshot(), [listed(bench, cwd=str(folder), project=None)]
+    touched.clear()
+    bench.runtime = bench.open()
+    bench.refresh(snapshot)  # The first write after a start opens the store.
+    bench.refresh(snapshot)
+    report = bench.runtime.report({"rows": True}, roster=roster)
+    assert [row["project"] for row in report["projects"]] == ["project"]
+    bench.runtime.decide({"id": report["rows"][0]["id"], "state": "unreviewed"})
+    bench.runtime.configure({"retention_days": 90})
+    assert touched == []
+    bench.rows(roster=roster)
+    assert "scandir" in touched
 
 
 def test_an_unanswered_session_leaves_the_review_after_seven_days_and_is_still_counted(bench):

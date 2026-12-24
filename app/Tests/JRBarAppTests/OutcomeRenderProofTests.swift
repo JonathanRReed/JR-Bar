@@ -40,5 +40,10 @@ struct OutcomeRenderProofTests {
         let report = store()
         report.report = try OutcomeExample.report()
         try save(OutcomeReportPage(store: report), "report", height: 330)
+        for enabled in [true, false] {
+            let settings = OutcomePreferences(enabled: enabled, retention_days: 30)
+            let rows = OutcomeSettings(core: store().core, settings: settings).padding(20)
+            try save(rows, enabled ? "settings" : "settings-off", height: enabled ? 260 : 220, width: 640)
+        }
     }
 }

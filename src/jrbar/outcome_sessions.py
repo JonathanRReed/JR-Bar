@@ -2,7 +2,9 @@
 
 The outcome store holds only a digest of each session id. This module hashes
 the session ids JR-Bar can see now and keeps those that match, so a name is
-never written with an outcome. The places it looks, in order:
+never written with an outcome. It never looks inside a session's own folder,
+which macOS may protect: a project is read from the folder's path. The places
+it looks, in order:
 
 - the sessions in the last published ``state``;
 - the History list;
@@ -25,7 +27,7 @@ from typing import Any, Final
 from .collector import codex_session_titles, read_recent_lines
 from .core_projection import PROVIDER_LABELS, human_session_title
 from .process_registry import load_record, registry_dir
-from .project_names import repository_project
+from .project_names import project_name
 from .session_timeline import claude_projects_root, codex_sessions_root
 
 MAX_TITLE: Final = 96
@@ -172,7 +174,7 @@ class SessionLookup:
                 facts.folder = facts.folder or _first_folder(path)
                 if facts.title is None and self._ids[digest].startswith("claude:"):
                     facts.title = _claude_title(path)
-            facts.project = (facts.project or repository_project(facts.folder) or "")[:MAX_PROJECT] or None
+            facts.project = (facts.project or project_name(facts.folder) or "")[:MAX_PROJECT] or None
         return found
 
     def _known(self, found: dict[str, SessionFacts], session: str) -> SessionFacts | None:

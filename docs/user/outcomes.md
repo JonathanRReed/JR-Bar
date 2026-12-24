@@ -55,8 +55,13 @@ session's start to its latest turn, and whether they are on the main branch.
 
 This only helps you remember. JR-Bar never answers for you, and neither does a
 commit, a passing build or an agent that says it is done. JR-Bar reads the
-folder and changes nothing in it. If the folder is one macOS protects, such as
-Documents, macOS may ask once whether JR-Bar can read it.
+folder and changes nothing in it.
+
+JR-Bar looks inside a session's folder only while Review is open. If macOS
+protects that folder, as it does Documents and Downloads, macOS may ask whether
+JR-Bar can read it. Until you answer, the line says "Commits not checked".
+Choose Refresh afterwards. If you say no, it says "No access to its folder", and
+everything else in Review still works.
 
 ## See the totals
 
@@ -121,8 +126,9 @@ Accepted became Kept, Discarded became Not kept and Ignored became Skipped. Work
 marked Needs work is waiting for an answer again.
 
 Review minutes, categories, aliases, links and worker runs are no longer used.
-They stay in a copy beside the file, `outcomes.sqlite3.before-sessions`, for
-seven days.
+They stay in a copy beside the file, `outcomes.sqlite3.before-sessions`. JR-Bar
+keeps that copy as long as **Keep outcomes for** says, counted from the day it
+was made, and also while tracking is off. **Delete all…** removes it at once.
 
 ## Limits
 

@@ -14,6 +14,11 @@ struct OutcomeSettings: View {
     @ViewState private var busy = false
     @ViewState private var error: String?
 
+    init(core: CoreModel, settings: OutcomePreferences? = nil) {
+        self.core = core
+        _settings = ViewState(initialValue: settings)
+    }
+
     var body: some View {
         SettingGroup("Outcomes") {
             if !core.connection.isConnected {

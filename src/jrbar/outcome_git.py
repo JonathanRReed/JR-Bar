@@ -7,12 +7,15 @@ commit somebody else made in the same folder at that time is. This is
 evidence for the person to read, and nothing decides an outcome from it.
 
 Every call only reads. It takes no lock, runs no hook, filter or signature
-check, asks for nothing over the network, and stops after a few seconds.
+check, and asks for nothing over the network. A git call stops after two
+seconds. A folder macOS protects can hold its first read until the person
+answers, so only the review's own threads may call this.
 """
 
 from __future__ import annotations
 
 import os
+import stat
 import subprocess
 from collections.abc import Callable, Iterable
 from pathlib import Path
@@ -57,6 +60,40 @@ def _run_git(folder: str, *args: str) -> str:
     return done.stdout.decode("utf-8", errors="replace")
 
 
+def _why_not(folder: str) -> str | None:
+    """The status of a folder git cannot be asked about, or None.
+
+    Git calls a repository it may not read "not a git repository", so this
+    reads one itself first. macOS may hold any of these reads while it asks
+    the person for access, and refuses with a PermissionError.
+    """
+    try:
+        os.scandir(folder).close()
+    except PermissionError:
+        return "no_access"
+    except (FileNotFoundError, NotADirectoryError):
+        return "no_folder"
+    except OSError:
+        return "unknown"
+    try:
+        for root in (folder, *map(str, Path(folder).parents)):
+            repository = os.path.join(root, ".git")
+            try:
+                mode = os.stat(repository).st_mode
+            except FileNotFoundError:
+                continue
+            if stat.S_ISREG(mode):  # A worktree's file names the real folder.
+                with open(repository, encoding="utf-8", errors="replace") as pointer:
+                    repository = os.path.join(root, pointer.read(4096).strip().removeprefix("gitdir: "))
+            with open(os.path.join(repository, "HEAD"), "rb"):
+                return None
+        return "no_repository"
+    except PermissionError:
+        return "no_access"
+    except OSError:
+        return "unknown"
+
+
 def _records(text: str) -> Iterable[list[str]]:
     return (line.split("\0") for line in text.splitlines() if line)
 
@@ -98,6 +135,7 @@ def commit_evidence(
     """``{status, commits, on_main, main}`` for one session's folder and time.
 
     ``status`` is ``ready``, ``no_folder`` when the folder is unknown or gone,
+    ``no_access`` when it or its repository may not be read,
     ``no_repository`` when git does not track it, or ``unknown`` when the
     start is not known or git gave no answer. The counts are null unless it is
     ``ready``. ``on_main`` and ``main`` are also null when the main branch
@@ -105,10 +143,9 @@ def commit_evidence(
     main. A squashed one does not, because nothing in it names the commit.
     """
     answer: dict[str, Any] = {"status": "ready", "commits": None, "on_main": None, "main": None}
-    if not folder or not os.path.isdir(folder):
-        return {**answer, "status": "no_folder"}
-    if not any(os.path.lexists(os.path.join(root, ".git")) for root in (folder, *map(str, Path(folder).parents))):
-        return {**answer, "status": "no_repository"}
+    status = _why_not(folder) if folder else "no_folder"
+    if status is not None:
+        return {**answer, "status": status}
     if start is None:
         return {**answer, "status": "unknown"}
     try:

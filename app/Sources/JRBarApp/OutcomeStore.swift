@@ -34,6 +34,7 @@ struct OutcomeEvidence: Decodable, Hashable, Sendable {
         guard status == "ready", let commits else {
             switch status {
             case "no_folder": return "Folder not found"
+            case "no_access": return "No access to its folder"
             case "no_repository": return "Folder is not in git"
             default: return "Commits not checked"
             }

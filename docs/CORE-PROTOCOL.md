@@ -3791,12 +3791,17 @@ when `commits` is 0 or the branch was not found.
 | --- | --- |
 | `ready` | `commits` is known, and 0 means none were found. |
 | `no_folder` | The folder is not known or no longer exists. |
+| `no_access` | macOS or the folder's permissions refused to let the daemon read it or its repository. |
 | `no_repository` | The folder is not in a git repository. |
-| `unknown` | The session's start is not known, or git did not answer in time. |
+| `unknown` | The session's start is not known, or there was no answer in time. |
 
 The daemon only reads, off the main thread. It takes no git lock, runs no hook
-and makes no network request. One git call stops after two seconds, and no new
-folder is asked after four. Evidence never sets a state.
+and makes no network request. Only `outcomes_review` looks inside a session's
+folder. `outcomes_report` reads a project from the folder's path. macOS can hold
+the first look at a protected folder until the person answers its dialog. A
+reply waits two seconds at most and gives `unknown` for what is left, and at
+most four folders are looked at together. While four are held, a reply does not
+wait. Evidence never sets a state.
 
 **`outcomes_report`.** Covers the sessions whose latest turn finished in the
 last `days` times 24 hours.
@@ -3830,8 +3835,9 @@ converts in one transaction, so an interruption leaves the old store as it was.
 Every top-level turn is kept, under one row per session. A session takes the
 answer given to its latest turn: `accepted` becomes `kept`, `discarded`
 `not_kept` and `ignored` `skipped`. Worker runs, minutes, categories, aliases
-and review history are only in the copy. The copy is deleted after seven days or
-with `delete: true`.
+and review history are only in the copy. The copy is deleted
+`retention_days` after it was made, by the current setting and only while
+tracking is on, or at once with `delete: true`.
 
 **Errors.** `invalid_args` for a wrong type or a bad range. `invalid_value` for
 an unsupported retention or state. `not_found` for an unknown `id`. `disabled`

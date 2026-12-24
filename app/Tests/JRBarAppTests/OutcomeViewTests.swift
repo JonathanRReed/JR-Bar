@@ -88,6 +88,7 @@ struct OutcomeViewTests {
             "Folder is not in git", "Folder not found", "Commits not checked",
             "1 commit in its folder, on main", "1 commit in its folder, not on main", "4 commits in its folder",
         ])
+        #expect(try evidence(#"{"status":"no_access"}"#) == "No access to its folder")
         #expect(try evidence(#"{"status":"something new"}"#) == "Commits not checked")
     }
 

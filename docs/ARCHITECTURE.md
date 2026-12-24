@@ -73,7 +73,7 @@ privileged. `jrbar outcomes` reads the same totals through the open
 | `~/.local/state/jrbar/latest.json` | daemon | the last projected state (the app's offline fallback for the icon) |
 | `~/.local/state/jrbar/usage-samples.json` | daemon | `(at, used_pct)` samples per provider window for the forecast |
 | `~/.local/state/jrbar/usage-percent-history.sqlite3` | daemon | Per-instance quota observations. Migrates the earlier JSONL after a successful transaction. Retention deletes matching rows. |
-| `~/.local/state/jrbar/outcomes.sqlite3` | daemon | Outcome tracking preferences, sessions, turn times and the person's answers. Mode 0600. Created when the person first turns tracking on. A damaged copy is deleted after 30 days, and the copy made before the conversion to sessions after 7. |
+| `~/.local/state/jrbar/outcomes.sqlite3` | daemon | Outcome tracking preferences, sessions, turn times and the person's answers. Mode 0600. Created when the person first turns tracking on. A damaged copy is deleted after 30 days, and the copy made before the conversion to sessions when retention runs out. |
 | `~/.local/state/jrbar/app-state.json` | app | hooks-installed stamp, login-item marker, Screen Bar flag, icon style, and the Toys and Utilities state |
 | `~/.local/state/jrbar/<provider>.jsonl`, `hook-ingress-rejections.jsonl`, `*.log` | daemon | the per-provider hook event ledgers, rejected hook frames, and logs |
 | `~/.local/state/jrbar/cloud-ingest.token` | daemon | bearer token for the loopback ingest listener |

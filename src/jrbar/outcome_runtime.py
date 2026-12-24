@@ -19,7 +19,6 @@ import sqlite3
 import threading
 import time
 from collections.abc import Callable, Iterable, Mapping
-from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timezone
 from pathlib import Path
@@ -53,8 +52,10 @@ MAX_LISTED_TURNS: Final = 20
 #: An answer from git is used again for this long, so a decision never waits for it.
 EVIDENCE_SECONDS: Final = 60.0
 EVIDENCE_WORKERS: Final = 4
-#: No new folder is asked after this long. Its row says the commits are unknown.
-EVIDENCE_BUDGET_SECONDS: Final = 4.0
+#: A review waits this long for its folders. A row without an answer by then
+#: says its commits were not checked.
+EVIDENCE_BUDGET_SECONDS: Final = 2.0
+NOT_CHECKED: Final = {"status": "unknown", "commits": None, "on_main": None, "main": None}
 _STOP_EVENTS: Final = frozenset({"Stop", "SubagentStop"})
 
 
@@ -326,7 +327,12 @@ class OutcomeRuntime:
         # Used only on the read lane, one command at a time.
         self._sessions = sessions or SessionLookup(self.path.parent)
         self._evidence = evidence
-        self._answers: dict[tuple[object, ...], tuple[float, dict[str, Any]]] = {}
+        # What the folder checkers share, guarded by ``_checked``.
+        self._checked = threading.Condition()
+        self._answers: dict[tuple[Any, ...], tuple[float, dict[str, Any]]] = {}
+        self._unchecked: list[tuple[Any, ...]] = []
+        self._checking: set[tuple[Any, ...]] = set()
+        self._checkers = 0
         # Store calls come from the persistence thread and the read lane.
         self._store_lock = threading.RLock()
         self._pending_lock = threading.Lock()
@@ -481,27 +487,50 @@ class OutcomeRuntime:
         return document
 
     def _evidence_for(self, rows: list[dict[str, Any]], facts: Mapping[str, SessionFacts]) -> list[dict[str, Any]]:
-        now = self._clock()
-        self._answers = {
-            key: answer for key, answer in self._answers.items() if 0 <= now - answer[0] < EVIDENCE_SECONDS
-        }
+        """The commit evidence for each row, as far as it is known in time.
+
+        A folder macOS protects holds its check until the person answers. That
+        check keeps its thread, and this reply and later ones leave it out.
+        """
         asked = []
         for row in rows:
             known = facts[row["session"]]
             start = min((at for at in (row["began"], known.started_at) if at is not None), default=None)
             asked.append((known.folder, start, row["latest_at"]))
-        missing = [key for key in dict.fromkeys(asked) if key not in self._answers]
-        unasked = {"status": "unknown", "commits": None, "on_main": None, "main": None}
-        deadline = time.monotonic() + EVIDENCE_BUDGET_SECONDS
+        with self._checked:
+            now = self._clock()
+            self._answers = {
+                key: answer for key, answer in self._answers.items() if 0 <= now - answer[0] < EVIDENCE_SECONDS
+            }
+            wanted = {key: None for key in asked if key not in self._answers and key not in self._checking}
+            self._unchecked = list(wanted)
+            for _ in range(min(len(wanted), EVIDENCE_WORKERS - self._checkers)):
+                self._checkers += 1
+                # A daemon thread, so one that is held cannot keep JR-Bar from quitting.
+                threading.Thread(target=self._check_folders, name="outcome-git", daemon=True).start()
+            # With every checker held, waiting would bring nothing.
+            if len(self._checking) < EVIDENCE_WORKERS:
+                self._checked.wait_for(lambda: wanted.keys() <= self._answers.keys(), timeout=EVIDENCE_BUDGET_SECONDS)
+            self._unchecked = []
+            return [self._answers[key][1] if key in self._answers else NOT_CHECKED for key in asked]
 
-        def ask(key: tuple[Any, ...]) -> None:
-            if time.monotonic() < deadline:
-                self._answers[key] = (now, self._evidence(*key))
-
-        if missing:
-            with ThreadPoolExecutor(EVIDENCE_WORKERS, thread_name_prefix="outcome-git") as pool:
-                list(pool.map(ask, missing))
-        return [self._answers[key][1] if key in self._answers else unasked for key in asked]
+    def _check_folders(self) -> None:
+        while True:
+            with self._checked:
+                if not self._unchecked:
+                    self._checkers -= 1
+                    return
+                key = self._unchecked.pop(0)
+                self._checking.add(key)
+            try:
+                answer = self._evidence(*key)
+            except Exception as error:
+                self._note_failure("evidence", error)
+                answer = NOT_CHECKED
+            with self._checked:
+                self._checking.discard(key)
+                self._answers[key] = (self._clock(), answer)
+                self._checked.notify_all()
 
 
 def local_mains(roster: Iterable[object], snapshot: object) -> list[Mapping[str, Any]]:
