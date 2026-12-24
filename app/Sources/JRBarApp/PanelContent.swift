@@ -7,6 +7,12 @@ extension SessionRow {
     @MainActor var showsAskDetailInPanel: Bool {
         AskExpansion.shared.isShowing(ask, includingPreview: true)
     }
+
+    /// The open detail's height on the panel's card; zero while it is shut.
+    @MainActor var askDetailHeightInPanel: CGFloat {
+        guard showsAskDetailInPanel, let ask else { return 0 }
+        return ask.detailHeight(width: PanelComposition.width - 28)
+    }
 }
 
 /// The panel uses complete usage rows. Extra providers open in Usage Center.
@@ -50,7 +56,7 @@ struct PanelComposition {
         let asks = [store.demoRow].compactMap { $0 } + store.visibleAskRows
         var detailHeight = CGFloat(PanelLayout.askDetailHeight)
         func cardHeight(_ row: SessionRow) -> CGFloat {
-            Self.askRowHeight(row) + (row.showsAskDetailInPanel ? detailHeight : 0)
+            Self.askRowHeight(row) + min(detailHeight, row.askDetailHeightInPanel)
         }
         let askLimit = CGFloat(store.screenHeight) * 0.35
         var askHeight = min(asks.map(cardHeight).reduce(0, +), askLimit)

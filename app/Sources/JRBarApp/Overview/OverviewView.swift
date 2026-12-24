@@ -491,17 +491,18 @@ struct OverviewView: View {
                                                },
                                                send: { Task { await store.sendPicks(entry: entry) } })
                         }
-                        Button("Deny ask") { Task { await store.declineQuestion(entry: entry) } }
+                        Button("Deny") { Task { await store.declineQuestion(entry: entry) } }
                     } else if let entry, store.askAction(for: entry) == .actionable, let ask = entry.session.ask {
                         Divider()
-                        if AskVerbs.approves(ask) {
-                            Button("Approve ask") { Task { await store.answerAsk(entry: entry, approve: true) } }
-                        }
                         if AskVerbs.alwaysAllows(ask) {
-                            Button("Always allow") { Task { await store.alwaysAllow(entry: entry) } }
+                            Button("Always Allow") { Task { await store.alwaysAllow(entry: entry) } }
+                            Divider()
                         }
                         if AskVerbs.denies(ask) {
-                            Button("Deny ask") { Task { await store.answerAsk(entry: entry, approve: false) } }
+                            Button("Deny") { Task { await store.answerAsk(entry: entry, approve: false) } }
+                        }
+                        if AskVerbs.approves(ask) {
+                            Button("Approve") { Task { await store.answerAsk(entry: entry, approve: true) } }
                         }
                         if store.canReply(entry) {
                             Button("Reply…") { replyEntry = entry }

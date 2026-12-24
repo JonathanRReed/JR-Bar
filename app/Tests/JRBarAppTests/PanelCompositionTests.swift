@@ -246,7 +246,8 @@ struct PanelCompositionTests {
         let composition = PanelComposition(store: store)
         #expect(composition.totalHeight <= 588)
         #expect(composition.askDetailHeight >= 24)
-        #expect(composition.asksHeight == CGFloat(PanelLayout.askRowHeight) + composition.askDetailHeight)
+        #expect(composition.asksHeight > CGFloat(PanelLayout.askRowHeight))
+        #expect(composition.asksHeight <= CGFloat(PanelLayout.askRowHeight) + composition.askDetailHeight)
     }
 
     @Test func editsSaveTheSharedOrderAndPanelVisibilityLeavesTrackOn() async throws {

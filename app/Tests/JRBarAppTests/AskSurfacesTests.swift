@@ -1,5 +1,7 @@
+import AppKit
 import Darwin
 import Foundation
+import SwiftUI
 import Testing
 import UserNotifications
 @testable import JRBarApp
@@ -56,6 +58,50 @@ struct AskSurfacesTests {
     /// gives up. Each hop lands in a blink when nothing is in the way.
     static func waitFor(_ done: () -> Bool) async {
         while !done(), !Task.isCancelled { await drainMainQueue() }
+    }
+
+    @Test("every surface lists Always Allow, then Deny, then Approve")
+    func oneOrder() throws {
+        var ask = held(always: true)
+        #expect(AskVerb.offered(on: ask) == [.always, .deny, .approve])
+        ask.session = "claude:fix"
+        func order(_ labels: [String]) -> [String] {
+            labels.compactMap { label in AskVerb.allCases.map(\.title).first { label.hasPrefix($0) } }
+        }
+        let expected = ["Always Allow", "Deny", "Approve"]
+        let item = AgentPaletteRows.askItem(row: row("claude:fix", ask: ask), ask: ask, now: now, verbs: verbs(Log()))
+        #expect(order(item.actions.map(\.title)) == expected)
+
+        let panelStore = WindowsRenderProofTests.panelStore(AskDetailSurfaceTests.state([ask]))
+        let desk = panelStore.askDesk
+        let panel = NSHostingView(rootView: WindowsRenderProofTests.panel(panelStore).frame(width: 372))
+        let rail = NSHostingView(rootView: RailAskVerbs(ask: ask, desk: desk).frame(width: 260))
+        for host in [panel, rail] as [NSView] {
+            host.frame.size = host.fittingSize
+            host.layoutSubtreeIfNeeded()
+            #expect(order(PolishRound2Tests.buttonLabels(host)) == expected)
+        }
+    }
+
+    @Test("⌘↩ in the palette never passes to an ask that arrived under the highlight")
+    func paletteHighlightStaysOffANewAsk() {
+        func item(_ session: String, _ request: String) -> PaletteItem {
+            var ask = held()
+            ask.session = session
+            ask.request = request
+            return AgentPaletteRows.askItem(row: row(session, ask: ask), ask: ask, now: now, verbs: verbs(Log()))
+        }
+        let plain = PaletteItem(id: "plain", title: "Plain", icon: .symbol("circle", .gray), kind: "Test",
+                                section: .menuBar, actions: [])
+        let model = PaletteModel()
+        model.load(items: [item("claude:a", "one"), plain], usage: PaletteUsage(), now: now)
+        #expect(model.selected?.askID == "one")
+        model.reload(items: [item("claude:a", "one"), item("claude:b", "two"), plain])
+        #expect(model.selected?.askID == "one", "the same ask keeps the highlight")
+        model.reload(items: [item("claude:a", "three"), plain])
+        #expect(model.selectedID == "plain", "a new ask on the same row does not inherit it")
+        model.reload(items: [item("claude:b", "two")])
+        #expect(model.selectedID == nil)
     }
 
     // MARK: Palette

@@ -189,9 +189,9 @@ struct PanelWorkersWaitingTests {
         #expect(ask.canAnswer)
         #expect(store.askDesk.refusal(ask, .approve) == nil)
         #expect(store.askDesk.refusal(ask, .deny) == nil)
-        #expect(PanelStore.chordTarget(.approve, typingInField: false, selectedID: nil, askRows: store.askRows)
+        #expect(PanelStore.chordTarget(.approve, typingInField: false, selectedAsk: ask.id, askRows: store.askRows)
                 == .ask(id: Self.workerID))
-        #expect(PanelStore.chordTarget(.deny, typingInField: false, selectedID: nil, askRows: store.askRows)
+        #expect(PanelStore.chordTarget(.deny, typingInField: false, selectedAsk: ask.id, askRows: store.askRows)
                 == .ask(id: Self.workerID))
     }
 
@@ -202,11 +202,12 @@ struct PanelWorkersWaitingTests {
         state.sessions[0] = Self.mainRow(waiting: 0, ask: Self.askFor(Self.mainID))
         let store = Self.makeStore(state)
         #expect(store.askRows.count == 2)
+        let chosen = store.askRows.first { $0.id == Self.workerID }?.ask?.id
         for chord in [PanelStore.AskChord.approve, .deny] {
-            #expect(PanelStore.chordTarget(chord, typingInField: false, selectedID: nil, askRows: store.askRows)
+            #expect(PanelStore.chordTarget(chord, typingInField: false, selectedAsk: nil, askRows: store.askRows)
                     == .ambiguous)
             // Moving to the worker's card is what makes a chord answer it.
-            #expect(PanelStore.chordTarget(chord, typingInField: false, selectedID: Self.workerID,
+            #expect(PanelStore.chordTarget(chord, typingInField: false, selectedAsk: chosen,
                                            askRows: store.askRows) == .ask(id: Self.workerID))
         }
     }

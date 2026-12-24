@@ -353,7 +353,12 @@ final class PanelStore {
     var expandedAgentGroups: Set<String> = []
     private(set) var cachedPanelUsage: [CoreProviderUsage] = []
     private(set) var usageSnapshotReceivedAt: Double = Date().timeIntervalSince1970
-    var selectedID: String?
+    var selectedID: String? {
+        didSet { selectedAskID = visibleAskRows.first { $0.id == selectedID }?.ask?.id }
+    }
+    /// The ask the selection landed on. The keys answer this ask and no
+    /// other: one that replaces it on the same card has to be chosen again.
+    private(set) var selectedAskID: String?
     /// The selection came from ↑/↓/Tab, not the pointer: the selected row
     /// gets an extra accent stroke so a keyboard pick reads as a pick.
     var selectionByKeyboard = false
@@ -560,8 +565,12 @@ final class PanelStore {
         panelGeneration &+= 1
         isOpen = true
         animationsArmed = false
-        // Nothing is selected until an arrow key says so.
-        selectedID = nil
+        // The ask that has waited longest is chosen, so its keys work at
+        // once. One that arrives later never takes the selection.
+        selectedID = visibleAskRows.first { row in
+            guard let ask = row.ask, !row.isRemote, !ask.isQuieted else { return false }
+            return AskVerbs.any(ask) || AskVerbs.replies(ask)
+        }?.id
         selectionByKeyboard = false
         navigatingControls = false
         now = Date()
@@ -2330,46 +2339,39 @@ final class PanelStore {
     enum AskChordTarget: Equatable {
         /// Nothing to answer here: the key is left to whoever else wants it.
         case none
-        /// More than one ask could take the verdict and none is selected.
+        /// An ask could take the verdict, and none is selected.
         case ambiguous
         case ask(id: String)
     }
 
-    /// The ask ⌘↩ / ⌘D answer. The selected card wins. With none selected,
-    /// a lone local ask that can take the verdict is the default, which
-    /// keeps the one-keystroke flow for a single ask. With several, the
-    /// person must move to one first: the shortcuts never answer a card
-    /// the person is not looking at. Typing in a reply field keeps its own
-    /// keys. `askRows` are only the asks the list is showing, so a query
-    /// that filtered a card out cannot let a chord answer it unseen.
-    nonisolated static func chordTarget(_ chord: AskChord, typingInField: Bool, selectedID: String?,
+    /// The ask ⌘↩ / ⌘D answer: the selected one (`selectedAskID`) and no
+    /// other. An ask that arrives between looking and pressing is never the
+    /// target, even when it is the only one left or sits on the same card.
+    /// Typing in a reply field keeps its own keys. `askRows` are only the
+    /// asks the list is showing, so a query that filtered a card out cannot
+    /// let a chord answer it unseen.
+    nonisolated static func chordTarget(_ chord: AskChord, typingInField: Bool, selectedAsk: String?,
                                         askRows: [SessionRow], now: Date = Date(),
                                         navigatingControls: Bool = false) -> AskChordTarget {
         if typingInField || navigatingControls { return .none }
-        if let selectedID, askRows.contains(where: { $0.id == selectedID }) { return .ask(id: selectedID) }
-        var candidates: [String] = []
-        for row in askRows where !row.isRemote {
-            guard let ask = row.ask else { continue }
-            let takesVerdict: Bool
-            switch chord {
-            case .approve: takesVerdict = AskVerbs.approves(ask)
-            case .deny: takesVerdict = AskVerbs.denies(ask, at: now)
-            case .option(let index): takesVerdict = optionLabel(ask, index: index, now: now) != nil
+        if let selectedAsk, let row = askRows.first(where: { $0.ask?.id == selectedAsk }) { return .ask(id: row.id) }
+        let couldAnswer = askRows.contains { row in
+            guard !row.isRemote, let ask = row.ask else { return false }
+            return switch chord {
+            case .approve: AskVerbs.approves(ask)
+            case .deny: AskVerbs.denies(ask, at: now)
+            case .option(let index): optionLabel(ask, index: index, now: now) != nil
             }
-            if takesVerdict { candidates.append(row.id) }
         }
-        if candidates.count > 1 { return .ambiguous }
-        guard let only = candidates.first else { return .none }
-        return .ask(id: only)
+        return couldAnswer ? .ambiguous : .none
     }
 
     /// The one card that carries a chord's glyph: the ask the chord answers, and
-    /// no other. With several asks open and none selected the chord answers
-    /// none of them, so no card advertises it; selecting a card (↑ ↓) makes it
-    /// the owner, and its selection is the indication.
-    nonisolated static func chordOwner(_ chord: AskChord, selectedID: String?, askRows: [SessionRow],
+    /// no other. With none selected the chord answers nothing, so no card
+    /// advertises it; choosing a card (↑ ↓) makes it the owner.
+    nonisolated static func chordOwner(_ chord: AskChord, selectedAsk: String?, askRows: [SessionRow],
                                        now: Date = Date(), navigatingControls: Bool = false) -> String? {
-        if case .ask(let id) = chordTarget(chord, typingInField: false, selectedID: selectedID, askRows: askRows,
+        if case .ask(let id) = chordTarget(chord, typingInField: false, selectedAsk: selectedAsk, askRows: askRows,
                                            now: now, navigatingControls: navigatingControls) {
             return id
         }
@@ -2377,7 +2379,7 @@ final class PanelStore {
     }
 
     func chordOwner(_ chord: AskChord) -> String? {
-        Self.chordOwner(chord, selectedID: selectedID, askRows: visibleAskRows,
+        Self.chordOwner(chord, selectedAsk: selectedAskID, askRows: visibleAskRows,
                         navigatingControls: navigatingControls)
     }
 
@@ -2409,7 +2411,7 @@ final class PanelStore {
     }
 
     /// ⌘1…⌘9 on the panel: the N-th option button of the selected held
-    /// question (the lone one, when none is selected). `option` counts
+    /// question. `option` counts
     /// from zero. A card with no such button leaves the key alone.
     @discardableResult
     func chooseSelectedAsk(option: Int, typingInField: Bool = false, armed: Bool = true) -> Bool {
@@ -2418,7 +2420,7 @@ final class PanelStore {
 
     private func answerFromKeyboard(_ chord: AskChord, typingInField: Bool, armed: Bool) -> Bool {
         let askRows = visibleAskRows
-        let target = Self.chordTarget(chord, typingInField: typingInField, selectedID: selectedID,
+        let target = Self.chordTarget(chord, typingInField: typingInField, selectedAsk: selectedAskID,
                                       askRows: askRows, navigatingControls: navigatingControls)
         if case .option(let index) = chord, case .ask(let id) = target {
             // The selected card may be an ask with no option at that number.
@@ -2450,9 +2452,13 @@ final class PanelStore {
     var readerToast: String? { toastWaitsForReader ? toast : nil }
 
     /// The ask heading's cue for choosing which card the keys answer.
-    var askKeyCue: String? { visibleAskRows.count > 1 ? "↑ ↓ to choose" : nil }
+    var askKeyCue: String? {
+        let asks = visibleAskRows
+        let chosen = asks.contains { $0.ask?.id == selectedAskID }
+        return asks.count > 1 || (!asks.isEmpty && !chosen) ? "↑ ↓ to choose" : nil
+    }
 
-    static let chordAmbiguousLine = "More than one ask is open. Move to one with ↑ ↓ first."
+    static let chordAmbiguousLine = "Choose an ask with ↑ ↓ first."
 
     /// `snooze {session, seconds}` — the daemon resolves the session's
     /// family work key, so one snooze covers every session in the family.
@@ -2743,6 +2749,13 @@ final class PanelStore {
         guard !ids.isEmpty else { return }
         navigatingControls = false
         selectionByKeyboard = true
+        // The chosen ask was answered: go to the next one waiting.
+        let asks = visibleAskRows
+        if let selectedAskID, !asks.contains(where: { $0.ask?.id == selectedAskID }),
+           let next = asks.first(where: { $0.id == selectedID }) ?? asks.first {
+            selectedID = next.id
+            return
+        }
         let current = ids.firstIndex { $0 == selectedID } ?? (delta > 0 ? -1 : ids.count)
         let next = min(ids.count - 1, max(0, current + delta))
         selectedID = ids[next]

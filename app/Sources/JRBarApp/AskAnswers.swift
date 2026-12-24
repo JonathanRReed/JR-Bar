@@ -138,6 +138,38 @@ enum AskVerbs {
     }
 }
 
+/// The yes and no verbs in the one order every surface draws them: Always
+/// Allow apart at the left edge, then Deny, then Approve.
+enum AskVerb: CaseIterable, Hashable {
+    case always, deny, approve
+
+    static func offered(on ask: CoreAsk, at now: Date = Date()) -> [AskVerb] {
+        allCases.filter { verb in
+            switch verb {
+            case .always: AskVerbs.alwaysAllows(ask, at: now)
+            case .deny: AskVerbs.denies(ask, at: now)
+            case .approve: AskVerbs.approves(ask)
+            }
+        }
+    }
+
+    var title: String {
+        switch self {
+        case .always: "Always Allow"
+        case .deny: "Deny"
+        case .approve: "Approve"
+        }
+    }
+
+    var verdict: AskVerdict {
+        switch self {
+        case .always: .always
+        case .deny: .deny
+        case .approve: .approve
+        }
+    }
+}
+
 /// The decide lane's hold as the verbs' ring: how much of the window the
 /// hook holds an ask for is left. The daemon holds for `span` seconds
 /// (`DECISION_HOLD_SECONDS`); at `hold_until` the agent's own prompt

@@ -341,14 +341,14 @@ struct OverviewSessionInspector: View {
                 .jrbarType(.callout).fontWeight(.medium)
                 .textSelection(.enabled)
                 .fixedSize(horizontal: false, vertical: true)
-            if let preview = ask.previewLine {
+            if let command = ask.reviewDetail?.command ?? ask.previewLine {
                 HStack(alignment: .firstTextBaseline, spacing: 5) {
                     if ask.isDestructive { AskRiskMark(size: 11) }
-                    Text(preview)
+                    Text(command)
                         .foregroundStyle(ask.isDestructive ? AnyShapeStyle(JRBarUI.Tone.failure.textColor) : AnyShapeStyle(.primary.opacity(0.8)))
                         .jrbarType(.caption).fontDesign(.monospaced)
                         .textSelection(.enabled)
-                        .lineLimit(3)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.horizontal, 8)
@@ -358,7 +358,10 @@ struct OverviewSessionInspector: View {
                 Label("Destructive: it can lose work if it runs by mistake", systemImage: "exclamationmark.triangle.fill")
                     .foregroundStyle(JRBarUI.Tone.failure.textColor).jrbarType(.caption)
             }
-            if ask.hasDetail {
+            if let detail = ask.detail, let note = AskDetailCopy.footnote(detail), detail.command != nil {
+                Text(note).foregroundStyle(JRBarTokens.Ink.secondary).jrbarType(.caption)
+            }
+            if ask.hasDetail, ask.detail?.command == nil {
                 // Opened only by the person; reading it answers nothing.
                 AskDetailToggle(ask: ask, labelled: true, size: 9)
                 if AskExpansion.shared.isShowing(ask) {
@@ -393,31 +396,28 @@ struct OverviewSessionInspector: View {
         let reason = plan.disabledReason
         if plan.decidedLine == nil {
             HStack(spacing: 8) {
-                if plan.approve {
-                    Button("Approve") {
-                        Task { await store.answerAsk(entry: entry, approve: true) }
-                    }
-                    .buttonStyle(.borderedProminent).controlSize(.small).tint(JRBarUI.Tone.done.color)
-                }
                 if plan.alwaysAllow {
-                    // Its own button: the agent remembers the rule.
-                    Button("Always Allow") {
-                        Task { await store.alwaysAllow(entry: entry) }
-                    }
-                    .buttonStyle(.bordered).controlSize(.small)
-                    .help("Approve, and let the agent remember the rule it offered")
+                    AlwaysAllowButton { Task { await store.alwaysAllow(entry: entry) } }
                 }
+                Spacer(minLength: 12)
                 if plan.deny {
                     Button("Deny") {
                         Task { await store.answerAsk(entry: entry, approve: false) }
                     }
-                    .buttonStyle(.bordered).controlSize(.small).tint(JRBarUI.Tone.failure.color)
+                    .buttonStyle(.bordered).controlSize(.small)
                 }
                 if plan.reply {
                     Button("Reply…") { reply(entry) }
                         .buttonStyle(.bordered).controlSize(.small)
                 }
+                if plan.approve {
+                    Button("Approve") {
+                        Task { await store.answerAsk(entry: entry, approve: true) }
+                    }
+                    .buttonStyle(.borderedProminent).controlSize(.small)
+                }
             }
+            .id(ask.id) // a new ask gets new buttons, with no focus left on the last one's
             .disabled(reason != nil || store.askDesk.isPending(entry.id))
             .help(reason ?? (ask.isHeldForDecision // jrbar-token-exception: askDisabledReason returns a sentence
                 ? "Answered through the agent's own permission hook. The background service's verdict is shown on the status line"
@@ -458,13 +458,14 @@ struct OverviewSessionInspector: View {
                 }
             }
             HStack(spacing: 8) {
+                Spacer(minLength: 12)
+                Button("Deny") { Task { await store.declineQuestion(entry: entry) } }
+                    .buttonStyle(.bordered).controlSize(.small)
                 if !oneClick {
                     Button("Send Answers") { Task { await store.sendPicks(entry: entry) } }
                         .buttonStyle(.borderedProminent).controlSize(.small)
                         .disabled(!picks.isComplete(choices))
                 }
-                Button("Deny") { Task { await store.declineQuestion(entry: entry) } }
-                    .buttonStyle(.bordered).controlSize(.small).tint(JRBarUI.Tone.failure.color)
             }
         }
         .disabled(busy)

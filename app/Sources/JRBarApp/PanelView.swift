@@ -453,9 +453,12 @@ struct SessionContextMenu: View {
                                            send: { store.sendPicks(ask) })
                     }
                 }
-                if verbs.approve { Button("Approve") { store.approve(ask) } }
-                if verbs.alwaysAllow { Button("Always Allow") { store.alwaysAllow(ask) } }
+                if verbs.alwaysAllow {
+                    Button("Always Allow") { store.alwaysAllow(ask) }
+                    Divider()
+                }
                 if verbs.deny { Button("Deny") { store.deny(ask) } }
+                if verbs.approve { Button("Approve") { store.approve(ask) } }
                 if verbs.any { Divider() }
             }
             Button(row.terminalApp.map { "Open in \($0)" } ?? "Open session") { store.open(row) }
@@ -567,6 +570,7 @@ struct AskRow: View {
     /// summary sits under the question, and the card is that much taller
     /// (`PanelLayout.askDetailHeight`).
     private var showsDetail: Bool { row.showsAskDetailInPanel }
+    private var openHeight: CGFloat { min(detailHeight, row.askDetailHeightInPanel) }
 
     /// The Try it ask: violet, labelled "Demo", answering nothing.
     private var isDemo: Bool { row.ask?.isDemo == true }
@@ -593,7 +597,7 @@ struct AskRow: View {
                 }
             }
             if showsDetail, let ask = row.ask {
-                AskDetailView(ask: ask, height: detailHeight - 6,
+                AskDetailView(ask: ask, height: openHeight - 6,
                               onOpenSession: row.isRemote || ask.session == nil ? nil : { store.open(row) },
                               includingPreview: true)
             }
@@ -601,7 +605,7 @@ struct AskRow: View {
         }
         .opacity(snoozed ? 0.55 : 1)
         .padding(.horizontal, 8)
-        .frame(height: PanelComposition.askRowHeight(row) + (showsDetail ? detailHeight : 0))
+        .frame(height: PanelComposition.askRowHeight(row) + openHeight)
         .background(AskCardPlate(selected: store.selectedID == row.id, quiet: snoozed || quieted, demo: isDemo))
         .overlay(
             RoundedRectangle(cornerRadius: AskCardPlate.radius, style: .continuous)
@@ -683,9 +687,9 @@ struct AskRow: View {
                 .font(JRBarTokens.TypeStyle.callout.font)
                 .foregroundStyle(JRBarTokens.Ink.secondary)
                 .lineLimit(row.ask?.previewLine == nil && row.ask?.hasDetail != true ? 2 : 1)
-            if let preview = row.ask?.previewLine, let ask = row.ask {
+            if !showsDetail, let preview = row.ask?.previewLine, let ask = row.ask {
                 AskPreviewLine(text: preview, ask: ask, well: true, showsDetailBelow: false)
-            } else if let ask = row.ask, ask.hasDetail {
+            } else if let ask = row.ask, ask.hasDetail || showsDetail {
                 AskDetailToggle(ask: ask, labelled: true, includingPreview: true)
             }
         }
@@ -729,14 +733,19 @@ struct AskRow: View {
     }
 
     /// The card's verbs: a reply field, a held question's options, or
-    /// Deny · Always Allow · Approve — each only where the daemon says
-    /// it can land — else the honest way to the session's own window. An
+    /// Always Allow, then Deny and Approve (`AskVerb`), each only where
+    /// the daemon says it can land, else the honest way to the session's own window. An
     /// ask JR-Bar already answered says it is waiting for the agent and
     /// draws no verb. A held ask's verbs sit beside a ring draining with
     /// its hold.
     private func verbs(now: Date) -> some View {
-        HStack(spacing: 6) {
-            Spacer()
+        let offered = row.ask.map { AskVerb.offered(on: $0, at: now) } ?? []
+        return HStack(spacing: 6) {
+            if let ask = row.ask, ask.session != nil, !row.isRemote, offered.contains(.always) {
+                AlwaysAllowButton(agent: row.style.name) { store.alwaysAllow(ask) }
+                    .disabled(store.isAnswerPending(ask))
+            }
+            Spacer(minLength: 12)
             staleDismiss
             if let ask = row.ask, !quieted, !row.isRemote, ask.isHeld(at: now) {
                 AskHoldReadout(ask: ask, store: store, now: now)
@@ -786,13 +795,6 @@ struct AskRow: View {
                 ActionButton(denyTitle) { store.deny(ask) }
                     .disabled(store.isAnswerPending(ask))
                     .help("Answer no" + (ownsDeny ? " (⌘D)" : ""))
-                if AskVerbs.alwaysAllows(ask, at: now) {
-                    // Its own button, never a chord: the agent will
-                    // remember this rule and stop asking.
-                    ActionButton("Always Allow") { store.alwaysAllow(ask) }
-                        .disabled(store.isAnswerPending(ask))
-                        .help("Approve, and let \(row.style.name) remember the rule it offered")
-                }
                 ActionButton(approveTitle, prominent: true) { store.approve(ask) }
                     .disabled(store.isAnswerPending(ask))
                     .help(approveHelp(ask, now: now))
@@ -822,6 +824,9 @@ struct AskRow: View {
                     .font(JRBarTokens.TypeStyle.caption.font).foregroundStyle(JRBarTokens.Ink.tertiary).lineLimit(1)
             }
         }
+        // A new ask on this card gets new buttons, so a keyboard focus left
+        // on the last ask's Approve cannot answer it.
+        .id(row.ask?.id)
     }
 
     /// "may be stale": a long-unanswered ask is still an ask, and says so
@@ -916,7 +921,7 @@ struct AskRowChoices: View {
         switch AskChoiceLayout.layout(choices) {
         case .buttons(let labels):
             ForEach(Array(labels.enumerated()), id: \.offset) { index, label in
-                ActionButton(label, prominent: index == 0) {
+                ActionButton(label) {
                     if let choice = choices.first { store.pick(label, in: choice, of: ask) }
                 }
                 .disabled(store.isAnswerPending(ask))

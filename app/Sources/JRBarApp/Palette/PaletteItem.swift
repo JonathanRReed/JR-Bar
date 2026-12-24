@@ -254,6 +254,9 @@ struct PaletteItem: Identifiable {
     var actions: [PaletteAction]
     /// An open ask: listed under Needs you, ahead of the suggestions.
     var urgent = false
+    /// The ask an urgent row carries, so the highlight never passes to
+    /// another ask on the same row.
+    var askID: String?
     /// A row that is only a menu (Brightness): Return opens the action
     /// panel instead of running a verb nobody chose.
     var opensActions = false

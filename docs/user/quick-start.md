@@ -23,15 +23,20 @@ Right-click the JR-Bar mark and choose **Show Hidden Items** when the Menu Bar
 utility has tucked items away. The same action is in the panel's **More** menu.
 You can also hover or scroll over the blank stretch to the left of the mark.
 
-An ask that shows one line can be opened. Click the small chevron next to its
-command to read the whole command (up to 2,000 characters, secret-looking
-tokens hidden), a file edit's size such as "edit: 2 files, +14/-3", or the plan
-an agent wants approved. It never opens on its own, and opening it answers
-nothing. A plan is approved in the agent's own session, so its card offers
+An ask to run a command too long for one line shows the whole command above
+its buttons (up to 2,000 characters, secret-looking tokens hidden). Click its
+chevron to fold it. The same chevron opens a file edit's size such as
+"edit: 2 files, +14/-3", or the plan an agent wants approved. Opening it
+answers nothing. A plan is approved in the agent's own session, so its card offers
 **Answer in the session**.
 
 You can answer an ask as soon as it appears in the panel, and JR-Bar waits
 1.5 seconds before alerting you in case the agent resolves it on its own.
+
+The panel opens on the ask that has waited longest. Command-Return approves it
+and Command-D denies it. Both keys answer only the ask you have chosen, so one
+that arrives while you look is never answered by accident. Press the up or down
+arrow to choose another. Return opens the agent and answers nothing.
 
 To jump to the ask that has waited longest from any app, record a key for
 **Show the waiting ask** in **Settings > Advanced > Shortcuts and links > App actions**. It has no

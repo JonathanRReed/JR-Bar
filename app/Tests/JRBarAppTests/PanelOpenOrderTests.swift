@@ -140,7 +140,7 @@ struct PanelOpenOrderTests {
         let store = PanelStore(core: core, draftsDefaults: ScratchDefaults.open(suite), screenBarShown: false)
         store.panelDidOpen()
         defer { store.panelDidClose() }
-        #expect(store.selectedID == nil)
+        store.selectedID = nil
         let explained = try #require(store.lightExplanation?.session)
         #expect(explained == "claude:explained")
         var opened: [String] = []

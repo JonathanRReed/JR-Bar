@@ -25,14 +25,16 @@ struct LegibilityRound2Tests {
         let panel = NSHostingView(rootView: WindowsRenderProofTests.panel(store).frame(width: 372))
         panel.frame.size = panel.fittingSize
         panel.layoutSubtreeIfNeeded()
-        #expect(PolishRound2Tests.buttonLabels(panel).contains("Show full command"))
+        #expect(PolishRound2Tests.buttonLabels(panel).contains("Hide full command"), "it is read before Approve")
 
-        let closedHeight = store.layout.totalHeight
+        let openHeight = store.layout.totalHeight
         let expansion = AskExpansion.shared
         defer { expansion.collapse(request) }
-        expansion.toggle(request)
         #expect(store.layoutContent.expandedAsks == 1)
-        #expect(store.layout.totalHeight == closedHeight + PanelLayout.askDetailHeight)
+        expansion.toggle(request, includingPreview: true)
+        #expect(store.layoutContent.expandedAsks == 0)
+        #expect(store.layout.totalHeight < openHeight)
+        expansion.toggle(request, includingPreview: true)
         #expect(!expansion.isShowing(request), "The raw ask still has no notch detail")
         if WindowsRenderProofTests.enabled {
             try save(commandBitmap(store, dark: false, increased: false), name: "round-2-command-expanded-light")
@@ -42,7 +44,7 @@ struct LegibilityRound2Tests {
                                                          provider: nil, number: "1", ask: request))
         rail.frame.size = rail.fittingSize
         rail.layoutSubtreeIfNeeded()
-        #expect(PolishRound2Tests.buttonLabels(rail).contains("Show full command"))
+        #expect(PolishRound2Tests.buttonLabels(rail).contains("Hide full command"))
 
         let content = DockPreviewContent()
         content.appName = "Fixture Terminal"
@@ -51,7 +53,7 @@ struct LegibilityRound2Tests {
         let dock = NSHostingView(rootView: DockPreviewView(content: content, actions: DockPreviewActions(content: content)))
         dock.frame.size = dock.fittingSize
         dock.layoutSubtreeIfNeeded()
-        #expect(PolishRound2Tests.buttonLabels(dock).contains("Show full command"))
+        #expect(PolishRound2Tests.buttonLabels(dock).contains("Hide full command"))
     }
 
     @Test func fittingPreviewNeedsNoDisclosure() {
@@ -69,11 +71,8 @@ struct LegibilityRound2Tests {
         let panel = NSHostingView(rootView: WindowsRenderProofTests.panel(store).frame(width: 372))
         panel.frame.size = panel.fittingSize
         panel.layoutSubtreeIfNeeded()
-        #expect(PolishRound2Tests.buttonLabels(panel).contains("Show command details"))
+        #expect(PolishRound2Tests.buttonLabels(panel).contains("Hide command details"))
         if WindowsRenderProofTests.enabled {
-            let expansion = AskExpansion.shared
-            expansion.toggle(request)
-            defer { expansion.collapse(request) }
             try save(commandBitmap(store, dark: false, increased: false), name: "round-2-command-excerpt-light")
         }
     }
@@ -162,6 +161,7 @@ struct LegibilityRound2Tests {
         request.isQuieted = true
         request.isDismissible = true
         let store = WindowsRenderProofTests.panelStore(AskDetailSurfaceTests.state([request]))
+        store.moveSelection(by: 1)
         #expect(WindowsRenderProofTests.panelSize(store).width == 372)
         #expect(store.chordOwner(.deny) == request.session)
         #expect(store.chordOwner(.approve) == request.session)

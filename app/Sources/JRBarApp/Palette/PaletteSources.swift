@@ -108,10 +108,14 @@ enum AgentPaletteRows {
                         return nil
                     })))
         }
-        if approves {
-            actions.append(PaletteAction(id: "approve", title: "Approve", symbol: "checkmark.circle",
-                                         shortcut: approveChord, requiresExplicitVerb: true) {
-                verbs.approve(ask)
+        if approves, AskVerbs.alwaysAllows(ask, at: now) {
+            // Its own verb, never a chord and never Return: remembering
+            // a rule is a choice made by reading it in the action
+            // panel, so "allow fix" finds the row but Return still
+            // opens it.
+            actions.append(PaletteAction(id: "always", title: "Always Allow", symbol: "checkmark.seal",
+                                         promotable: false) {
+                verbs.alwaysAllow(ask)
                 return nil
             })
         }
@@ -122,14 +126,10 @@ enum AgentPaletteRows {
                 return nil
             })
         }
-        if approves, AskVerbs.alwaysAllows(ask, at: now) {
-            // Its own verb, never a chord and never Return: remembering
-            // a rule is a choice made by reading it in the action
-            // panel, so "allow fix" finds the row but Return still
-            // opens it.
-            actions.append(PaletteAction(id: "always", title: "Always Allow", symbol: "checkmark.seal",
-                                         promotable: false) {
-                verbs.alwaysAllow(ask)
+        if approves {
+            actions.append(PaletteAction(id: "approve", title: "Approve", symbol: "checkmark.circle",
+                                         shortcut: approveChord, requiresExplicitVerb: true) {
+                verbs.approve(ask)
                 return nil
             })
         }
@@ -179,7 +179,7 @@ enum AgentPaletteRows {
             keywords: ["answer", "ask", row.style.name] + (ask.wantsTextReply ? ["reply"] : [])
                 + (row.cwdTail.map { [$0] } ?? []) + (preview.map { [$0] } ?? []),
             icon: .provider(row.style.id), tags: tags, kind: "Ask", section: .needsYou,
-            actions: actions, urgent: true, accessibilityNote: note)
+            actions: actions, urgent: true, askID: ask.id, accessibilityNote: note)
     }
 
     /// The row's second line: what is asked, then what it would run. A

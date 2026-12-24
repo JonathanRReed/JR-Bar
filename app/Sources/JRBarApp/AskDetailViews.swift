@@ -3,10 +3,11 @@ import JRBarUI
 import Observation
 import SwiftUI
 
-/// Which asks the person has chosen to expand. Never on its own: an ask
-/// opens only from a click or a key on its chevron, and the choice is
-/// shared by every surface that draws the ask, so opening it in the panel
-/// does not leave the notch card saying less.
+/// Which asks are open. A card that can approve a command too long for its
+/// one line starts open, so the whole command is read before Approve
+/// (`CoreAsk.opensWithCommand`), and the person can fold it. Every other
+/// ask opens only from a click or a key on its chevron. The choice is
+/// shared by every surface that draws the ask.
 ///
 /// Expanding is reading. Nothing here sends anything to an agent.
 @MainActor
@@ -16,6 +17,8 @@ final class AskExpansion {
 
     /// Asks (by `key`) the person has opened.
     private(set) var expanded: Set<String> = []
+    /// Asks that start open and that the person has folded.
+    private(set) var folded: Set<String> = []
 
     /// The most keys kept: an ask that has gone leaves its key behind.
     static let keyLimit = 24
@@ -23,24 +26,53 @@ final class AskExpansion {
     /// The ask's own episode when the daemon pins one, else its id.
     static func key(_ ask: CoreAsk) -> String { ask.request ?? ask.id }
 
-    /// Open now: the ask has something to show and the person asked for it.
+    /// Open now. `includingPreview` is a card that grows to its command.
     func isShowing(_ ask: CoreAsk?, includingPreview: Bool = false) -> Bool {
         guard let ask, ask.hasDetail || (includingPreview && ask.previewLine != nil) else { return false }
-        return expanded.contains(Self.key(ask))
+        let key = Self.key(ask)
+        return includingPreview && ask.opensWithCommand ? !folded.contains(key) : expanded.contains(key)
     }
 
-    func toggle(_ ask: CoreAsk) {
+    func toggle(_ ask: CoreAsk, includingPreview: Bool = false) {
         let key = Self.key(ask)
-        if expanded.remove(key) == nil {
-            if expanded.count >= Self.keyLimit { expanded = [] }
-            expanded.insert(key)
+        let path = includingPreview && ask.opensWithCommand ? \AskExpansion.folded : \AskExpansion.expanded
+        if self[keyPath: path].remove(key) == nil {
+            if self[keyPath: path].count >= Self.keyLimit { self[keyPath: path] = [] }
+            self[keyPath: path].insert(key)
         }
     }
 
-    func collapse(_ ask: CoreAsk) { expanded.remove(Self.key(ask)) }
+    /// Forgets what the person chose for an ask that is gone.
+    func collapse(_ ask: CoreAsk) {
+        expanded.remove(Self.key(ask))
+        folded.remove(Self.key(ask))
+    }
 }
 
-private extension CoreAsk {
+extension CoreAsk {
+    /// Approve would run a command that the narrowest card cannot show on
+    /// one line.
+    var opensWithCommand: Bool {
+        guard AskVerbs.approves(self), let command = reviewDetail?.command else { return false }
+        return command.count > 32 || command.contains(where: \.isNewline)
+    }
+
+    /// The open detail's height: a command takes the room its text needs,
+    /// up to the fixed well everything else uses.
+    func detailHeight(width: CGFloat) -> CGFloat {
+        let most = CGFloat(PanelLayout.askDetailHeight)
+        guard let detail = reviewDetail, let command = detail.command,
+              detail.plan == nil, detail.edit == nil, !detail.truncated else { return most }
+        let style = JRBarTokens.TypeStyle.caption
+        let font = NSFont.monospacedSystemFont(ofSize: style.size, weight: .regular)
+        let bounds = (command as NSString).boundingRect(
+            with: CGSize(width: width - 14, height: .greatestFiniteMagnitude),
+            options: [.usesLineFragmentOrigin, .usesFontLeading], attributes: [.font: font])
+        let glyphLine = (font.ascender - font.descender + font.leading).rounded(.up)
+        let lines = max(1, (bounds.height / glyphLine).rounded(.up))
+        return min(most, lines * max(style.lineHeight, glyphLine) + 22)
+    }
+
     var reviewDetail: CoreAskDetail? {
         detail ?? previewLine.map { preview in
             // Older daemons could send only the 200-character preview.
@@ -86,7 +118,9 @@ struct AskDetailToggle: View {
             let noun = disclosureNoun(detail)
             let title = "\(open ? "Hide" : "Show") \(noun)"
             Button {
-                withAnimation(reduceMotion ? nil : JRBarTokens.Motion.panelEntrance.animation) { expansion.toggle(ask) }
+                withAnimation(reduceMotion ? nil : JRBarTokens.Motion.panelEntrance.animation) {
+                    expansion.toggle(ask, includingPreview: includingPreview)
+                }
             } label: {
                 HStack(spacing: 3) {
                     if labelled {

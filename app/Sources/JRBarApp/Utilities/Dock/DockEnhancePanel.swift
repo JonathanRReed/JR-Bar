@@ -1705,7 +1705,7 @@ enum DockAskVerbSet: Equatable {
     case decided(line: String)
     /// A held question: Deny and its options.
     case choices
-    /// Deny, Always Allow where offered, Approve.
+    /// Always Allow where offered, Deny, Approve (`AskVerb`).
     case verdicts
     /// The ask cannot be answered from JR-Bar (a view-only agent, a host
     /// that cannot prove its focused tab, or a typed reply): the row says
@@ -1729,9 +1729,8 @@ enum DockAskVerbSet: Equatable {
 
 /// A waiting agent this app hosts, answerable from the Dock: the
 /// provider's tile, the session and what it asks — what it would run,
-/// and the red mark when that is destructive — then Deny / Approve.
-/// Where the hook holds the ask, Always Allow sits between them, and a
-/// held question offers its options instead of Approve. Every verb goes
+/// and the red mark when that is destructive — then the verbs in
+/// `AskVerb`'s order. A held question offers its options instead of Approve. Every verb goes
 /// through the shared answer desk the panel and the notch answer
 /// through, so one pending set dims every copy of the buttons and the
 /// line under the ask is the desk's. Where the daemon says the ask can't
@@ -1775,7 +1774,7 @@ private struct DockAskRow: View {
                     .foregroundStyle(JRBarTokens.Ink.secondary)
                     .lineLimit(1)
                 if let ask, let preview = ask.previewLine {
-                    AskPreviewLine(text: preview, ask: ask, onDetailChange: actions.onAskDetailChanged)
+                    AskPreviewLine(text: preview, ask: ask, detailWidth: 268, onDetailChange: actions.onAskDetailChanged)
                         .padding(.horizontal, 6)
                         .padding(.vertical, 2)
                         .background(RoundedRectangle(cornerRadius: 5, style: .continuous)
@@ -1821,7 +1820,7 @@ private struct DockAskRow: View {
                 Button("Deny") { answer(ask, .deny, on: desk) }
                     .buttonStyle(DockCapsuleButtonStyle())
                     .disabled(busy)
-                DockAskChoices(ask: ask, desk: desk, accent: mark.accent, busy: busy)
+                DockAskChoices(ask: ask, desk: desk, busy: busy)
             }
         case .elsewhere:
             Text(AskAnswerHost.line(host: nil))
@@ -1830,17 +1829,16 @@ private struct DockAskRow: View {
                 .lineLimit(1)
         case .verdicts:
             if let ask, let desk {
+                if AskVerbs.alwaysAllows(ask) {
+                    AlwaysAllowButton(agent: mark.providerName) { answer(ask, .always, on: desk) }
+                        .padding(.trailing, 12)
+                        .disabled(busy)
+                }
                 Button("Deny") { answer(ask, .deny, on: desk) }
                     .buttonStyle(DockCapsuleButtonStyle())
                     .disabled(busy)
-                if AskVerbs.alwaysAllows(ask) {
-                    Button("Always Allow") { answer(ask, .always, on: desk) }
-                        .buttonStyle(DockCapsuleButtonStyle())
-                        .disabled(busy)
-                        .help("Approve, and let \(mark.providerName) remember the rule it offered")
-                }
                 Button("Approve") { answer(ask, .approve, on: desk) }
-                    .buttonStyle(DockCapsuleButtonStyle(prominent: true, tint: mark.accent))
+                    .buttonStyle(DockCapsuleButtonStyle(prominent: true))
                     .disabled(busy)
                     .help("Approve: \(mark.providerName) carries on")
             }
@@ -1865,7 +1863,6 @@ private struct DockAskRow: View {
 private struct DockAskChoices: View {
     let ask: CoreAsk
     let desk: AskAnswerDesk
-    let accent: Color
     let busy: Bool
 
     private var choices: [CoreAskChoice] { ask.decision?.choices ?? [] }
@@ -1873,9 +1870,8 @@ private struct DockAskChoices: View {
     var body: some View {
         switch AskChoiceLayout.layout(choices) {
         case .buttons(let labels):
-            ForEach(Array(labels.enumerated()), id: \.offset) { index, label in
-                option(label)
-                    .buttonStyle(DockCapsuleButtonStyle(prominent: index == 0, tint: accent))
+            ForEach(labels, id: \.self) { label in
+                option(label).buttonStyle(DockCapsuleButtonStyle())
             }
         case .menu:
             let picks = desk.picks(for: ask)
@@ -1889,7 +1885,7 @@ private struct DockAskChoices: View {
             .disabled(busy)
             if picks.isComplete(choices), choices.count > 1 || choices.first?.multi == true {
                 Button("Send") { Task { await desk.sendPicks(for: ask) } }
-                    .buttonStyle(DockCapsuleButtonStyle(prominent: true, tint: accent))
+                    .buttonStyle(DockCapsuleButtonStyle(prominent: true))
                     .disabled(busy)
             }
         }
