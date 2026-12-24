@@ -108,6 +108,17 @@ def test_a_different_light_starts_from_its_beginning(tmp_path, monkeypatch):
         clock[0] += 0.3
 
 
+def test_an_ask_never_goes_on_from_the_working_light(tmp_path, monkeypatch):
+    clock = [100.0]
+    monkeypatch.setattr("jrbar.led_status.time.monotonic", lambda: clock[0])
+    controller = AgentLedController(device_path=tmp_path)
+    controller.sync_program("#163A58 700ms linear\n#603A16 900ms cosine\nrepeat", LedDisplayState.WORKING)
+    clock[0] += 1.1
+    ask = "#583A16 700ms linear\n#163A60 900ms cosine\nrepeat"
+    update = controller.sync_program(ask, LedDisplayState.ASK)
+    assert update.changed and update.timed is None and update.nominal_program == ask
+
+
 def test_full_budget_reassert_keeps_running_when_a_phase_cut_cannot_fit(tmp_path, monkeypatch):
     from jrbar.linked_sync import PhaseRotationUnavailable
 

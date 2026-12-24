@@ -3317,7 +3317,7 @@ def _calibration_devices(controller, *, stored_gains=(1.0, 0.38, 1.0), with_dot=
     return devices
 
 
-def test_a_new_strip_program_never_goes_out_with_the_last_ones_start(headless) -> None:
+def test_a_new_strip_program_never_goes_out_with_the_last_ones_start(headless, monkeypatch) -> None:
     """The writer's thread holds the new program before the main thread hears
     of the write. A lights frame built in between plays from the new start."""
     import time as _time
@@ -3332,6 +3332,10 @@ def test_a_new_strip_program_never_goes_out_with_the_last_ones_start(headless) -
         strip.last_applied_monotonic = _time.monotonic() - ago
         anchor = controller._core_build_lights()["surfaces"]["hardware"]["anchor"]
         assert _time.time() - anchor == pytest.approx(expected, abs=0.5)
+    # The Mac naps: wall time moves on, the clock the write was stamped with does not.
+    wall = _time.time
+    monkeypatch.setattr(_time, "time", lambda: wall() + 1234.0)
+    assert controller._core_build_lights()["surfaces"]["hardware"]["anchor"] == anchor
 
 
 @pytest.mark.parametrize("failure", ["io", "refused"])

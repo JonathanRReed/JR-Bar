@@ -5641,6 +5641,8 @@ def build_headless_controller_class() -> type:
             self._core_doctor_rusage: tuple[float, float] | None = None
             self._core_doctor_at: float | None = None
             self._core_hardware_anchor: dict[str, float] = {}
+            # When each device's writer last started a program, and that as wall time.
+            self._core_write_starts: dict[str, tuple[float, float]] = {}
             # device_id -> volume root, so a disconnect can invalidate the
             # memoized STATUS.TXT LED count for the root it leaves behind.
             self._core_device_roots: dict[str, Path] = {}
@@ -7122,7 +7124,7 @@ def build_headless_controller_class() -> type:
 
         def rekey_led_controllers_for_device(self, old_id: str, new_id: str) -> None:
             super().rekey_led_controllers_for_device(old_id, new_id)
-            for entries in (self._core_hardware_anchor, self._core_device_roots):
+            for entries in (self._core_hardware_anchor, self._core_write_starts, self._core_device_roots):
                 if old_id in entries:
                     entries[new_id] = entries.pop(old_id)
             for preview in self._core_previews.values():
@@ -10079,7 +10081,10 @@ def build_headless_controller_class() -> type:
                 # The writer holds the new program a moment before this thread
                 # hears when it started. Sent with the old start, the Screen
                 # Bar jumped twice. (A Dot plays from the strip's start.)
-                started = mono_to_epoch(getattr(controller, "last_applied_monotonic", None))
+                write_start, started = anchored_since(self._core_write_starts.get(device.device_id),
+                                                      getattr(controller, "last_applied_monotonic", None))
+                if write_start is not None:
+                    self._core_write_starts[device.device_id] = write_start
                 if leds != 2 and anchor is not None and started is not None and started > anchor + 0.02:
                     anchor = started
                 preview = self._core_previews.get("hardware" if leds != 2 else "dot") or self._core_previews.get(device.device_id)

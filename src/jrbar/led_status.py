@@ -2174,8 +2174,10 @@ class AgentLedController:
         # light is. Every write starts its program from the first line, so
         # each tool an agent picked up used to send the light back to LED 0.
         # A program that already starts part-way is not the one its token names.
+        # Another state, such as an ask, is news and starts from its beginning.
         starts_at_zero = dedupe_token is None or (type(dedupe_token) is tuple and dedupe_token[-1] == program)
-        carries = (starts_at_zero and not force and not reassert and timing is None and self.last_error is None
+        carries = (starts_at_zero and state is self.last_state and not force and not reassert
+                   and timing is None and self.last_error is None
                    and motion is not None and nominal != motion[0] and same_motion(nominal, motion[0]))
         if carries:
             count = led_count_for_target(self.last_target)
