@@ -59,15 +59,15 @@ struct MenuBarHiderGuaranteeTests {
         }
     }
 
-    // MARK: G1 — the write budget
+    // MARK: G1 — few writes, with no budget to stop them
 
-    @Test("G1: no rolling minute holds more than the budget of automatic writes, plus one fold to the mark", arguments: clockModes)
-    func writeBudget(apart: Bool) {
+    @Test("G1: a bar that moves with our own writes cannot make the hider loop", arguments: clockModes)
+    func ownWritesDoNotLoop(apart: Bool) {
         var worst = 0
         for seed in Self.seeds {
             run(seed: seed, apart: apart, configure: { bar in
                 // Our own writes move a pill in and out: a loop no rule
-                // models, which only the budget can end.
+                // models.
                 let write = bar.hider.setControlLength
                 bar.hider.setControlLength = { [unowned bar] section, next in
                     write(section, next)
@@ -76,73 +76,19 @@ struct MenuBarHiderGuaranteeTests {
             }, check: { bar, second in
                 let window = bar.writes.filter { $0.0 > second - 60 }.count
                 worst = max(worst, window)
-                #expect(window <= MenuBarWriteBudget.perMinute + 1, "seed \(seed) at \(second): \(window) writes")
-                // The budget's elapsed clock never runs ahead of the bar's:
-                // a minute that ran fast once let 20 writes through.
-                #expect((bar.hider.writeBudget.latest?.seconds ?? 0) <= Double(second) + 0.5,
-                        "seed \(seed) at \(second): budget clock \(bar.hider.writeBudget.latest?.seconds ?? 0)")
+                #expect(window <= 13, "seed \(seed) at \(second): \(window) writes")
             })
         }
         print("G1 worst writes in a rolling minute: \(worst)")
-    }
-
-    @Test("G1: a spent budget holds the shortest length seen drawn, lets only folds to the mark through, and waits longer each time")
-    func budgetHoldsAndBacksOff() {
-        var budget = MenuBarWriteBudget()
-        var now = Date(timeIntervalSinceReferenceDate: 0)
-        budget.noteDrawn(120, at: now)
-        var lengths: [CGFloat] = []
-        for index in 0..<20 {
-            now += 2
-            if case .write(let length) = budget.admit(index.isMultiple(of: 2) ? 218 : 155, fold: false,
-                                                      mark: 17, at: now) {
-                lengths.append(length)
-            }
-        }
-        #expect(lengths.count == MenuBarWriteBudget.perMinute)
-        #expect(lengths.last == 120, "the hold is the shortest length seen drawn")
-        #expect(budget.holding(at: now))
-        #expect(budget.admit(17, fold: true, mark: 17, at: now) == .write(17), "the icon wins through a hold")
-        #expect(budget.admit(17, fold: true, mark: 17, at: now) == .write(17), "and wins again, never refused")
-        #expect(budget.admit(90, fold: true, mark: 17, at: now) == .write(17), "a fold under a hold goes to the mark")
-        #expect(budget.admit(60, fold: false, mark: 17, at: now) == .blocked, "growth waits for the hold")
-        #expect(budget.writes.count == MenuBarWriteBudget.perMinute + 1,
-                "the folds to the mark add one write to the minute, not one each")
-        // The hold ends on elapsed time, one second at a time.
-        for _ in 0..<Int(MenuBarWriteBudget.firstWait) { now += 1; _ = budget.expireHold(at: now) }
-        #expect(!budget.holding(at: now))
-        for index in 0..<(MenuBarWriteBudget.perMinute + 2) {
-            now += 1
-            _ = budget.admit(index.isMultiple(of: 2) ? 218 : 155, fold: false, mark: 17, at: now)
-        }
-        #expect(budget.exhaustions == 2, "the next exhaustion waits twice as long")
-        budget.reset()
-        #expect(!budget.holding(at: now))
-    }
-
-    @Test("G1: a wall clock jumped forward or back neither refills the budget nor stretches a hold")
-    func budgetIgnoresClockJumps() {
-        var budget = MenuBarWriteBudget()
-        var wall = Date(timeIntervalSinceReferenceDate: 10_000)
-        var admitted: [Int] = []
-        for second in 0..<60 {
-            if second == 16 { wall += 3_600 }
-            if second == 32 { wall -= 3_600 }
-            wall += 1
-            if case .write = budget.admit(CGFloat(300 + second), fold: false, mark: 17, at: wall) {
-                admitted.append(second)
-            }
-        }
-        #expect(admitted.count <= MenuBarWriteBudget.perMinute, "\(admitted)")
     }
 
     // MARK: G2 — the icon wins
 
     /// The bound, in passes the hider can judge — a bar re-forming after a
     /// wake, a display or a Space change cannot be, and those passes are
-    /// not counted: `iconPasses` passes to decide, one to write, one to see
-    /// the mark drawn, and slack for a fold the budget lets through late.
-    static let iconBound = MenuBarItemHider.iconPasses + 4
+    /// not counted: `MenuBarSeat.missingLimit` to give up the spacer, the
+    /// same again for the full face, and a pass to see each one drawn.
+    static let iconBound = 8
 
     private func judgeable(_ bar: Bar) -> Bool {
         !bar.hider.wake.isQuiet(now: Double(bar.second))
@@ -256,7 +202,6 @@ struct MenuBarHiderGuaranteeTests {
             hider.settings = { MenuBarSettings(enabled: true, coverMaterial: .menu) }
             hider.rowRect = { row }
             hider.guessedFitEdge = { 902 }
-            hider.holdsMenuRoom = { false }
             hider.listingIsScanned = { false }
             hider.barIsVisible = { true }
             hider.barShowing = { true }
@@ -310,7 +255,7 @@ struct MenuBarHiderGuaranteeTests {
         for seed in Self.seeds.prefix(10) {
             run(seed: seed, apart: apart, configure: { bar in bar.hider.recordingIndicatorShown = { nil } },
                 check: { bar, second in
-                    #expect(bar.hider.learnedCorrection == 0, "seed \(seed) at \(second)")
+                    #expect(bar.hider.extraInset == 0, "seed \(seed) at \(second)")
                 })
         }
     }

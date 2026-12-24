@@ -39,7 +39,7 @@ struct TestTimingContractTests {
         let tests = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
         let walker = FileManager.default.enumerator(at: tests, includingPropertiesForKeys: nil)
         let waits = try NSRegularExpression(pattern:
-            #"\byieldUntil\b|\bwaitForObservedState\b|\.settle\s*[({]|\bTestSignal\(\)|\bTestEvents<|\bwithChecked(?:Throwing)?Continuation\b"#)
+            #"\byieldUntil\b|\bwaitForObservedState\b|\.settle\s*[({]|\bTestSignal\(\)|\bTestEvents<|\bwithChecked(?:Throwing)?Continuation\b|\blaunchMock\b|\bconnectedModel\b|\bMockCoreIntegrationTests\.wait"#)
         let declaresTests = try NSRegularExpression(pattern: #"@Test\b"#)
         var offenders: [String] = []
         while let file = walker?.nextObject() as? URL {

@@ -104,9 +104,7 @@ struct UsageWindowInspection {
             let daemon = window.forecast ?? (primary ? provider.forecast : nil)
             guard let count = daemon?.samples, count >= 0 else { return "Background service forecast" }
             return "Background service forecast · \(count) quota reading\(count == 1 ? "" : "s")"
-        case .local: return "Local estimate from the last 45 minutes"
-        case .none:
-            return forecast.verdict == .unknown ? "A pace needs two quota readings a minute apart." : nil
+        case .none: return nil
         }
     }
 

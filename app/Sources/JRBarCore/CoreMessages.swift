@@ -536,6 +536,9 @@ public struct CoreSession: Codable, Hashable, Sendable, Identifiable {
     public var unlinkedWorker: Bool
     /// False when working summarizes the group rather than this session.
     public var quotaWorking: Bool?
+    /// Listed as working, but silent with no tool open: the daemon's word,
+    /// and not counted as working anywhere. `updatedAt` is its last signal.
+    public var quiet: Bool
     public var claudeActivity: CoreClaudeActivity?
 
     public init(id: String, provider: String, kind: String = "main", parent: String? = nil, label: String? = nil,
@@ -546,7 +549,7 @@ public struct CoreSession: Codable, Hashable, Sendable, Identifiable {
                 event: String? = nil, tool: String? = nil, message: String? = nil,
                 axes: CoreSessionAxes? = nil, sourceIntegration: String? = nil,
                 groupId: String? = nil, unlinkedWorker: Bool = false, failureSignalUntil: Double? = nil,
-                quotaWorking: Bool? = nil, project: String? = nil, claudeActivity: CoreClaudeActivity? = nil) {
+                quotaWorking: Bool? = nil, quiet: Bool = false, project: String? = nil, claudeActivity: CoreClaudeActivity? = nil) {
         self.id = id
         self.provider = ProviderID.canonical(provider)
         self.kind = kind
@@ -577,13 +580,14 @@ public struct CoreSession: Codable, Hashable, Sendable, Identifiable {
         self.groupId = groupId
         self.unlinkedWorker = unlinkedWorker
         self.quotaWorking = quotaWorking
+        self.quiet = quiet
         self.claudeActivity = claudeActivity
         self.sourceIntegration = sourceIntegration
     }
 
     enum CodingKeys: String, CodingKey {
         case id, provider, kind, parent, label, project, cwd, mode, lifecycle, since, stale, pid, origin, ask, terminal, workers, remote
-        case event, tool, message, axes
+        case event, tool, message, axes, quiet
         case failureSignalUntil = "failure_signal_until"
         case groupId = "group_id"
         case unlinkedWorker = "unlinked_worker"
@@ -643,6 +647,7 @@ public struct CoreSession: Codable, Hashable, Sendable, Identifiable {
         groupId = c.optional(String.self, forKey: .groupId)
         unlinkedWorker = c.optional(Bool.self, forKey: .unlinkedWorker) ?? false
         quotaWorking = c.optional(Bool.self, forKey: .quotaWorking)
+        quiet = c.optional(Bool.self, forKey: .quiet) ?? false
         claudeActivity = c.optional(CoreClaudeActivity.self, forKey: .claudeActivity)
         sourceIntegration = c.optional(String.self, forKey: .sourceIntegration)
         openTarget = c.optional(CoreSessionOpenTarget.self, forKey: .openTarget)
@@ -1276,18 +1281,21 @@ public struct CoreUsageForecast: Codable, Hashable, Sendable {
     public var reason: String?
     public var samples: Int?
     public var ratePctPerHour: Double?
+    /// This Mac's agents spending the window now; nil when nobody counted.
+    public var working: Int?
 
     public init(exhaustsAt: Double? = nil, pace: String? = nil, reason: String? = nil,
-                samples: Int? = nil, ratePctPerHour: Double? = nil) {
+                samples: Int? = nil, ratePctPerHour: Double? = nil, working: Int? = nil) {
         self.exhaustsAt = exhaustsAt
         self.pace = pace
         self.reason = reason
         self.samples = samples
         self.ratePctPerHour = ratePctPerHour
+        self.working = working
     }
 
     enum CodingKeys: String, CodingKey {
-        case pace, reason, samples
+        case pace, reason, samples, working
         case exhaustsAt = "exhausts_at"
         case ratePctPerHour = "rate_pct_per_hour"
     }

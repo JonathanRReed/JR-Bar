@@ -30,6 +30,7 @@ from .completion_visibility import (
 from .models import AgentMode
 from .operator_state import CanonicalOperatorState, select_live_request
 from .provider_facts import RequestKey, WorkKey
+from .quiet_agents import DOUBTFUL_QUIET_SECONDS
 
 PROTOCOL_VERSION: Final = 1
 SETTINGS_SCHEMA: Final = 3
@@ -642,6 +643,7 @@ def aggregate_counts(
     not list. The header word the app prints comes from these counts and
     from nothing else, so a count that disagrees with the rows is a header
     that disagrees with the panel.
+    A quiet agent (``_mark_quiet_agents``) is listed and not working.
     """
 
     mains = [row for row in sessions if str(row.get("kind") or "main") == "main"]
@@ -654,7 +656,7 @@ def aggregate_counts(
         # real as a main session's: the panel gives it a row of its own.
         "needs_you": sum(1 for ask in asks if not ask.get("quieted") and str(ask.get("session") or "") in listed_ids),
         "active": sum(
-            1 for row in mains if row.get("mode") in working_values and not row.get("stale")
+            1 for row in mains if row.get("mode") in working_values and not row.get("stale") and not row.get("quiet")
         ),
         "ready": sum(1 for identifier in set(ready_ids) if identifier in main_ids),
         "failed": sum(
@@ -763,7 +765,8 @@ def why_detail(
         oldest = min(asks, key=lambda ask: ask.get("opened_at") or float("inf"))
         session = next((row for row in mains if row.get("id") == oldest.get("session")), None)
     elif why == "working":
-        working = [row for row in mains if row.get("mode") in {mode.value for mode in _WORKING_MODES} and not row.get("stale")]
+        working = [row for row in mains if row.get("mode") in {mode.value for mode in _WORKING_MODES}
+                   and not row.get("stale") and not row.get("quiet")]
         session = max(working, key=lambda row: row.get("since") or 0.0, default=None)
     elif why == "completed":
         unseen = set(unseen_completion_ids)
@@ -1392,17 +1395,40 @@ def _is_detail_lane(lane: object) -> bool:
             or (getattr(lane, "provider_id", None) == "factory" and getattr(lane, "scope", None) == "core"))
 
 
+def working_by_provider(rows: Iterable[Mapping[str, Any]]) -> dict[str, int]:
+    """How many of this Mac's agents are spending each provider's quota now.
+
+    Workers count under their own provider. A worker that says it waits with
+    no ask on its row is working: nobody was given a question.
+    """
+    counts: dict[str, int] = {}
+    working = {mode.value for mode in _WORKING_MODES}
+    for row in rows:
+        if row.get("remote") or row.get("stale") or row.get("quiet") or row.get("quota_working") is False:
+            continue
+        ask = row.get("ask")
+        if ask and not ask.get("quieted"):
+            continue
+        mode = row.get("mode")
+        if mode in working or (row.get("kind") == "worker" and mode == AgentMode.WAITING_FOR_INPUT.value):
+            provider = str(row.get("provider"))
+            counts[provider] = counts.get(provider, 0) + 1
+    return counts
+
+
 def usage_document(
     usage_state: object,
     *,
     usage_samples: object = None,
+    working: Mapping[str, int] | None = None,
     now: float | None = None,
     privacy_mode: bool | None = None,
     detected_agents: Mapping[str, bool] | None = None,
     hidden_usage_instances: frozenset[tuple[str, str]] = frozenset(),
 ) -> dict[str, Any] | None:
-    """``state.usage``. With a ``UsageSampleBuffer`` the primary window of
-    each provider gets a ``forecast``; without one it stays null."""
+    """``state.usage``. With a ``UsageSampleBuffer`` every measured window
+    gets a ``forecast``; without one it stays null. ``working`` is
+    ``working_by_provider`` for the sessions beside it."""
     if usage_state is None:
         return None
     providers = []
@@ -1444,13 +1470,8 @@ def usage_document(
             if usage_samples is not None and now is not None:
                 try:
                     window_forecast = usage_samples.forecast(
-                        provider_id,
-                        getattr(lane, "lane_id", None),
-                        used_pct=used_pct,
-                        resets_at=reset,
-                        now=now,
-                        instance=getattr(snapshot, "source_instance_id", None),
-                        account_discriminator=getattr(snapshot, "account_discriminator", None),
+                        snapshot, lane, now=now, working=working,
+                        live=getattr(getattr(snapshot, "state", None), "value", None) != "stale",
                     )
                 except Exception:
                     window_forecast = None
@@ -1727,11 +1748,31 @@ def _agent_group_resolution(snapshot, *, now):
     )
 
 
+def _mark_quiet_agents(rows: list[dict[str, Any]], quiet_after: Mapping[str, float | None], *, now: float) -> None:
+    """Put ``quiet`` on the working rows that have gone silent
+    (``quiet_agents``). ``mode`` stays the agent's last word, and only
+    ``working`` can go quiet: the other two working modes mean a tool just
+    started, or a job is running in the background."""
+    heard = {row["id"]: row["updated_at"] for row in rows}
+    for row in rows:
+        at = row["updated_at"]
+        if row["mode"] != AgentMode.WORKING.value or row["stale"] or row["remote"] or row["ask"] or at is None:
+            continue
+        if row["provider"] == "devin" and row["kind"] == "worker":
+            # A Devin worker's tool calls arrive under its parent's name.
+            at = max(at, heard.get(row["parent"]) or at)
+        after = quiet_after.get(row["id"], DOUBTFUL_QUIET_SECONDS)
+        if after is not None and now - at >= after:
+            row["quiet"] = True
+
+
 def _apply_agent_group_rows(rows, group_statuses, group_resolution, ask_ids, quiet_worker_ids):
     group_by_member = {member: group for group in group_resolution.groups for member in group.members}
     statuses_by_id = {status.agent_id: status for status in group_statuses}
     live_workers_by_group = {}
     working_groups = set()
+    heard_groups = set()
+    quiet = {row["id"] for row in rows if row.get("quiet")}
     for group in group_resolution.groups:
         live_workers = set()
         for member in group.members:
@@ -1741,7 +1782,9 @@ def _apply_agent_group_rows(rows, group_statuses, group_resolution, ask_ids, qui
             mode = getattr(status, "mode", AgentMode.UNKNOWN)
             if mode in _WORKING_MODES:
                 working_groups.add(group.id)
-            if member != group.root_work_key and (
+                if member not in quiet:
+                    heard_groups.add(group.id)
+            if member not in quiet and member != group.root_work_key and (
                 mode in _WORKING_MODES or mode is AgentMode.WAITING_FOR_INPUT
             ):
                 live_workers.add(member)
@@ -1762,6 +1805,8 @@ def _apply_agent_group_rows(rows, group_statuses, group_resolution, ask_ids, qui
             live_workers = live_workers_by_group[group.id]
             row["workers"] = 0 if is_child else len(live_workers)
             if not is_child:
+                if group.id in heard_groups:
+                    row.pop("quiet", None)
                 if quiet_worker_ids is not None:
                     row["workers_waiting"] = len(live_workers & quiet_worker_ids)
                 if (row["id"] not in ask_ids
@@ -1773,6 +1818,8 @@ def _apply_agent_group_rows(rows, group_statuses, group_resolution, ask_ids, qui
                     row["mode"] = AgentMode.WORKING.value
                     row["lifecycle"] = "active"
                     row["stale"] = False
+                    if group.id not in heard_groups:
+                        row["quiet"] = True
 
 
 def project_session_rows(
@@ -1866,6 +1913,8 @@ def project_session_rows(
         documents_by_id[agent_id] = document
     rows = [documents_by_id[str(getattr(status, "agent_id", ""))] for status in statuses]
     resolution = group_resolution or _agent_group_resolution(snapshot, now=now)
+    if now is not None:
+        _mark_quiet_agents(rows, getattr(snapshot, "quiet_after", {}), now=now)
     _apply_agent_group_rows(rows, statuses, resolution, ask_ids, quiet_worker_ids)
     names = session_names(statuses, extras_by_id=extras_by_id, group_resolution=resolution, now=now)
     from .session_navigation import t3_open_targets
@@ -2008,6 +2057,7 @@ def build_state_document(
         "devices": (projection_memo.devices(devices) if projection_memo is not None
                     else [device_document(device) for device in devices]),
         "usage": usage_document(usage_state, usage_samples=usage_samples, now=now,
+                                working=working_by_provider(sessions),
                                 privacy_mode=usage_privacy_mode, detected_agents=detected_agents,
                                 hidden_usage_instances=hidden_usage_instances),
         "power": {
@@ -2242,4 +2292,5 @@ __all__ = [
     "usage_window_name",
     "why_detail",
     "why_for_glance",
+    "working_by_provider",
 ]

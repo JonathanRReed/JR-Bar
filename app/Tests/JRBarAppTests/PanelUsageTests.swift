@@ -52,7 +52,7 @@ struct PanelUsageTests {
         #expect(tag(provider("claude", 70, forecast: soon)) == .runsOut(UsageTime.runOutWhen(at: now.timeIntervalSince1970 + 7500, now: now.timeIntervalSince1970)))
         #expect(PanelStore.UsageTag.runsOut("in 2h 05m").text == "Runs out in 2h 05m")
         #expect(tag(provider("claude", 70, forecast: soon), heldIdle: true) == nil, "a held-idle slope is history")
-        let late = CoreUsageForecast(exhaustsAt: now.timeIntervalSince1970 + 5 * 3600, pace: "behind")
+        let late = CoreUsageForecast(pace: "under", ratePctPerHour: 6)
         #expect(tag(provider("claude", 70, forecast: late)) == nil, "a window that resets first is on track")
         #expect(tag(provider("claude", 40, incident: "Elevated errors")) == .incident("Elevated errors"))
     }

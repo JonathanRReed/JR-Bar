@@ -93,10 +93,13 @@ struct MenuBarRecordedBarTests {
     func spacerOnTheRecordedBar() {
         let (hider, host) = planned()
         #expect(hider.fitEdge == 903, "the notch's right edge, 849, plus the 54 pt macOS keeps for its «")
+        var clock = Date(timeIntervalSinceReferenceDate: 1_000)
+        hider.now = { clock }
         hider.reconcile()
+        clock += 2
         hider.reconcile()
-        // 982 − 903 = 79 pt of item, 30 of it the icon.
-        #expect(host.spacers.last == 49)
+        // 982 − 903 = 79 pt, less the margin: 71 pt of item, 30 of it the icon.
+        #expect(host.spacers.last == 41)
         #expect(MenuBarItemHider.spacerCeiling(screenWidth: 1512) == 732, "far under the width macOS drops")
     }
 
