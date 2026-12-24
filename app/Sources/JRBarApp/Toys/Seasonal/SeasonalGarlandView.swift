@@ -43,7 +43,9 @@ final class SeasonalGarlandView: CompositorMotionView, ScreenBarLightFollower {
     private let fall = CAGradientLayer()
     private let fallMask = CALayer()
     private var laidOutSize = CGSize.zero
-    private var drawnScale: CGFloat = 0
+    private var art: Art?
+    private var drawnBand = 0.0...1.0
+    private var settling: DispatchWorkItem?
     private var work: Task<Void, Never>?
     private var generation = 0
     private var steadyAt: CFTimeInterval = 0
@@ -93,7 +95,7 @@ final class SeasonalGarlandView: CompositorMotionView, ScreenBarLightFollower {
 
     override func viewDidChangeBackingProperties() {
         super.viewDidChangeBackingProperties()
-        if scale != drawnScale { rebuild() }
+        if scale != art?.scale { rebuild() }
     }
 
     private var scale: CGFloat { max(1, window?.backingScaleFactor ?? 2) }
@@ -131,6 +133,9 @@ final class SeasonalGarlandView: CompositorMotionView, ScreenBarLightFollower {
 
     /// Whether anything is playing: false whenever the garland costs nothing.
     var isMoving: Bool { pieces.contains { $0.lamp.animationKeys()?.isEmpty == false } }
+
+    /// The pieces' drawings, for tests.
+    var pictures: [CGImage?] { pieces.map { layer in layer.body.contents.map { $0 as! CGImage } } }
 
     private func play() {
         guard let config, !pieces.isEmpty else { return }
@@ -254,23 +259,76 @@ final class SeasonalGarlandView: CompositorMotionView, ScreenBarLightFollower {
 
     // MARK: Drawing
 
+    /// What the pieces' pictures were drawn from. The same art on a strip
+    /// of another width stretches with it, and is laid out once it settles.
+    private struct Art: Equatable {
+        var occasion: SeasonalOccasion
+        var size: Double
+        var scale: CGFloat
+        var centerpiece: Double?
+    }
+
     private func rebuild() {
         guard let config, bounds.width > 1, bounds.height > 1 else { return }
         laidOutSize = bounds.size
-        drawnScale = scale
+        let new = Art(occasion: config.occasion, size: config.size, scale: scale, centerpiece: config.centerpiece?.size)
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         defer { CATransaction.commit() }
+        guard new == art, !pieces.isEmpty else {
+            art = new
+            return draw(config)
+        }
+        stretch(to: config)
+        settling?.cancel()
+        let work = DispatchWorkItem { [weak self] in
+            MainActor.assumeIsolated {
+                guard let self, let config = self.config else { return }
+                CATransaction.begin()
+                CATransaction.setDisableActions(true)
+                self.draw(config)
+                CATransaction.commit()
+            }
+        }
+        settling = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.15, execute: work)
+    }
+
+    /// Every piece keeps its picture, its light and its swing, and moves
+    /// with the strip. An ear or the notch can change width every frame.
+    private func stretch(to config: Config) {
+        let width = max(1, config.band.upperBound - config.band.lowerBound)
+        let share = width / max(1, drawnBand.upperBound - drawnBand.lowerBound)
+        layStrip(config.band)
+        for piece in pieces {
+            let place = CGPoint(x: (piece.hanging.top.x - drawnBand.lowerBound) * share, y: bounds.height - piece.hanging.top.y)
+            piece.mask.position = place
+            piece.body.position = CGPoint(x: config.band.lowerBound + place.x, y: place.y)
+        }
+        if let stand = config.centerpiece, let last = pieces.last {
+            last.body.frame.origin = Self.centerpieceFrame(stand, height: bounds.height).origin
+        }
+    }
+
+    private func layStrip(_ band: ClosedRange<Double>) {
+        cordLayer.frame = bounds
+        fall.frame = CGRect(x: band.lowerBound, y: 0, width: band.upperBound - band.lowerBound, height: bounds.height)
+        fallMask.frame = CGRect(origin: .zero, size: fall.frame.size)
+    }
+
+    private func draw(_ config: Config) {
+        settling?.cancel()
+        settling = nil
+        drawnBand = config.band
+        let before = rhythm?.restLevels.first ?? SeasonalRhythm.idleLevel
         for piece in pieces { piece.body.removeFromSuperlayer(); piece.mask.removeFromSuperlayer() }
         pieces.removeAll()
         rhythm = nil
         let holiday = config.occasion.holiday
         let garland = SeasonLook.Garland(holiday, span: config.span, y: config.y, sag: config.sag, size: config.size,
                                          keepClear: config.keepClear)
-        cordLayer.frame = bounds
+        layStrip(config.band)
         cordLayer.contents = image(bounds.size) { c in SeasonLook.drawCord(&c, holiday, garland) }
-        fall.frame = CGRect(x: config.band.lowerBound, y: 0, width: config.band.upperBound - config.band.lowerBound, height: bounds.height)
-        fallMask.frame = CGRect(origin: .zero, size: fall.frame.size)
 
         // Each piece gets a cell wide enough for its glow. All the cells are
         // drawn in one picture: the piece with its lamp out, lit, and the
@@ -327,12 +385,22 @@ final class SeasonalGarlandView: CompositorMotionView, ScreenBarLightFollower {
                                 body: body, lamp: lamp, mask: mask, reach: config.size * 0.56 * hero))
         }
         if let stand = config.centerpiece { addCenterpiece(stand, config.occasion) }
+        // As bright as the row before it until its own timing is ready.
+        for piece in pieces { piece.lamp.opacity = Float(before) }
         play()
+    }
+
+    /// The centrepiece's layer: its base sits 0.3 of its size above the
+    /// layer's foot.
+    private static func centerpieceFrame(_ stand: Config.Centerpiece, height: CGFloat) -> CGRect {
+        let cell = CGSize(width: ceil(stand.size * 2.2), height: ceil(stand.size * 1.7))
+        return CGRect(x: stand.base.x - cell.width / 2, y: height - stand.base.y - stand.size * 0.3,
+                      width: cell.width, height: cell.height)
     }
 
     /// The card's centrepiece brightens with the light and stands still.
     private func addCenterpiece(_ stand: Config.Centerpiece, _ occasion: SeasonalOccasion) {
-        let cell = CGSize(width: ceil(stand.size * 2.2), height: ceil(stand.size * 1.7))
+        let frame = Self.centerpieceFrame(stand, height: bounds.height), cell = frame.size
         let base = CGPoint(x: cell.width / 2, y: cell.height - stand.size * 0.3)
         func picture(_ shade: Double) -> CGImage? {
             image(cell) { c in
@@ -341,8 +409,7 @@ final class SeasonalGarlandView: CompositorMotionView, ScreenBarLightFollower {
             }
         }
         let body = CALayer(), lamp = CALayer()
-        body.frame = CGRect(x: stand.base.x - base.x, y: bounds.height - stand.base.y - (cell.height - base.y),
-                            width: cell.width, height: cell.height)
+        body.frame = frame
         body.contents = picture(0.12)
         lamp.frame = body.bounds
         lamp.contents = picture(0)

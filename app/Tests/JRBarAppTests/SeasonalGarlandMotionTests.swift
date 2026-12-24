@@ -63,6 +63,21 @@ struct SeasonalGarlandMotionTests {
                 "AppKit keeps windows on whole points")
     }
 
+    @Test("a new programme reaches the garland at once, before the bar has installed it")
+    func hearsAtOnce() {
+        let feed = ScreenBarLightFeed()
+        let bar = ScreenBarView(frame: CGRect(x: 0, y: 0, width: 300, height: 80))
+        bar.lightFeed = feed
+        bar.updateLayout { bar.bandSpan = 200 }
+        bar.nextInstallTurn = { await Task.yield() }
+        bar.play(plan: plan, anchor: 5)
+        #expect(feed.light == .playing(plan, anchor: 5))
+        bar.display(colors: plan.finalCodes.map(\.rgb), preservingPendingKeyframes: true)
+        #expect(feed.light == .playing(plan, anchor: 5), "the frame clock paints the same plan")
+        bar.display(colors: [])
+        #expect(feed.light == .dark)
+    }
+
     @Test("a light running along the bar lights the pieces in turn, and each leans as it passes")
     func lightsInTurn() throws {
         let rhythm = SeasonalRhythm.render(plan, places: places, leans: places.map { _ in 1 })
@@ -126,6 +141,10 @@ struct SeasonalGarlandMotionTests {
         view.screenBarLightChanged(.playing(plan, anchor: CACurrentMediaTime()))
         await view.waitForRhythm()
         #expect(view.isMoving)
+        // A slightly wider strip moves the row; nothing stops or is redrawn.
+        let picture = view.pictures[0]
+        view.update(SeasonalGarland.config(SeasonalOccasion(holiday: holiday, day: 3), stripWidth: 219, capRadius: 2))
+        #expect(view.isMoving && picture != nil && view.pictures[0] === picture)
         view.visibleOverride = false
         view.updateMotion()
         #expect(!view.isMoving)

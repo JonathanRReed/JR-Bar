@@ -778,6 +778,9 @@ final class ScreenBarView: NSView {
         stopKeyframes()
         lastPlay = (plan, anchor, width, displayFloor, linked)
         isPlayingKeyframes = true
+        // Said now, not once installed: the frame clock paints this same
+        // plan until then.
+        lightFeed?.publish(.playing(plan, anchor: anchor))
         gradientGeneration &+= 1
         scheduleInstall()
     }
@@ -814,7 +817,6 @@ final class ScreenBarView: NSView {
                     return
                 }
                 self.keyframesInstalled = true
-                self.lightFeed?.publish(.playing(request.plan, anchor: request.anchor))
                 self.onKeyframesChanged?()
                 self.gradientWorker = nil
                 return
@@ -1105,7 +1107,7 @@ final class ScreenBarView: NSView {
         let width = bandRect.width
         guard width > 0 else { return }
         lastDisplayedColors = colors
-        lightFeed?.publish(.frame(colors))
+        if !isPlayingKeyframes { lightFeed?.publish(.frame(colors)) }
         restingOpacity = Float(ScreenBarBlend.restingVisibility(peak: ScreenBarBlend.framePeak(colors)))
         setLightOpacity(animated: false)
         let stops = ScreenBarBlend.stops(colors: colors, bandWidth: width, alphaScale: ScreenBarBlend.coreAlpha,

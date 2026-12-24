@@ -482,7 +482,7 @@ final class SeasonalBandOverlay: ScreenBarLightFollower {
             return
         }
         let panel = window ?? makeWindow()
-        if panel.frame != frame { panel.setFrame(frame, display: true) }
+        if panel.frame != frame { panel.setFrame(frame, display: false) }
         garland?.update(SeasonalGarland.config(occasion, stripWidth: strip.width,
                                                capRadius: ScreenBarGeometry.bandCapRadius(strip)))
         // Through the guarded presenter, so a test process never orders

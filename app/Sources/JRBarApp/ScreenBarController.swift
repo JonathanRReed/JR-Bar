@@ -878,6 +878,7 @@ final class ScreenBarController {
         displayLink = nil
         planQueue.pause()
         view.stopKeyframes()
+        view.lightFeed?.publish(.dark)
         NotchSurfaceMotion.cancelFade(layer: view.layer)
         islandRescanWork?.cancel()
         islandRescanWork = nil
