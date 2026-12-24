@@ -231,6 +231,24 @@ struct WindowContentLifecycleTests {
         #expect(store.search == "aurora")
     }
 
+    /// The tabs and the pack buttons live in the toolbar SwiftUI makes.
+    @Test func effectStudioShowsItsTabsAndButtonsEachTimeItOpens() async {
+        let controller = EffectStudioWindowController(store: EffectStudioStore(core: CoreModel()))
+        let window = controller.makeWindow()
+        for _ in 0..<2 {
+            controller.attachContent(to: window)
+            var labels: [String] = []
+            for _ in 0..<50 where !labels.contains("Refresh") {
+                window.contentView?.superview?.layoutSubtreeIfNeeded()
+                window.displayIfNeeded()
+                await drainMainQueue()
+                labels = window.toolbar?.items.map(\.label) ?? []
+            }
+            #expect(labels.contains("Import…") && labels.contains("Refresh"))
+            controller.windowWillClose(Notification(name: NSWindow.willCloseNotification, object: window))
+        }
+    }
+
     @Test func controlCenterDropsItsGraphOnClose() async {
         let store = DeckStore(core: CoreModel())
         store.applyAuxiliary = true

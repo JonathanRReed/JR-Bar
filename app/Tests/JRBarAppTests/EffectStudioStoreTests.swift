@@ -11,11 +11,11 @@ import Testing
 /// screen.
 @MainActor
 @Suite(.hangGuard) struct EffectStudioLibraryTests {
-    static func makeEffect(_ id: String, label: String? = nil, meaning: String = "general",
+    static func makeEffect(_ id: String, label: String? = nil, meaning: String = "general", energy: EffectEnergy = .low,
                            pack: String? = nil, fallback: String? = nil,
                            parameters: [EffectParameter] = [],
                            program: String? = nil, ledCount: Int = 8) -> EffectDefinition {
-        EffectDefinition(id: id, label: label ?? id, meaning: meaning, parameters: parameters,
+        EffectDefinition(id: id, label: label ?? id, meaning: meaning, parameters: parameters, energy: energy,
                          reduceMotionFallback: fallback, pack: pack,
                          preview: program.map { EffectPreview(program: $0, ledCount: ledCount) })
     }
@@ -32,20 +32,19 @@ import Testing
         #expect(groups[0].effects.map(\.id) == ["a", "b"])
     }
 
-    @Test func groupsKeepFirstSeenOrderAndEmptyOnesDropOut() {
+    @Test func groupsRunCalmToBrightAndEmptyOnesDropOut() {
         let catalog = EffectCatalog(effects: [
-            Self.makeEffect("x", meaning: "first group"),
-            Self.makeEffect("y", meaning: "second group"),
-            Self.makeEffect("z", meaning: "first group"),
+            Self.makeEffect("x", energy: .high),
+            Self.makeEffect("y"),
+            Self.makeEffect("z", energy: .high),
         ])
         let none = EffectStudioStore.libraryGroups(from: catalog, matching: "", filter: .inUse) { _ in false }
         #expect(none.isEmpty)
         let used = EffectStudioStore.libraryGroups(from: catalog, matching: "", filter: .inUse) { $0.id == "z" }
-        #expect(used.map(\.title) == ["First group"])
+        #expect(used.map(\.title) == ["Bright"])
         #expect(used[0].effects.map(\.id) == ["z"])
-        // Unfiltered: both groups, in first-seen order.
         let all = EffectStudioStore.libraryGroups(from: catalog, matching: "", filter: .all) { _ in false }
-        #expect(all.map(\.title) == ["First group", "Second group"])
+        #expect(all.map(\.title) == ["Calm", "Bright"])
     }
 
     @Test func packFilterKeepsOnlyPackInstalledEffects() {
@@ -121,8 +120,7 @@ import Testing
 @MainActor
 @Suite(.hangGuard) struct EffectStudioStoreTests {
     static func makeStore() -> EffectStudioStore {
-        UserDefaults.standard.removeObject(forKey: "effectStudioSelection")
-        return EffectStudioStore(core: CoreModel(socketPath: "/nonexistent.sock"))
+        EffectStudioStore(core: CoreModel(socketPath: "/nonexistent.sock"))
     }
 
     @Test func editsNormaliseIntoValuesAndResetClearsThem() {
@@ -217,19 +215,22 @@ import Testing
             return EffectPreview(program: "head \(Int(width)) on \(leds)\nrepeat", ledCount: leds)
         }
         let effect = Self.comet()
-        let before = store.previewProgram(for: effect)
         let head = effect.parameters[0]
         store.setValue(.number(3), for: head, of: effect)
         await store.renderTask?.value
         #expect(store.previewProgram(for: effect) == "head 3 on 8\nrepeat")
         #expect(asked.last?.0 == "comet")
         #expect(asked.last?.1["head_width"] == .number(3))
-        #expect(asked.last?.2 == nil, "the inspector previews in the working cyan")
-        // Back to the default: the catalog's own program, no new request.
-        let count = asked.count
+        #expect(asked.last?.2 == store.agentColor(store.lightAgent), "the inspector previews in the agent's colour")
         store.setValue(.number(1), for: head, of: effect)
+        #expect(store.previewProgram(for: effect) == "head 3 on 8\nrepeat", "the last light holds until the next is drawn")
         await store.renderTask?.value
-        #expect(store.previewProgram(for: effect) == before)
+        #expect(store.previewProgram(for: effect) == "head 1 on 8\nrepeat")
+        // A value already drawn is not asked for again.
+        let count = asked.count
+        store.setValue(.number(3), for: head, of: effect)
+        await store.renderTask?.value
+        #expect(store.previewProgram(for: effect) == "head 3 on 8\nrepeat")
         #expect(asked.count == count)
     }
 

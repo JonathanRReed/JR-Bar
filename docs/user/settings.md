@@ -155,12 +155,30 @@ checks the running owner and its current menu bar items again. If the exact
 item is gone or its app refuses the press, the row reports it and JR-Bar leaves
 the other items alone.
 
+## Choosing a light for an agent
+
+Open Studio from **Settings › Lights › Open Studio…**. It opens on the light
+playing now, and the line at the top says why: "Claude is working. You chose
+Heartbeat for Claude."
+
+Pick an agent at the top. Every effect in the list then plays in that agent's
+colour. The list has three groups: Calm, Moving and Bright. Click **Use** on a
+row, or **Use for Claude** beside the preview, and the agent has it. A line says
+what it replaced, with **Undo** beside it until you change it again or close
+Studio.
+
+A few effects play once, on an event such as a finish. They say so. Use
+**Assign…** to put one on a state, a scene, a project or a device.
+
+**Scenes › Cues** lists the short lights JR-Bar adds when something happens,
+such as "An agent finished" or "A Mac joined or left". Each has a switch.
+**What the lights mean** explains the ones that always show.
+
 ## Sweep background
 
-Open Studio from **Settings › Lights › Open Studio…**. Knight Rider, Scanner and
-Pendulum have a **Background glow** slider. At 0%, the space behind the
-moving head is dark. Raise it to keep a dim background. Assign the effect
-to save the change. Pendulum's **Swing width** controls the head's width.
+In Studio, Knight Rider, Scanner and Pendulum have a **Background glow**
+slider. At 0%, the space behind the moving head is dark. Raise it to keep a dim
+background. Use the effect for an agent to save the change. Pendulum's **Swing width** controls the head's width.
 
 ## Water and the other playful motions
 

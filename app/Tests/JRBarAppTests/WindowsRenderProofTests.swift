@@ -470,15 +470,11 @@ struct WindowsRenderProofTests {
         store.mode = .effects
         store.windowDidOpen()
         try await Self.settle { store.catalog != nil && store.assignments != nil }
-        try Self.write("effects", size: CGSize(width: 1100, height: 720)) {
-            HStack(spacing: 0) {
-                EffectLibraryPane(store: store).frame(width: 260)
-                Divider()
-                EffectInspectorPane(store: store).frame(width: 520)
-                Divider()
-                EffectAssignmentsPane(store: store).frame(width: 318)
-            }
-        }
+        await store.lightsStudio.refreshPlan()
+        await store.lightsStudio.refreshSupportingPreviews()
+        try Self.write("effects", size: CGSize(width: 1160, height: 860)) { EffectStudioView(store: store) }
+        store.mode = .assignments
+        try Self.write("effects-assignments", size: CGSize(width: 1160, height: 860)) { EffectStudioView(store: store) }
         store.mode = .moments
         try Self.write("effects-moments", size: CGSize(width: 1100, height: 720)) { LightMomentsView(store: store) }
         store.windowDidClose()

@@ -24,7 +24,7 @@ struct StudioCueControls: View {
         }
         SettingSlider(settings, "Automatic speed", path: "colors.cycle_speed_seconds", in: 0.5...8,
                       step: 0.1, default: 2.2, format: SettingsStore.seconds)
-        SettingToggle(settings, "Rainstick at night", path: "rainstick_night_enabled")
+        SettingToggle(settings, "All quiet, at night too", path: "rainstick_night_enabled")
         MilestoneStepsField(store: settings)
     }
 }

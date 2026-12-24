@@ -243,7 +243,6 @@ class EffectDefinition:
     version: int = 1
     compilation: tuple[tuple[str, str], ...] = ()
     catalog: str = "general"
-    role: str = "general"
     parameter_metadata: tuple[EffectParameter, ...] = ()
 
     def __post_init__(self) -> None:
@@ -274,8 +273,6 @@ class EffectDefinition:
             raise EffectRegistryError("compilation metadata keys must be unique")
         if not self.catalog:
             raise EffectRegistryError("effect catalog is required")
-        if not self.role:
-            raise EffectRegistryError("effect role is required")
 
     def normalize_parameters(
         self, values: Mapping[str, object] | None = None
@@ -744,38 +741,22 @@ _PROVIDER_PARAMETER_METADATA: dict[str, tuple[EffectParameter, ...]] = {
     ),
 }
 
-_PROVIDER_ROLES = {
-    colors_module.PROVIDER_ANIMATION_AUTO: "adaptive",
-    colors_module.MOTION_BREATHE: "ambient",
-    colors_module.MOTION_DUOTONE: "identity_state",
-    colors_module.MOTION_CHASE: "directional_flow",
-    colors_module.MOTION_GRADIENT: "ambient",
-    colors_module.MOTION_HEARTBEAT: "provider_identity",
-    colors_module.MOTION_SCANNER: "mechanical",
-    colors_module.MOTION_KITT: "mechanical",
-    colors_module.MOTION_COMET: "transition",
-    colors_module.MOTION_FLICKER: "ambient",
-    colors_module.MOTION_STACK: "progress",
-    colors_module.MOTION_TWINKLE: "ambient",
-    colors_module.MOTION_DRIFT: "ambient",
-    colors_module.MOTION_CONVERGE: "handoff",
-    colors_module.MOTION_AURORA: "ambient",
-    colors_module.MOTION_TIDE: "capacity",
-    colors_module.MOTION_MARQUEE: "identity",
-    colors_module.MOTION_EMBER: "ambient",
-    colors_module.MOTION_BLOOM: "transition",
-    colors_module.MOTION_FRONTIER: "capacity",
-    colors_module.MOTION_GLINT: "identity",
-    colors_module.MOTION_RIPPLE: "transition",
-    colors_module.MOTION_PENDULUM: "mechanical",
-    colors_module.MOTION_WATER: "progress",
-    colors_module.MOTION_BLOCKS: "ambient",
-    colors_module.MOTION_CRADLE: "mechanical",
-    colors_module.MOTION_RAIN: "ambient",
-    colors_module.MOTION_CATERPILLAR: "directional_flow",
-    colors_module.MOTION_STEADY: "persistent",
-    colors_module.MOTION_BLINK: "attention",
-}
+#: How much an animation asks of the eye. Studio groups its list by this:
+#: low is Calm, medium is Moving, high is Bright.
+_CALM_ANIMATIONS = frozenset({
+    colors_module.MOTION_BREATHE,
+    colors_module.MOTION_DRIFT,
+    colors_module.MOTION_DUOTONE,
+    colors_module.MOTION_EMBER,
+    colors_module.MOTION_FLICKER,
+    colors_module.MOTION_RAIN,
+    colors_module.MOTION_STEADY,
+    colors_module.MOTION_TIDE,
+    colors_module.MOTION_TWINKLE,
+    colors_module.MOTION_WATER,
+})
+_BRIGHT_ANIMATIONS = frozenset({colors_module.MOTION_AURORA, colors_module.MOTION_BLINK})
+
 
 def _provider_animation_effect(identifier: str) -> EffectDefinition:
     return _effect(
@@ -784,22 +765,11 @@ def _provider_animation_effect(identifier: str) -> EffectDefinition:
         f"provider animation: {identifier}",
         description=colors_module.PROVIDER_ANIMATION_DESCRIPTIONS[identifier],
         surfaces=("screen_bar", "settings_preview"),
-        energy=(
-            "high"
-            if identifier == colors_module.MOTION_AURORA
-            else "low"
-            if identifier in {
-                colors_module.PROVIDER_ANIMATION_AUTO,
-                colors_module.MOTION_BREATHE,
-                colors_module.MOTION_DRIFT,
-                colors_module.MOTION_STEADY,
-            }
-            else "medium"
-        ),
+        energy=("low" if identifier in _CALM_ANIMATIONS
+                else "high" if identifier in _BRIGHT_ANIMATIONS else "medium"),
         reduce_motion_fallback=colors_module.MOTION_STEADY,
         compilation=(("motion", identifier),),
         catalog="provider_animation",
-        role=_PROVIDER_ROLES[identifier],
         parameter_metadata=_PROVIDER_PARAMETER_METADATA[identifier],
         version=2 if identifier in {colors_module.MOTION_KITT, colors_module.MOTION_SCANNER, colors_module.MOTION_PENDULUM} else 1,
     )
@@ -817,7 +787,7 @@ EFFECT_REGISTRY = EffectRegistry(
         *PROVIDER_ANIMATION_EFFECTS,
         _effect(
             "none",
-            "No effect",
+            "Plain Color",
             "steady color",
             description="Hold the selected color steady.",
             surfaces=(
@@ -851,7 +821,7 @@ EFFECT_REGISTRY = EffectRegistry(
             "cycling color activity",
             description="Cycle through the selected palette.",
             surfaces=("status_bar", "screen_bar", "sidepulse_pro", "settings_preview"),
-            energy="medium",
+            energy="high",
             reduce_motion_fallback="none",
         ),
         _effect(

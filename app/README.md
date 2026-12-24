@@ -484,7 +484,7 @@ The daemon adopted them on 2026-09-09 (`usage_history`, `list_effects`,
   description, meaning, surfaces, parameters[{name, type, default,
   description, minimum, maximum, choices, minimum_items, maximum_items,
   allow_empty, unit}], safety, energy, reduce_motion_fallback, version,
-  catalog, role`) plus `pack` for `pack:<pack>:<effect>` ids, `preview
+  catalog`) plus `pack` for `pack:<pack>:<effect>` ids, `preview
   {program, led_count}` (the rendered 8-LED LEDS program) and `cadence` for
   hard blinks. Packs: `{id, name, version, effects[], license, path}`.
 * `render_effect {effect_id, parameters, led_count, color?}` →
@@ -969,33 +969,25 @@ three layers):
   bars (the daemon pads its answer with a row per day either way).
 * Effect Studio (`EffectStudioWindowController`, `EffectStudioStore`,
   `EffectStudioView`; Settings › Devices & Lighting › Effects…, the panel footer's
-  overflow menu, the status menu and the app menu): a 1060×680 window in
-  three panes. Library: a search field and the `list_effects` catalog
-  grouped by meaning ("Provider animation", "Attention required", "Pack ·
-  nightlab", …), each row a still of the effect's brightest frame (the
-  selected row animates), pack and Attention / Critical badges, a check
-  when an assignment uses it, and the effect's `role` under its name
-  ("directional flow", "mechanical", "ambient"). Inspector: label, pack
-  badge, id, description and `EffectDefinition.familyLine` — the family
-  and the role ("Provider animation · directional flow"), since the
-  daemon's own `meaning` for the nineteen provider animations is just the
-  family and the id again; the meaning is kept only when it says something
-  new ("General · attention required"). Then the live 8-LED preview
-  (`LEDStripPreview`,
-  30 Hz, every program through the presentation compiler first) plus the
-  Screen Bar band under it; "Preview on hardware" (`preview_program` on
-  `hardware` for 5 s, a one-time consent alert remembered in
-  `UserDefaults`, a countdown while it plays); Assign… (⌘↩); fact chips
-  (safety, energy, surfaces, Reduce Motion fallback; they wrap onto a
-  second line rather than truncating "menu bar, Screen B…", since the
-  daemon writes their words); a safety panel for
-  attention / critical effects and named cadences ("1.0 Hz · 500 ms on /
-  500 ms off", the 2 Hz clamp note); parameters as native controls from
-  `EffectParameter.control` (switch, slider with unit, integer slider or
-  stepper, menu, colour well, palette editor with add / remove / clear),
-  re-rendered through `render_effect` 150 ms after the last change, with
-  Reset to defaults; and the "Used by" list. Assignments: the Active scene
-  menu (`set_setting active_scene`), `list_assignments` grouped by scope in
+  overflow menu, the status menu and the app menu): a 1160×860 window that
+  opens on the light playing now. The top line says what plays and why
+  ("Claude is working. You chose Heartbeat for Claude."), from
+  `what_plays`; a button per agent seen on this Mac picks whose light the
+  page is about. The list splits the `list_effects` catalog into Calm,
+  Moving and Bright by each effect's own `safety` and `energy`
+  (`EffectDefinition.look`). A row shows its effect moving in the agent's
+  colour (`render_effect` once per row, kept until the window closes); only
+  rows in view move, none while the window is hidden, and Reduce Motion shows
+  a still. **Use** on a row, or **Use for Claude** beside the preview, gives
+  the agent that effect in one click; a line then says what it replaced, with
+  Undo. Effects that only play on an event say so and keep Assign… (⌘↩).
+  Beside the list: the effect's description, a live preview at the device's
+  LED count, "Preview on …" (`preview_program` for 5 s, a one-time consent
+  alert remembered in `UserDefaults`, a countdown while it plays), the blink
+  cadence for effects that blink, the effect's values as native controls from
+  `EffectParameter.control`, re-rendered through `render_effect` 150 ms after
+  the last change, and the "Used by" list. Assignments, the second tab:
+  `list_assignments` grouped by scope in
   precedence order (Device, Project, Provider instance, Provider, Scene,
   State, Default) with the target's display name, the effect, "tuned" when
   parameters differ from the defaults, a band preview and a remove button

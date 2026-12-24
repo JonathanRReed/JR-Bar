@@ -13,7 +13,7 @@ struct EffectStudioView: View {
 
     var body: some View {
         StudioWorkspace(store: store)
-        .frame(minWidth: 960, minHeight: 640)
+        .frame(minWidth: 960)
         .background(JRBarTokens.Ink.window)
         .environment(\.ledPreviewsHeld, store.covered)
         .toolbar { if store.mode == .effects { effectsToolbar } }
@@ -79,13 +79,14 @@ struct EffectStudioView: View {
                 .delayedReveal()
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
-                HStack(spacing: 0) {
-                    EffectLibraryPane(store: store)
-                        .frame(minWidth: 230, idealWidth: 260, maxWidth: 300, maxHeight: .infinity)
+                VStack(spacing: 0) {
+                    StudioAgentHeader(store: store)
                     Divider()
-                    EffectInspectorPane(store: store)
-                    .frame(minWidth: 380, maxWidth: .infinity, maxHeight: .infinity)
-                    .layoutPriority(1)
+                    HStack(spacing: 0) {
+                        EffectLibraryPane(store: store).frame(minWidth: 360, idealWidth: 440, maxWidth: 480, maxHeight: .infinity)
+                        Divider()
+                        EffectInspectorPane(store: store).frame(minWidth: 380, maxWidth: .infinity, maxHeight: .infinity)
+                    }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
@@ -166,34 +167,40 @@ struct EffectLibraryPane: View {
             } else if snapshot {
                 snapshotList
             } else {
-                List(selection: $store.selectedID) {
-                    ForEach(store.groups, id: \.title) { group in
-                        Section {
-                            ForEach(group.effects) { effect in
-                                EffectLibraryRow(effect: effect, store: store,
-                                                 uses: store.usage(of: effect),
-                                                 selected: store.selectedID == effect.id)
-                                    .tag(effect.id)
-                            }
-                        } header: {
-                            HStack {
+                ScrollViewReader { proxy in
+                    List(selection: selection) {
+                        ForEach(store.groups, id: \.title) { group in
+                            Section {
+                                ForEach(group.effects) { effect in
+                                    EffectLibraryRow(effect: effect, store: store,
+                                                     uses: store.usage(of: effect),
+                                                     selected: store.selected?.id == effect.id)
+                                        .tag(effect.id)
+                                }
+                            } header: {
                                 Text(group.title)
-                                Spacer()
-                                Text("\(group.effects.count)")
-                                    .foregroundStyle(JRBarTokens.Ink.tertiary)
-                                    .monospacedDigit()
                             }
                         }
                     }
+                    .listStyle(.sidebar)
+                    .scrollContentBackground(.hidden)
+                    // The light the agent has can sit below the fold. A new
+                    // list drops a scroll that comes before its rows.
+                    .task(id: store.agent) {
+                        try? await Task.sleep(for: .milliseconds(50))
+                        if let id = store.selected?.id { proxy.scrollTo(id, anchor: .center) }
+                    }
                 }
-                .listStyle(.sidebar)
-                .scrollContentBackground(.hidden)
             }
         }
         .background(Color(nsColor: .controlBackgroundColor).opacity(0.5))
     }
 
     @Environment(\.renderSnapshot) private var snapshot
+
+    private var selection: Binding<String?> {
+        Binding(get: { store.selected?.id }, set: { store.selectedID = $0; store.drawSelected() })
+    }
 
     /// The library's rows laid out flat for a render proof's still, which
     /// draws no `List`.
@@ -208,12 +215,12 @@ struct EffectLibraryPane: View {
                         .padding(.top, 10)
                     ForEach(group.effects) { effect in
                         EffectLibraryRow(effect: effect, store: store, uses: store.usage(of: effect),
-                                         selected: store.selectedID == effect.id)
+                                         selected: store.selected?.id == effect.id)
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .padding(.horizontal, 10)
                             .padding(.vertical, 3)
                             .background(RoundedRectangle(cornerRadius: JRBarTokens.Radius.control, style: .continuous)
-                                .fill(store.selectedID == effect.id ? AnyShapeStyle(.tint.opacity(0.18)) : AnyShapeStyle(Color.clear)))
+                                .fill(store.selected?.id == effect.id ? AnyShapeStyle(.tint.opacity(0.18)) : AnyShapeStyle(Color.clear)))
                     }
                 }
             }
@@ -251,46 +258,53 @@ struct EffectLibraryRow: View {
     let uses: [EffectAssignment]
     let selected: Bool
 
-    /// The thumbnail plays at its authored count, capped where dots
-    /// would shrink past readability.
-    private var thumbnailLeds: Int { min(effect.preview?.ledCount ?? 8, 16) }
+    /// The effect in the agent's colour, once the daemon has drawn it.
+    @ViewState private var program: String?
+    @ViewState private var hovering = false
+
+    private var current: Bool { effect.isAgentLight && store.motion(of: store.lightAgent) == effect.id }
 
     var body: some View {
-        let metrics = LEDStripPreview.dotMetrics(ledCount: thumbnailLeds, width: 54, dotSize: 5, spacing: 2, padded: false)
-        HStack(spacing: 9) {
-            LEDStripPreview(program: effect.preview?.program ?? "off", ledCount: thumbnailLeds,
-                            style: .dots, dotSize: metrics.dotSize, spacing: metrics.spacing,
-                            paused: !selected, showsBackground: false)
-                .frame(width: 54)
-                .padding(.vertical, 5)
-                .padding(.horizontal, 5)
+        let agent = store.name(ofAgent: store.lightAgent)
+        HStack(spacing: JRBarTokens.Space.md) {
+            LEDStripPreview(program: program ?? "off", ledCount: 8, style: .band, dotSize: 9, showsBackground: false)
+                .frame(width: 116)
+                .padding(JRBarTokens.Space.sm)
                 .background(LEDStage(cornerRadius: JRBarTokens.Radius.tile))
             VStack(alignment: .leading, spacing: 1) {
                 HStack(spacing: 5) {
-                    Text(effect.label).lineLimit(1)
-                    if !uses.isEmpty {
-                        Image(systemName: "checkmark.circle.fill").font(JRBarTokens.TypeStyle.caption.font).foregroundStyle(.tint)
-                            .help(store.usageSummary(of: effect) ?? "Used by an assignment")
-                            .accessibilityLabel("Used by \(uses.count) assignment\(uses.count == 1 ? "" : "s")")
-                    }
+                    Text(effect.label).fontWeight(.medium).lineLimit(1)
+                    if let pack = effect.pack { Badge(text: pack, color: .purple) }
                 }
-                HStack(spacing: 4) {
-                    if let pack = effect.pack {
-                        Badge(text: pack, color: .purple)
-                    }
-                    if effect.safety.warns {
-                        Badge(text: effect.safety.label, color: effect.safety == .critical ? Tone.failure.color : Tone.neutral.color)
-                    }
-                    Text(effect.role.replacingOccurrences(of: "_", with: " "))
-                        .font(JRBarTokens.TypeStyle.caption.font)
-                        .foregroundStyle(JRBarTokens.Ink.tertiary)
-                        .lineLimit(1)
-                }
+                Text(effect.isAgentLight ? effect.summary : "Plays on an event. \(effect.summary)")
+                    .foregroundStyle(JRBarTokens.Ink.secondary).jrbarType(.caption).lineLimit(2)
+                    .help(effect.description)
+            }
+            Spacer(minLength: 0)
+            if current {
+                Label(agent, systemImage: "checkmark")
+                    .foregroundStyle(JRBarTokens.Ink.secondary).jrbarType(.caption).lineLimit(1)
+                    .help("\(agent) has \(effect.label)")
+            } else if effect.isAgentLight, hovering || selected {
+                Button("Use") { store.use(effect) }
+                    .controlSize(.small)
+                    .disabled(!store.canUse(effect))
+                    .help("Use \(effect.label) for \(agent) instead of \(store.label(ofEffect: store.motion(of: store.lightAgent)))")
+                    .accessibilityHidden(true)
             }
         }
+        .task(id: store.rowKey(for: effect)) {
+            if let drawn = await store.rowProgram(for: effect) { program = drawn }
+        }
+        .onHover { hovering = $0 }
         .padding(.vertical, 2)
-        .accessibilityLabel("\(effect.label)\(effect.pack.map { ", pack \($0)" } ?? "")\(effect.safety.warns ? ", \(effect.safety.label)" : "")\(uses.isEmpty ? "" : ", in use")")
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(effect.label)\(effect.pack.map { ", pack \($0)" } ?? ""), \(effect.summary)\(current ? " \(agent) has it." : "")")
+        .accessibilityAction(named: "Use for \(agent)") { store.use(effect) }
         .contextMenu {
+            if effect.isAgentLight {
+                Button("Use for \(agent)") { store.use(effect) }.disabled(!store.canUse(effect))
+            }
             Button("Assign…") { store.beginAssigning(effect) }
             // The consent alert replays `store.selected`; select first so
             // it previews this row's effect, not whatever is selected.
@@ -349,11 +363,11 @@ struct EffectInspectorPane: View {
                 VStack(alignment: .leading, spacing: 18) {
                     header(effect)
                     preview(effect)
-                    facts(effect)
+                    actions(effect)
                     if effect.safety.warns || effect.id == "blink" || effect.parameter(named: "cadence") != nil {
                         safety(effect)
                     }
-                    parameters(effect)
+                    if !effect.parameters.isEmpty { parameters(effect) }
                     usedBy(effect)
                 }
                 .padding(WindowMetrics.margin)
@@ -361,7 +375,7 @@ struct EffectInspectorPane: View {
             .id(effect.id)
         } else {
             WindowEmptyState(symbol: "sparkles.rectangle.stack", title: "Pick an effect",
-                             text: "Choose a look from the library to preview it, tune its parameters and assign it.")
+                             text: "Choose an effect from the list to see it, change it and give it to an agent.")
         }
     }
 
@@ -374,8 +388,8 @@ struct EffectInspectorPane: View {
                 }
                 Spacer()
             }
+            Text(effect.description).foregroundStyle(JRBarTokens.Ink.secondary).fixedSize(horizontal: false, vertical: true)
         }
-        .help(effect.description)
     }
 
     private func preview(_ effect: EffectDefinition) -> some View {
@@ -395,14 +409,20 @@ struct EffectInspectorPane: View {
                     .foregroundStyle(JRBarTokens.Ink.secondary)
                     .jrbarType(.caption)
             }
-            HStack(spacing: 10) {
-                LEDStripPreview(program: program, ledCount: leds, style: .band, dotSize: 8, showsBackground: false)
-                    .frame(maxWidth: 220)
-                    .help("How the Screen Bar blends it")
-                Spacer()
-                if store.rendering {
-                    DelayedWait(size: 12)
-                    Text("Rendering…").foregroundStyle(JRBarTokens.Ink.tertiary).jrbarType(.caption)
+        }
+    }
+
+    /// Give it to the agent in front, try it on the light, or put it
+    /// somewhere else.
+    private func actions(_ effect: EffectDefinition) -> some View {
+        let agent = store.name(ofAgent: store.lightAgent)
+        let now = store.motion(of: store.lightAgent)
+        return VStack(alignment: .leading, spacing: 6) {
+            WrapRow(spacing: JRBarTokens.Space.sm) {
+                if effect.isAgentLight {
+                    Button(now == effect.id ? "Save for \(agent)" : "Use for \(agent)") { store.use(effect) }
+                        .buttonStyle(.borderedProminent)
+                        .disabled(!store.canUse(effect))
                 }
                 Button {
                     store.previewOnHardware(effect)
@@ -416,31 +436,23 @@ struct EffectInspectorPane: View {
                 .disabled(store.hardwarePreviewActive || store.hardwarePreviewInFlight || !store.isLive)
                 .help(store.previewSurface.map { "Play this effect on \($0.name) (\($0.ledCount) LEDs) for 5 seconds, then revert" }
                       ?? "No strip or Dot is connected. Play it on the Screen Bar for 5 seconds, then revert")
-                Button {
-                    store.beginAssigning(effect)
-                } label: {
-                    Label("Assign…", systemImage: "plus.circle")
-                }
-                .keyboardShortcut(.return, modifiers: .command)
-                .help("Use this effect for a state, scene, provider, project or device (⌘↩)")
+                Button("Assign…") { store.beginAssigning(effect) }
+                    .keyboardShortcut(.return, modifiers: .command)
+                    .help("Use this effect for a state, scene, project or device (⌘↩)")
+                if store.rendering { DelayedWait(size: 12) }
             }
-            .controlSize(.small)
+            Text(actionNote(effect, agent: agent, now: now))
+                .foregroundStyle(JRBarTokens.Ink.secondary).jrbarType(.caption)
+                .fixedSize(horizontal: false, vertical: true)
         }
     }
 
-    private func facts(_ effect: EffectDefinition) -> some View {
-        // The chips are as long as the daemon's words; on a narrower window
-        // they wrap onto a second line instead of truncating "menu bar,
-        // Screen Bar, Pro" into "menu bar, Screen B…".
-        WrapRow(spacing: 6, lineSpacing: 6) {
-            FactChip(symbol: "shield", text: effect.safety.label, tint: effect.safety == .safe ? .secondary : (effect.safety == .critical ? Tone.failure.color : Tone.neutral.color))
-            FactChip(symbol: "bolt", text: "\(effect.energy.label) energy", tint: .secondary)
-            FactChip(symbol: "rectangle.3.group", text: effect.surfaces.map(Self.surfaceName).joined(separator: ", "), tint: .secondary)
-            if let fallback = effect.reduceMotionFallback {
-                FactChip(symbol: "figure.walk.motion", text: "Reduce Motion → \(store.catalog?.effect(fallback)?.label ?? fallback)", tint: .secondary)
-            }
+    private func actionNote(_ effect: EffectDefinition, agent: String, now: String) -> String {
+        guard effect.isAgentLight else {
+            return "This one plays once, on an event such as a finish. Assign it to a state, scene or device."
         }
-        .jrbarType(.caption)
+        if now != effect.id { return "Replaces \(store.label(ofEffect: now))." }
+        return store.canUse(effect) ? "\(agent) has this light. Save to keep your changes." : "\(agent) has this light."
     }
 
     static func surfaceName(_ surface: String) -> String {
@@ -461,17 +473,13 @@ struct EffectInspectorPane: View {
             Image(systemName: effect.safety == .critical ? "exclamationmark.octagon.fill" : "exclamationmark.triangle.fill")
                 .foregroundStyle(effect.safety == .critical ? Tone.failure.textColor : Tone.neutral.textColor)
             VStack(alignment: .leading, spacing: 3) {
-                Text(effect.safety.warns ? "\(effect.safety.label) effect: it blinks hard-edged to be noticed." : "Hard blink, on a named cadence.")
+                Text(effect.safety.warns ? "It blinks to be noticed, never faster than twice a second." : "It blinks on and off, never faster than twice a second.")
                     .jrbarType(.callout).fontWeight(.medium)
                 if let cadence {
                     Text("Cadence “\(cadence.label)”: \(cadence.summary).")
                         .foregroundStyle(JRBarTokens.Ink.secondary)
                         .jrbarType(.callout)
                 }
-                Text("Every program is clamped to 2 Hz (1 Hz for saturated red) by the presentation compiler before it reaches a strip or the Screen Bar; Reduce Motion substitutes the static fallback.")
-                    .foregroundStyle(JRBarTokens.Ink.tertiary)
-                    .jrbarType(.caption)
-                    .fixedSize(horizontal: false, vertical: true)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -481,7 +489,7 @@ struct EffectInspectorPane: View {
     @ViewBuilder
     private func parameters(_ effect: EffectDefinition) -> some View {
         HStack {
-            WindowSectionTitle("Parameters", symbol: "slider.horizontal.3")
+            WindowSectionTitle("Adjust", symbol: "slider.horizontal.3")
             if store.hasEdits(effect) {
                 Button("Reset to defaults") { store.resetParameters(effect) }.controlSize(.small)
             }
@@ -492,20 +500,16 @@ struct EffectInspectorPane: View {
                     .help("Keep these parameters as a new effect of your own, in Yours")
             }
         }
-        if effect.parameters.isEmpty {
-            Text("This effect has no parameters.").foregroundStyle(JRBarTokens.Ink.tertiary).jrbarType(.callout)
-        } else {
-            let values = store.values(for: effect)
-            VStack(spacing: 0) {
-                ForEach(effect.parameters) { parameter in
-                    EffectParameterRow(parameter: parameter, value: values[parameter.name] ?? parameter.defaultValue, effectID: effect.id) { value in
-                        store.setValue(value, for: parameter, of: effect)
-                    }
-                    if parameter.id != effect.parameters.last?.id { Divider().padding(.leading, 12) }
+        let values = store.values(for: effect)
+        VStack(spacing: 0) {
+            ForEach(effect.parameters) { parameter in
+                EffectParameterRow(parameter: parameter, value: values[parameter.name] ?? parameter.defaultValue, effectID: effect.id) { value in
+                    store.setValue(value, for: parameter, of: effect)
                 }
+                if parameter.id != effect.parameters.last?.id { Divider().padding(.leading, 12) }
             }
-            .windowWell(padding: 0)
         }
+        .windowWell(padding: 0)
     }
 
     @ViewBuilder
@@ -529,16 +533,6 @@ struct EffectInspectorPane: View {
                 }
             }
         }
-    }
-}
-
-struct FactChip: View {
-    let symbol: String
-    let text: String
-    let tint: Color
-
-    var body: some View {
-        StatusBadge(text, tint: tint, symbol: symbol)
     }
 }
 
@@ -757,83 +751,6 @@ struct EffectAssignmentsPane: View {
 
     private var content: some View {
         VStack(alignment: .leading, spacing: JRBarTokens.Space.lg) {
-            VStack(alignment: .leading, spacing: JRBarTokens.Space.sm) {
-                Text("Active scene").foregroundStyle(JRBarTokens.Ink.secondary).jrbarType(.caption).fontWeight(.semibold)
-                Picker("Active scene", selection: Binding(get: { store.activeScene }, set: { _ = store.setActiveScene($0) })) {
-                    ForEach(EffectScene.allCases) { Text($0.label).tag($0.rawValue) }
-                }
-                .labelsHidden()
-                .pickerStyle(.menu)
-                .disabled(store.sceneChanging)
-                if store.sceneChanging {
-                    Text("Changing scene…").foregroundStyle(JRBarTokens.Ink.secondary).jrbarType(.caption)
-                }
-                if store.activeSceneIsAutomatic {
-                    HStack {
-                        Text("Automatic scene. Saved choice: \(EffectScene(rawValue: store.selectedScene)?.label ?? store.selectedScene).")
-                            .foregroundStyle(JRBarTokens.Ink.secondary).jrbarType(.caption)
-                        Spacer()
-                        Button("Keep \(EffectScene(rawValue: store.activeScene)?.label ?? store.activeScene)") {
-                            _ = store.setActiveScene(store.activeScene)
-                        }
-                        .buttonStyle(.link).foregroundStyle(.tint).jrbarType(.caption)
-                        .disabled(store.sceneChanging)
-                        .help("Use this scene after the rule ends")
-                    }
-                }
-                Text("Scene assignments apply while that scene is active; asks and failures keep their reserved effects in every scene.")
-                    .foregroundStyle(JRBarTokens.Ink.tertiary)
-                    .jrbarType(.caption)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(JRBarTokens.Space.md)
-            .background(JRBarTokens.Ink.group, in: RoundedRectangle(cornerRadius: JRBarTokens.Radius.group))
-            if store.scenePacksSupported {
-                VStack(alignment: .leading, spacing: JRBarTokens.Space.xs) {
-                    if store.scenePackChanging {
-                        Text("Changing scene pack…").foregroundStyle(JRBarTokens.Ink.secondary).jrbarType(.caption)
-                    }
-                    ForEach(store.scenePacks) { pack in
-                        ScenePackRow(pack: pack, store: store)
-                    }
-                    // A pack that was selected and then removed still
-                    // holds `active_scene_pack`; give the id a row so the
-                    // state is visible and one tap restores the built-ins.
-                    if let activeID = store.activeScenePackID,
-                       !store.scenePacks.contains(where: { $0.id == activeID }) {
-                        HStack(spacing: JRBarTokens.Space.sm) {
-                            Text("Active pack “\(activeID)” is no longer installed")
-                                .foregroundStyle(JRBarTokens.Ink.secondary).jrbarType(.caption).lineLimit(1)
-                            Spacer()
-                            Button("Use built-in scenes") { _ = store.setActiveScenePack(nil) }
-                                .buttonStyle(.link)
-                                .disabled(store.scenePackChanging)
-                                .jrbarType(.caption)
-                        }
-                        .padding(.vertical, 1)
-                    }
-                    Button("Import scene pack…") { store.importScenePack() }
-                        .buttonStyle(.link)
-                        .jrbarType(.caption)
-                        .help("Installs a data-only JSON scene pack; the background service validates the file")
-                }
-                .padding(JRBarTokens.Space.md)
-                .background(JRBarTokens.Ink.group, in: RoundedRectangle(cornerRadius: JRBarTokens.Radius.group))
-            }
-            if !store.providerPlayback.isEmpty || !store.devicePlayback.isEmpty {
-                VStack(alignment: .leading, spacing: JRBarTokens.Space.xs) {
-                    Text("Provider assignments").foregroundStyle(JRBarTokens.Ink.secondary).jrbarType(.caption).fontWeight(.semibold)
-                    ForEach(store.providerPlayback) { playback in
-                        ProviderPlaybackRow(playback: playback, store: store)
-                    }
-                    ForEach(store.devicePlayback) { assignment in
-                        DevicePlaybackRow(assignment: assignment, store: store)
-                    }
-                }
-                .padding(JRBarTokens.Space.md)
-                .background(JRBarTokens.Ink.group, in: RoundedRectangle(cornerRadius: JRBarTokens.Radius.group))
-            }
             if store.assignments != nil {
                 EffectSituationPanel(store: store)
             }
@@ -867,15 +784,6 @@ struct EffectAssignmentsPane: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(JRBarTokens.Space.md)
                 .background(JRBarTokens.Ink.group, in: RoundedRectangle(cornerRadius: JRBarTokens.Radius.group))
-            }
-            if let selected = store.selected {
-                HStack {
-                    Button { store.beginAssigning(selected) }
-                    label: { Label("Assign selected effect…", systemImage: "plus") }
-                    Spacer()
-                }
-                .controlSize(.small)
-                .padding(JRBarTokens.Space.md)
             }
         }
         .padding(JRBarTokens.Space.lg)
@@ -972,117 +880,6 @@ struct EffectLiveOutput: View {
         case "dot": return "SidePulse Dot"
         default: return name.replacingOccurrences(of: "_", with: " ").capitalized
         }
-    }
-}
-
-/// A "what plays on X" row: the provider's tile and name, what its
-/// working motion resolves to, and — indented underneath — the semantic
-/// effects its events fire and any provider-instance rows. Tapping the
-/// row jumps to the provider's assignment, or opens the assign sheet
-/// pre-filled for it when the provider has no scope of its own.
-struct ProviderPlaybackRow: View {
-    let playback: EffectStudioStore.ProviderPlayback
-    @Bindable var store: EffectStudioStore
-
-    private func effectLabel(_ assignment: EffectAssignment) -> String {
-        store.catalog?.effect(assignment.effectID)?.label ?? assignment.effectID
-    }
-
-    /// "Comet while working" for a provider animation, the plain effect
-    /// name for any other provider-scope row, "default motion" for none.
-    private var motionText: String {
-        guard let assignment = playback.provider else { return "default motion" }
-        let label = effectLabel(assignment)
-        return store.catalog?.effect(assignment.effectID)?.catalog == "provider_animation"
-            ? "\(label) assigned" : label
-    }
-
-    /// `claude:work` → "work".
-    private func instanceName(of assignment: EffectAssignment) -> String {
-        guard let target = assignment.targetID, let colon = target.firstIndex(of: ":") else {
-            return assignment.targetLabel
-        }
-        return String(target[target.index(after: colon)...])
-    }
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 1) {
-            Button { store.focusPlayback(playback) } label: {
-                HStack(spacing: 7) {
-                    ProviderTile(style: ProviderStyle.style(for: playback.providerID), size: 16)
-                    Text(playback.name).jrbarType(.callout).lineLimit(1)
-                    Spacer(minLength: 4)
-                    Text(motionText)
-                        .foregroundStyle(playback.provider == nil ? JRBarTokens.Ink.tertiary : JRBarTokens.Ink.secondary)
-                        .jrbarType(.caption)
-                        .lineLimit(1)
-                }
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .help(playback.provider.map { "Show \(effectLabel($0))" }
-                  ?? "No motion of its own. Assign one to \(playback.name)")
-            ForEach(playback.instances) { assignment in
-                subline(assignment, detail: "instance \(instanceName(of: assignment))")
-            }
-            ForEach(playback.semantics) { assignment in
-                subline(assignment, detail: assignment.targetLabel.lowercased())
-            }
-        }
-        .padding(.vertical, 2)
-    }
-
-    private func subline(_ assignment: EffectAssignment, detail: String) -> some View {
-        Button { store.selectedID = assignment.effectID } label: {
-            HStack(spacing: 5) {
-                Image(systemName: "arrow.turn.down.right")
-                    .foregroundStyle(JRBarTokens.Ink.decorative)
-                    .jrbarType(.caption)
-                Text("\(effectLabel(assignment)) on \(detail)")
-                    .foregroundStyle(JRBarTokens.Ink.secondary)
-                    .jrbarType(.caption)
-                    .lineLimit(1)
-                Spacer(minLength: 0)
-            }
-            .padding(.leading, 23)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .help("Show \(effectLabel(assignment))")
-    }
-}
-
-/// A device-scope row of the "what plays where" block: the device's
-/// name and the effect it plays; a linked Dot's shadowing caveat shows.
-struct DevicePlaybackRow: View {
-    let assignment: EffectAssignment
-    @Bindable var store: EffectStudioStore
-
-    var body: some View {
-        Button { store.selectedID = assignment.effectID } label: {
-            HStack(spacing: 7) {
-                Image(systemName: "lightstrip")
-                    .foregroundStyle(JRBarTokens.Ink.secondary)
-                    .jrbarType(.caption)
-                    .frame(width: 16)
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(store.targetTitle(for: assignment)).jrbarType(.callout).lineLimit(1)
-                    if let note = store.assignmentNote(assignment) {
-                        Text(note).foregroundStyle(Tone.neutral.textColor).jrbarType(.caption)
-                            .lineLimit(2).fixedSize(horizontal: false, vertical: true).help(note)
-                    }
-                }
-                Spacer(minLength: 4)
-                Text(store.catalog?.effect(assignment.effectID)?.label ?? assignment.effectID)
-                    .foregroundStyle(JRBarTokens.Ink.secondary)
-                    .jrbarType(.caption)
-                    .lineLimit(1)
-            }
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .help("Show \(store.catalog?.effect(assignment.effectID)?.label ?? assignment.effectID)")
-        .padding(.vertical, 2)
     }
 }
 
@@ -1316,9 +1113,7 @@ struct AssignSheet: View {
     }
 }
 
-/// A row that wraps: the daemon writes the chips' words, so their total
-/// width is not something the app can promise. Used for the Studio's
-/// fact chips, where truncation would hide which surfaces an effect reaches.
+/// A row that wraps instead of truncating when its parts run out of width.
 struct WrapRow: Layout {
     var spacing: CGFloat = 6
     var lineSpacing: CGFloat = 6

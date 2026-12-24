@@ -43,6 +43,8 @@ struct LightMomentCueTests {
         // heartbeat is a display, and without the command the opt-in
         // cues keep their settings.
         #expect(MomentSwitch.of(Self.moment("dot_binary_heartbeat"), cues: cues) == .always)
+        // An ask always shows, so it has no switch even when the service lists one.
+        #expect(MomentSwitch.of(Self.moment("ask_heartbeat"), cues: cues) == .always)
         #expect(MomentSwitch.of(Self.moment("rainstick_idle"), cues: nil) == .setting("rainstick_idle_enabled"))
         #expect(MomentSwitch.of(Self.moment("glance_light"), cues: nil) == .always)
     }

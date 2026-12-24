@@ -238,7 +238,6 @@ def test_wording_and_notch_exceptions_are_narrow():
     ("PanelView.swift", "DeviceChip"),
     ("ControlCenterView.swift", "KeymapBadge"),
     ("EffectStudioView.swift", "Badge"),
-    ("EffectStudioView.swift", "FactChip"),
     ("HistoryView.swift", "KindBadge"),
     ("Palette/PaletteView.swift", "PaletteTagView"),
     ("Overview/OverviewView.swift", "OverviewSnoozedTag"),

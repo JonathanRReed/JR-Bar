@@ -7,18 +7,15 @@ import SwiftUI
 /// (`ambient_effect_dispatch.AmbientEffectFamily`), which it plans from
 /// hook events and layers over the base light by priority. They carry no
 /// content — no names, no text — and every one passes the 2 Hz clamp.
-///
-/// Until now they had no names anywhere in the app, so nobody could say
-/// what a "baton" or an "ember" was. The sketch is the cue's shape in
+/// Each is named for the event it answers. The sketch is the cue's shape in
 /// its own colours (`AmbientSemanticColors`) at typical timings — the
 /// daemon's planner picks the exact frames per event.
 struct LightMoment: Identifiable, Equatable {
     let id: String
     let name: String
     let symbol: String
-    /// What it means, one line.
+    /// What it looks like and when, one or two lines.
     let meaning: String
-    let plays: String
     let surfaces: [String]
     /// `AMBIENT_EFFECT_PRIORITY`: when two want the light, the higher wins.
     let priority: Int
@@ -43,79 +40,67 @@ struct LightMoment: Identifiable, Equatable {
     /// Every moment, loudest first — the order the daemon layers them.
     static let all: [LightMoment] = [
         LightMoment(
-            id: "dot_binary_heartbeat", name: "Dot heartbeat", symbol: "circle.grid.2x1",
-            meaning: "The Dot's own two-LED code: the first LED is the loudest state (a double pulse for an ask, steady for a failure), the second a marker you choose.",
-            plays: "On a Dot in the Status role.",
+            id: "dot_binary_heartbeat", name: "The Dot on its own", symbol: "circle.grid.2x1",
+            meaning: "On a Dot that shows status by itself, the first light is the loudest state: a double pulse for an ask, steady for a failure. The second is a marker you choose.",
             surfaces: ["sidepulse_dot"], priority: 1_100, setting: nil,
             sketch: "0:\(Palette.ask) 1:\(Palette.notification) 300ms none\n0:#000000 1:\(Palette.notification) 300ms none\n"
                 + "0:\(Palette.ask) 1:\(Palette.notification) 300ms none\n0:#000000 1:\(Palette.notification) 900ms none\nrepeat",
             sketchLedCount: 2),
         LightMoment(
-            id: "ask_heartbeat", name: "Ask heartbeat", symbol: "heart",
-            meaning: "A double beat in the ask colour. Asks that arrive together beat in step instead of against each other.",
-            plays: "While an ask is open.",
+            id: "ask_heartbeat", name: "An agent needs you", symbol: "heart",
+            meaning: "A double beat in the ask colour for as long as the ask is open. Asks that arrive together beat in step.",
             surfaces: ["screen_bar", "sidepulse_pro", "sidepulse_dot"], priority: 1_000, setting: nil,
             sketch: "\(Palette.ask) 250ms none\noff 250ms none\n\(Palette.ask) 250ms none\noff 1250ms none\nrepeat"),
         LightMoment(
-            id: "glance_light", name: "Glance light", symbol: "eye",
-            meaning: "A small light that waits for you, a finish or a notice you have not seen yet.",
-            plays: "Until the news is seen (an unseen finish for up to fifteen minutes).",
+            id: "glance_light", name: "News you have not seen", symbol: "eye",
+            meaning: "A small light waits until you look. An unseen finish waits for up to fifteen minutes.",
             surfaces: ["screen_bar", "sidepulse_pro", "sidepulse_dot"], priority: 900, setting: nil,
             sketch: "off\n3:\(Palette.notification) 350ms none\n3:#000000 4:\(Palette.notification) 350ms none\noff 900ms none\nrepeat"),
         LightMoment(
-            id: "handoff_baton", name: "Handoff baton", symbol: "arrow.left.arrow.right",
-            meaning: "One agent handed work to another: a purple baton runs the length of the strip.",
-            plays: "When one agent finishes and another starts on the same task or project moments later.",
+            id: "handoff_baton", name: "Work passed to another agent", symbol: "arrow.left.arrow.right",
+            meaning: "A purple light runs the length of the strip when one agent finishes and another picks up the same work.",
             surfaces: ["screen_bar", "sidepulse_pro"], priority: 780, setting: nil,
             sketch: "off\n0:\(Palette.handoff) 300ms none\n0:#000000 4:\(Palette.handoff) 300ms none\n4:#000000 7:\(Palette.handoff) 300ms none\noff 900ms none\nrepeat"),
         LightMoment(
-            id: "firefly_completion", name: "Firefly", symbol: "sparkle",
-            meaning: "A green spark drifts out of the finishing agent's own stretch of the strip and fades.",
-            plays: "When a session finishes.",
+            id: "firefly_completion", name: "An agent finished", symbol: "sparkle",
+            meaning: "A green spark drifts out of the agent's own stretch of the strip and fades.",
             surfaces: ["screen_bar", "sidepulse_pro"], priority: 740, setting: nil,
             sketch: "off\n2:#00FF66 300ms none\n2:#000000 3:#00C851 300ms none\n3:#000000 4:#00993D 300ms none\n4:#000000 5:#005924 300ms none\noff 900ms none\nrepeat"),
         LightMoment(
-            id: "completion_meniscus", name: "Meniscus", symbol: "drop",
-            meaning: "A ripple swells out from the band's centre and settles, like a drop meeting its brim.",
-            plays: "When a finish goes unseen. Screen Bar only.",
+            id: "completion_meniscus", name: "A finish you missed", symbol: "drop",
+            meaning: "A ripple swells out from the middle of the Screen Bar and settles.",
             surfaces: ["screen_bar"], priority: 730, setting: nil,
             sketch: "#000000 #000000 #000000 #00FF66 #00FF66 #000000 #000000 #000000 200ms none\n"
                 + "#000000 #000000 #00C851 #00C851 #00C851 #00C851 #000000 #000000 250ms none\n"
                 + "#000000 #007A30 #007A30 #007A30 #007A30 #007A30 #007A30 #000000 300ms none\noff 900ms none\nrepeat"),
         LightMoment(
-            id: "milestone_odometer", name: "Milestone", symbol: "flag.checkered",
-            meaning: "Three rising steps of green when finished sessions cross a milestone.",
-            plays: "When the exact completion count reaches one of your milestones.",
+            id: "milestone_odometer", name: "A milestone reached", symbol: "flag.checkered",
+            meaning: "Three rising steps of green when finished sessions reach one of your milestones.",
             surfaces: ["screen_bar", "sidepulse_pro"], priority: 720, setting: "milestone_odometer_enabled",
             sketch: "#005924 300ms none\n#00A541 300ms none\n#00FF66 500ms none\noff 900ms none\nrepeat"),
         LightMoment(
-            id: "courtesy_signature", name: "Courtesy signature", symbol: "hand.wave",
-            meaning: "A brief pattern of dots whose shape, not only its colour, says what happened, without asking anything of you.",
-            plays: "For low-stakes events; a device on Asks only never shows it.",
+            id: "courtesy_signature", name: "A small notice", symbol: "hand.wave",
+            meaning: "A brief pattern of dots for something that needs nothing from you. A device on Asks only never shows it.",
             surfaces: ["screen_bar", "sidepulse_pro", "sidepulse_dot"], priority: 660, setting: nil,
             sketch: "2:\(Palette.notification) 5:\(Palette.notification) 200ms none\noff 250ms none\n2:\(Palette.notification) 5:\(Palette.notification) 200ms none\noff 1100ms none\nrepeat"),
         LightMoment(
-            id: "recovery_grace", name: "Recovery grace note", symbol: "arrow.uturn.up",
-            meaning: "A teal note crosses the strip: a source that had gone quiet is reporting again.",
-            plays: "When a recovery is confirmed.",
+            id: "recovery_grace", name: "An agent is reporting again", symbol: "arrow.uturn.up",
+            meaning: "A teal light crosses the strip when a source that had gone quiet comes back.",
             surfaces: ["screen_bar", "sidepulse_pro"], priority: 620, setting: nil,
             sketch: "off\n0:\(Palette.recovery) 400ms none\n0:#000000 4:\(Palette.recovery) 400ms none\n4:#000000 7:\(Palette.recovery) 400ms none\noff 900ms none\nrepeat"),
         LightMoment(
-            id: "fleet_arrival_departure", name: "Arrival and departure", symbol: "desktopcomputer",
-            meaning: "One end of the strip blinks amber once as a peer Mac joins or leaves.",
-            plays: "When a remote peer's arrival or departure has settled.",
+            id: "fleet_arrival_departure", name: "A Mac joined or left", symbol: "desktopcomputer",
+            meaning: "One end of the strip lights amber once when another of your Macs comes or goes.",
             surfaces: ["screen_bar", "sidepulse_pro"], priority: 520, setting: nil,
             sketch: "0:\(Palette.environment) 500ms none\n0:#000000 500ms none\noff 1000ms none\nrepeat"),
         LightMoment(
-            id: "turn_length_ember", name: "Turn-length ember", symbol: "flame",
-            meaning: "A short warmth layer for providers on Automatic. Chosen animations keep playing unchanged.",
-            plays: "During a long turn, for at most 2 seconds.",
+            id: "turn_length_ember", name: "A long turn", symbol: "flame",
+            meaning: "A short warm glow over an agent on Automatic. An effect you chose keeps playing unchanged.",
             surfaces: ["screen_bar", "sidepulse_pro"], priority: 320, setting: nil,
             sketch: "#00282C 1500ms cosine\n#00737F 1500ms cosine\nrepeat"),
         LightMoment(
-            id: "rainstick_idle", name: "Rainstick", symbol: "drop.degreesign",
-            meaning: "One dim grey pixel steps along the strip every thirty seconds: JR-Bar is alive and nothing needs you.",
-            plays: "While nothing else owns the strip, if you turn it on.",
+            id: "rainstick_idle", name: "All quiet", symbol: "drop.degreesign",
+            meaning: "One dim grey light steps along the strip every thirty seconds: JR-Bar is running and nothing needs you.",
             surfaces: ["screen_bar", "sidepulse_pro"], priority: 100, setting: "rainstick_idle_enabled",
             sketch: LightingPreviewPrograms.rainstick()),
     ]
@@ -170,13 +155,14 @@ struct LightCueList: Decodable {
 
 /// What a moment's switch is: the background service's own cue switch when it lists
 /// the cue, the older opt-in setting when it does not, else nothing to
-/// switch (the Dot's heartbeat is a display, not a cue).
+/// switch: an ask always shows, and the Dot's own light is a display.
 enum MomentSwitch: Equatable {
     case cue(LightCueState)
     case setting(String)
     case always
 
     static func of(_ moment: LightMoment, cues: [String: LightCueState]?) -> MomentSwitch {
+        if moment.id == "ask_heartbeat" { return .always }
         if let cue = cues?[moment.id] { return .cue(cue) }
         if let setting = moment.setting { return .setting(setting) }
         return .always
@@ -191,38 +177,45 @@ enum MomentSwitch: Equatable {
     }
 }
 
-/// The Moments room of Studio: every ambient cue by name, what it
-/// means, when it plays, its switch where it has one, and a sketch that
-/// can be played on the Screen Bar.
+/// Studio's Cues page: the cues a person can switch, each with a sketch that
+/// can be played on the Screen Bar. The lights that always show are explained
+/// behind "What the lights mean".
 struct LightMomentsView: View {
     @Bindable var store: EffectStudioStore
     /// The background service's cue switches by id; nil until `list_cues` answers
     /// (and for good on a monitor without it).
     @ViewState private var cues: [String: LightCueState]?
+    @ViewState private var showsMeanings = false
+
+    private func rows(_ moments: [LightMoment], cues: [String: LightCueState]?) -> some View {
+        VStack(spacing: 0) {
+            ForEach(moments) { moment in
+                MomentRow(store: store, moment: moment, control: MomentSwitch.of(moment, cues: cues)) { enabled in
+                    setCue(moment.id, enabled: enabled)
+                }
+                if moment.id != moments.last?.id { Divider().padding(.leading, 56) }
+            }
+        }
+        .windowCard(padding: 0)
+    }
 
     var body: some View {
         SnapshotScrollView {
             VStack(alignment: .leading, spacing: 14) {
                 VStack(alignment: .leading, spacing: 4) {
-                    Text("Cue layers").jrbarType(.heading)
-                    Text("Asks stay on top. Short cues layer over the running animation and yield to Quiet and low power.")
+                    Text("Cues").jrbarType(.heading)
+                    Text("A short light over whatever is playing when something happens. Quiet and low power hold them back.")
                         .foregroundStyle(JRBarTokens.Ink.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 if let failure = store.lightsStudio.supportingFailure { StatusBanner(failure, kind: .attention) }
                 StudioCueControls(settings: store.lightsStudio.settings)
-                VStack(spacing: 0) {
-                    ForEach(LightMoment.all.filter { $0.id != "dot_binary_heartbeat" }) { moment in
-                        MomentRow(store: store, moment: moment, control: MomentSwitch.of(moment, cues: cues ?? store.lightsStudio.cues)) { enabled in
-                            setCue(moment.id, enabled: enabled)
-                        }
-                        if moment.id != LightMoment.all.last?.id { Divider().padding(.leading, 56) }
-                    }
+                let known = cues ?? store.lightsStudio.cues
+                let fixed = LightMoment.all.filter { MomentSwitch.of($0, cues: known) == .always }
+                rows(LightMoment.all.filter { moment in !fixed.contains(moment) }, cues: known)
+                DisclosureGroup("What the lights mean", isExpanded: $showsMeanings) {
+                    rows(fixed, cues: known).padding(.top, JRBarTokens.Space.sm)
                 }
-                .windowCard(padding: 0)
-                Label("Running animation", systemImage: "waveform.path")
-                    .jrbarType(.headline)
-                    .padding(JRBarTokens.Space.md)
                 LidMomentsSection(store: store)
                 FinishMomentsSection(store: store, loader: store.finishLookLoader)
             }
@@ -286,7 +279,7 @@ private struct MomentRow: View {
             VStack(alignment: .leading, spacing: 3) {
                 Text(moment.name).jrbarType(.body).fontWeight(.medium)
                 Text(moment.meaning).foregroundStyle(JRBarTokens.Ink.secondary).fixedSize(horizontal: false, vertical: true)
-                Text("\(moment.plays) · \(moment.surfaces.map(EffectInspectorPane.surfaceName).joined(separator: ", "))")
+                Text(moment.surfaces.map(EffectInspectorPane.surfaceName).joined(separator: ", "))
                     .foregroundStyle(JRBarTokens.Ink.tertiary).jrbarType(.caption)
                     .fixedSize(horizontal: false, vertical: true)
                 if case .cue(let cue) = control, let line = MomentSwitch.milestoneLine(cue) {
@@ -302,17 +295,13 @@ private struct MomentRow: View {
                     .opacity(isOn ? 1 : 0.4)
                     .accessibilityLabel("\(moment.name) sketch")
                 HStack(spacing: 8) {
-                    if moment.id == "ask_heartbeat" {
-                        Label("Ask priority", systemImage: "lock.fill").foregroundStyle(JRBarTokens.Ink.secondary).jrbarType(.caption)
-                    } else if control == .always {
-                        Text("Always on").foregroundStyle(JRBarTokens.Ink.tertiary).jrbarType(.caption)
-                    } else {
-                        Toggle("On", isOn: Binding(get: { isOn }, set: { on in apply(on) }))
+                    if control != .always {
+                        Toggle(moment.name, isOn: Binding(get: { isOn }, set: { on in apply(on) }))
                             .toggleStyle(.switch)
                             .controlSize(.mini)
                             .labelsHidden()
                             .disabled(!store.isLive)
-                            .help(isOn ? "Turn \(moment.name) off" : "Turn \(moment.name) on")
+                            .help(isOn ? "Turn this cue off" : "Turn this cue on")
                     }
                     if moment.surfaces.contains("screen_bar") {
                         Button {
@@ -350,14 +339,14 @@ extension EffectStudioStore {
     /// hardware consent — through the same compiler clamp as everything.
     func playMomentSketch(_ moment: LightMoment) {
         guard let compiled = LEDSPresentationCompiler.compileProgram(moment.sketch, ledCount: 8)?.result.program else {
-            fail("The \(moment.name) sketch did not compile")
+            fail("The sketch of “\(moment.name)” did not compile")
             return
         }
         Task { [weak self] in
             guard let self else { return }
             do {
                 let reply = try await self.core.previewProgramNow(surface: "screen_bar", program: compiled, seconds: 6)
-                if reply.ok { self.show(status: "Playing \(moment.name) on the Screen Bar") }
+                if reply.ok { self.show(status: "Playing “\(moment.name)” on the Screen Bar") }
                 else { self.fail(reply.error?.message ?? "Play refused") }
             } catch {
                 self.fail("Play failed: \(Self.describe(error))")
