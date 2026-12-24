@@ -12,6 +12,7 @@ import json
 import socket as _socket
 import sys
 import threading as _threading
+import time
 from contextlib import contextmanager
 from pathlib import Path
 
@@ -179,6 +180,19 @@ def test_session_usage_speaks_the_daemons_document(world) -> None:
     assert result["sessions"][codex]["window_tokens"] is None
     assert result["gaps"] == {antigravity: "unsupported_provider", "remote:studio:claude:x": "remote"}
     assert _error(_call(world, "session_usage", {"ids": []}))["code"] == "invalid_value"
+
+
+def test_usage_report_speaks_the_daemons_document(world) -> None:
+    from datetime import date
+
+    from jrbar.usage_report import usage_report_document
+
+    today = date.today()
+    record = ("claude", "s", "claude-opus-5-6", time.time(), 1, 1, 1, 1, "k")
+    daemon = usage_report_document([record], {}, first=today, last=today, by="project")
+    mock = _call(world, "usage_report")["result"]
+    assert set(mock) == set(daemon) and set(mock["total"]) == set(daemon["total"])
+    assert all(set(row) == set(daemon["rows"][0]) for row in mock["rows"])
 
 
 def test_a_workers_request_is_quiet_by_default_and_counted_on_its_parent(world) -> None:
