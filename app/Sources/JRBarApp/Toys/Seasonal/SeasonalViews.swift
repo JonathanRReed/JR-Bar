@@ -478,7 +478,8 @@ final class SeasonalBandOverlay: ScreenBarLightFollower {
         let around = surroundings()
         guard let strip = strip(),
               let frame = Self.frame(strip: strip, island: around.island, notchDepth: around.notchDepth) else {
-            window?.orderOut(nil)
+            // Asked on every tick of an opening card: hide it once.
+            if let window, window.isVisible { window.orderOut(nil) }
             return
         }
         let panel = window ?? makeWindow()
