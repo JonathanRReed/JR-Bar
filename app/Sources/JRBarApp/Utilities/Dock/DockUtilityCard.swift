@@ -9,7 +9,7 @@ extension DockUtility: Toy {
     var id: String { "dock" }
     var name: String { "Dock" }
     var blurb: String {
-        "Previews and widgets when you hover the Dock"
+        "Shows an app's windows when you point at it in the Dock."
     }
     var symbol: String { "dock.rectangle" }
 

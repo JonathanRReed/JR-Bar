@@ -80,6 +80,18 @@ public struct UsageGaugeReading: Equatable, Sendable {
         for form in forms where !form.isEmpty && !unique.contains(form) { unique.append(form) }
         return unique
     }
+    /// The last line of a window's card: how the window ends at this pace, from
+    /// its fullest wording to its shortest. Empty until there is a pace.
+    public var forecastForms: [String] {
+        switch forecast?.verdict {
+        case .runsOut?: footnoteForms
+        case .exhausted?: [UsageStatus.usedUp.word]
+        case .comfortable?:
+            forecast?.status == .resetsFirst
+                ? ["Resets before it runs out", UsageStatus.resetsFirst.word] : [forecast?.status.word ?? ""]
+        default: []
+        }
+    }
     /// The panel's reset caption, one wording for its whole list; the exact
     /// time is in the tooltip. Any other caption keeps its forms.
     public func panelForms(compact: Bool) -> [String] {
@@ -93,7 +105,7 @@ public struct UsageGaugeReading: Equatable, Sendable {
          resetFootnote.isEmpty ? nil : resetFootnote].compactMap { $0 }.joined(separator: ". ")
     }
     private let captionStyle: UsageTime.QuotaCaptionStyle
-    private let spokenTitle: String
+    public let spokenTitle: String
     private let resetAt: Double?
     private let timestamp: Double
     private let locale: Locale
@@ -500,6 +512,11 @@ public struct UsageGaugeRow: View {
                     value: [provider.identity: overflow ? "overflow" : form.rawValue + (compactCaptions ? " compact" : "")])
     }
 
+    /// A column with room for "100% used" and a bar this long beside it.
+    public static func compactColumnWidth(bar: CGFloat) -> CGFloat {
+        compactPercentWidth + JRBarTokens.Space.xs + bar
+    }
+
     public static func compactWidth(windowCount: Int, columnWidth: CGFloat) -> CGFloat {
         compactIdentityWidth + 24 + CGFloat(max(1, windowCount)) * (columnWidth + 10)
     }
@@ -725,7 +742,7 @@ public struct UsageGaugeRow: View {
                     }
                 }
             }
-            .frame(minWidth: compact ? compactColumnWidth : nil, maxWidth: .infinity)
+            .frame(minWidth: compact ? compactColumnWidth : nil, idealWidth: compact ? compactColumnWidth : nil, maxWidth: .infinity)
             .preference(key: UsageGaugeCellEvidence.self, value: [name: cellState(window)])
         } else {
             Color.clear
@@ -941,8 +958,7 @@ private struct CompactUsageGaugeColumn: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
             Text(reading.stale ? reading.readingAge : (reading.footnoteForms.last ?? reading.footnote))
-                .fixedSize(horizontal: reading.forecast != nil, vertical: false)
-                .frame(width: reading.forecast == nil ? 0 : nil)
+                .frame(width: 0)
                 .frame(maxWidth: .infinity, alignment: .trailing)
                 .hidden().accessibilityHidden(true)
                 .overlay(alignment: .trailing) {
@@ -1006,8 +1022,7 @@ private struct UsageGaugeColumn: View {
     var body: some View {
         VStack(alignment: compact ? .trailing : .leading, spacing: 4) {
             if !compact {
-                // "used" goes before the window's name does.
-                FittingText(forms: ["\(reading.title) used", reading.title], alignment: .leading)
+                FittingText(forms: [reading.spokenTitle, reading.title], alignment: .leading)
                     .font(JRBarTokens.TypeStyle.callout.font)
                     .foregroundStyle(neutralInk.secondary)
             }
@@ -1024,6 +1039,12 @@ private struct UsageGaugeColumn: View {
             FittingText(forms: resetForms, alignment: compact ? .trailing : .leading)
                 .font(JRBarTokens.TypeStyle.caption.font)
                 .foregroundStyle(neutralInk.secondary)
+            if !compact, let forecast = reading.forecast, !reading.forecastForms.isEmpty {
+                FittingText(forms: reading.forecastForms, alignment: .leading)
+                    .font(JRBarTokens.TypeStyle.caption.font)
+                    .foregroundStyle(reading.captionTone == .secondary ? neutralInk.secondary : reading.captionTone.tone.textColor)
+                    .preference(key: UsageForecastEvidence.self, value: [reading.id: forecast])
+            }
         }
         .frame(maxWidth: .infinity, alignment: compact ? .trailing : .leading)
         .accessibilityElement(children: .ignore)

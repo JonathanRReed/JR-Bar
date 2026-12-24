@@ -105,11 +105,7 @@
     "radius: cornerRadius: 8": 1
   },
   "app/Sources/JRBarApp/Overview/UsageGraphView.swift": {
-    "font: .system(size: 11": 14,
-    "font: .system(size: 12": 1,
-    "font: .system(size: 13": 2,
-    "font: .system(size: 15": 1,
-    "font: .system(size: 22": 1,
+    "font: .system(size: 11": 3,
     "radius: cornerRadius: 1.5": 2,
     "radius: cornerRadius: 6": 3
   },
@@ -135,9 +131,6 @@
   },
   "app/Sources/JRBarApp/SettingsProvidersPage.swift": {
     "reason-code-words: reason.replacingOccurrences(of: \"_\"": 1
-  },
-  "app/Sources/JRBarApp/Setup/SetupStore.swift": {
-    "needs-you-words: \"What's set, and what's still waiting on you.\"": 1
   },
   "app/Sources/JRBarApp/Setup/SetupView.swift": {
     "radius: cornerRadius: 8": 1

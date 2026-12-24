@@ -9,6 +9,7 @@ public enum SettingsWords {
 public extension SettingsWords {
     static let moreOptions = "More options"
     static let usesNothingWhileOff = "Uses nothing while off."
+    static let holidays = "Dresses the notch, tank and buddy for holidays."
     static let hideMenuBarItems = "Hide menu bar items"
     static let dockPreviews = "Dock previews"
     static let menuBarDragHelp = "Hold ⌘ and drag an item to the left of the JR-Bar icon to hide it."

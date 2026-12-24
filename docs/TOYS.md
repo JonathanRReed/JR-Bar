@@ -1350,7 +1350,7 @@ alert device when that's picked (on an alert-device player of its own,
 so it plays beside a session's completion sound instead of cutting it
 off), held while another app has the
 microphone (when the Sounds page keeps quiet on calls), a touch higher or lower each burst (±6%), and panned toward
-the icon when it fires from there. The card's cost line quotes the last
+the icon when it fires from there. Its cost line in Settings › Advanced quotes the last
 burst's measured frame time (an `os_signpost` interval wraps each draw).
 Off by default; every key decodes tolerantly to its default.
 

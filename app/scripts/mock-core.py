@@ -195,12 +195,12 @@ DOT_ID = "sidepulse:dot:7F02C4"
 DECK_SERIAL = "WL2-7C41-0F9E"
 DECK_SLOTS = 13
 DECK_ROWS = (2, 4, 4, 3)
-DECK_AUX_LABELS = {13: "Encoder 1 input 1", 14: "Encoder 1 input 2", 15: "Encoder 1 input 3",
-                   16: "Joystick sector 1", 17: "Joystick sector 2", 18: "Joystick sector 3", 19: "Joystick sector 4"}
+DECK_AUX_LABELS = {13: "Dial right", 14: "Dial left", 15: "Dial press",
+                   16: "Joystick 1", 17: "Joystick 2", 18: "Joystick 3", 19: "Joystick 4"}
 # The calibrated analog joystick sectors join `aux[]` (and accept
 # bindings) only while analog_enabled is on -- core_deck.ANALOG_AUX_LABELS.
-DECK_ANALOG_AUX_LABELS = {20: "Joystick sector 1 (analog)", 21: "Joystick sector 2 (analog)",
-                          22: "Joystick sector 3 (analog)", 23: "Joystick sector 4 (analog)"}
+DECK_ANALOG_AUX_LABELS = {20: "Joystick 1 (analog)", 21: "Joystick 2 (analog)",
+                          22: "Joystick 3 (analog)", 23: "Joystick 4 (analog)"}
 DECK_ANALOG = 4
 DECK_RAIL_EDGES = ("off", "left", "right", "top", "bottom")
 # The bounded action vocabulary of src/jrbar/deck_actions.py.
@@ -266,7 +266,7 @@ def deck_control_label(index: int) -> str:
     if index in DECK_AUX_LABELS:
         return DECK_AUX_LABELS[index]
     if 20 <= index < 20 + DECK_ANALOG:
-        return f"Analog sector {index - 19}"
+        return DECK_ANALOG_AUX_LABELS[index]
     return f"AG{index:02d}"
 
 # --------------------------------------------------------------------------
@@ -2185,11 +2185,11 @@ class World:
             controls.extend({"index": index, "label": f"Key {index + 1}"} for index in range(DECK_SLOTS))
         if include_auxiliary:
             auxiliary: list[tuple[str, str]] = []
-            for encoder, inputs in enumerate(row["encoders"]):
-                for position, old in enumerate(inputs):
-                    auxiliary.append((old, f"Encoder {encoder + 1} input {position + 1}"))
+            for inputs in row["encoders"]:
+                for old, move in zip(inputs, ("right", "left", "press")):
+                    auxiliary.append((old, f"Dial {move}"))
             for index, old in enumerate(row["joystick"]):
-                auxiliary.append((old, f"Joystick sector {index + 1}"))
+                auxiliary.append((old, f"Joystick {index + 1}"))
             for index, (old, label) in enumerate(auxiliary, DECK_SLOTS):
                 code = f"KV_OAI_AG{index:02d}"
                 if controls is not None:

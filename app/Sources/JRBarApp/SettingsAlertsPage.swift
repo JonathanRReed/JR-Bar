@@ -9,10 +9,6 @@ struct NotificationsPage: View {
     @Bindable var store: SettingsStore
     @Environment(\.renderSnapshot) private var renderSnapshot
 
-    static let focusModes: [(value: String, label: String)] = [
-        ("dark", "Lights off"), ("mute", "Keep lights on"),
-    ]
-
     /// The Focus modes every Mac has, by their system identifiers.
     static let knownFocuses: [(id: String, name: String)] = [
         ("com.apple.donotdisturb.mode.default", "Do Not Disturb"),
@@ -166,15 +162,19 @@ struct AlertRulesOptions: View {
                 }
             }
             .disabled(!(store.values.bool("dnd_schedule_enabled") ?? false))
-            SettingPicker(store, SettingsFormRows.whileQuiet.title, path: SettingsFormRows.whileQuiet.path, options: NotificationsPage.focusModes, default: "dark")
+            SettingPicker(store, SettingsFormRows.whileQuiet.title,
+                          subtitle: SettingChoices.quietDetail(store.values.string("dnd_schedule_mode") ?? "dark"),
+                          path: SettingsFormRows.whileQuiet.path, options: SettingChoices.quiet, default: "dark")
                 .disabled(!(store.values.bool("dnd_schedule_enabled") ?? false))
             SettingSlider(store, SettingsFormRows.dimTo.title, path: SettingsFormRows.dimTo.path, in: 0...1, default: 0.15, format: SettingsStore.percent)
-                .disabled(!(store.values.bool("dnd_schedule_enabled") ?? false) || store.values.string("dnd_schedule_mode") != "dim")
+                .disabled(!SettingChoices.dims(store.values))
         }
 
         SettingGroup("Focus") {
             NamedFocusAccessRow(store: store)
-            SettingPicker(store, SettingsFormRows.inDoNotDisturb.title, path: SettingsFormRows.inDoNotDisturb.path, options: NotificationsPage.focusModes, default: "pause")
+            SettingPicker(store, SettingsFormRows.inDoNotDisturb.title,
+                          subtitle: SettingChoices.quietDetail(store.values.string("dnd_focus_mode") ?? "pause"),
+                          path: SettingsFormRows.inDoNotDisturb.path, options: SettingChoices.quiet, default: "pause")
                 .disabled(!(store.values.bool("focus_sync_enabled") ?? false))
             if store.values.bool(SettingsPath(SettingsFormRows.namedFocusRules.path)) == true {
                 FocusRoster(store: store) { focuses in
@@ -203,9 +203,7 @@ struct NotificationsAdvanced: View {
         CalendarGlowSection(store: store)
 
         SettingGroup("Escalation") {
-            SettingPicker(store, SettingsFormRows.loudestStage.title, subtitle: "How far an ignored ask may escalate.", path: SettingsFormRows.loudestStage.path, options: [
-                ("light", "Light only"), ("menu_bar", "Menu bar"), ("chime", "Chime"), ("takeover", "Take over"),
-            ], default: "menu_bar")
+            SettingPicker(store, SettingsFormRows.loudestStage.title, subtitle: "How far an ignored ask may escalate.", path: SettingsFormRows.loudestStage.path, options: SettingChoices.escalation, default: "menu_bar")
             SettingNumberField(store, SettingsFormRows.rampAfter.title, path: SettingsFormRows.rampAfter.path, in: 5...3600, default: 30, unit: "s")
             SettingNumberField(store, SettingsFormRows.menuBarAfter.title, path: SettingsFormRows.menuBarAfter.path, in: 5...7200, default: 120, unit: "s")
             SettingNumberField(store, SettingsFormRows.finalStageAfter.title, path: SettingsFormRows.finalStageAfter.path, in: 5...14400, default: 300, unit: "s")
@@ -340,10 +338,6 @@ struct EscalationCeilingRow: View {
     @Bindable var store: SettingsStore
     let provider: String
 
-    static let stages: [(value: String, label: String)] = [
-        ("light", "Light only"), ("menu_bar", "Menu bar"), ("chime", "Chime"), ("takeover", "Take over"),
-    ]
-
     var body: some View {
         let ceilings = store.values.object("escalation_tier_by_provider")
         let current = ceilings?[provider]?.stringValue ?? ""
@@ -356,7 +350,7 @@ struct EscalationCeilingRow: View {
         )) {
             Text("Same as above").tag("")
             Divider()
-            ForEach(Self.stages, id: \.value) { Text($0.label).tag($0.value) }
+            ForEach(SettingChoices.escalation, id: \.value) { Text($0.label).tag($0.value) }
         } label: {
             SettingLabel(title: ProviderStyle.style(for: provider).name, subtitle: note(current))
         }

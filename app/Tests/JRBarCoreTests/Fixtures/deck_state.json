@@ -176,27 +176,27 @@
     "aux": [
       {
         "index": 13,
-        "label": "Encoder 1 input 1",
+        "label": "Dial right",
         "mapping": "previous_bank"
       },
       {
         "index": 14,
-        "label": "Encoder 1 input 2",
+        "label": "Dial left",
         "mapping": "next_bank"
       },
       {
         "index": 15,
-        "label": "Encoder 1 input 3",
+        "label": "Dial press",
         "mapping": "open_control_center"
       },
       {
         "index": 16,
-        "label": "Joystick sector 1",
+        "label": "Joystick 1",
         "mapping": "reveal_current_ask"
       },
       {
         "index": 17,
-        "label": "Joystick sector 2",
+        "label": "Joystick 2",
         "mapping": null
       },
       {

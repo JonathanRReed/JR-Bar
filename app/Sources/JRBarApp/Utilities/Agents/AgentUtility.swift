@@ -77,7 +77,7 @@ final class AgentUtility: Toy {
 
     let id = "agents"
     let name = "Agent alerts"
-    let blurb = "Choose how each provider alerts you."
+    let blurb = "Chooses how each agent alerts you."
     let symbol = "person.2"
 
     var isOn: Bool {

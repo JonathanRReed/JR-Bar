@@ -77,14 +77,48 @@ struct PolishRound2Tests {
     func fullWindowNames() {
         let width = UsageOverviewHeader.columnWidth(for: Self.windowNames)
         for name in Self.windowNames {
-            let lines = UsageOverviewHeader.titleLines(for: name)
-            #expect(lines.count == 1)
-            #expect(lines[0] == (name == "5h" ? "5-hour" : name == "7d" ? "7-day" : UsageWindowLabel.column(name)))
-            let host = NSHostingView(rootView: Text(lines.joined(separator: "\n")).font(JRBarTokens.TypeStyle.caption.font).fixedSize())
+            let title = UsageOverviewHeader.title(for: name)
+            #expect(title == (name == "5h" ? "5-hour" : name == "7d" ? "7-day" : UsageWindowLabel.column(name)))
+            let host = NSHostingView(rootView: Text(title).font(JRBarTokens.TypeStyle.caption.font).fixedSize())
             #expect(host.fittingSize.width <= width)
         }
-        #expect(UsageOverviewHeader.columnWidth(for: ["5h", "7d"]) == UsageGaugeRow.columnWidth + JRBarTokens.Space.xxxl)
+        #expect(UsageOverviewHeader.columnWidth(for: ["5h", "7d"]) == UsageGaugeRow.compactColumnWidth(bar: 72))
         #expect(ScreenBarFullScreen.allCases.allSatisfy { $0.title.count <= 12 })
+    }
+
+    @Test func summaryKeepsCostAndDropsMonthlyInANarrowWindow() {
+        let names = ["5h", "7d", "Monthly"]
+        // The window's own width, less the sidebar and the page's margins.
+        func layout(_ window: CGFloat, cost: Bool = true) -> (windows: [String], columnWidth: CGFloat) {
+            UsageOverviewTable.layout(windows: names, width: window - 229, showCost: cost)
+        }
+        #expect(layout(1080).windows == names)
+        #expect(layout(1080).columnWidth == UsageGaugeRow.compactColumnWidth(bar: 72))
+        #expect(layout(980).windows == names)
+        #expect(layout(880).windows == ["5h", "7d"])
+        #expect(layout(880, cost: false).windows == names)
+        for window: CGFloat in [800, 880, 980, 1080] {
+            let shown = layout(window)
+            let quota = UsageGaugeRow.compactWidth(windowCount: shown.windows.count, columnWidth: shown.columnWidth)
+            let table = quota + 2 * (UsageOverviewTable.numberWidth + JRBarTokens.Space.lg)
+            #expect(table <= window - 229, "The table fits a \(window) point window without scrolling")
+        }
+    }
+
+    @Test func summaryPutsTheTightestProviderFirst() {
+        func provider(_ id: String, _ used: Double?, resetsAt: Double = 2000, state: String = "ready") -> CoreProviderUsage {
+            CoreProviderUsage(id: id, windows: [CoreUsageWindow(name: "5h", usedPct: used, resetsAt: resetsAt)], state: state, readAt: 900)
+        }
+        let core = WindowsRenderProofTests.liveCore(CoreState(usage: CoreUsage(providers: [
+            provider("grok", nil), provider("claude", 42), provider("cursor", 99, resetsAt: 500),
+            provider("codex", 92), provider("devin", 97, state: "disabled"),
+        ])))
+        let store = UsageCenterStore(core: core)
+        store.now = Date(timeIntervalSince1970: 1000)
+        let usual = store.providers.map(\.id)
+        let shown = UsageOverviewTable(store: store, showCost: true, select: { _ in }).tightestFirst.map(\.id)
+        #expect(Array(shown.prefix(2)) == ["codex", "claude"])
+        #expect(Array(shown.dropFirst(2)) == usual.filter { !["codex", "claude"].contains($0) })
     }
 
     @Test func summaryQuotaRowsStayBesideTheirProvider() {
@@ -96,6 +130,15 @@ struct PolishRound2Tests {
             style: .compact, windowNames: names, compactColumnWidth: columnWidth)
         let host = NSHostingView(rootView: row.frame(width: width).fixedSize(horizontal: false, vertical: true))
         #expect(host.fittingSize.height == UsageGaugeRow.compactRowHeight)
+        // A narrow window's thinner columns still hold every row on one line.
+        for window: CGFloat in [880, 980, 1000] {
+            let shown = UsageOverviewTable.layout(windows: names, width: window - 229, showCost: true)
+            let narrow = UsageGaugeRow(provider: provider, name: "Claude", now: PanelCompositionTests.time,
+                style: .compact, windowNames: shown.windows, compactColumnWidth: shown.columnWidth)
+            let room = UsageGaugeRow.compactWidth(windowCount: shown.windows.count, columnWidth: shown.columnWidth)
+            let narrowHost = NSHostingView(rootView: narrow.frame(width: room).fixedSize(horizontal: false, vertical: true))
+            #expect(narrowHost.fittingSize.height == UsageGaugeRow.compactRowHeight, "One line at \(window) points")
+        }
         #expect(UsageOverviewChart.dayLabel("10/01") == UsageOverviewChart.dayLabel("2026-10-01"))
         #expect(UsageOverviewChart.dayLabel("").isEmpty)
     }
@@ -164,7 +207,7 @@ struct PolishRound2Tests {
         try WindowsRenderProofTests.write("round2-window-headers", size: CGSize(width: 600, height: 200)) {
             VStack(spacing: JRBarTokens.Space.md) {
                 ForEach(Self.windowNames, id: \.self) { name in
-                    UsageOverviewHeader(windowNames: [name]).frame(width: 320)
+                    UsageOverviewHeader(windowNames: [name], columnWidth: UsageOverviewHeader.columnWidth(for: [name])).frame(width: 320)
                 }
             }.padding(JRBarTokens.Space.md)
         }

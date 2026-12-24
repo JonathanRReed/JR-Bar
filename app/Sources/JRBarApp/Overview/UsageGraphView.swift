@@ -3,19 +3,40 @@ import Charts
 import JRBarCore
 import SwiftUI
 
-/// The Overview's Usage pane: the shared-axis multi-provider activity
-/// chart the daemon builds from local transcripts (`usage_graph`).
-/// The old Settings-window graph reborn as a utility — range, metric
-/// and provider picks are per-request; the stored settings stay put.
+/// Usage Center › Trends: every provider on one chart, for the window's
+/// range and metric. The chart is read while the page is on screen.
+struct UsageTrendsPage: View {
+    let store: UsageCenterStore
+    let metric: UsageCenterStore.Metric
+
+    private struct Pick: Hashable {
+        var days: Int
+        var metric: UsageCenterStore.Metric
+        var live: Bool
+    }
+
+    var body: some View {
+        let pick = Pick(days: store.range.days, metric: metric, live: store.isLive)
+        UsageGraphView(store: store.trends) { day, provider in store.onShowDay?(day, provider) }
+            .onChange(of: pick, initial: true) {
+                store.trends.show(days: pick.days, metric: pick.metric.rawValue)
+            }
+            .onDisappear { store.trends.isShown = false }
+    }
+}
+
+/// The shared-axis multi-provider activity chart the daemon builds from
+/// local transcripts (`usage_graph`).
 ///
 /// Honesty rules the chart keeps from the daemon's model:
 ///  - a series value `< 0` is a gap day — the line breaks there rather
 ///    than pretend a flat zero (runs split, same colour),
 ///  - `cost` is an API-equivalent estimate and says so,
-///  - `partialProviderIds` names incomplete local history,
-///  - the summary line is the daemon's own sentence, not ours.
+///  - `partialProviderIds` names incomplete local history.
 struct UsageGraphView: View {
-    @Bindable var store: OverviewStore
+    @Bindable var store: UsageTrendsStore
+    /// A click on a day: its date and the row's provider ("all" for every one).
+    var onShowDay: (String, String) -> Void = { _, _ in }
     @Environment(\.locale) private var locale
     /// Hovered day index within `0..<graph.days`; drives the rule mark
     /// and the readout. `ViewState` not `@State` — no SwiftUIMacros
@@ -69,10 +90,6 @@ struct UsageGraphView: View {
                 return 100 - value
             }
         }
-        let prefix = "Remaining quota"
-        if display.summary.hasPrefix(prefix) {
-            display.summary = "Quota used" + String(display.summary.dropFirst(prefix.count))
-        }
         return display
     }
 
@@ -95,157 +112,84 @@ struct UsageGraphView: View {
     }
 
     var body: some View {
-        VStack(spacing: 0) {
+        VStack(alignment: .leading, spacing: JRBarTokens.Space.xl) {
             header
-            Divider()
             if store.tokenHistoryOff {
-                HStack {
-                    Text(CoreReplyError.tokenHistoryOffMessage)
+                StatusBanner(CoreReplyError.tokenHistoryOffMessage) {
                     Button("Turn on") { store.enableTokenHistory() }.disabled(!store.isLive)
-                }.padding()
-            } else if !store.isLive {
-                OverviewEmptyState(symbol: "bolt.horizontal.circle", title: "No chart to show",
-                                   text: MonitorWords.waitingFor("The chart"))
-            } else if let error = store.graphError, graph == nil {
-                errorState(error)
+                }
             } else if let presentation = store.usagePresentation {
-                let graph = presentation.graph
-                if graph.readingFiles > 0 {
-                    HStack(spacing: 6) {
-                        Image(systemName: "clock").foregroundStyle(JRBarTokens.Ink.secondary)
-                        Text("Reading \(graph.readingFiles.formatted()) \(graph.readingFiles == 1 ? "file" : "files"). Local history is still incomplete.")
-                            .font(.system(size: 11)).foregroundStyle(JRBarTokens.Ink.secondary)
-                            .fixedSize(horizontal: false, vertical: true)
-                        Spacer(minLength: 0)
-                    }
-                    .padding(.horizontal, 12).padding(.vertical, 6)
-                    .background(Color.primary.opacity(0.035))
+                // A failed refresh keeps the last chart but says so.
+                if store.isLive, let error = store.graphError {
+                    StatusBanner("This is the previous chart", kind: .failure, detail: error) { retry }
                 }
-                // A failed refresh keeps the last document but says so —
-                // otherwise the header's new picks sit over the old chart
-                // with nothing admitting the desync.
-                if let error = store.graphError {
-                    HStack(spacing: 6) {
-                        Image(systemName: "exclamationmark.triangle.fill")
-                            .foregroundStyle(.yellow)
-                        Text("Refresh failed: showing the previous chart. \(error)")
-                            .font(.system(size: 11))
-                            .foregroundStyle(JRBarTokens.Ink.secondary)
-                            .lineLimit(2)
-                        Spacer()
-                        Button("Retry") { Task { await store.loadGraph() } }
-                            .controlSize(.small)
-                    }
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 6)
-                    .background(.yellow.opacity(0.08))
+                if presentation.graph.readingFiles > 0 {
+                    let files = presentation.graph.readingFiles
+                    Text("Reading \(files.formatted()) \(files == 1 ? "file" : "files"). Local history is still incomplete.")
+                        .foregroundStyle(JRBarTokens.Ink.secondary)
                 }
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 14) {
-                        if let comparison = presentation.comparison {
-                            UsageComparisonView(graph: graph, comparison: comparison)
-                            Picker("Presentation", selection: $store.graphComposition) {
-                                Text("Trends").tag(false)
-                                Text("Composition").tag(true)
-                            }
-                            .pickerStyle(.segmented)
-                            .labelsHidden()
-                            .accessibilityLabel("Chart presentation")
-                            .frame(maxWidth: 240)
-                            if store.graphComposition {
-                                UsageCompositionView(graph: graph, comparison: comparison, calendar: calendar) { day in
-                                    store.showDay(day, provider: "all")
-                                }
-                                .opacity(store.graphLoading ? 0.45 : 1)
-                            } else {
-                                chart(presentation).opacity(store.graphLoading ? 0.45 : 1)
-                            }
-                        } else {
-                            chart(presentation).opacity(store.graphLoading ? 0.45 : 1)
-                            legend(graph)
-                        }
-                        if let summary = document?.summary, !summary.isEmpty {
-                            Text(summary)
-                                .font(.system(size: 11))
-                                .foregroundStyle(JRBarTokens.Ink.secondary)
-                                .textSelection(.enabled)
-                        }
-                        disclosures(graph)
-                        if let coverage = graph.costCoverage {
-                            UsageCostCoverageView(coverage: coverage)
-                        }
-                        if let imported = document?.graph {
-                            UsageIntegrationSourcesView(graph: imported)
-                        }
-                        if let heatmap = graph.heatmap {
-                            UsageHeatmapGrid(heatmap: heatmap, providers: graph.providers) { day, provider in
-                                store.showDay(day, provider: provider)
-                            }
-                        }
-                    }
-                    .padding(14)
-                }
-                .overlay(alignment: .topTrailing) {
-                    if store.graphLoading {
-                        DelayedWait().padding(18)
-                    }
-                }
+                content(presentation)
+            } else if !store.isLive {
+                Text("No chart to show").foregroundStyle(JRBarTokens.Ink.secondary)
+            } else if let error = store.graphError {
+                StatusBanner("Trends unavailable", kind: .failure, detail: error) { retry }
             } else {
-                loadingState
+                Text("Reading token history").foregroundStyle(JRBarTokens.Ink.secondary)
             }
         }
         .onChange(of: store.graphPickKey) { hoverDay = nil }
         .onChange(of: graph?.periodLabel) { hoverDay = nil }
     }
 
-    // MARK: Header
+    private var retry: some View {
+        Button("Retry") { Task { await store.loadGraph() } }
+    }
 
     @ViewBuilder
-    private var header: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 10) {
-                Text("Usage").font(.system(size: 13, weight: .semibold))
-                    .lineLimit(1).fixedSize(horizontal: true, vertical: false)
-                Picker("Metric", selection: Binding(
-                    get: { store.graphMetric }, set: { store.setGraphMetric($0) }
-                )) {
-                    Text("Tokens").tag("tokens")
-                    Text("Cost").tag("cost")
-                    Text("Sessions").tag("sessions")
-                    Text("Quota").tag("percent")
-                }
-                .pickerStyle(.segmented).frame(maxWidth: 300).labelsHidden()
-                Spacer(minLength: 0)
-                Button { Task { await store.loadGraph() } } label: {
-                    Image(systemName: "arrow.clockwise")
-                }
-                .buttonStyle(.borderless)
-                .accessibilityLabel("Refresh usage chart")
-                .disabled(store.graphLoading)
-                .help("Rescan the transcripts and redraw")
+    private func content(_ presentation: Presentation) -> some View {
+        let graph = presentation.graph
+        if let comparison = presentation.comparison {
+            UsageComparisonView(graph: graph, comparison: comparison)
+            Picker("Chart style", selection: $store.graphComposition) {
+                Text("Lines").tag(false)
+                Text("Day by day").tag(true)
             }
-            HStack(spacing: 10) {
-                providerMenu
-                Picker("Range", selection: Binding(
-                    get: { store.graphDays }, set: { store.setGraphDays($0) }
-                )) {
-                    Text("7D").tag(7)
-                    Text("30D").tag(30)
-                    Text("90D").tag(90)
-                    Text("1Y").tag(365)
+            .pickerStyle(.segmented)
+            .labelsHidden()
+            .frame(maxWidth: 240)
+            if store.graphComposition {
+                UsageCompositionView(graph: graph, comparison: comparison, calendar: calendar) { day in
+                    onShowDay(day, "all")
                 }
-                .pickerStyle(.segmented).frame(width: 190).labelsHidden()
-                Spacer(minLength: 0)
-                if let loaded = store.graphLoadedAt {
-                    ViewThatFits(in: .horizontal) {
-                        Text("Updated \(loaded.formatted(date: .omitted, time: .shortened))")
-                            .foregroundStyle(JRBarTokens.Ink.tertiary).jrbarType(.caption).fixedSize()
-                        Color.clear.frame(width: 0, height: 0)
-                    }
-                }
+                .opacity(store.graphLoading ? 0.45 : 1)
+            } else {
+                chart(presentation).opacity(store.graphLoading ? 0.45 : 1)
             }
+        } else {
+            chart(presentation).opacity(store.graphLoading ? 0.45 : 1)
+            legend(graph)
         }
-        .padding(.horizontal, 12).padding(.vertical, 8)
+        disclosures(graph)
+        if let coverage = graph.costCoverage {
+            UsageCostCoverageView(coverage: coverage)
+        }
+        if let imported = document?.graph {
+            UsageIntegrationSourcesView(graph: imported)
+        }
+        if let heatmap = graph.heatmap {
+            UsageHeatmapGrid(heatmap: heatmap, providers: graph.providers, onSelectDay: onShowDay)
+        }
+    }
+
+    // MARK: Header
+
+    private var header: some View {
+        HStack(spacing: JRBarTokens.Space.md) {
+            Text("Trends").font(JRBarTokens.TypeStyle.title1.font)
+            if store.graphLoading { DelayedWait() }
+            Spacer(minLength: 0)
+            providerMenu
+        }
     }
 
     /// The provider checklist — options are the daemon's registry plus
@@ -278,7 +222,7 @@ struct UsageGraphView: View {
         }
         .menuStyle(.borderlessButton)
         .fixedSize()
-        .help("Choose which providers the chart covers. The background service's stored set stays untouched")
+        .help("Choose which providers this chart covers. Your settings stay as they are.")
         .disabled(store.graphProviderOptions.isEmpty)
     }
 
@@ -587,40 +531,6 @@ struct UsageGraphView: View {
         .jrbarType(.caption)
     }
 
-    // MARK: States
-
-    private var loadingState: some View {
-        VStack(spacing: 10) {
-            ProgressView()
-            Text("Scanning local activity…")
-                .font(.system(size: 12))
-                .foregroundStyle(JRBarTokens.Ink.secondary)
-            Text("The transcript scan can take a moment on first load.")
-                .foregroundStyle(JRBarTokens.Ink.tertiary)
-                .jrbarType(.caption)
-        }
-        .delayedReveal()
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-    }
-
-    private func errorState(_ error: String) -> some View {
-        VStack(spacing: 10) {
-            Image(systemName: "exclamationmark.triangle")
-                .font(.system(size: 22))
-                .foregroundStyle(Tone.neutral.textColor)
-            Text("Couldn't load the chart")
-                .font(.system(size: 13, weight: .medium))
-            Text(error)
-                .font(.system(size: 11))
-                .foregroundStyle(JRBarTokens.Ink.secondary)
-                .multilineTextAlignment(.center)
-                .frame(maxWidth: 320)
-            Button("Try again") { Task { await store.loadGraph() } }
-                .controlSize(.small)
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-    }
-
     // MARK: Formatting
 
     /// The chip's glance number on the chart's own metric: a range
@@ -793,121 +703,5 @@ struct UsageHeatmapGrid: View {
 
     private static func color(_ hex: String) -> Color {
         Color(nsColor: NSColor(hex: hex) ?? .clear)
-    }
-}
-
-/// The Usage pane's detail column — the chart's facts rather than a
-/// session inspector: the daemon's summary, what was asked for, what
-/// it covered, and the per-provider totals the heatmap carries.
-struct UsageGraphFacts: View {
-    let store: OverviewStore
-
-    private var document: CoreUsageGraphDocument? { store.graph.map(UsageGraphView.displayDocument) }
-
-    var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 14) {
-                Text("About this chart")
-                    .font(.system(size: 15, weight: .semibold))
-                if let document {
-                    let graph = UsageSourceReading.providerGraph(document.graph)
-                    if !document.summary.isEmpty {
-                        fact("Summary", document.summary)
-                    }
-                    fact("Range", graph.periodLabel.isEmpty ? UsageFormat.count(graph.days, "day") : graph.periodLabel)
-                    fact("Metric", metricName(graph.metric))
-                    if !graph.providers.isEmpty {
-                        fact("Providers", graph.providers
-                            .map { ProviderStyle.style(for: $0).name }.joined(separator: ", "))
-                    }
-                    if let heatmap = graph.heatmap {
-                        sectionTitle("Totals")
-                        Grid(alignment: .leading, horizontalSpacing: 10, verticalSpacing: 4) {
-                            ForEach(heatmap.providers.sorted(by: { $0.key < $1.key }), id: \.key) { id, provider in
-                                GridRow {
-                                    Text(ProviderStyle.style(for: id).name)
-                                        .frame(width: 70, alignment: .trailing)
-                                    Text("\(UsageFormat.tokens(provider.totals.tokens)) tokens · \(UsageFormat.count(provider.totals.sessions, "session"))")
-                                        .foregroundStyle(JRBarTokens.Ink.secondary)
-                                        .lineLimit(2)
-                                }
-                            }
-                            GridRow {
-                                Text("All")
-                                    .frame(width: 70, alignment: .trailing)
-                                    .fontWeight(.medium)
-                                Text("\(UsageFormat.tokens(heatmap.aggregate.totals.tokens)) tokens · \(UsageFormat.count(heatmap.aggregate.totals.sessions, "session"))")
-                                    .fontWeight(.medium)
-                            }
-                        }
-                        .jrbarType(.caption)
-                        if !heatmap.timezone.isEmpty {
-                            fact("Calendar", heatmap.timezone)
-                        }
-                    }
-                    if graph.costSemantics == "api_equivalent_estimate" {
-                        sectionTitle("Cost")
-                        Text("API-equivalent estimate: transcript tokens priced at list rates. It is not subscription spend.")
-                            .font(.system(size: 11))
-                            .foregroundStyle(JRBarTokens.Ink.secondary)
-                    }
-                    if !graph.partialProviderIds.isEmpty {
-                        sectionTitle("Coverage")
-                        Text("Partial local history: " + graph.partialProviderIds
-                            .map { ProviderStyle.style(for: $0).name }.joined(separator: ", "))
-                            .font(.system(size: 11))
-                            .foregroundStyle(JRBarTokens.Ink.secondary)
-                    }
-                    UsageIntegrationSourcesView(graph: document.graph)
-                    sectionTitle("Source")
-                    Text("On-disk transcripts (Claude, Codex, OpenCode, T3) plus the session ledger. Nothing leaves the Mac.")
-                        .font(.system(size: 11))
-                        .foregroundStyle(JRBarTokens.Ink.secondary)
-                } else if store.graphLoading {
-                    Label("Scanning local activity…", systemImage: "chart.xyaxis.line")
-                        .font(.system(size: 11))
-                        .foregroundStyle(JRBarTokens.Ink.secondary)
-                } else if let error = store.graphError {
-                    Text(error)
-                        .font(.system(size: 11))
-                        .foregroundStyle(JRBarTokens.Ink.secondary)
-                } else {
-                    Text("Pick Usage in the sidebar to load the chart.")
-                        .font(.system(size: 11))
-                        .foregroundStyle(JRBarTokens.Ink.secondary)
-                }
-            }
-            .padding(16)
-            .frame(maxWidth: .infinity, alignment: .leading)
-        }
-        .frame(minWidth: 220)
-    }
-
-    private func fact(_ label: String, _ value: String) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(label)
-                .foregroundStyle(JRBarTokens.Ink.tertiary)
-                .jrbarType(.caption).fontWeight(.semibold)
-            Text(value)
-                .font(.system(size: 11))
-                .foregroundStyle(JRBarTokens.Ink.secondary)
-                .textSelection(.enabled)
-        }
-    }
-
-    private func sectionTitle(_ title: String) -> some View {
-        Text(title)
-            .foregroundStyle(JRBarTokens.Ink.tertiary)
-            .jrbarType(.caption).fontWeight(.semibold)
-            .padding(.top, 4)
-    }
-
-    private func metricName(_ metric: String) -> String {
-        switch metric {
-        case "cost": return "Estimated cost"
-        case "sessions": return "Sessions"
-        case "percent": return "Quota used"
-        default: return "Tokens"
-        }
     }
 }

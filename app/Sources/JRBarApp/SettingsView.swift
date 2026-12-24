@@ -17,6 +17,9 @@ struct SettingsRootView: View {
                 TextField("Search settings", text: $store.searchQuery)
                     .textFieldStyle(.roundedBorder)
                     .focused($searchFocused)
+                    .onKeyPress(.downArrow) { store.moveSelectedHit(1); return .handled }
+                    .onKeyPress(.upArrow) { store.moveSelectedHit(-1); return .handled }
+                    .onSubmit { store.openSelectedHit() }
                     .accessibilityLabel("Search settings")
                     .padding(JRBarTokens.Space.md)
                 SettingsSidebarList(store: store)
@@ -79,16 +82,21 @@ struct SettingsSidebarList: View {
     @Bindable var store: SettingsStore
 
     var body: some View {
-        List(selection: Binding(get: { store.page.visiblePage }, set: { page in
-            store.open(named: page.rawValue)
-        })) {
-            if store.searchQuery.trimmingCharacters(in: .whitespaces).isEmpty {
-                ForEach(SettingsStore.Page.sidebarPages) { page in
-                    sidebarRow(page)
-                }
-            } else { SettingsSearchResults(store: store) }
+        ScrollViewReader { proxy in
+            List(selection: Binding(get: { store.page.visiblePage }, set: { page in
+                store.open(named: page.rawValue)
+            })) {
+                if store.searchQuery.trimmingCharacters(in: .whitespaces).isEmpty {
+                    ForEach(SettingsStore.Page.sidebarPages) { page in
+                        sidebarRow(page)
+                    }
+                } else { SettingsSearchResults(store: store) }
+            }
+            .listStyle(.sidebar)
+            .onChange(of: store.selectedHit?.id) { _, id in
+                if let id { proxy.scrollTo(id) }
+            }
         }
-        .listStyle(.sidebar)
     }
 
     private func sidebarRow(_ page: SettingsStore.Page) -> some View {
@@ -105,8 +113,8 @@ struct SettingsSidebarList: View {
 }
 
 /// The sidebar while searching: the best-matching rows, each naming the
-/// page and group it lives in. A click opens that page and names the
-/// row at its top.
+/// page or feature it lives in. The marked one's page shows beside the
+/// list; a click or Return opens the row itself.
 struct SettingsSearchResults: View {
     @Bindable var store: SettingsStore
 
@@ -119,6 +127,8 @@ struct SettingsSearchResults: View {
             ForEach(results) { entry in
                 // A row inside a card wears that card's own tile.
                 let toy = entry.card.flatMap(store.cardToy)
+                let selected = store.selectedHit?.id == entry.id
+                let ink = selected ? JRBarTokens.Ink.onAccent : JRBarTokens.Ink.secondary
                 Button {
                     store.reveal(entry)
                 } label: {
@@ -129,15 +139,18 @@ struct SettingsSearchResults: View {
                             Text(entry.title)
                                 .lineLimit(1)
                             Text(entry.deviceID.flatMap { id in store.deviceEntries.first { $0.id == id }?.name } ?? entry.destination)
-                                .foregroundStyle(JRBarTokens.Ink.secondary)
+                                .foregroundStyle(ink)
                                 .jrbarType(.caption)
                                 .lineLimit(1)
                         }
                     }
+                    .jrbarSidebarSelection(selected)
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                .listRowInsets(EdgeInsets())
                 .accessibilityHint("Opens \(entry.destination)")
+                .accessibilityAddTraits(selected ? .isSelected : [])
             }
         }
     }

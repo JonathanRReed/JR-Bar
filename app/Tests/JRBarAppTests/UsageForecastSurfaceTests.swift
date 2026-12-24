@@ -122,9 +122,12 @@ struct UsageForecastSurfaceTests {
         let shownRows = try await evidence(UsageGaugeEvidence.self, view: PanelProviderSection(store: panel, composition: PanelComposition(store: panel)))
         let shownForecasts = try await evidence(UsageForecastEvidence.self, view: detail)
         #expect(shownRows[window.id] == reading, "The panel must render its forecast reading")
-        #expect(shownForecasts[window.id + ".verdict"] == (inspection.showsVerdict ? inspection.displayForecast : nil),
-            "An unknown pace has no duplicate verdict chip")
-        #expect(shownForecasts[window.id + ".headline"] == inspection.displayForecast, "Usage Center must render its forecast sentence")
+        let ending: [String: [String]] = ["used up": ["Used up"], "comfortable": ["Resets before it runs out", "Resets first"],
+                                         "held idle": ["Holding"], "runs out": reading.footnoteForms]
+        #expect(detail.quotaRow.reading(for: window).forecastForms == ending[state] ?? [])
+        #expect(shownForecasts[window.id] == (ending[state] == nil ? nil : inspection.displayForecast),
+            "A window's card ends with its forecast once there is one")
+        #expect(Set(shownForecasts.keys).isSubset(of: provider.windows.map(\.id)), "Each window has one forecast line")
         let card = NotchCardView(model: Self.notchModel(), style: .island, width: 320)
         let shownCaptions = try await evidence(NotchMeterCaptionEvidence.self, view: card.meterRow(meter, now: panel.now))
         #expect(shownCaptions[meter.id] == caption.text, "The notch must render the same verdict")

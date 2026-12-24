@@ -237,8 +237,9 @@ def plan_keymap(raw: str, status: dict[str, Any], *, profile_index: int | None =
             auxiliary = []
             slot = 13
             for encoder, row in enumerate(encoders):
-                for position in range(3):
-                    auxiliary.append((row, position, f"Encoder {encoder + 1} input {position + 1}", slot))
+                dial = "Dial" if len(encoders) == 1 else f"Dial {encoder + 1}"
+                for position, move in enumerate(("right", "left", "press")):
+                    auxiliary.append((row, position, f"{dial} {move}", slot))
                     slot += 1
             joystick = layout.get("joystick", {})
             if not isinstance(joystick, dict) or not isinstance(joystick.get("sectors", []), list):
@@ -255,11 +256,7 @@ def plan_keymap(raw: str, status: dict[str, Any], *, profile_index: int | None =
                 if not isinstance(sector, dict) or type(sector.get("k")) is not str:
                     raise ValueError("unsupported joystick sector; nothing was changed")
                 direction = index // per_direction
-                label = f"Joystick sector {direction + 1}" if per_direction == 1 else (
-                    f"Joystick sector {direction + 1} (sectors {direction * per_direction + 1}"
-                    f"-{(direction + 1) * per_direction})"
-                )
-                auxiliary.append((sector, "k", label, slot + direction))
+                auxiliary.append((sector, "k", f"Joystick {direction + 1}", slot + direction))
             if auxiliary and max(entry[3] for entry in auxiliary) >= 20:
                 raise ValueError(
                     "selected controls exceed the firmware's 20 AG slots; retain the auxiliary mappings"

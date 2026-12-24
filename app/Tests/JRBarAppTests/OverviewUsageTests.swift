@@ -199,7 +199,7 @@ import JRBarCore
     @Test("registry and graph replies preserve provider options while keeping T3 separate",
           arguments: [true, false])
     func graphProviderReplyOrder(graphFirst: Bool) async {
-        let store = OverviewStore(core: CoreModel())
+        let store = UsageTrendsStore(core: CoreModel())
         let graphGate = OverviewLoadOrderTests.Gate<CoreUsageGraphDocument>()
         let registryGate = OverviewLoadOrderTests.Gate<[String]>()
         store.fetchGraph = { _, _, _ in try await graphGate.request() }
@@ -240,7 +240,7 @@ import JRBarCore
 
     @Test("picks made during a scan wait for it and then ask once, with the latest picks")
     func oneGraphInFlight() async {
-        let store = OverviewStore(core: CoreModel())
+        let store = UsageTrendsStore(core: CoreModel())
         let gate = GraphGate()
         store.fetchGraph = { try await gate.fetch($0, $1, $2) }
 
@@ -271,7 +271,7 @@ import JRBarCore
 
     @Test("picks that move and come back during a scan take its reply as current")
     func picksThatComeBackAskNothingMore() async {
-        let store = OverviewStore(core: CoreModel())
+        let store = UsageTrendsStore(core: CoreModel())
         let gate = GraphGate()
         store.fetchGraph = { try await gate.fetch($0, $1, $2) }
 

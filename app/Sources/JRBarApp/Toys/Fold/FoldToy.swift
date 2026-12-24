@@ -428,7 +428,7 @@ final class FoldToy: Toy {
 
     let id = "fold"
     let name = "Fold"
-    let blurb = "Folds the desktop as the MacBook lid moves."
+    let blurb = "Folds your desktop as you close the lid."
     let symbol = "laptopcomputer"
 
     var isOn: Bool {

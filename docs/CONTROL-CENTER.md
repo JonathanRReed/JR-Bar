@@ -27,13 +27,13 @@ on their own; the pad, when it is there, mirrors them.
 The board reserves stable slots for canonical provider/source/work identities.
 A refresh never sorts an existing key onto a different session. A session that
 disappears keeps its slot as **Not observed**. **Pin / unpin** (`deck_pin`)
-keeps a slot through **Clear absent…** (`deck_clear_absent`); pins follow the
+keeps a slot through **Remove finished agents…** (`deck_clear_absent`); pins follow the
 identity, not the key. Previous/next banks (`deck_bank`) handle overflow. Drag a
 session from the Sessions list onto a key to pin it there. Only opaque identity
 hashes are persisted — never project names, paths, transcript text or
 credentials.
 
-The optional **Compact rail** (`deck_rail`, `DeckRailController.swift`) puts the
+The optional **Keys at screen edge** strip, the compact rail (`deck_rail`, `DeckRailController.swift`) puts the
 same slots against the selected display's left, right, top or bottom visible
 edge, with state words, accessible labels and tooltips on the compact marks.
 Closing the workspace leaves an enabled rail up; choose **off** to remove it.
@@ -81,8 +81,8 @@ unselected layers are preserved.
 The base matrix maps 13 keys. The auxiliary transformation supports three-entry
 encoder rows and joystick sector dictionaries carrying a `k` keycode, within the
 firmware's 20 AG-slot budget. Unknown shapes and oversized selections are
-refused, not guessed. Numeric encoder labels do not claim a physically verified
-direction, and the profile/layer must still be selected on the device — no
+refused, not guessed. The dial's names follow the stock keymap (volume up,
+volume down, play). The joystick's numbers do not claim a direction, and the profile/layer must still be selected on the device — no
 undocumented profile-switch command is sent.
 
 Before replacing `keymap.json` the daemon saves and verifies the first private
@@ -109,10 +109,10 @@ stay as they are.
 ## Map actions
 
 Each auxiliary control, the dial and the joystick, has a picker in the Control
-Center, and the four analog joystick sectors get one when **analog joystick
+Center, and clicking that part of the pad's picture opens the same menu, and the four analog joystick sectors get one when **analog joystick
 sectors** is on. A picker offers next and previous bank, next and previous
 scope, revealing the current ask, Agent Browser, Usage Center and Control
-Center (the last opens this window). **Unset** leaves the input to light up and nothing more. The picker
+Center (the last opens this window). **Not set** leaves the input to light up and nothing more. The picker
 sends `deck_set_settings`. The session keys are not mapped here: they belong to
 the sessions on the board.
 

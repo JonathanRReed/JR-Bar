@@ -1231,7 +1231,7 @@ public final class CoreModel {
     }
 
     /// `deck_pin {index}`: toggles the pin on the identity at that key. Pins
-    /// are per identity, so they survive Clear absent and bank changes.
+    /// are per identity, so they survive Remove finished agents and bank changes.
     @discardableResult
     public func deckPin(index: Int) async throws -> CoreReply {
         try await send("deck_pin", args: ["index": .number(Double(index))])

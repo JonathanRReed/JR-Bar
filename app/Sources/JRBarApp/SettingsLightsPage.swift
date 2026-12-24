@@ -375,7 +375,7 @@ struct CreatorMicroCard: View {
         .settingRowStyle()
         Toggle(isOn: Binding(get: { settings.analogEnabled }, set: { set(analogEnabled: $0) })) {
             SettingLabel(title: "Analog joystick sectors",
-                         subtitle: "Sectors 1–4 (AG20–AG23) count as inputs and can carry mappings in \(SurfaceWords.creatorMicro).")
+                         subtitle: "Joystick 1–4 (analog) count as inputs and can carry mappings in \(SurfaceWords.creatorMicro).")
         }
         .disabled(!live || !settings.enabled)
         .settingRowStyle()
@@ -384,7 +384,7 @@ struct CreatorMicroCard: View {
                 SettingsRow("Keymap") {
                     Text(deck.keymap.label).foregroundStyle(deck.keymap.needsRecovery ? Tone.neutral.textColor : JRBarTokens.Ink.secondary)
                 }
-                SettingsRow("Compact rail") {
+                SettingsRow("Keys at screen edge") {
                     Text(deck.rail.edge.label).foregroundStyle(JRBarTokens.Ink.secondary)
                 }
                 SettingsRow("Sessions") {

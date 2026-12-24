@@ -33,11 +33,6 @@ struct UsageProviderDetail: View {
                     UsageDetailWindowsLine(windows: referenceWindows, now: now, fix: provider.staleFix)
                 }
             }
-            ClockedReadout(clock: store.readoutClock) { _ in
-                ForEach(inspections, id: \.window.id) { inspection in
-                    UsageForecastSummary(inspection: inspection)
-                }
-            }
             let burners = store.burners(for: provider)
             if !burners.isEmpty, let window = UsageCenterStore.featuredWindow(of: provider) {
                 UsageBurnersView(window: window, burners: burners, open: { store.openBurner($0) })
@@ -80,7 +75,7 @@ struct UsageProviderDetail: View {
                 if showCost, store.metric == .cost, history.costIsUnpriced {
                     Text("No price for this usage").foregroundStyle(JRBarTokens.Ink.secondary)
                 } else {
-                    UsageTokenChart(history: history, range: store.range, accent: accent, metric: showCost ? store.metric : .tokens, cache: store.chartCache)
+                    UsageTokenChart(history: history, range: store.range, accent: accent, metric: showCost ? store.metric.onProviderPage : .tokens, cache: store.chartCache)
                 }
 
                 if showCost {
@@ -237,36 +232,5 @@ struct UsageSessionContext: View {
                 JRBarGauge(value: Double(tokens) / Double(window) * 100, tint: accent, height: 6)
             }
         }
-    }
-}
-
-struct UsageForecastSummary: View {
-    let inspection: UsageWindowInspection
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: JRBarTokens.Space.sm) {
-            HStack(spacing: JRBarTokens.Space.sm) {
-                Text(inspection.window.longName).font(JRBarTokens.TypeStyle.headline.font)
-                if inspection.showsVerdict {
-                    StatusBadge(inspection.verdictText, tint: inspection.verdictColor)
-                        .preference(key: UsageForecastEvidence.self, value: [inspection.window.id + ".verdict": inspection.displayForecast])
-                }
-            }
-            Text(inspection.summaryText).font(JRBarTokens.TypeStyle.callout.font)
-                .preference(key: UsageForecastEvidence.self, value: [inspection.window.id + ".headline": inspection.displayForecast])
-                .fixedSize(horizontal: false, vertical: true)
-            if let projected = inspection.projectedText {
-                Text(projected).font(JRBarTokens.TypeStyle.caption.font).foregroundStyle(JRBarTokens.Ink.secondary)
-            }
-            if let evidence = inspection.forecastEvidence {
-                Text(evidence).font(JRBarTokens.TypeStyle.caption.font).foregroundStyle(JRBarTokens.Ink.secondary)
-            }
-            if inspection.readingNotice == nil,
-               let room = SessionAwarePace.roomText(inspection.displayForecast, now: inspection.now.timeIntervalSince1970) {
-                Text(room).font(JRBarTokens.TypeStyle.caption.font).foregroundStyle(JRBarTokens.Ink.secondary)
-            }
-            if let budget = inspection.budget { UsageResetBudgetView(budget: budget) }
-        }
-        .accessibilityElement(children: .combine)
     }
 }

@@ -131,9 +131,51 @@ struct U5RenderProofTests {
                     try await U5Proof.render(UsageCenterView(store: store).frame(height: 720),
                                              name: "usage-window-provider", width: 1000, dark: dark)
                     #expect(store.focusProvider == nil)
+                    for metric in ["tokens", "cost", "percent"] {
+                        store.trends.fetchGraph = { _, _, _ in try Self.trends(metric) }
+                        store.trends.fetchGraphProviderIDs = { ["claude", "codex", "pi"] }
+                        store.trends.isShown = false
+                        core.apply(.settings(CoreSettings(document: .object(["usage_graph_days": .number(30),
+                                                                              "usage_display_mode": .string(metric)]))))
+                        store.trends.show(days: 30, metric: metric)
+                        await store.trends.loadGraph()
+                        UserDefaults.standard.set("trends", forKey: "usageCenter.provider")
+                        try await U5Proof.render(UsageCenterView(store: store).frame(height: 900),
+                                                 name: "usage-window-trends-" + metric, width: 1080, dark: dark)
+                    }
                 }
             }
         }
+    }
+
+    /// Three providers over thirty days, with a heatmap.
+    static func trends(_ metric: String) throws -> CoreUsageGraphDocument {
+        var graph = CoreUsageGraph()
+        graph.days = 30
+        graph.metric = metric
+        graph.periodLabel = "30 days"
+        graph.labels = Self.days.enumerated().map { $0.offset.isMultiple(of: 5) ? String($0.element.date.suffix(5)) : "" }
+        graph.providers = ["claude", "codex", "pi"]
+        if metric == "cost" { graph.costSemantics = "api_equivalent_estimate" }
+        graph.series = graph.providers.enumerated().map { index, provider in
+            .init(providerId: provider, values: Self.days.enumerated().map { day, value in
+                switch metric {
+                case "percent": return Double(100 - (day * (index + 3)) % 90)
+                case "cost": return (value.costUsd ?? 0) / Double(index + 1)
+                default: return Double(value.totalTokens) / Double(index + 1)
+                }
+            })
+        }
+        let cells = Self.days.enumerated().map { index, day in
+            ["day": day.date, "tokens": day.totalTokens, "sessions": 1, "intensity": index % 5, "color": ["#E5E7EB", "#DDD6FE", "#C4B5FD", "#A78BFA", "#7C3AED"][index % 5], "accessibility_label": day.date] as [String: Any]
+        }
+        let row: (String) -> [String: Any] = { id in
+            ["provider_id": id, "cells": cells, "totals": ["tokens": 1, "sessions": 1], "data_status": "available"]
+        }
+        let heatmap: [String: Any] = ["days": Self.days.map(\.date), "aggregate": row("all"), "timezone": "UTC",
+                                      "providers": Dictionary(uniqueKeysWithValues: graph.providers.map { ($0, row($0)) })]
+        graph.heatmap = try JSONDecoder().decode(CoreUsageHeatmap.self, from: JSONSerialization.data(withJSONObject: heatmap))
+        return CoreUsageGraphDocument(graph: graph)
     }
 
     static var days: [UsageHistoryDay] {

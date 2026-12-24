@@ -73,17 +73,11 @@ struct OverviewView: View {
             }
             ToolbarItem(placement: .primaryAction) {
                 Button {
-                    // Pane-aware: on Usage the refresh re-scans the chart,
-                    // on the roster it reloads sessions.
-                    if store.pane == .usage {
-                        Task { await store.loadGraph() }
-                    } else {
-                        Task { await store.load(userInitiated: true) }
-                    }
+                    Task { await store.load(userInitiated: true) }
                 } label: {
                     Image(systemName: "arrow.clockwise")
                 }
-                .help(store.pane == .usage ? "Rescan the usage chart" : "Refresh")
+                .help("Refresh")
                 .accessibilityLabel("Refresh")
             }
         }
@@ -121,15 +115,13 @@ struct OverviewView: View {
     @ViewBuilder
     private var sidebar: some View {
         List(selection: Binding(
-            // The Usage tag carries `saved: nil` — emit it that way while
-            // the usage pane is up or a live saved filter makes the
-            // selection match nothing and the sidebar shows no highlight.
+            // The Map tag carries `saved: nil` — emit it that way while the
+            // Map is up or a live saved filter makes the selection match
+            // nothing and the sidebar shows no highlight.
             get: { SidebarSelection(filter: store.filter, saved: store.pane == .roster ? store.activeSavedFilter : nil, pane: store.pane) },
             set: { selection in
                 guard let selection else { return }
-                if selection.pane == .usage {
-                    store.showUsage()
-                } else if selection.pane == .graph {
+                if selection.pane == .graph {
                     store.showGraph()
                 } else {
                     store.pane = .roster
@@ -161,8 +153,15 @@ struct OverviewView: View {
             Section("Insights") {
                 Label("Map", systemImage: "point.3.connected.trianglepath.dotted")
                     .tag(SidebarSelection(filter: store.filter, saved: nil, pane: .graph))
-                Label("Usage", systemImage: "chart.xyaxis.line")
-                    .tag(SidebarSelection(filter: store.filter, saved: nil, pane: .usage))
+                // Not a page of this window, so it is a button and never the
+                // selected row.
+                Button { store.onOpenUsageCenter?() } label: {
+                    Label("Usage", systemImage: "chart.xyaxis.line")
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .help("Open the \(SurfaceWords.usageCenter)")
             }
             if !store.projects.isEmpty {
                 Section("Projects") {
@@ -229,7 +228,7 @@ struct OverviewView: View {
     }
 
     /// A sidebar selection is a pane + the roster cut it implies —
-    /// the Usage row carries the current filter untouched so leaving
+    /// the Map row carries the current filter untouched so leaving
     /// the pane never loses the roster's cut.
     struct SidebarSelection: Hashable {
         var filter: OverviewFilter
@@ -242,7 +241,6 @@ struct OverviewView: View {
     @ViewBuilder
     private var content: some View {
         switch store.pane {
-        case .usage: UsageGraphView(store: store)
         case .graph: OverviewGraphView(store: store)
         case .roster: rosterContent
         }
@@ -554,9 +552,7 @@ struct OverviewView: View {
 
     @ViewBuilder
     private var inspector: some View {
-        if store.pane == .usage {
-            UsageGraphFacts(store: store)
-        } else if let entry = store.selected {
+        if let entry = store.selected {
             OverviewSessionInspector(store: store, entry: entry) { replyEntry = $0 }
         } else if let link = store.selectedLink {
             OverviewConnectionInspector(link: link)

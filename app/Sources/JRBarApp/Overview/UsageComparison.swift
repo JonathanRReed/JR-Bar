@@ -42,14 +42,14 @@ struct UsageComparison: Equatable {
     var denominator: String {
         switch metric {
         case "cost": return "known estimate"
-        case "sessions": return "recorded sessions"
+        case "sessions": return "recorded agents"
         default: return "recorded tokens"
         }
     }
     var title: String {
         switch metric {
         case "cost": return "Known API-equivalent estimate"
-        case "sessions": return "Recorded sessions"
+        case "sessions": return "Recorded agents"
         default: return "Recorded tokens"
         }
     }

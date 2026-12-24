@@ -40,10 +40,10 @@ struct SetupView: View {
             Divider()
             VStack(spacing: 0) {
             VStack(alignment: .leading, spacing: 4) {
-                Text(store.step.title)
+                Text(store.title)
                     .font(JRBarTokens.TypeStyle.title1.font)
-                if !store.step.subtitle.isEmpty {
-                    Text(store.step.subtitle)
+                if !store.subtitle.isEmpty {
+                    Text(store.subtitle)
                         .font(JRBarTokens.TypeStyle.body.font)
                         .foregroundStyle(JRBarTokens.Ink.secondary)
                         .fixedSize(horizontal: false, vertical: true)
@@ -113,8 +113,7 @@ struct SetupView: View {
 
 // MARK: - Agents
 
-/// Detected providers with a per-row Install — the Agents page's rows
-/// read down to detection, status and the reply's own note.
+/// The agents found on this Mac, each with one Connect.
 struct SetupAgentsStep: View {
     @Bindable var store: SetupStore
 
@@ -230,18 +229,28 @@ struct SetupAgentRow: View {
                 }
             }
             Spacer()
-            Button { store.installHooks(for: agent.id) } label: {
-                if store.hookBusy.contains(agent.id) {
-                    DelayedWait(size: 12) { Text(agent.hookStatus == "ok" ? "Reinstall" : "Install") }
-                        .frame(width: 58)
-                } else {
-                    Text(agent.hookStatus == "ok" ? "Reinstall" : "Install").frame(width: 58)
-                }
+            connection
+                .controlSize(.small)
+                .disabled(!store.canInstall(agent))
+                .help(agent.detected == false ? "\(agent.name) was not found on this Mac"
+                    : "Adds JR-Bar's hook to \(agent.name)")
+        }
+    }
+}
+
+extension SetupAgentRow {
+    @ViewBuilder private var connection: some View {
+        if store.hookBusy.contains(agent.id) {
+            DelayedWait(size: 12) { Text("Connect") }
+        } else if agent.isConnected {
+            Menu("Connected") {
+                Button("Reconnect") { store.installHooks(for: agent.id) }
             }
-            .controlSize(.small)
-            .disabled(!store.canInstall(agent))
-            .accessibilityLabel("\(agent.hookStatus == "ok" ? "Reinstall" : "Install") \(agent.name) hooks")
-            .help(agent.detected == false ? "No \(agent.name) CLI found on this Mac" : "Install \(agent.name)'s hooks")
+            .fixedSize()
+            .accessibilityLabel("\(agent.name), connected")
+        } else {
+            Button("Connect") { store.installHooks(for: agent.id) }
+                .accessibilityLabel("Connect \(agent.name)")
         }
     }
 }
@@ -283,11 +292,10 @@ struct SetupUsageOfferView: View {
                     Button("Not now") { store.declineUsage(for: offer.id) }
                         .controlSize(.small)
                         .disabled(busy)
-                    if declined {
-                        Text("Off. \(SettingsPageNames.path(SettingsPageNames.agents)) turns it on any time.")
-                            .foregroundStyle(JRBarTokens.Ink.tertiary)
-                            .jrbarType(.caption)
-                    }
+                    Text(declined ? "Off. \(SettingsPageNames.path(SettingsPageNames.agents)) turns it on any time."
+                        : "Off until you turn it on.")
+                        .foregroundStyle(JRBarTokens.Ink.tertiary)
+                        .jrbarType(.caption)
                 }
                 if busy { DelayedWait(size: 12) }
             }
@@ -458,10 +466,10 @@ struct SetupDoneStep: View {
                                 .fixedSize(horizontal: false, vertical: true)
                         }
                         Spacer(minLength: 8)
-                        Image(systemName: row.ok ? "checkmark.circle.fill" : "circle.dashed")
+                        Image(systemName: row.ok ? "checkmark.circle.fill" : row.left == nil ? "minus.circle" : "circle.dashed")
                             .font(JRBarTokens.TypeStyle.title3.font)
                             .foregroundStyle(row.ok ? Tone.done.textColor : JRBarTokens.Ink.secondary)
-                            .accessibilityLabel(row.ok ? "Done" : "Still to do")
+                            .accessibilityLabel(row.ok ? "Done" : row.left == nil ? "Off" : "Still to do")
                     }
                     .padding(.horizontal, 12)
                     .padding(.vertical, 10)

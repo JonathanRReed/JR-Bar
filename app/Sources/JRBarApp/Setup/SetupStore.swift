@@ -22,7 +22,7 @@ final class SetupStore {
 
         var title: String {
             switch self {
-            case .agents: return SettingsPageNames.agents
+            case .agents: return "Which agents should JR-Bar watch?"
             case .permissions: return "Permissions"
             case .done: return "You're set"
             }
@@ -30,9 +30,9 @@ final class SetupStore {
 
         var subtitle: String {
             switch self {
-            case .agents: return "Usage requests stay off until you turn them on."
+            case .agents: return "JR-Bar adds a small hook to each one. It can then show you when an agent is working, finished or needs you."
             case .permissions: return ""
-            case .done: return "What's set, and what's still waiting on you."
+            case .done: return "JR-Bar will show you when an agent needs you."
             }
         }
 
@@ -56,8 +56,11 @@ final class SetupStore {
         var text: String
         var detail: String
         /// Green check when the row describes something set; secondary
-        /// info mark for what still needs the user.
+        /// info mark for what is off.
         var ok: Bool
+        /// The one thing still to do before this row works, if there is one.
+        /// A row that is off by choice has nothing left.
+        var left: String? = nil
     }
 
     /// The world the steps read and act on; `.live(core:)` once the
@@ -587,23 +590,34 @@ final class SetupStore {
 
     // MARK: Done step
 
+    var title: String { step == .done && !leftToDo.isEmpty ? "Almost there" : step.title }
+
+    var subtitle: String {
+        step == .done && !leftToDo.isEmpty ? leftToDo.joined(separator: " ") : step.subtitle
+    }
+
+    private var leftToDo: [String] { summaryRows.compactMap(\.left) }
+
     /// What's set and what still needs the user, in the order the steps ran.
     var summaryRows: [SummaryRow] {
         var rows: [SummaryRow] = []
         let agents = agentRows
-        let hooked = agents.filter { $0.hookStatus == "ok" }
+        let connected = agents.filter(\.isConnected)
         if !monitorLive {
             rows.append(SummaryRow(symbol: "person.2.fill", text: SurfaceWords.agents,
-                                   detail: MonitorWords.waitingFor("Installed hooks"), ok: false))
-        } else if !hooked.isEmpty {
+                                   detail: MonitorWords.waitingFor("Your agents"), ok: false,
+                                   left: "The background service has to start first."))
+        } else if !connected.isEmpty {
             rows.append(SummaryRow(symbol: "person.2.fill", text: SurfaceWords.agents,
-                                   detail: "\(hooked.count) provider\(hooked.count == 1 ? "" : "s") reporting.", ok: true))
+                                   detail: UsageFormat.count(connected.count, "agent") + " connected.", ok: true))
         } else if agents.contains(where: { $0.detected == true }) {
             rows.append(SummaryRow(symbol: "person.2.fill", text: SurfaceWords.agents,
-                                   detail: "Detected, hooks not installed yet. Settings › \(SettingsStore.Page.agents.title).", ok: false))
+                                   detail: "Found, but not connected. Settings › \(SettingsStore.Page.agents.title) connects them any time.", ok: false,
+                                   left: "Go back and connect an agent."))
         } else {
             rows.append(SummaryRow(symbol: "person.2.fill", text: SurfaceWords.agents,
-                                   detail: "No agent CLIs found yet. Install one and it appears in Settings › \(SettingsStore.Page.agents.title).", ok: false))
+                                   detail: "No agents found yet. Install one and it appears in Settings › \(SettingsStore.Page.agents.title).", ok: false,
+                                   left: "Install an agent, and JR-Bar will find it."))
         }
 
         if !usageOffers.isEmpty {
@@ -621,15 +635,18 @@ final class SetupStore {
         if let login = settings?.loginItemState {
             let off = "Off. \(SettingsPageNames.path(SettingsPageNames.general)) turns it on any time."
             rows.append(SummaryRow(symbol: "power", text: SettingsFormRows.keepRunning.title,
-                                   detail: login.isRequested ? login.subtitle : off, ok: login.isEnabled))
+                                   detail: login.isRequested ? login.subtitle : off, ok: login.isEnabled,
+                                   left: login == .requiresApproval ? "Allow JR-Bar in Login Items." : nil))
         }
 
         if status(of: .notifications) == .granted {
             rows.append(SummaryRow(symbol: "checkmark.shield.fill", text: "Permissions",
                                    detail: "Notifications are on.", ok: true))
         } else {
+            let unanswered = status(of: .notifications) == .needed && !skippedSteps.contains(.permissions)
             rows.append(SummaryRow(symbol: "exclamationmark.shield.fill", text: "Permissions",
-                                   detail: "The panel still shows asks and finished runs when banners are off.", ok: false))
+                                   detail: "The panel still shows asks and finished runs when banners are off.", ok: false,
+                                   left: unanswered ? "Allow notifications, or skip them." : nil))
         }
 
         return rows

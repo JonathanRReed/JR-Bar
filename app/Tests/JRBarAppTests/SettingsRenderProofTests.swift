@@ -181,6 +181,34 @@ private final class SettingsKeyProofWindow: NSWindow {
 }
 
 extension SettingsRenderProofTests {
+    @Test(.enabled(if: enabled))
+    func searchAndFeaturePages() throws {
+        for dark in [false, true] {
+            let fixture = try Self.fixture()
+            defer { fixture.toys.shutdown() }
+            Self.goLive(fixture.core)
+            let store = fixture.settings
+            func draw<V: View>(_ name: String, _ size: CGSize, _ view: V) throws {
+                let ground = view.background(Color(nsColor: .windowBackgroundColor))
+                let bitmap = try Self.snapshot(ground, size: size, dark: dark)
+                let png = try #require(bitmap.representation(using: .png, properties: [:]))
+                try FileManager.default.createDirectory(at: Self.directory, withIntermediateDirectories: true)
+                try png.write(to: Self.directory.appendingPathComponent("settings-\(name)-\(dark ? "dark" : "light").png"))
+            }
+            let window = CGSize(width: 860, height: 720)
+            store.searchQuery = "sound"
+            store.settleSearch()
+            store.moveSelectedHit(1)
+            try draw("search-sound", window, SettingsRootView(store: store))
+            store.searchQuery = ""
+            for page in [SettingsStore.Page.toys, .notch] {
+                store.page = page
+                try draw("page-\(page.rawValue)", window, SettingsRootView(store: store))
+            }
+            try draw("feature-costs", CGSize(width: 620, height: 640), Form { FeatureCostGroup(store: store) }.formStyle(.grouped))
+        }
+    }
+
     static func assertCatalogueHomes() async throws {
         let expected = SettingsCatalogueHomes.expected
         #expect(Set(expected.keys) == Set(SettingsKey.all.map(\.path)), "Every catalogue key needs an explicit destination")

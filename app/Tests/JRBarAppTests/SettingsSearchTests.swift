@@ -345,6 +345,56 @@ import Testing
         withExtendedLifetime(toys) {}
     }
 
+    @Test @MainActor func resultsCanBeToldApartAndComeInAUsefulOrder() throws {
+        let fixture = try SettingsRenderProofTests.fixture()
+        defer { fixture.toys.shutdown() }
+        let entries = fixture.settings.searchEntries
+        let sound = SettingsSearch.search("sound", in: entries)
+        #expect(sound.first?.title == "Sounds")
+        #expect(sound.first?.page == .alerts)
+        let toys = sound.filter { $0.title == "Sound" }.map(\.destination)
+        #expect(Set(toys) == ["Aquarium › Sound", "Confetti › Sound"])
+        let firstToy = try #require(sound.firstIndex { $0.title == "Sound" })
+        let lastSetting = try #require(sound.lastIndex { $0.chapter == .sounds })
+        #expect(lastSetting < firstToy)
+        let icons = try #require(SettingsSearch.search("hide icons", in: entries).first)
+        #expect(icons.title == "Hide menu bar items")
+        #expect(icons.destination == "Notch & Tools")
+        for query in ["aquarium", "confetti", "keep awake"] {
+            let hit = try #require(SettingsSearch.search(query, in: entries).first)
+            #expect(hit.namesPlace && hit.title.lowercased() == query)
+        }
+        for word in ["sound", "display", "size", "speed", "notch", "brightness", "pin to"] {
+            let lines = SettingsSearch.search(word, in: entries).map { "\($0.title), \($0.destination), \($0.deviceID ?? "")" }
+            #expect(Set(lines).count == lines.count, "\(word) lists two rows that read the same")
+        }
+    }
+
+    @Test @MainActor func typingShowsThePageAndTheKeysChooseAHit() throws {
+        let fixture = try SettingsRenderProofTests.fixture()
+        defer { fixture.toys.shutdown() }
+        let store = fixture.settings
+        store.page = .general
+        store.searchQuery = "sound"
+        #expect(store.selectedHit == store.searchHits.first)
+        #expect(store.page == .alerts)
+        #expect(store.searchHit == nil && store.sheet == nil, "looking opens nothing")
+        store.moveSelectedHit(-1)
+        #expect(store.selectedHit == store.searchHits.first)
+        store.moveSelectedHit(1)
+        #expect(store.selectedHit == store.searchHits[1])
+        store.searchQuery = "aquarium sound"
+        store.settleSearch()
+        #expect(store.page == .toys)
+        #expect(store.sheet == nil)
+        store.openSelectedHit()
+        #expect(store.searchHit?.destination == "Aquarium › Sound")
+        #expect(store.sheet == .feature("aquarium"))
+        store.searchQuery = ""
+        #expect(store.selectedHit == nil)
+        #expect(store.pendingWrites == 0)
+    }
+
     @Test @MainActor func revealingACardRowOpensAndLightsTheCard() {
         let settings = SettingsStore(core: CoreModel())
         let hit = SettingsSearchEntry(.notch, "Notch", "Synced lyrics", card: "notch")
@@ -374,9 +424,11 @@ import Testing
     }
 
     @Test func everyPageAndChapterIsSearchable() {
-        #expect(Set(SettingsSearch.pages.map(\.chapter)) == Set(SettingsStore.Chapter.allCases))
+        // "Utilities" is a heading no page draws, so search must not offer it.
+        let chapters = SettingsStore.Chapter.allCases.filter { $0 != .utilities }
+        #expect(SettingsSearch.pages.map(\.chapter) == chapters)
         #expect(Set(SettingsSearch.pages.map(\.page)) == Set(SettingsStore.Page.sidebarPages))
-        for chapter in SettingsStore.Chapter.allCases {
+        for chapter in chapters {
             #expect(SettingsSearch.pageKeywords[chapter] != nil, "\(chapter) has no search words")
         }
     }

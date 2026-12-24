@@ -35,11 +35,21 @@ struct SettingsFeatureDetail: View {
             ) {
                 featureSwitch
             }
-            FeatureCostLine(toy: toy)
+            if toy.isOn, let access { FeatureNote(line: access) }
             toy.controls.cardBodyStyle(flattenDisclosures: expandDisclosures)
         }
         .environment(\.featureRowAnchors, true)
         .id(SettingsStore.cardAnchor(toy.id))
+    }
+
+    /// What the feature may ask macOS for.
+    private var access: String? {
+        switch toy.id {
+        case "menuBar": "Accessibility lets JR-Bar list and open hidden items."
+        case "dock": "Previews use Accessibility. Window images also use Screen Recording."
+        case "notch": "Some options can ask for Calendar, Reminders, Camera or Bluetooth access."
+        default: nil
+        }
     }
 
     private var statusText: String {
@@ -56,23 +66,35 @@ struct SettingsFeatureDetail: View {
 }
 
 
-private struct FeatureCostLine: View {
-    let toy: any Toy
+/// What each feature is doing on this Mac right now, for Advanced.
+struct FeatureCostGroup: View {
+    let store: SettingsStore
+
+    private var features: [any Toy] {
+        var found: [any Toy] = [KeepAwakeUtility.shared]
+        if let utilities = store.utilities {
+            found += [utilities.menuBar, utilities.dock, utilities.agents] as [any Toy]
+        }
+        return found + (store.toys?.settingsToys ?? [])
+    }
 
     var body: some View {
-        if !toy.isOn && (toy as? KeepAwakeUtility)?.toggles.state.awakeReading.holding != true {
-            FeatureCostText(line: UtilityCost.off)
-        } else {
-            switch toy.id {
-            case "menuBar": FeatureCostText(line: "Accessibility lets JR-Bar list and open hidden items.")
-            case "dock": FeatureCostText(line: "Previews use Accessibility. Window images also use Screen Recording.")
-            case "notch": FeatureCostText(line: "Optional controls can ask for Calendar, Reminders, Camera or Bluetooth access.")
-            default:
-                TimelineView(.periodic(from: .now, by: 1)) { _ in
-                    if let line = toy.cost(at: ToyMeter.uptime) { FeatureCostText(line: line) }
+        SettingGroup("What each feature is using") {
+            TimelineView(.periodic(from: .now, by: 1)) { _ in
+                VStack(alignment: .leading, spacing: JRBarTokens.Space.md) {
+                    ForEach(features, id: \.id) { toy in
+                        SettingsInformationRow(title: SettingsSearchEntry.featureTitle(toy.id, name: toy.name),
+                                               subtitle: Self.line(toy))
+                    }
                 }
             }
         }
+    }
+
+    static func line(_ toy: any Toy) -> String {
+        let holding = (toy as? KeepAwakeUtility)?.toggles.state.awakeReading.holding == true
+        guard toy.isOn || holding else { return UtilityCost.off }
+        return toy.cost(at: ToyMeter.uptime) ?? "Nothing measured yet."
     }
 }
 

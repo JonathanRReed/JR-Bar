@@ -15,7 +15,7 @@ struct ToysPage: View {
         .id(SettingsStore.groupAnchor(SurfaceWords.toys))
         if let toys = store.toys {
             SettingsGroup {
-                SettingsRow("Holidays") {
+                SettingsRow("Holidays", subtitle: SettingsWords.holidays) {
                     Button("Options…") { store.sheet = .holidayOptions }
                     Toggle("Holidays", isOn: Binding(get: { toys.state.seasonal.enabled },
                                                     set: { toys.state.seasonal.enabled = $0 }))

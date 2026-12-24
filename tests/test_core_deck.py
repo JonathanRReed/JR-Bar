@@ -61,9 +61,9 @@ def test_receipt_sentences_are_the_python_apps_own__and_2_more() -> None:
 
     # --- scenario: control_labels_input_kinds_and_transports
     assert control_label(0) == "Key 1" and control_label(12) == "Key 13"
-    assert control_label(13) == "Encoder 1 input 1" and control_label(19) == "Joystick sector 4"
-    assert control_label(20) == "Analog sector 1" and control_label(23) == "Analog sector 4"
-    assert control_label(14, {14: "Encoder 1 input 2 (volume)"}) == "Encoder 1 input 2 (volume)"
+    assert [control_label(index) for index in range(13, 17)] == ["Dial right", "Dial left", "Dial press", "Joystick 1"]
+    assert control_label(20) == "Joystick 1 (analog)" and control_label(23) == "Joystick 4 (analog)"
+    assert control_label(14, {14: "Dial 2 left"}) == "Dial 2 left"
     assert input_kind(3, "press") == "press"
     assert input_kind(3, "virtual_press") == "press"
     assert input_kind(14, "press") == "dial" and input_kind(14, "rotate") == "dial"
@@ -148,7 +148,7 @@ def test_slot_colours_follow_the_lighting_layer__and_1_more() -> None:
     assert set(document["slots"][0]) == {"index", "identity", "session", "label", "provider", "state", "pinned", "navigable", "color"}
     assert document["slots"][0]["color"] == "#00E5FF" and document["slots"][1]["state"] == "unavailable"
     assert document["slots"][1]["color"] == core_deck.DARK_COLOR
-    assert document["aux"][1] == {"index": 14, "label": "Encoder 1 input 2", "mapping": "next_bank"}
+    assert document["aux"][1] == {"index": 14, "label": "Dial left", "mapping": "next_bank"}
     assert document["keymap"] == {"state": "applied", "backup_at": 2.0, "generation": 3,
                                   "layers": [{"profile": 0, "layer": 0, "label": "Profile 1 / Layer 1: Base"}]}
     assert document["settings"] == {"enabled": True, "session_mode": True, "analog_enabled": False,
@@ -454,7 +454,7 @@ def test_physical_inputs_become_events_and_state__and_1_more(headless) -> None: 
     dispatch.receive_normalized((ControlInput(2, "press"), ControlInput(14, "rotate"), ControlInput(21, "axis_sector")))
     inputs = _events(controller, "deck_input")
     assert [event["input"]["kind"] for event in inputs] == ["press", "dial", "analog"]
-    assert [event["label"] for event in inputs] == ["Key 3", "Encoder 1 input 2", "Analog sector 2"]
+    assert [event["label"] for event in inputs] == ["Key 3", "Dial left", "Joystick 2 (analog)"]
     assert inputs[0]["input"]["index"] == 2 and abs(inputs[0]["input"]["at"] - time.time()) < 5.0
     deck = controller._core_build_state()["deck"]
     assert deck["last_input"]["index"] == 21 and deck["last_input"]["kind"] == "analog"
@@ -836,8 +836,8 @@ def test_deck_set_settings_binds_analog_sectors_and_state_exposes_them(deck_live
     controller._core_dispatch("deck_set_settings", {"analog_enabled": True})
     aux = {row["index"]: row for row in controller._core_build_state()["deck"]["aux"]}
     assert sorted(aux) == list(range(13, 24))
-    assert aux[21] == {"index": 21, "label": "Joystick sector 2 (analog)", "mapping": "open_usage"}
-    assert aux[23]["label"] == "Joystick sector 4 (analog)" and aux[23]["mapping"] is None
+    assert aux[21] == {"index": 21, "label": "Joystick 2 (analog)", "mapping": "open_usage"}
+    assert aux[23]["label"] == "Joystick 4 (analog)" and aux[23]["mapping"] is None
 
 
 def test_device_access_receipts_say_what_to_do_whichever_operation_hit_them():

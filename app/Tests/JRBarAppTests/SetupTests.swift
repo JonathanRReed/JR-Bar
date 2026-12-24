@@ -287,7 +287,8 @@ import SwiftUI
         ]
         #expect(store.agentRows.map(\.id) == ["claude", "codex", "pi"])
         #expect(store.agentRows[0].statusWord(monitorLive: true) == "Live")
-        #expect(store.agentRows[1].statusWord(monitorLive: true) == "Not installed")
+        #expect(store.agentRows[1].statusWord(monitorLive: true) == "Not connected",
+                "\"Not installed\" beside a name reads as if the agent were missing")
         #expect(store.agentRows[2].statusWord(monitorLive: true) == "Not reported")
         #expect(store.agentRows[2].statusWord(monitorLive: false) == "Background service unavailable")
         #expect(store.canInstall(store.agentRows[0]), "live monitor + detected CLI")
@@ -334,6 +335,32 @@ import SwiftUI
     }
 
     // MARK: Done summary
+
+    @Test func theLastPageSaysWhatIsLeftUntilItIsTrue() async {
+        let (store, recorder) = make()
+        recorder.live = false
+        recorder.statuses = [.notifications: .granted]
+        await store.refreshPermissions()
+        store.jump(to: .done)
+        #expect(store.title == "Almost there")
+        #expect(store.subtitle == "The background service has to start first.")
+
+        recorder.live = true
+        recorder.agents = [SetupAgent(id: "claude", name: "Claude", detected: true, hookStatus: "missing")]
+        #expect(store.title == "Almost there")
+        #expect(store.subtitle == "Go back and connect an agent.")
+
+        // A hook that is in place but has not fired yet is connected.
+        recorder.agents = [SetupAgent(id: "claude", name: "Claude", detected: true, hookStatus: "stale")]
+        #expect(store.title == "You're set")
+
+        recorder.statuses = [.notifications: .needed]
+        await store.refreshPermissions()
+        #expect(store.title == "Almost there")
+        store.jump(to: .permissions)
+        store.skip()
+        #expect(store.title == "You're set", "skipping is an answer")
+    }
 
     @Test func summaryExplainsWhatWorksWithoutBanners() async {
         let (store, recorder) = make()

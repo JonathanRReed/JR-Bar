@@ -21,7 +21,9 @@ struct UsageCenterOfflineTests {
     func retainsReadings() {
         let core = Self.core()
         let store = UsageCenterStore(core: core)
+        #expect(store.tokenHistoryWaitLine == "Reading local token history…")
         core.handle(.disconnected(reason: "Monitor restarted"))
+        #expect(store.tokenHistoryWaitLine == "Token history needs the background service.")
         #expect(!store.isLive)
         #expect(core.usage.isEmpty)
         #expect(store.providers.first?.windows.first?.usedPct == 42)

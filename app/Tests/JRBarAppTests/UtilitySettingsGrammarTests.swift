@@ -54,6 +54,21 @@ struct UtilitySettingsGrammarTests {
         }
     }
 
+    @Test func everyFeatureSaysWhatItIsAndKeepsItsCostInAdvanced() async throws {
+        let fixture = try SettingsRenderProofTests.fixture()
+        defer { fixture.toys.shutdown() }
+        let toys = fixture.toys.settingsToys + [fixture.toys.notch as (any Toy)?].compactMap { $0 }
+        let utilities = [fixture.utilities.menuBar, fixture.utilities.dock, fixture.utilities.agents, KeepAwakeUtility.shared] as [any Toy]
+        for toy in toys + utilities {
+            #expect(toy.blurb.hasSuffix(".") && !toy.blurb.dropLast().contains("."), "\(toy.id): one sentence")
+            #expect(headings(SettingsFeatureDetail(toy: toy).environment(fixture.settings)).first?.purpose == toy.blurb)
+        }
+        let aquarium = try #require(toys.first { $0.id == "aquarium" })
+        #expect(aquarium.blurb == "A tank where each agent is a fish.")
+        aquarium.isOn = false
+        #expect(FeatureCostGroup.line(aquarium) == UtilityCost.off)
+    }
+
     @Test func calendarAccessOffDoesNotLeaveSeasonalTouchesWaiting() async throws {
         let fixture = try SettingsRenderProofTests.fixture()
         defer { fixture.toys.shutdown() }

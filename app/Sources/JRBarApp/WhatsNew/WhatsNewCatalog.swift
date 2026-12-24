@@ -23,7 +23,9 @@ struct WhatsNewEntry: Identifiable, Equatable, Sendable {
     var keys: String? = nil
 }
 
-/// What this release brings, in the order the window lists it.
+/// What this release brings, in the order the window lists it. The first
+/// entry gets the large card: lead with something a person can do. A fix
+/// belongs in the release notes.
 ///
 /// The words are written last, from what actually merged: an entry whose
 /// work didn't land comes out, and a row whose behaviour is still on the
@@ -43,6 +45,9 @@ enum WhatsNewCatalog {
     static let maximumRows = 5
 
     static let entries: [WhatsNewEntry] = [
+        WhatsNewEntry(id: "meter-order", symbol: "chart.bar", title: "Arrange usage meters",
+            detail: "Drag provider icons to swap their bars without rearranging the panel.",
+            tryIt: .settings(page: "general"), opens: "Opens General settings"),
         WhatsNewEntry(id: "codex-attention", symbol: "bell.badge", title: "Quieter Codex sessions",
             detail: "When Codex resumes work in T3 Code, an old permission card can stay visible without pulsing.",
             tryIt: .panel(toggle: false), opens: "Opens the panel"),
@@ -51,9 +56,6 @@ enum WhatsNewCatalog {
         WhatsNewEntry(id: "tank-light", symbol: "fish", title: "A brighter reef",
             detail: "Fish keep their colors in deeper water, and shifting light reaches the sand between the corals.",
             tryIt: .aquarium, opens: "Opens the aquarium"),
-        WhatsNewEntry(id: "meter-order", symbol: "chart.bar", title: "Arrange usage meters",
-            detail: "Drag provider icons to swap their bars without rearranging the panel.",
-            tryIt: .settings(page: "general"), opens: "Opens General settings"),
         WhatsNewEntry(id: "holiday-preview", symbol: "star", title: "Preview holiday garlands",
             detail: "See how each garland fits the notch before you turn it on.",
             tryIt: .settings(page: "toys"), opens: "Opens Toys settings"),
