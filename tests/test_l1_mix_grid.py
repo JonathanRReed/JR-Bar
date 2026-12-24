@@ -144,7 +144,8 @@ def assert_grid_case(grid_firmware, mix, animation, variant, providers):
             assert state is LedDisplayState.ASK
             ordinary = settings_for_case(mix, "auto", "default")
             assert live == program_for_snapshot(current, colors=ordinary, led_count=count)[1]
-        for cue in ("none", "ember", "celebration"):
+        # An ask ignores the cue (test_asks_win_over_every_mix_and_cue), so one is enough here.
+        for cue in ("celebration",) if asking else ("none", "ember", "celebration"):
             explanation = explain_what_plays(current, settings, led_count=count, ambient=cue_for(cue, count))
             program = explanation["program"]
             assert len(program.encode()) + 15 <= 512
