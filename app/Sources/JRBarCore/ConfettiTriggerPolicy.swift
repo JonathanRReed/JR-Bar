@@ -154,7 +154,12 @@ public enum ConfettiTriggerPolicy {
                 return .dropped(.alreadyFired)
             }
             guard !settings.firedKeys.contains(key) else { return .dropped(.alreadyFired) }
-            if settings.triggers.quotaReset, settings.triggers.shortWindowReset || !isShortWindow(lane) {
+            if settings.triggers.quotaReset {
+                // The providers picked under "Every reset from" count only
+                // while this switch is off, which is also when they show.
+                guard settings.triggers.shortWindowReset || !isShortWindow(lane) else {
+                    return .dropped(.triggerOff)
+                }
                 return .fire(ConfettiFire(reason: .quotaReset, key: key, provider: provider,
                                           eventID: event.eventId))
             }

@@ -46,12 +46,14 @@ struct ConfettiTriggerPolicyTests {
         }
         let fired = ConfettiTriggerVerdict.fire(ConfettiFire(reason: .quotaReset, key: "event:reset", provider: "antigravity"))
         let withShort = Self.settings { $0.triggers.shortWindowReset = true }
+        let hiddenPick = Self.settings { $0.triggers.perProviderReset = ["antigravity"] }
         for lane in ["weekly", "gemini-weekly", "standard-7d", "daily", "monthly"] {
             #expect(verdict(lane, Self.settings()) == fired, "\(lane)")
         }
         for lane in ["five-hour", "gemini-five-hour", "standard-5h", "go-rolling", "gemini-session"] {
             #expect(verdict(lane, Self.settings()) == .dropped(.triggerOff), "\(lane)")
             #expect(verdict(lane, withShort) == fired, "\(lane)")
+            #expect(verdict(lane, hiddenPick) == .dropped(.triggerOff), "a pick the page hides does not count: \(lane)")
         }
         for event in [CoreEvent(id: "missing-lane", kind: "quota_reset", provider: "codex"),
                       CoreEvent(id: "missing-provider", kind: "quota_reset", lane: "daily"),
