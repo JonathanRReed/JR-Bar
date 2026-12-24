@@ -30,7 +30,7 @@ from jrbar.collector import (
     status_from_event,
 )
 from jrbar.completions import detect_completion_batch
-from jrbar.core_projection import SessionExtras, session_document
+from jrbar.core_projection import SessionExtras, build_state_document, session_document
 from jrbar.hook import _normalized_hook_record, routed_hook_payload
 from jrbar.liveness_sweep import BACKGROUND_WAIT_MAX_SECONDS, _idle_claude_turns, reap_dead_agents
 from jrbar.models import AgentMode, AgentStatus
@@ -330,3 +330,47 @@ def test_a_wait_whose_process_is_gone_is_not_called_running(intake) -> None:
     document = session_document(_only(intake), operator_state=None, ask_ids=frozenset(),
                                 extras=SessionExtras(process_alive=False), workers=0)
     assert document["lifecycle"] == "stale"
+
+
+@pytest.mark.parametrize("restarted", [False, True])
+def test_a_background_job_is_shown_is_never_quiet_and_ends_at_the_limit(intake, tmp_path, restarted) -> None:
+    """The row's mode is the one place that says a job is running: the quiet
+    rule reads it there, so a restart cannot make the two disagree."""
+    intake.event("claude", "PreToolUse", session=SESSION, tool_name="Bash", tool_input={}, tool_use_id="t")
+    intake.event("claude", "Stop", session=SESSION, background_tasks=[SHELL])
+    stopped = intake.wall
+    if restarted:
+        intake.monitor.write_latest_state()
+        intake.monitor = restart_monitor(intake)
+    intake.monitor.session_is_live = lambda _status: True
+
+    def shown() -> tuple[str, bool, int]:
+        document = build_state_document(
+            now=intake.wall, generation=1, snapshot=intake.monitor.snapshot(),
+            operator_state=intake.monitor.operator_state, ask_statuses=(), unseen_completion_ids=())
+        (row,) = document["sessions"]
+        return row["mode"], row.get("quiet", False), document["aggregate"]["active"]
+
+    def sweep() -> int:
+        entry = pr.ProcessEntry(4101, 1, None, "claude")
+        table = {4101: entry, 1: pr.ProcessEntry(1, 0, 0.0, "launchd")}
+        index = {SESSION: entry}
+        sweeper = pr.ProcessSweeper(state_dir=tmp_path / "state", table_loader=lambda: table,
+                                    claude_index_loader=lambda: index, clock=lambda: intake.wall)
+        return reap_dead_agents(
+            intake.monitor.snapshot().statuses, sweeper=sweeper, refresh_hint_handler=None,
+            process_payload=lambda provider, log, payload, **_: intake.send(provider, json.loads(payload)),
+            log_path_for=lambda provider: tmp_path / f"{provider}.jsonl",
+            claude_activity_loader=lambda: {SESSION: pr.ClaudeSessionActivity("idle", stopped + 1)},
+            now=intake.wall,
+        ).idled_sessions
+
+    for seconds in (60, 11 * 60, 2 * 3600, BACKGROUND_WAIT_MAX_SECONDS - 1):
+        intake.tick(stopped + seconds - intake.wall)
+        assert sweep() == 0
+        assert shown() == ("long_task_progress", False, 1)
+
+    intake.tick(2)
+    assert sweep() == 1
+    mode, quiet, active = shown()
+    assert (mode != "long_task_progress", quiet, active) == (True, False, 0)

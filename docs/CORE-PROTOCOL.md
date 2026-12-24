@@ -224,7 +224,10 @@ root's `workers`, the light's `why_detail` and the forecast's `working`
 count. It causes no event, alert, sound or light.
 
 An agent inside a tool call is not quiet, however long the call takes, and
-neither is a Claude session whose turn ended with a background job running.
+neither is a Claude session whose turn ended with a background job running:
+its `mode` is `long_task_progress`, and only `working` can go quiet. That
+state lasts until the session's next event. After six hours without one,
+Claude's own session file saying idle ends it.
 A root is not quiet while one of its workers is heard from. A root whose
 only working members are quiet is quiet too. Stale rows, rows with an ask
 and another Mac's rows never carry the key.

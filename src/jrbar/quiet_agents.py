@@ -32,8 +32,10 @@ _ENDS: Final = frozenset({
     ProviderEventName.STOP, ProviderEventName.STOP_FAILURE, ProviderEventName.STOP_INTERRUPTED,
     ProviderEventName.STOP_INCOMPLETE, ProviderEventName.SUBAGENT_STOP, ProviderEventName.INTERRUPT,
     ProviderEventName.SESSION_END, ProviderEventName.SESSION_FINALIZE,
+    # The turn's calls are over. The job it left running is the row's own
+    # mode (``long_task_progress``), and only a ``working`` row goes quiet.
+    ProviderEventName.STOP_BACKGROUND,
 })
-_BACKGROUND: Final = "background work"
 
 
 @dataclass(slots=True)
@@ -67,10 +69,6 @@ class ToolCalls:
                 calls.early.discard(call)
             else:
                 calls.open[call] = at
-        elif event is ProviderEventName.STOP_BACKGROUND:
-            # The turn ended with a job still running that will wake it.
-            calls.open = {_BACKGROUND: at}
-            calls.early.clear()
         elif event in _FINISHES:
             if calls.open.pop(call, None) is None and call is not None:
                 calls.early.add(call)
