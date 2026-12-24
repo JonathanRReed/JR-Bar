@@ -475,6 +475,8 @@ class TokenHistoryIndex:
             meta = [(key, value) for key, value in db.execute("SELECT key,value FROM meta")
                     if key in ("secret", "generation") or key.startswith("roots:")]
             objects.pop("strings")
+            # A deleted transcript's folder is recorded nowhere else.
+            objects.pop("sessions", None)
             if objects.pop("facts", None):
                 db.execute("DROP VIEW facts")
             for name in _SET_ASIDE:
@@ -541,7 +543,7 @@ class TokenHistoryIndex:
         CREATE TABLE IF NOT EXISTS strings (id INTEGER PRIMARY KEY,value TEXT UNIQUE);
         CREATE TABLE files (id INTEGER PRIMARY KEY,key TEXT UNIQUE,provider TEXT,root TEXT,ordering TEXT,metadata TEXT,
             retained INTEGER DEFAULT 0);
-        CREATE TABLE sessions (session INTEGER PRIMARY KEY,project TEXT);
+        CREATE TABLE IF NOT EXISTS sessions (session INTEGER PRIMARY KEY,project TEXT);
         CREATE TABLE raw (
             dedupe BLOB PRIMARY KEY,file INTEGER,seq INTEGER,provider INTEGER,session INTEGER,model INTEGER,
             bucket INTEGER,offset REAL,inp INTEGER,cached INTEGER,created INTEGER,out INTEGER,
@@ -1003,7 +1005,8 @@ class TokenHistoryIndex:
                         # stay until the last of them is too old.
                         self._remove(db, file)
                         changed = True
-                    db.execute("DELETE FROM sessions WHERE session NOT IN (SELECT session FROM facts)")
+                    if not self._waiting(db):  # a rebuild has not put every session back yet
+                        db.execute("DELETE FROM sessions WHERE session NOT IN (SELECT session FROM facts)")
                     db.execute("INSERT OR REPLACE INTO meta VALUES ('pruned',?)", (prune_day,))
                 configured = {
                     f"{provider}:{os.path.realpath(root)}" for provider, paths in roots.items() for root in paths
@@ -1104,8 +1107,10 @@ class TokenHistoryIndex:
                             if not append and entry is not None:
                                 self._delete_file_rows(db, key)
                             self._append(db, key, (row for row in result.records if row[3] >= cutoff))
-                            # Private to this file: no reply, export or log carries it.
-                            db.executemany("INSERT OR IGNORE INTO sessions VALUES (?,?)", [
+                            # The folder a session started in, whole: a tail never
+                            # moves it. Only ``session_projects`` reads it.
+                            db.executemany("INSERT INTO sessions VALUES (?,?) ON CONFLICT DO " + (
+                                "NOTHING" if append else "UPDATE SET project=excluded.project WHERE project IS NULL"), [
                                 (self._intern(db, session), project_folder(folder))
                                 for session, folder in result.folders.items()
                             ])
@@ -1292,6 +1297,21 @@ class TokenHistoryIndex:
             totals.codex_rate_limit_observed_at = latest[0] / 1_000_000_000 if latest[0] else None
         return totals
 
+    def session_projects(self):
+        """The project folder of every session that has one."""
+        db = self._connect(read_only=True) if self.path.exists() else None
+        if db is None:
+            return {}
+        try:
+            return dict(db.execute("""SELECT value,project FROM sessions JOIN strings ON id=session
+                WHERE project IS NOT NULL"""))
+        except sqlite3.OperationalError as error:
+            if "no such table" in str(error):  # the last release's layout
+                return {}
+            raise
+        finally:
+            db.close()
+
     def _clear_views(self):
         with self.lock:
             self.views.clear()
@@ -1407,13 +1427,17 @@ def history_roots(provider_ids, *, home=None, env=None, extras=None):
     return roots
 
 
+def history_path(home=None):
+    from .state_paths import default_state_dir
+
+    return default_state_dir(None if home is not None and Path(home) == Path.home() else home) / "token-history.sqlite3"
+
+
 def scan_history(
     *, home=None, provider_ids=("claude", "codex"), since_epoch=0.0, budget=None, env=None, extras=None
 ):
     if not _ENABLED:
         return usage.UsageTotals()
-    from .state_paths import default_state_dir
-
     allowed = {
         s.source_key.provider_id: usage._source_key_payload(s.source_key)
         for s in usage.negotiated_provider_sources()
@@ -1425,9 +1449,7 @@ def scan_history(
     roots = history_roots((p for p in provider_ids if p in allowed), home=home, env=env, extras=extras)
     if not roots:
         return usage.UsageTotals()
-    return shared_index(
-        default_state_dir(None if home is not None and Path(home) == Path.home() else home) / "token-history.sqlite3"
-    ).scan(
+    return shared_index(history_path(home)).scan(
         roots,
         since_epoch=since_epoch,
         budget=budget,

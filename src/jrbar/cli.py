@@ -195,6 +195,7 @@ def build_jrbar_parser() -> argparse.ArgumentParser:
         "open": "Open a JR-Bar window.",
         "usage": "View provider usage.",
         "usage-hooks": "Manage local usage collection.",
+        "report": "Report tokens and estimated cost by project, model, provider or day.",
         "outcomes": "Report which finished agent work you kept.",
         "providers": "Manage provider usage sources.",
         "integrations": "Manage app integrations.",
