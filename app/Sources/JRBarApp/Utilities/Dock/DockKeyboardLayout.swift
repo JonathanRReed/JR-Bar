@@ -37,10 +37,6 @@ final class DockKeyboardLayout: @unchecked Sendable {
         observer = nil
     }
 
-    /// Whether the input-source observer is installed.
-    @MainActor
-    var watching: Bool { observer != nil }
-
     @MainActor
     func refresh() {
         let data = Self.currentLayoutData()

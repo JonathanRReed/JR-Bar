@@ -77,16 +77,6 @@ struct DockNativeAppCardRenderProofTests {
                 }
                 try write(content, name: "shortcuts-\(mode)-\(theme)", dark: dark)
             }
-            for enabled in [false, true] {
-                let settings = VStack(alignment: .leading, spacing: 0) {
-                    DockRemindersPreviewSetting(isOn: .constant(enabled))
-                    DockShortcutsPreviewSetting(isOn: .constant(enabled))
-                }
-                .toggleStyle(CardToggleStyle()).controlSize(.small).padding(16)
-                .background(dark ? Color(nsColor: .windowBackgroundColor) : .white)
-                try ProofRender.write(settings, size: CGSize(width: 360, height: 142),
-                                      name: "u2-settings-\(enabled)-\(theme)", dark: dark, settle: 0)
-            }
         }
     }
 

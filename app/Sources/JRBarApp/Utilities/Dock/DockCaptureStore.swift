@@ -133,8 +133,6 @@ final class DockCaptureCache {
         self.schedule = schedule
     }
 
-    var bytes: Int { store.bytes }
-
     func store(_ image: NSImage, key: String, tag: String?, at now: Date, cost: Int? = nil) {
         store.store(image, key: key, tag: tag, at: now, cost: cost)
         scheduleExpiry()

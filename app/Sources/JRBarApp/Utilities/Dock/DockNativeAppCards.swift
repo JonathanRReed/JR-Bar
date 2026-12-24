@@ -1,16 +1,6 @@
 import JRBarUI
 import SwiftUI
 
-struct DockRemindersPreviewSetting: View {
-    @Binding var isOn: Bool
-    var body: some View { Toggle("Reminders preview", isOn: $isOn) }
-}
-
-struct DockShortcutsPreviewSetting: View {
-    @Binding var isOn: Bool
-    var body: some View { Toggle("Shortcuts preview", isOn: $isOn) }
-}
-
 struct DockRemindersCard: View {
     @Environment(\.dockPreviewSize) private var previewSize
     let state: DockRemindersPreview.State

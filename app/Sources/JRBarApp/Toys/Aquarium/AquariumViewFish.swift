@@ -59,12 +59,6 @@ extension AquariumView {
             set { yawCos = (newValue >= 0 ? 1 : -1) * max(abs(yawCos), 1e-6) }
         }
 
-        /// 1 side-on … 0 head-on: how wide the side view draws.
-        var thin: Double {
-            get { abs(yawCos) }
-            set { yawCos = facing * max(0, newValue) }
-        }
-
         var front: Bool { abs(yawCos) < AquariumTurn.frontCut }
 
         /// The mirror the head-on frame draws with: the facing the turn
@@ -610,9 +604,6 @@ extension AquariumView {
     }
 
     // MARK: Fish shape
-
-    /// A failed fish's colour: slate, drained of its provider's.
-    static let sinkingNS = NSColor(srgbRed: 0.58, green: 0.62, blue: 0.68, alpha: 1)
 
     /// W13's overlay markers — a small glyph floating just above the
     /// fish, one per plan (`FishOverlayArt` draws each distinct shape).

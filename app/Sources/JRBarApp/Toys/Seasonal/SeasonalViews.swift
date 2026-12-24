@@ -187,20 +187,6 @@ struct SeasonalOutfitPiece: View {
     }
 }
 
-/// The header accent while a set is on: the Utilities & Toys tile wears
-/// it at its top right.
-struct SeasonalHeaderAccent: View {
-    let store: SettingsStore
-
-    var body: some View {
-        if let occasion = store.toys?.seasonal.occasion {
-            SeasonalAccent(holiday: occasion.holiday, day: occasion.day, size: 18)
-                .offset(x: SettingsMetrics.headerTile - 9, y: -5)
-                .help(occasion.caption.map { "\(occasion.holiday.displayName) · \($0)" } ?? occasion.holiday.displayName)
-        }
-    }
-}
-
 // MARK: Settings
 
 /// The picker previews the notch without changing the active occasion.

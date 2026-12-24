@@ -64,7 +64,4 @@ enum AquariumNightEase {
         guard let flipAt, t - flipAt < seconds + 0.5 || isEasing(at: t) else { return restingTick }
         return easingTick
     }
-
-    /// Forgets the ease — for tests.
-    static func reset() { ease = nil }
 }

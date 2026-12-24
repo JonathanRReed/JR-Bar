@@ -311,8 +311,6 @@ enum DockThumbnailer {
         return (entry.image, fresh)
     }
 
-    /// How many decoded bytes the stills hold, for the tests and Doctor.
-    static var cachedBytes: Int { captureCache.bytes }
     nonisolated static let captureLifetime: TimeInterval = 30
     /// The card under the pointer never shows a still older than this:
     /// a hover on a card whose still has aged past it re-takes that one

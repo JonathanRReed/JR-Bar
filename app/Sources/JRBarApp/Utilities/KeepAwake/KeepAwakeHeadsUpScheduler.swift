@@ -84,15 +84,6 @@ final class KeepAwakeHeadsUpScheduler {
         return EventPolicy.holdingQuiet(probe, for: event, focus: focus).notification != nil
     }
 
-    /// Off: nothing armed, nothing left on screen.
-    func stop() {
-        ticket?.cancel()
-        ticket = nil
-        armed = nil
-        if shown != nil { withdraw?() }
-        shown = nil
-    }
-
     /// The real schedule: one main-queue work item at a wall-clock deadline,
     /// so a session counted in wall time is warned in wall time.
     static let dispatchOnce: Schedule = { delay, fire in

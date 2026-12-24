@@ -31,18 +31,6 @@ extension CartoonFish {
             Coat(base: f(base), light: f(light), dark: f(dark), belly: f(belly),
                  fin: f(fin), accent: f(accent), mark: f(mark))
         }
-
-        /// A coat grown from one colour, for the golden fish and for a
-        /// fish painted by hand in a proof.
-        static func mono(_ c: RGB) -> Coat {
-            Coat(base: c,
-                 light: CartoonFish.mix(c, (1, 1, 1), 0.42),
-                 dark: CartoonFish.mix(c, (0.03, 0.07, 0.19), 0.42),
-                 belly: CartoonFish.mix(c, (1, 0.97, 0.90), 0.62),
-                 fin: CartoonFish.mix(c, (1, 1, 1), 0.12),
-                 accent: CartoonFish.mix(c, (1, 1, 1), 0.12),
-                 mark: CartoonFish.mix(c, (0.02, 0.03, 0.08), 0.70))
-        }
     }
 
     private static func hex(_ value: UInt32) -> RGB {
