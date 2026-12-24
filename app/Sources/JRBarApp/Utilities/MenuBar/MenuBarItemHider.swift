@@ -297,6 +297,9 @@ final class MenuBarItemHider {
     /// The lengths last handed to `setControlLength`.
     private(set) var assignedLengths: [MenuBarItemSection: CGFloat] = [:]
     private var writtenHiddenRevealed: Bool?
+    /// Whether a reveal is on the bar: one nobody asked for by hand waits
+    /// for the bar to hold still first.
+    var revealLanded: Bool { !revealed.contains(.hidden) || writtenHiddenRevealed == true }
     /// The listing generation at the last length write — frames from
     /// that generation predate the reflow the write caused.
     private var lengthWrittenAtGeneration = -1
@@ -415,10 +418,27 @@ final class MenuBarItemHider {
         scheduleSettle()
     }
 
+    // What `start` listens to and asks. A test hands its own, so a started
+    // hider hears no real notice and reads no real bar.
+    var workspaceNotices: NotificationCenter = NSWorkspace.shared.notificationCenter
+    var lockNotices: NotificationCenter = DistributedNotificationCenter.default()
+    var appMenus = AppMenuExtent.shared
+    var scanListing: @MainActor () async -> [MenuBarItem] = { await MenuBarItemLister.refreshAXItems() }
+    /// Asks the apps that just launched, and says how long until the next look.
+    var askLaunched: @MainActor () async -> TimeInterval = {
+        await MenuBarItemLister.askLaunched()
+        return MenuBarItemLister.nextLaunchLook()
+    }
+    var notePresence: @MainActor (DockTickPark.Event) -> Void = { MenuBarItemLister.notePresence($0) }
+    var forgetGeometry: @MainActor () -> Void = { MenuBarItemLister.invalidateGeometry() }
+    var runTimer: @MainActor (Timer) -> Void = { RunLoop.main.add($0, forMode: .common) }
+    /// Every display's menu bar row.
+    var menuBarRows: @MainActor () -> [CGRect] = { MenuBarItemLister.menuBarRows() }
+
     /// The AX listing's refresh cadence driver.
     private var listingTask: Task<Void, Never>?
     private var launchTask: Task<Void, Never>?
-    private let listingWait = MenuBarListingWait()
+    let listingWait = MenuBarListingWait()
     private let launchWait = MenuBarListingWait()
     private let inventoryObserver = MenuBarInventoryObserver()
     private var displayChangeWork: DispatchWorkItem?
@@ -440,10 +460,9 @@ final class MenuBarItemHider {
             let layout = self.readDisplayLayout()
             guard layout != self.displayLayout else { return }
             self.displayLayout = layout
-            MenuBarItemLister.invalidateGeometry()
+            self.forgetGeometry()
             self.seat.forget()
             self.extraInset = 0
-            self.neighbors = []
             self.systemItemsSeen = []
             self.systemItemLeftName = nil
             self.noteBarReformed("the displays changed")
@@ -508,7 +527,7 @@ final class MenuBarItemHider {
                      NSWorkspace.activeSpaceDidChangeNotification] {
             let presence = Self.presenceEvent(for: name)
             let reforms = Self.reformsBar(name)
-            observers.append(NSWorkspace.shared.notificationCenter.addObserver(
+            observers.append(workspaceNotices.addObserver(
                 forName: name, object: nil, queue: .main
             ) { [weak self] _ in
                 MainActor.assumeIsolated {
@@ -520,8 +539,8 @@ final class MenuBarItemHider {
                         self?.scheduleSettle()
                         return
                     }
-                    MenuBarItemLister.invalidateGeometry()
-                    if let presence { MenuBarItemLister.notePresence(presence) }
+                    self?.forgetGeometry()
+                    if let presence { self?.notePresence(presence) }
                     if reforms == true {
                         self?.noteBarReformed(name.rawValue)
                     } else if reforms == false {
@@ -533,23 +552,23 @@ final class MenuBarItemHider {
         }
         // A locked screen shows no bar either; the lock notices come on
         // the distributed center.
-        let lockNotices: [(Notification.Name, DockTickPark.Event)] = [
+        let lockEvents: [(Notification.Name, DockTickPark.Event)] = [
             (DockTickPark.lockedNotification, .locked),
             (DockTickPark.unlockedNotification, .unlocked),
         ]
-        for (name, presence) in lockNotices {
-            distributedObservers.append(DistributedNotificationCenter.default().addObserver(
+        for (name, presence) in lockEvents {
+            distributedObservers.append(lockNotices.addObserver(
                 forName: name, object: nil, queue: .main
             ) { [weak self] _ in
                 MainActor.assumeIsolated {
-                    MenuBarItemLister.notePresence(presence)
+                    self?.notePresence(presence)
                     if presence == .unlocked { self?.noteBarReformed("the screen unlocked") }
                     if presence == .locked { self?.noteBarDark() }
                     self?.scheduleSettle()
                 }
             })
         }
-        AppMenuExtent.shared.start(.divider)
+        appMenus.start(.divider)
         // A launch or a quit can change who owns items. The launched app
         // alone is asked, a few times, for the extra that draws late; the
         // running-app index hears helpers and agents the launch
@@ -560,10 +579,10 @@ final class MenuBarItemHider {
             MenuBarItemLister.noteQuit(pids: change.quit.map(\.pid))
             if !change.launched.isEmpty { launchWait.signal() }
         }
+        let askLaunched = self.askLaunched
         launchTask = Task {
             while !Task.isCancelled {
-                await MenuBarItemLister.askLaunched()
-                await launchWait.wait(MenuBarItemLister.nextLaunchLook())
+                await launchWait.wait(askLaunched())
             }
         }
         // Menus that do not reach the items move none of them: the last
@@ -586,13 +605,13 @@ final class MenuBarItemHider {
         let listingWait = self.listingWait
         listingTask = Task { [weak self] in
             let loop = MenuBarListingLoop(
-                visible: { MenuBarItemLister.barIsVisible },
-                trusted: { MenuBarItemLister.axTrusted() },
-                scan: { await MenuBarItemLister.refreshAXItems() },
+                visible: { self?.barIsVisible() ?? false },
+                trusted: { self?.listingIsScanned() ?? false },
+                scan: { await self?.scanListing() ?? [] },
                 activity: { MenuBarItemLister.barActivity },
                 afterScan: { self?.inventoryDidRefresh() },
                 sleep: { seconds in await listingWait.wait(seconds) },
-                complete: { MenuBarItemLister.axInventoryComplete && self?.settleNeedsFreshListing != true },
+                complete: { self?.listingIsComplete() == true && self?.settleNeedsFreshListing != true },
                 needsFallbackScan: { self?.inventoryNeeded ?? false })
             await loop.run()
         }
@@ -757,7 +776,7 @@ final class MenuBarItemHider {
         launchTask?.cancel()
         launchWait.signal()
         inventoryObserver.stop()
-        if wasRunning { AppMenuExtent.shared.stop(.divider) }
+        if wasRunning { appMenus.stop(.divider) }
         inventoryFrame = nil
         displayChangeWork?.cancel()
         displayChangeWork = nil
@@ -774,11 +793,11 @@ final class MenuBarItemHider {
         runningAppsListener = nil
         for observer in observers {
             NotificationCenter.default.removeObserver(observer)
-            NSWorkspace.shared.notificationCenter.removeObserver(observer)
+            workspaceNotices.removeObserver(observer)
         }
         observers = []
         for observer in distributedObservers {
-            DistributedNotificationCenter.default().removeObserver(observer)
+            lockNotices.removeObserver(observer)
         }
         distributedObservers = []
         restoreAll()
@@ -789,7 +808,7 @@ final class MenuBarItemHider {
     }
 
     isolated deinit {
-        if isRunning { AppMenuExtent.shared.stop(.divider) }
+        if isRunning { appMenus.stop(.divider) }
         timer?.invalidate()
         listingTask?.cancel()
         coverGeometryTask?.cancel()
@@ -804,10 +823,10 @@ final class MenuBarItemHider {
         if let runningAppsListener { RunningApps.shared.removeListener(runningAppsListener) }
         for observer in observers {
             NotificationCenter.default.removeObserver(observer)
-            NSWorkspace.shared.notificationCenter.removeObserver(observer)
+            workspaceNotices.removeObserver(observer)
         }
         for observer in distributedObservers {
-            DistributedNotificationCenter.default().removeObserver(observer)
+            lockNotices.removeObserver(observer)
         }
     }
 
@@ -1064,7 +1083,7 @@ final class MenuBarItemHider {
             && controls.hidden.map { Self.spanLanded(frame: $0, startFrame: nil, width: length) } == true
         let coverShown = settings().hideShownWhileRevealing
             && (revealed.contains(.hidden) || barCoveringShown)
-        let otherRows = MenuBarItemLister.menuBarRows().filter { $0 != row }
+        let otherRows = menuBarRows().filter { $0 != row }
         var plan = Self.plan(items: items,
                              sections: settings().sections, row: row,
                              otherRows: otherRows,
@@ -1204,7 +1223,7 @@ final class MenuBarItemHider {
             MainActor.assumeIsolated { self?.timerTick() }
         })
         timer.tolerance = 0.25
-        RunLoop.main.add(timer, forMode: .common)
+        runTimer(timer)
         self.timer = timer
         timerSuspended = false
     }
@@ -1443,7 +1462,7 @@ final class MenuBarItemHider {
                 && (sections[$0.id] ?? .shown) == .shown
         }
         let overflow = items.filter { $0.isNativeOverflowControl && $0.bounds.intersects(row) }.map(\.bounds)
-        let rows = [row] + MenuBarItemLister.menuBarRows()
+        let rows = [row] + menuBarRows()
         var found: String?
         // From the right, so the leftmost drawn one is named last.
         for item in system.sorted(by: { $0.bounds.minX > $1.bounds.minX }) {

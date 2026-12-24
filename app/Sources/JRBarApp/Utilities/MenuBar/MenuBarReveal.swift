@@ -118,7 +118,8 @@ final class MenuBarReveal {
     private var presenceObservers: [(center: NotificationCenter, token: NSObjectProtocol)] = []
     /// The armed rehide's cancel token, whatever clock supplied it.
     private var cancelPendingRehide: (() -> Void)?
-    private var rehideRevision = 0
+    /// Goes up whenever the clock is set, cancelled or fired.
+    private(set) var rehideRevision = 0
     private enum RehideReason { case gesture, barClose, rule, focusChange }
     private var rehideReason: RehideReason?
     private var revealMode: MenuBarSettings.RehideMode?
@@ -193,11 +194,13 @@ final class MenuBarReveal {
         // event stream the TCC service gets pinged for. Mouse-ups are
         // discrete like the downs — they end a ⌘-drag — so they bring
         // back no flood.
-        globalMonitor = NSEvent.addGlobalMonitorForEvents(
-            matching: [.leftMouseDown, .leftMouseUp, .scrollWheel],
-            handler: { [weak self] event in
-                self?.noteGlobalEvent(event.type, at: NSEvent.mouseLocation, flags: event.modifierFlags)
-            })
+        if !WindowPresenter.suppressesDesktop {
+            globalMonitor = NSEvent.addGlobalMonitorForEvents(
+                matching: [.leftMouseDown, .leftMouseUp, .scrollWheel],
+                handler: { [weak self] event in
+                    self?.noteGlobalEvent(event.type, at: NSEvent.mouseLocation, flags: event.modifierFlags)
+                })
+        }
         watchFocus()
         watchPresence()
         startHoverPoll(initialPresence: DesktopPresence.current())

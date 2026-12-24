@@ -134,7 +134,8 @@ import Testing
             #expect(ProviderUpdateWords.showsUpdate(provider: "claude", status: status))
             #expect(ProviderUpdateWords.canUpdate(provider: "claude", status: status, live: true, busy: false))
         }
-        #expect(ProviderUpdateWords.showsUpdate(provider: "claude", status: .init(phase: .running)))
+        let running = ProviderUpdateStatus(phase: .running)
+        #expect(ProviderUpdateWords.showsUpdate(provider: "claude", status: running))
         #expect(!ProviderUpdateWords.showsUpdate(provider: "unknown", status: nil))
     }
 

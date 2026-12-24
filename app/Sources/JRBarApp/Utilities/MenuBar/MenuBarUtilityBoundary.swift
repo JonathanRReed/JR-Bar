@@ -58,7 +58,7 @@ extension MenuBarUtility {
     func removeBoundary() {
         host?.setBoundarySpacer(0)
         host?.hiddenCount = 0
-        ScreenBarGeometry.setEarItemLimits(left: nil, right: nil)
+        setEarItemLimits(nil, nil)
     }
 
     func boundaryClicked() {
@@ -297,11 +297,7 @@ extension MenuBarUtility {
             menu.insertItem(.separator(), at: 1)
         }
         // An ear click can arrive without a current event.
-        WindowPresenter.automatic.perform {
-            _ = menu.popUp(positioning: nil,
-                           at: NSPoint(x: NSEvent.mouseLocation.x, y: NSEvent.mouseLocation.y - 4),
-                           in: nil)
-        }
+        popMenu(menu)
     }
 
     /// The empty run's teach row: how an item gets hidden. Pure so a test
@@ -347,7 +343,7 @@ extension MenuBarUtility {
         guard hider.hasFreshControlListing else { return }
         guard let screen = ScreenBarGeometry.preferredScreen(),
               let cutout = ScreenBarGeometry.physicalCutout(of: screen) else {
-            ScreenBarGeometry.setEarItemLimits(left: nil, right: nil)
+            setEarItemLimits(nil, nil)
             return
         }
         let displayBounds = CGDisplayBounds(ScreenBarGeometry.displayID(of: screen))
@@ -361,7 +357,7 @@ extension MenuBarUtility {
             revealed: hider.effectiveRevealedSections,
             ourPID: ProcessInfo.processInfo.processIdentifier,
             divider: host?.boundaryOccupiedFrame, chrome: plan.liveActivityFrames)
-        ScreenBarGeometry.setEarItemLimits(left: left, right: right)
+        setEarItemLimits(left, right)
     }
 
     nonisolated static func earSections(plan: MenuBarHidePlan,
@@ -499,11 +495,18 @@ extension MenuBarUtility {
         // Show-for-updates is automatic, and so is its timed fold-back.
         hider.reveal(sections, by: .automatic)
         updateHideTask?.cancel()
-        updateHideTask = Task { [weak self] in
-            try? await Task.sleep(nanoseconds: UInt64(seconds * 1e9))
+        updateHideTask = Task { [weak self, sleep] in
+            await self?.untilRevealLanded()
+            await sleep(seconds)
             guard !Task.isCancelled else { return }
             self?.hider.hide(by: .automatic)
         }
+    }
+
+    /// Until the items a rule or a change asked for can be seen, ten
+    /// seconds at most: the seconds a person chose count from there.
+    func untilRevealLanded() async {
+        for _ in 0..<40 where !Task.isCancelled && !hider.revealLanded { await sleep(0.25) }
     }
 
     /// The owner key "show for updates" watches an item by: its bundle,

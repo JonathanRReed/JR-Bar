@@ -67,7 +67,15 @@ extension MenuBarUtility: MenuBarActionsDelegate {
 
     func menuBarActions(_: MenuBarActions, revealFor seconds: Double) {
         if switchesStand { bar.open() } else { hider.reveal([.hidden], by: .automatic) }
-        reveal.rearm(for: seconds)
+        guard !hider.revealLanded else { return reveal.rearm(for: seconds) }
+        reveal.rearm(for: seconds + 10)
+        let clock = reveal.rehideRevision
+        Task { [weak self] in
+            await self?.untilRevealLanded()
+            // A click, a hide or another rule has set its own clock since.
+            guard let self, self.reveal.rehideRevision == clock else { return }
+            self.reveal.rearm(for: seconds)
+        }
     }
 
     func menuBarActionsHideAll(_: MenuBarActions) {

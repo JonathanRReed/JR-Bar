@@ -4,11 +4,68 @@ All notable changes to JR-Bar are documented here.
 
 ## Unreleased
 
-- Record which finished agent work you kept. Turn on Track outcomes in Settings > Advanced > Privacy, then mark each task Accept, Needs work, Discard or Ignore in History > Review. Tracking is off by default and starts with the next session that finishes.
-- Reopen accepted work, link another attempt to the same task, or undo a decision. A task counts once however many attempts it takes.
-- History > Outcomes shows how many tasks you reviewed, accepted, accepted on the first pass, sent back or reopened within seven days, with the review time you entered, for the dates you choose. A rate with too little data says so.
-- `jrbar outcomes` prints the same totals, with `--json` for scripts and `export` for JSON or CSV files. Exports leave out your aliases.
-- Outcome records stay on this Mac and are deleted after 30 days unless you choose 7, 90 or 365. You can delete them all at any time.
+### Menu bar and notch
+
+- The menu bar holds still while icons come and go. JR-Bar waits for the bar to settle, works out the divider's length once and writes it once.
+- When the bar is tight, the usage meters get slimmer. The icon no longer changes to the old mark.
+- The battery and other system items are never pushed off the bar by the divider.
+- New option, off by default: hide apps with macOS's own switches in System Settings > Menu Bar. JR-Bar shows the list of apps first, and switches them back on when you quit or uninstall.
+- A hidden icon that shows because it changed, or because a rule asked, stays in sight for the seconds you chose. A short time used to pass before the icon appeared.
+- After you unplug a display, JR-Bar's icon returns sooner and keeps hidden icons off the bar straight away.
+- A sub-agent launch, or an approval that the agent's own mode, a reviewer or T3 Code settles, no longer opens the notch or plays a sound. If a person has to answer, the ask alerts as before.
+- A failed agent's red mark leaves the notch after its five seconds.
+
+### Agents
+
+- The Agents window shows state first and selects the first agent that needs you. The panel says how many agents are out of view and shows them on a click.
+- Every screen says Needs you, and Approve, Deny and Always Allow sit in the same order everywhere. A new ask never takes the selection, so a shortcut cannot approve one you have not chosen.
+- A question Codex asks shows as an ask. Codex's own background jobs are no longer listed as agents.
+- A row says which tool runs, when the agent is compacting and when it waits for a background job.
+- An agent with no signal for ten minutes and no running tool reads Silent and leaves the working count. A Hermes turn gets 15 minutes, because Hermes reports only the start and the end.
+- Asks that arrive together, or that T3 Code shows late, are no longer lost or delayed.
+- History says when JR-Bar was not running and keeps the turns that finished meanwhile.
+
+### Usage
+
+- See tokens and estimated cost by project in Usage Center > Projects. `jrbar report` prints them by project, model, provider or day.
+- Usage trends moved from the Agents window to the Usage Center. The Usage Center puts the tightest provider first and has one card for each window.
+- One forecast says when a window runs out, and the app, the alerts and `jrbar usage` all show it.
+- December's Claude and GPT models have their published prices.
+- A Codex window that nobody has started no longer reads as 0% used.
+- Passing one of your Alert at percentages alerts again.
+- **If you use the CLIProxyAPI hub:** it now follows each provider's Read usage switch. Turn on Read usage for Claude or Codex in Settings > Agents to keep seeing those accounts.
+
+### Lights
+
+- Quiet turns every light off, the Dot included. You can also choose quiet that keeps the lights on, or quiet until a macOS Focus ends. Quiet always ends within twelve hours.
+- Five new effects: Water fills as an agent works and sloshes when you move the lid, Falling Blocks drops pieces until the row is full, and Newton's Cradle, Rain and Caterpillar join them.
+- The older effects fade evenly, keep their hue when dim and no longer blink at each repeat. On the Dot, each motion has its own look.
+- Studio opens on the light playing now and says why. Every effect moves in your agent's colour. One click uses it, and Undo puts the old one back.
+- Effects are grouped Calm, Moving and Bright. Cues are named for what happened, with the same names in Studio, Settings and search.
+- Lights change at once when quiet begins, the Mac wakes, a preview ends or you pick a motion.
+- JR-Bar stops writing to the lights before the Mac sleeps and starts again when the drive answers.
+- A SidePulse Dot is offered a firmware update only when its hardware revision is known. Earlier versions could offer the wrong one.
+
+### Staying on and using less
+
+- Setup asks whether to keep JR-Bar running. If you say yes, it opens at login and comes back after a crash. Quit still quits.
+- The Mac stays awake while any agent works, and Keep Awake lets go when the working agents have no quota left.
+- JR-Bar does much less work while agents run. In our test with synthetic sessions, the background service used about 70% fewer instructions for each agent event, and the app used about two thirds fewer with the panel closed.
+- Removed about 14,000 lines of code that nothing used, and ten settings that did nothing. Your settings file still loads.
+
+### Outcomes
+
+- Track which finished sessions you kept. Turn on Track outcomes in Settings > Advanced > Privacy, then answer Kept, Not kept or Skip for each session in History > Review with K, N or S. It is off by default and starts with the next session that finishes.
+- History > Outcomes and `jrbar outcomes` show totals by project, with CSV and JSON. Records stay on this Mac and are deleted after 30 days unless you choose 7, 90 or 365.
+
+### Settings and setup
+
+- Settings search names each place, opens it and works from the keyboard. Each feature says what it does, and running costs are in Advanced.
+- The Do Not Disturb and quiet hours menus show every mode.
+- Setup says what connecting an agent does and what is left to do.
+- Creator Micro's dial and joystick have plain names, and clicking them in the picture opens their menus.
+- Studio's tabs and its Import, Export and Refresh buttons show the first time it opens.
+- Icons, sounds and app names that load slowly now appear. A file on a slow disk is no longer marked as deleted on the Shelf.
 
 ## 0.15.0
 

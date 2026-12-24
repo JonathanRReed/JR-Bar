@@ -44,7 +44,7 @@ extension MenuBarUtility {
     /// it is drawn and can be dragged.
     func guideDrag(item: MenuBarItem, to section: MenuBarItemSection) {
         if hasSwitch(item) { return setSection(section, for: item.id) }
-        let parked = Self.parkedRemainder(plan: lastPlan, rows: MenuBarItemLister.menuBarRows())
+        let parked = Self.parkedRemainder(plan: lastPlan, rows: hider.menuBarRows())
             .contains { $0.id == item.id }
         if section == .shown, !hider.revealed.contains(.hidden) {
             reveal.triggerReveal("a pick asked for \(item.ownerName) back")
@@ -73,7 +73,7 @@ extension MenuBarUtility {
     /// The bar by position, for the diagram.
     var positionContent: MenuBarPositionContent {
         _ = engineVersion
-        return MenuBarPositionContent.make(plan: lastPlan, rows: MenuBarItemLister.menuBarRows())
+        return MenuBarPositionContent.make(plan: lastPlan, rows: hider.menuBarRows())
     }
 
     /// The apps the old saved list hid that the divider does not hide
@@ -143,7 +143,7 @@ extension MenuBarUtility {
     var dividerRoomHelp: String? {
         _ = engineVersion
         guard running, dividerRoom.room == .noRoom else { return nil }
-        return Self.roomHelp(plan: lastPlan, rows: MenuBarItemLister.menuBarRows(),
+        return Self.roomHelp(plan: lastPlan, rows: hider.menuBarRows(),
                              glyph: host?.boundaryGlyphLength ?? MenuBarControlFrames.glyphLength,
                              ourPID: ProcessInfo.processInfo.processIdentifier)
     }
@@ -172,7 +172,7 @@ extension MenuBarUtility {
         _ = engineVersion
         let row = hider.rowRect()
         let icon = host?.boundaryFrame.flatMap { $0.intersects(row) ? $0 : nil }
-        let parked = Self.parkedRemainder(plan: lastPlan, rows: MenuBarItemLister.menuBarRows()).count
+        let parked = Self.parkedRemainder(plan: lastPlan, rows: hider.menuBarRows()).count
         let apps = { (items: [MenuBarItem]) in
             Set(items.filter {
                 !$0.isNativeOverflowControl && !MenuBarItemLister.isProtected($0)
@@ -422,15 +422,15 @@ extension MenuBarUtility {
     /// itself; the icon's ‹ and the hotkey still do.
     func openBarForRemainder() {
         remainderTask?.cancel()
-        remainderTask = Task { @MainActor [weak self] in
-            try? await Task.sleep(nanoseconds: UInt64(Self.remainderSettle * 1e9))
+        remainderTask = Task { @MainActor [weak self, sleep] in
+            await sleep(Self.remainderSettle)
             guard !Task.isCancelled, let self, self.running,
                   self.hider.revealed.contains(.hidden), !self.bar.isOpen,
                   self.settings().revealStyle == .inline,
-                  let fresh = await MenuBarItemLister.freshAXItems() else { return }
+                  await self.hider.refreshListingAfterReflow() else { return }
             guard !Task.isCancelled, self.hider.revealed.contains(.hidden), !self.bar.isOpen else { return }
-            let plan = Self.refreshed(self.lastPlan, with: fresh)
-            let left = Self.parkedRemainder(plan: plan, rows: MenuBarItemLister.menuBarRows())
+            let plan = Self.refreshed(self.lastPlan, with: self.hider.listItems())
+            let left = Self.parkedRemainder(plan: plan, rows: self.hider.menuBarRows())
             guard !left.isEmpty else { return }
             MenuBarUtility.log.notice("reveal: \(left.count, privacy: .public) hidden item(s) did not fit — opening the Item Bar")
             self.bar.open(keyboard: false)

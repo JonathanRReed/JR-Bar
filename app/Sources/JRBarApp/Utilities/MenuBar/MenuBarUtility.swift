@@ -151,6 +151,22 @@ final class MenuBarUtility: Toy {
     /// Holds the bar still while a ⌘-drag moves an item and for a beat
     /// after the drop (`MenuBarPointerGate`).
     @ObservationIgnored var pointerGate = MenuBarPointerGate()
+    /// Waits out the utility's own delays; a test cranks its own clock.
+    @ObservationIgnored var sleep: @MainActor (TimeInterval) async -> Void = { seconds in
+        try? await Task.sleep(nanoseconds: UInt64(seconds * 1e9))
+    }
+    /// Shows the hidden-items menu at the pointer; a test keeps it instead.
+    @ObservationIgnored var popMenu: @MainActor (NSMenu) -> Void = { menu in
+        WindowPresenter.automatic.perform {
+            _ = menu.popUp(positioning: nil,
+                           at: NSPoint(x: NSEvent.mouseLocation.x, y: NSEvent.mouseLocation.y - 4),
+                           in: nil)
+        }
+    }
+    /// Tells the Screen Bar's ears where the items begin.
+    @ObservationIgnored var setEarItemLimits: @MainActor (CGFloat?, CGFloat?) -> Void = {
+        ScreenBarGeometry.setEarItemLimits(left: $0, right: $1)
+    }
     /// The live left button; a test hands its own.
     @ObservationIgnored var leftButtonDown: () -> Bool = { NSEvent.pressedMouseButtons & 1 != 0 }
     /// The plan at the ⌘-press, to read what the drop changed against.
@@ -403,7 +419,7 @@ final class MenuBarUtility: Toy {
         // never a hover: the drop lands in the blank stretch, and the
         // Item Bar popped under the hand there (2026-09-24 12:17:18).
         reveal.suppressed = { [weak self] in
-            NSEvent.pressedMouseButtons & 1 != 0 || (self?.pointerHolds() ?? false)
+            self?.leftButtonDown() == true || self?.pointerHolds() == true
         }
         // A ⌘-drag moves items under the divider: the hider reads and
         // writes nothing until the drop has settled, then once.
@@ -828,8 +844,8 @@ final class MenuBarUtility: Toy {
         overlayExpiry = nil
         guard let overlay = settings().curation.overlay, let until = overlay.untilEpoch else { return }
         let delay = max(0, until - Date().timeIntervalSince1970)
-        overlayExpiry = Task { @MainActor [weak self] in
-            if delay > 0 { try? await Task.sleep(nanoseconds: UInt64(delay * 1e9)) }
+        overlayExpiry = Task { @MainActor [weak self, sleep] in
+            if delay > 0 { await sleep(delay) }
             guard !Task.isCancelled else { return }
             self?.expireOverlayIfDue()
         }
@@ -1257,7 +1273,7 @@ final class MenuBarUtility: Toy {
         // First AX fill — a no-op without the grant — then reconcile
         // against real frames.
         Task { [weak self] in
-            _ = await MenuBarItemLister.refreshAXItems()
+            _ = await self?.hider.scanListing()
             guard let self, self.running, self.startGeneration == generation else { return }
             self.hider.reconcile()
         }
@@ -1323,8 +1339,8 @@ final class MenuBarUtility: Toy {
 
     private func scheduleDeskRead(after delay: TimeInterval) {
         deskRead?.cancel()
-        deskRead = Task { @MainActor [weak self] in
-            if delay > 0 { try? await Task.sleep(nanoseconds: UInt64(delay * 1e9)) }
+        deskRead = Task { @MainActor [weak self, sleep] in
+            if delay > 0 { await sleep(delay) }
             guard !Task.isCancelled, let self, self.running else { return }
             self.noteDesk(MenuBarDesk.current(),
                           lidClosed: MenuBarSystemTriggerSource.clamshellClosed() ?? false)

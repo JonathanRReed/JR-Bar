@@ -35,30 +35,29 @@ struct WhatsNewEntry: Identifiable, Equatable, Sendable {
 enum WhatsNewCatalog {
     /// `setup.json`'s `whatsNewSeen` is compared with this. A new
     /// release gets a new id, and the window comes back once.
-    static let releaseID = "0.15.0"
+    static let releaseID = "0.16.0"
 
     /// The header's one line.
-    static let headline = "Fewer false alerts while Codex works in T3 Code."
+    static let headline = "A calmer menu bar, new lights and a clear view of what your agents cost."
 
     /// The window has room for this many rows and no more: the lead and
     /// four cards. The view draws exactly this many.
     static let maximumRows = 5
 
     static let entries: [WhatsNewEntry] = [
-        WhatsNewEntry(id: "meter-order", symbol: "chart.bar", title: "Arrange usage meters",
-            detail: "Drag provider icons to swap their bars without rearranging the panel.",
-            tryIt: .settings(page: "general"), opens: "Opens General settings"),
-        WhatsNewEntry(id: "codex-attention", symbol: "bell.badge", title: "Quieter Codex sessions",
-            detail: "When Codex resumes work in T3 Code, an old permission card can stay visible without pulsing.",
+        WhatsNewEntry(id: "usage-trends", symbol: "chart.line.uptrend.xyaxis", title: "See your usage trends",
+            detail: "The Usage Center shows tokens and estimated cost by day or by project.",
+            tryIt: .window(.usage), opens: "Opens the Usage Center"),
+        WhatsNewEntry(id: "studio-look", symbol: "lightspectrum.horizontal", title: "Pick lights by looking",
+            detail: "Every effect moves in your agent's colour, one click uses it, and Undo puts the old one back.",
+            tryIt: .window(.effects), opens: "Opens Studio"),
+        WhatsNewEntry(id: "new-lights", symbol: "drop", title: "Water and Falling Blocks",
+            detail: "Water fills while an agent works and moves with the lid, and pieces fall until the row is full."),
+        WhatsNewEntry(id: "calm-menu-bar", symbol: "menubar.rectangle", title: "A calmer menu bar",
+            detail: "JR-Bar holds still while icons come and go, and a tight bar gets slimmer meters."),
+        WhatsNewEntry(id: "quiet-lights", symbol: "moon", title: "Quiet means dark",
+            detail: "Quiet turns off every light, the Dot included, until a time you choose or until a Focus ends.",
             tryIt: .panel(toggle: false), opens: "Opens the panel"),
-        WhatsNewEntry(id: "approval-focus", symbol: "checkmark.shield", title: "Approvals follow the request",
-            detail: "A shortcut for an earlier request can no longer answer a newer one."),
-        WhatsNewEntry(id: "tank-light", symbol: "fish", title: "A brighter reef",
-            detail: "Fish keep their colors in deeper water, and shifting light reaches the sand between the corals.",
-            tryIt: .aquarium, opens: "Opens the aquarium"),
-        WhatsNewEntry(id: "holiday-preview", symbol: "star", title: "Preview holiday garlands",
-            detail: "See how each garland fits the notch before you turn it on.",
-            tryIt: .settings(page: "toys"), opens: "Opens Toys settings"),
     ]
 }
 

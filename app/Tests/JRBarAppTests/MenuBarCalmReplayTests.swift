@@ -12,9 +12,9 @@ import Testing
 /// icon was off the bar.
 @MainActor
 final class CalmBar {
-    struct Item { var id: String; var owner: String; var width: CGFloat }
+    struct Item { var id: String; var owner: String; var width: CGFloat; var title: String? }
 
-    let hider = MenuBarItemHider()
+    let hider: MenuBarItemHider
     var time: TimeInterval = 1_000
     var row = CGRect(x: 0, y: 0, width: 1512, height: 33)
     var notchRight: CGFloat? = 848.5
@@ -39,17 +39,18 @@ final class CalmBar {
     private(set) var missing: TimeInterval = 0
     private(set) var longestMissing: TimeInterval = 0
     private var missingRun: TimeInterval = 0
-    private var scan: [MenuBarItem] = []
-    private var generation = 0
-    private var complete = true
+    private(set) var scan: [MenuBarItem] = []
+    private(set) var generation = 0
+    private(set) var complete = true
     private var contents = ""
-    private var changedAt: TimeInterval = 0
+    private(set) var changedAt: TimeInterval = 0
     /// For a long replay of pills alone.
     var onlyWritesLeaveWork = false
     private(set) var systemHidden: TimeInterval = 0
     var sections: [String: MenuBarItemSection] = [:]
 
-    init() {
+    init(hider: MenuBarItemHider = MenuBarItemHider()) {
+        self.hider = hider
         hider.now = { [unowned self] in Date(timeIntervalSinceReferenceDate: self.time) }
         hider.settings = { [unowned self] in
             var settings = MenuBarSettings(enabled: true)
@@ -76,10 +77,7 @@ final class CalmBar {
             .init(hidden: self.frame, hiddenGlyph: self.length >= self.face ? self.face : self.narrow,
                   minimumGlyph: self.narrow, hasHost: true)
         }
-        hider.setControlLength = { [unowned self] _, next in
-            if next != self.length { self.writes.append((self.time, next)) }
-            self.length = next
-        }
+        hider.setControlLength = { [unowned self] in self.setLength($1) }
         hider.shuttersSuppressed = true
         hider.scheduleDisplayChange = { _, work in work.perform() }
         hider.readDisplayLayout = { [unowned self] in
@@ -88,6 +86,11 @@ final class CalmBar {
             ])
         }
         hider.glyphWidthChanged(to: face)
+    }
+
+    func setLength(_ next: CGFloat) {
+        if next != length { writes.append((time, next)) }
+        length = next
     }
 
     var right: CGFloat { restRight - shift - rightItems.dropFirst().reduce(0) { $0 + $1.width + 14 } }
@@ -121,10 +124,15 @@ final class CalmBar {
         return index < packed.frames.count
     }
 
+    /// Where the item is drawn on the bar right now; nil while it is parked.
+    func place(of id: String) -> CGRect? {
+        listing().first { $0.id == id && $0.bounds.intersects(row) }?.bounds
+    }
+
     private func listing() -> [MenuBarItem] {
-        func item(_ id: String, _ owner: String, _ bounds: CGRect, pill: Bool = false,
+        func item(_ id: String, _ owner: String, _ bounds: CGRect, title: String? = nil, pill: Bool = false,
                   overflow: Bool = false) -> MenuBarItem {
-            MenuBarItem(id: id, ownerPID: 1234, ownerName: owner, bounds: bounds, title: nil, windowID: 0,
+            MenuBarItem(id: id, ownerPID: 1234, ownerName: owner, bounds: bounds, title: title, windowID: 0,
                         identifier: id == "Battery" ? "com.apple.menuextra.battery" : nil,
                         isNativeOverflowControl: overflow, subrole: pill ? "AXLiveActivity" : nil)
         }
@@ -132,7 +140,8 @@ final class CalmBar {
         var out: [MenuBarItem] = []
         for (index, entry) in left.enumerated().reversed() {
             let frame = packed.flatMap { index < $0.frames.count ? $0.frames[index] : nil }
-            out.append(item(entry.id, entry.owner, frame ?? CGRect(x: 900, y: 970, width: entry.width, height: 24)))
+            out.append(item(entry.id, entry.owner, frame ?? CGRect(x: 900, y: 970, width: entry.width, height: 24),
+                            title: entry.title))
         }
         for (index, pill) in pills.enumerated() {
             let frame = packed?.pills[index] ?? CGRect(x: floorX + CGFloat(index) * 80, y: 4, width: pill.width, height: 24)
@@ -141,14 +150,14 @@ final class CalmBar {
         if let overflow = packed?.overflow { out.append(item("Overflow", "MenuBarAgent", overflow, overflow: true)) }
         var x = right + 8
         for entry in rightItems.reversed() {
-            out.append(item(entry.id, entry.owner, CGRect(x: x, y: 4, width: entry.width, height: 24)))
+            out.append(item(entry.id, entry.owner, CGRect(x: x, y: 4, width: entry.width, height: 24), title: entry.title))
             x += entry.width + 14
         }
         out.append(item("Clock", "Control Center", CGRect(x: x, y: 4, width: 120, height: 24)))
         return out
     }
 
-    private func takeScan() {
+    func takeScan() {
         generation += 1
         complete = time - changedAt >= 1
         if complete { scan = listing() }
@@ -158,12 +167,7 @@ final class CalmBar {
     /// its pass every two.
     func run(_ seconds: TimeInterval) async {
         for _ in 0..<Int(seconds * 2) {
-            time += 0.5
-            let now = "\(left.map(\.id)) \(rightItems.map(\.id)) \(pills.map(\.id)) \(menuRight) \(shift)"
-            if now != contents {
-                contents = now
-                changedAt = time
-            }
+            step()
             if time.truncatingRemainder(dividingBy: 2) == 0, !dark {
                 takeScan()
                 hider.inventoryDidRefresh()
@@ -174,22 +178,41 @@ final class CalmBar {
             if time - max(onlyWritesLeaveWork ? 0 : changedAt, writes.last?.at ?? 0) < 6 {
                 for _ in 0..<4 { await Task.yield() }
             }
-            guard !dark, onBar else { continue }
-            if drawn {
-                missingRun = 0
-            } else {
-                missing += 0.5
-                missingRun += 0.5
-                longestMissing = max(longestMissing, missingRun)
-            }
-            let system = left.filter { $0.owner == "Control Center" }
-            if system.contains(where: { !isDrawn($0.id) }) { systemHidden += 0.5 }
+            tally()
         }
+    }
+
+    /// Half a second passes. True when the bar holds something else now.
+    @discardableResult
+    func step() -> Bool {
+        time += 0.5
+        let now = "\(left) \(rightItems) \(pills.map(\.id)) \(menuRight) \(shift)"
+        guard now != contents else { return false }
+        contents = now
+        changedAt = time
+        return true
+    }
+
+    func tally() {
+        guard !dark, onBar else { return }
+        if drawn {
+            missingRun = 0
+        } else {
+            missing += 0.5
+            missingRun += 0.5
+            longestMissing = max(longestMissing, missingRun)
+        }
+        let system = left.filter { $0.owner == "Control Center" }
+        if system.contains(where: { !isDrawn($0.id) }) { systemHidden += 0.5 }
     }
 
     /// Everything counted so far is the bar settling in, not the scenario.
     func begin() async {
         await run(40)
+        forgetCounts()
+    }
+
+    func forgetCounts() {
         writes = []
         missing = 0
         longestMissing = 0
