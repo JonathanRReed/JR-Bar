@@ -304,17 +304,27 @@ def test_the_hold_is_released_when_the_copy_fails(pro: Rig) -> None:
     assert pro.device.seen_image_at is None
 
 
-def test_a_sync_failure_reports_an_unconfirmed_firmware_update(pro: Rig) -> None:
+@pytest.mark.parametrize(("returns", "outcome"), [(True, "updated"), (False, "unconfirmed")])
+def test_a_failed_last_flush_is_settled_by_what_the_device_reports(pro: Rig, returns: bool, outcome: str) -> None:
+    """The whole file arrived and the device restarted while the copy was
+    still finishing. No light may be written until the device is back, and
+    the version it reports decides."""
+
     class FailedSync(AssertingFat):
         def sync(self, root):
             raise OSError("device disconnected")
 
     pro.ops = FailedSync()
-    pro.service = pro.make_service(ops=pro.ops)
+    pro.device.returns = returns
+    held: list[bool] = []
+    pro.service = pro.make_service(
+        ops=pro.ops,
+        sleep=lambda seconds: (held.append(firmware_hold.any_held()), pro.world.sleep(seconds)),
+    )
     job = pro.run()
-    assert job.outcome == "unconfirmed"
-    assert "check its firmware" in job.what_to_do
-    assert (pro.root / "FIRMWARE.BIN").read_bytes() == make_image("pro")
+    assert job.outcome == outcome
+    assert held and all(held)
+    assert not firmware_hold.any_held()
 
 
 def test_app_upgrade_waits_for_a_firmware_copy_to_finish(pro: Rig, monkeypatch) -> None:

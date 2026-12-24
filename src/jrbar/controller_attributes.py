@@ -89,6 +89,7 @@ DEFAULTS: Final[Mapping[str, object]] = MappingProxyType(
         "_jrbar_command_journal": None,
         "_jrbar_cliproxy_hub_source": None,
         "_jrbar_firmware": None,
+        "_core_firmware_repainted": None,
         "_jrbar_optional_integration_runtime": None,
         "_jrbar_phone_alerts": None,
         "_jrbar_usage_hook_jobs": None,

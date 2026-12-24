@@ -18,7 +18,7 @@ step. It only ever happens when you ask.
    ends with the result. Leave the device connected and keep the Mac plugged
    in.
 
-From a terminal the same thing is `jrbar firmware upgrade` (see
+With JR-Bar quit, the same thing from a terminal is `jrbar firmware upgrade` (see
 [the command line](cli.md#your-sidepulse-hardware)).
 
 ## What it does, in order

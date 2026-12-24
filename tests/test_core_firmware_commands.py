@@ -180,3 +180,26 @@ def test_the_hold_pauses_the_hardware_writer_through_the_daemons_gate(daemon) ->
     assert controller._hardware_write_should_run(inputs) is False
     firmware_hold.release(rig.root)
     assert controller._hardware_write_should_run(inputs) is True
+
+
+def test_every_strip_is_painted_once_when_an_update_lets_go(daemon, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The drive still holds our LEDS.LED after the restart, so the strip
+    would otherwise stay dark until its program changed."""
+    controller, rig = daemon
+    strips = {"SPP-000901": SimpleNamespace(pending_reboot_repaint=False), "dot": SimpleNamespace(pending_reboot_repaint=False)}
+    controller.agent_led_controllers_by_device = strips
+    repaints: list[object] = []
+    monkeypatch.setattr(core_runtime, "repaint", repaints.append)
+    service = core_runtime._firmware_service_of(controller)
+    job = SimpleNamespace(root=str(rig.root), outcome=None)
+    monkeypatch.setattr(service, "_job", job)
+
+    service._notify()
+    firmware_hold.acquire(rig.root, "Updating firmware")
+    job.outcome = "updated"
+    service._notify()  # finished, but the drive is not let go yet
+    assert repaints == [] and not any(strip.pending_reboot_repaint for strip in strips.values())
+    firmware_hold.release(rig.root)
+    service._notify()
+    service._notify()
+    assert repaints == [controller] and all(strip.pending_reboot_repaint for strip in strips.values())

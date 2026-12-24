@@ -607,7 +607,14 @@ class FirmwareService:
             job.removed_sidecars = list(plan.removed)
 
         self._phase(job, "copying")
-        copy_image(self.ops, root, image, replace=plan.image_present)
+        try:
+            copy_image(self.ops, root, image, replace=plan.image_present)
+        except DriveError as error:
+            if not error.outcome_unknown:
+                raise
+            # The device may have restarted before the last flush came back,
+            # with the whole file on it. Keep every other write away and let
+            # the version it reports decide.
         copied_at = self.clock()
 
         self._phase(job, "restarting")

@@ -3526,6 +3526,7 @@ def _firmware_service_of(self):
             return battery_memo[1]
 
         def changed() -> None:
+            _repaint_after_firmware(self, getattr(service, "job", None))
             publish = getattr(self, "_core_publish_state_soon", None)
             if callable(publish):
                 publish()
@@ -3545,6 +3546,30 @@ def _firmware_service_of(self):
         )
         self._jrbar_firmware = service
     return service
+
+
+def _repaint_after_firmware(self, job) -> None:
+    """Paint every strip again, once, when an update has let go of it. The
+    drive still holds our ``LEDS.LED``, so nothing else would notice that the
+    device restarted and is dark."""
+    from . import daemon_controller as legacy
+    from .firmware_hold import held_reason
+
+    if job is None or job.outcome is None or held_reason(job.root) is not None:
+        return
+    if getattr(self, "_core_firmware_repainted", None) is job:
+        return
+    self._core_firmware_repainted = job
+
+    def paint() -> None:
+        for controller in (self.agent_led_controllers_by_device or {}).values():
+            controller.pending_reboot_repaint = True
+        repaint(self)
+
+    try:
+        self._core_on_main(paint)
+    except Exception:
+        legacy.log_status_bar(f"core: repaint after firmware failed: {traceback.format_exc(limit=3)}")
 
 
 @command("firmware_status", main_thread=False)

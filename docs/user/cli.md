@@ -181,8 +181,9 @@ app, refreshed when the SidePulse project is reviewed.
 and write and waits for `yes` (or `--yes`), then shows each step. This is the
 only command that fetches anything, once, from `raw.githubusercontent.com`; a
 package already on this Mac, or one you name with `--from`, is checked against
-the same built-in checksums and nothing is downloaded. With JR-Bar running it
-asks JR-Bar to do the update, so the lights pause while the device restarts.
+the same built-in checksums and nothing is downloaded. While JR-Bar is
+running it refuses, because only a person in the app may start an update: use
+**Settings > Lights**, or quit JR-Bar first.
 Exit status: 0 updated (or nothing to do), 1 failed, 2 not run, 3 the device
 did not come back (check it).
 
