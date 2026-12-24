@@ -1511,7 +1511,7 @@ field is one the Control Center and the Rail decode.
            "receipt":{"code":"ready","message":"Creator Micro 2 ready.","at":1788982862.4}},
  "slots":[{"index":0,"identity":"<sha256 of the work key>","session":"codex:session:…","label":"sidepulse-core","provider":"codex",
            "state":"input_required","pinned":true,"navigable":true,"color":"#FF3A00"}, …13 rows…],
- "aux":[{"index":13,"label":"Encoder 1 input 1","mapping":"previous_bank"}, …AG13..AG19…],
+ "aux":[{"index":13,"label":"Dial right","mapping":"previous_bank"}, …AG13..AG19…],
  "scope":"automatic","scopes":["codex","claude"],
  "banks":{"index":0,"count":1},
  "rail":{"edge":"left"},
@@ -1552,10 +1552,10 @@ field is one the Control Center and the Rail decode.
   `quota_exhausted` take the error colour, `input_required` and
   `quota_warning` the ask one -- a key you can answer and a key you cannot
   are never the same colour.
-- `aux[]` are AG13..AG19 (one encoder, three inputs; four joystick
-  sectors) and, only while `settings.analog_enabled` is on, the four
-  calibrated analog joystick sectors AG20..AG23 (labeled `Joystick
-  sector N (analog)`), with the explicit `deck-controls.json` mapping
+- `aux[]` are AG13..AG19 (the dial's right, left and press; the
+  joystick's four parts, numbered) and, only while `settings.analog_enabled` is on, the four
+  calibrated analog joystick sectors AG20..AG23 (labeled
+  `Joystick N (analog)`), with the explicit `deck-controls.json` mapping
   kind bound to each (`next_bank`, `next_scope`, `open_usage`, …) or
   null; labels come from the inspected keymap when there is one.
 - `scope` is the board's provider scope: `automatic` admits every

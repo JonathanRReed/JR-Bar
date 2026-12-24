@@ -384,12 +384,15 @@ public enum DeckControls {
         }
     }
 
+    /// The pad ships with volume up, volume down and play on the dial, in
+    /// that order, so the first input is a turn to the right. Nothing says
+    /// which way the joystick's four parts face, so they carry numbers.
     public static func label(for index: Int) -> String {
         switch index {
         case 0..<slotCount: return "Key \(index + 1)"
-        case encoderIndices: return "Encoder 1 input \(index - encoderIndices.lowerBound + 1)"
-        case joystickIndices: return "Joystick sector \(index - joystickIndices.lowerBound + 1)"
-        case analogIndices: return "Analog sector \(index - analogIndices.lowerBound + 1)"
+        case encoderIndices: return ["Dial right", "Dial left", "Dial press"][index - encoderIndices.lowerBound]
+        case joystickIndices: return "Joystick \(index - joystickIndices.lowerBound + 1)"
+        case analogIndices: return "Joystick \(index - analogIndices.lowerBound + 1) (analog)"
         default: return String(format: "AG%02d", index)
         }
     }
@@ -655,10 +658,15 @@ public struct DeckInput: Codable, Hashable, Sendable {
 
     public var label: String { DeckControls.label(for: index) }
 
-    /// "Key 3 pressed", "Encoder 1 input 2 turned", …
+    /// "Key 3 pressed", "Dial turned left", …
     public var sentence: String {
         switch kind {
-        case "dial": return "\(label) turned"
+        case "dial":
+            switch index - DeckControls.encoderIndices.lowerBound {
+            case 0: return "Dial turned right"
+            case 1: return "Dial turned left"
+            default: return "Dial pressed"
+            }
         case "joystick", "analog": return "\(label) moved"
         default: return "\(label) pressed"
         }
@@ -851,7 +859,7 @@ public struct DeckState: Codable, Hashable, Sendable {
 
     public var boundSessions: Set<String> { Set(slots.compactMap(\.session)) }
 
-    /// Slots that would leave the board on Clear absent: unpinned and not observed.
+    /// Slots that would leave the board on Remove finished agents: unpinned and not observed.
     public var absentSlots: [DeckSlot] { keySlots.filter { $0.isReserved && !$0.pinned } }
 
     // MARK: Reducers

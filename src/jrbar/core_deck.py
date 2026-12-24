@@ -20,23 +20,26 @@ from .deck_session_board import RAIL_EDGES, SLOTS_PER_BANK
 from .private_io import read_private_text
 
 DECK_NAME: Final = "Creator Micro 2"
+#: The pad ships with volume up, volume down and play on the dial, in that
+#: order, so the first input is a turn to the right. Nothing says which way
+#: the joystick's four parts face, so they only carry numbers.
 AUX_LABELS: Final = {
-    13: "Encoder 1 input 1",
-    14: "Encoder 1 input 2",
-    15: "Encoder 1 input 3",
-    16: "Joystick sector 1",
-    17: "Joystick sector 2",
-    18: "Joystick sector 3",
-    19: "Joystick sector 4",
+    13: "Dial right",
+    14: "Dial left",
+    15: "Dial press",
+    16: "Joystick 1",
+    17: "Joystick 2",
+    18: "Joystick 3",
+    19: "Joystick 4",
 }
 #: The calibrated analog joystick sectors join ``aux[]`` only while
 #: ``analog_enabled`` is on -- the same stick's directions, named apart
 #: from the digital AG16..AG19 sectors.
 ANALOG_AUX_LABELS: Final = {
-    20: "Joystick sector 1 (analog)",
-    21: "Joystick sector 2 (analog)",
-    22: "Joystick sector 3 (analog)",
-    23: "Joystick sector 4 (analog)",
+    20: "Joystick 1 (analog)",
+    21: "Joystick 2 (analog)",
+    22: "Joystick 3 (analog)",
+    23: "Joystick 4 (analog)",
 }
 ANALOG_FIRST_INDEX: Final = 20
 CONTROL_COUNT: Final = 24
@@ -127,15 +130,15 @@ def receipt_message(code: str, *, source: str = "setup") -> str:
 
 def control_label(index: int, labels: dict[int, str] | None = None) -> str:
     """"Key N" for the matrix, the encoder / joystick names for AG13..AG19
-    (the inspected keymap's own labels when known), "Analog sector N"."""
+    (the inspected keymap's own labels when known), and the analog names for AG20..AG23."""
     if 0 <= index < SLOTS_PER_BANK:
         return f"Key {index + 1}"
     if labels and index in labels:
         return str(labels[index])
     if index in AUX_LABELS:
         return AUX_LABELS[index]
-    if ANALOG_FIRST_INDEX <= index < CONTROL_COUNT:
-        return f"Analog sector {index - ANALOG_FIRST_INDEX + 1}"
+    if index in ANALOG_AUX_LABELS:
+        return ANALOG_AUX_LABELS[index]
     return f"AG{index:02d}"
 
 

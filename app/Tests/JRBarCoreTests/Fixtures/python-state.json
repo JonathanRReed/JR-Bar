@@ -23,37 +23,37 @@
   "aux": [
    {
     "index": 13,
-    "label": "Encoder 1 input 1",
+    "label": "Dial right",
     "mapping": "previous_bank"
    },
    {
     "index": 14,
-    "label": "Encoder 1 input 2",
+    "label": "Dial left",
     "mapping": "next_bank"
    },
    {
     "index": 15,
-    "label": "Encoder 1 input 3",
+    "label": "Dial press",
     "mapping": null
    },
    {
     "index": 16,
-    "label": "Joystick sector 1",
+    "label": "Joystick 1",
     "mapping": null
    },
    {
     "index": 17,
-    "label": "Joystick sector 2",
+    "label": "Joystick 2",
     "mapping": null
    },
    {
     "index": 18,
-    "label": "Joystick sector 3",
+    "label": "Joystick 3",
     "mapping": null
    },
    {
     "index": 19,
-    "label": "Joystick sector 4",
+    "label": "Joystick 4",
     "mapping": null
    }
   ],

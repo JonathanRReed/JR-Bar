@@ -26,7 +26,7 @@ final class DeckStore {
     var dropTarget: Int?
 
     /// The sheets: Apply keymap… (layer picker, auxiliary toggle, the plan
-    /// text), Restore original… and Clear absent… (confirmations).
+    /// text), Restore original… and Remove finished agents… (confirmations).
     enum Sheet: Identifiable { case apply, restore, clearAbsent; var id: Self { self } }
     var sheet: Sheet?
     var sheetBusy = false
@@ -558,7 +558,7 @@ final class DeckStore {
                         }
                     case .clearAbsent:
                         let removed = reply.result?["removed"]?.intValue ?? 0
-                        self.show(removed == 1 ? "Cleared 1 absent slot" : "Cleared \(removed) absent slots")
+                        self.show(removed == 1 ? "Removed 1 finished agent" : "Removed \(removed) finished agents")
                     }
                 } else {
                     // The cleared board was a guess the daemon just refused.

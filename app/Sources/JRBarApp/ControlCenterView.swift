@@ -103,7 +103,7 @@ struct ControlCenterView: View {
     }
 
     /// The Python window's controls: input check, the keymap actions,
-    /// Clear absent, and the compact-rail edge popup. Inside the content
+    /// Remove finished agents, and where the keys sit on the screen. Inside the content
     /// rather than the NSToolbar, which shows menus as bare icons.
     private var controls: some View {
         HStack(spacing: 10) {
@@ -120,19 +120,19 @@ struct ControlCenterView: View {
             .tint(store.keymap.needsRecovery ? Tone.failure.color : nil)
             .disabled(!store.canWriteDevice || store.keymap.state == .stock)
             .help("Put the first private backup of the keymap back on the pad and verify it")
-            Button("Clear absent…") { store.openClearAbsentSheet() }
+            Button("Remove finished…") { store.openClearAbsentSheet() }
             .disabled(store.deck?.absentSlots.isEmpty ?? true)
-            .help("Unpinned sessions no longer observed leave the board; later keys may move")
+            .help("Agents that are gone and not pinned leave their keys. Later keys may move up.")
             Spacer()
-            Picker("Compact rail", selection: Binding(get: { store.railEdge }, set: { store.setRail(edge: $0) })) {
+            Picker("Keys at screen edge", selection: Binding(get: { store.railEdge }, set: { store.setRail(edge: $0) })) {
                 ForEach(DeckRailEdge.allCases, id: \.self) { edge in
-                    Text(edge == .off ? "Compact rail: off" : edge.label).tag(edge)
+                    Text(edge == .off ? "Screen edge: off" : edge.label).tag(edge)
                 }
             }
             .labelsHidden()
             .fixedSize()
-            .help("Compact rail display edge: a strip of the thirteen keys on a screen edge, always on top")
-            .accessibilityLabel("Compact rail display edge")
+            .help("Show the thirteen keys in a thin strip along one edge of the screen, above other windows")
+            .accessibilityLabel("Keys at screen edge")
         }
         .controlSize(.regular)
         .labelStyle(.titleAndIcon)
@@ -538,7 +538,7 @@ struct KeyCap: View {
                 .buttonStyle(.plain)
                 .focused($pinFocused)
                 .opacity(hovered || keyboardFocused || pinFocused || slot.pinned ? 1 : 0)
-                .help(slot.pinned ? "Unpin: the slot may be cleared when its session is absent" : "Pin: keep \(slot.title) on this key through Clear absent")
+                .help(slot.pinned ? "Unpin: the key can be given to another agent once this one is gone" : "Pin: keep \(slot.title) on this key, even after it finishes")
                 .accessibilityLabel(slot.pinned ? "Unpin" : "Pin")
             }
             Spacer()
@@ -593,8 +593,9 @@ struct DeckAskAgeRing: View {
     }
 }
 
-/// The encoder: a knob with its three inputs (turn left, turn right,
-/// press) named by their explicit mappings. Flashes on `deck_input`.
+/// The dial: a knob with its three inputs (turn right, turn left, press)
+/// named by what they do. Clicking one opens its menu. Flashes on
+/// `deck_input`.
 struct DialControl: View {
     @Bindable var store: DeckStore
     let inputs: [DeckAuxControl]
@@ -616,11 +617,6 @@ struct DialControl: View {
     private var pointerColor: Color { Color.white.opacity(lit ? 0.9 : 0.35) }
     private var glowColor: Color { lit ? Color.white.opacity(0.5) : Color.clear }
 
-    private var accessibilityText: String {
-        let parts = inputs.map { "\($0.label) \($0.mappingLabel ?? "not configured")" }
-        return "Dial: " + parts.joined(separator: ", ")
-    }
-
     private func inputInk(_ input: DeckAuxControl) -> Color {
         if store.isLit(input.index) { return Color.white }
         let resting: Double = input.mapping == nil ? 0.55 : 0.65
@@ -639,77 +635,94 @@ struct DialControl: View {
             }
             .frame(width: 62, height: 62)
             .shadow(color: glowColor, radius: 8)
+            .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 3) {
                 Text("Dial").font(JRBarTokens.TypeStyle.caption.font.weight(.semibold)).foregroundStyle(Color.white.opacity(0.85))
                 ForEach(inputs) { input in
-                    HStack(spacing: 4) {
-                        Image(systemName: dialSymbol(input))
-                            .font(JRBarTokens.TypeStyle.caption.font.weight(.bold))
-                            .frame(width: 10)
-                        Text(input.mappingLabel ?? "Not configured")
-                            .lineLimit(1)
+                    AuxActionMenu(store: store, control: input) {
+                        HStack(spacing: 4) {
+                            Image(systemName: dialSymbol(input))
+                                .font(JRBarTokens.TypeStyle.caption.font.weight(.bold))
+                                .frame(width: 10)
+                            Text(input.mappingLabel ?? "Not set")
+                                .lineLimit(1)
+                        }
+                        .font(JRBarTokens.TypeStyle.caption.font.weight(.medium))
+                        .foregroundStyle(inputInk(input))
                     }
-                    .font(JRBarTokens.TypeStyle.caption.font.weight(.medium))
-                    .foregroundStyle(inputInk(input))
-                    .help("\(input.label): \(input.mappingLabel ?? "Choose its action in the pickers below the pad.")")
                 }
             }
             Spacer(minLength: 0)
         }
         .padding(.horizontal, 12)
+        .frame(maxHeight: .infinity)
         .background(RoundedRectangle(cornerRadius: JRBarTokens.Radius.panel, style: .continuous).fill(cardFill))
         .overlay(RoundedRectangle(cornerRadius: JRBarTokens.Radius.panel, style: .continuous).strokeBorder(Color.white.opacity(0.08), lineWidth: 1))
         .animation(store.reduceMotion ? nil : JRBarTokens.Motion.rowChange.animation, value: lit)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(accessibilityText)
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Dial")
     }
 
     private func dialSymbol(_ input: DeckAuxControl) -> String {
         switch input.index - DeckControls.encoderIndices.lowerBound {
-        case 0: return "arrow.counterclockwise"
-        case 1: return "arrow.clockwise"
+        case 0: return "arrow.clockwise"
+        case 1: return "arrow.counterclockwise"
         default: return "circle.fill"
         }
     }
 }
 
-/// The joystick: a stick with four sectors (up, right, down, left) that
-/// light on `deck_input`, each named by its mapping in the tooltip.
+/// The joystick: a stick under its four numbered parts, which light on
+/// `deck_input`. The numbers do not say which way each part faces. Clicking
+/// one opens its menu.
 struct JoystickControl: View {
     @Bindable var store: DeckStore
     let sectors: [DeckAuxControl]
 
-    private func sector(_ n: Int) -> DeckAuxControl? { sectors.first { $0.index == DeckControls.joystickIndices.lowerBound + n } }
     private var lit: Bool { sectors.contains { store.isLit($0.index) } }
+
+    private func partInk(_ control: DeckAuxControl) -> Color {
+        if store.isLit(control.index) { return Color.white }
+        let resting: Double = control.mapping == nil ? 0.55 : 0.75
+        return Color.white.opacity(resting)
+    }
 
     var body: some View {
         ZStack {
             RoundedRectangle(cornerRadius: JRBarTokens.Radius.panel, style: .continuous)
                 .fill(LinearGradient(colors: [Color(white: 0.14), Color(white: 0.09)], startPoint: .top, endPoint: .bottom))
             RoundedRectangle(cornerRadius: JRBarTokens.Radius.panel, style: .continuous).strokeBorder(Color.white.opacity(0.08), lineWidth: 1)
-            ForEach(0..<4, id: \.self) { n in
-                let control = sector(n)
-                let on = control.map { store.isLit($0.index) } ?? false
-                Image(systemName: ["chevron.up", "chevron.right", "chevron.down", "chevron.left"][n])
-                    .foregroundStyle(on ? Color.white : Color.white.opacity(control?.mapping == nil ? 0.2 : 0.5))
-                    .jrbarType(.caption).fontWeight(.bold)
-                    .offset(x: [0, 30, 0, -30][n], y: [-28, 0, 28, 0][n])
-                    .help(control.map { "\($0.label): \($0.mappingLabel ?? "Choose its action in the pickers below the pad.")" } ?? "")
+            HStack(spacing: 2) {
+                ForEach(Array(sectors.enumerated()), id: \.element.id) { offset, control in
+                    AuxActionMenu(store: store, control: control) {
+                        Text("\(offset + 1)")
+                            .foregroundStyle(partInk(control))
+                            .jrbarType(.caption).fontWeight(.bold)
+                            .frame(width: 24, height: 20)
+                            .contentShape(Rectangle())
+                    }
+                }
             }
+            .frame(maxHeight: .infinity, alignment: .top)
+            .padding(.top, 3)
             Circle()
                 .fill(LinearGradient(colors: [Color(white: 0.26), Color(white: 0.14)], startPoint: .top, endPoint: .bottom))
                 .overlay(Circle().strokeBorder(lit ? Color.white.opacity(0.9) : Color.white.opacity(0.14), lineWidth: lit ? 2 : 1))
                 .frame(width: 34, height: 34)
                 .shadow(color: lit ? .white.opacity(0.5) : .black.opacity(0.4), radius: lit ? 8 : 3, y: 2)
+                .offset(y: 3)
+                .accessibilityHidden(true)
             Text("Joystick")
                 .foregroundStyle(Color.white.opacity(0.6))
                 .jrbarType(.caption).fontWeight(.semibold)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
                 .padding(8)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
         }
         .animation(store.reduceMotion ? nil : JRBarTokens.Motion.rowChange.animation, value: lit)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Joystick: " + sectors.map { "\($0.label) \($0.mappingLabel ?? "not configured")" }.joined(separator: ", "))
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Joystick")
     }
 }
 
@@ -782,11 +795,12 @@ struct BankPager: View {
     }
 }
 
-/// What each auxiliary control (the dial's three inputs, the joystick's
-/// four sectors) runs, editable in place. "Unset" leaves the input to
-/// light up and nothing more.
-struct AuxBindingsEditor: View {
+/// What one dial or joystick input does. The picture's menus and the list
+/// below it offer the same choices. "Not set" leaves the input to light up
+/// and nothing more.
+struct AuxActionPicker: View {
     @Bindable var store: DeckStore
+    let control: DeckAuxControl
 
     private static let actions: [String] = [
         "next_bank", "previous_bank", "next_scope", "previous_scope",
@@ -794,18 +808,61 @@ struct AuxBindingsEditor: View {
     ]
 
     var body: some View {
+        Picker(control.label, selection: Binding(
+            get: { control.mapping ?? "" },
+            set: { store.setAuxBinding(index: control.index, action: $0.isEmpty ? nil : $0) })) {
+            Text("Not set").tag("")
+            ForEach(Self.actions, id: \.self) { action in
+                Text(DeckControls.actionLabel(action)).tag(action)
+            }
+        }
+        .labelsHidden()
+    }
+}
+
+/// A part of the pad's picture that opens the menu for what it does.
+struct AuxActionMenu<Part: View>: View {
+    @Bindable var store: DeckStore
+    let control: DeckAuxControl
+    @ViewBuilder let part: Part
+
+    var body: some View {
+        let action = control.mappingLabel ?? "Not set"
+        Menu {
+            AuxActionPicker(store: store, control: control).pickerStyle(.inline)
+        } label: {
+            part
+        }
+        .menuStyle(.button)
+        .buttonStyle(.plain)
+        .menuIndicator(.hidden)
+        .fixedSize()
+        .disabled(!store.isLive)
+        .help("\(control.label): \(action). Click to change it.")
+        .accessibilityLabel(control.label)
+        .accessibilityValue(action)
+    }
+}
+
+/// What each dial and joystick input does, editable in place.
+struct AuxBindingsEditor: View {
+    @Bindable var store: DeckStore
+
+    var body: some View {
+        let dial = store.auxControls.filter(\.isEncoder)
+        let joystick = store.auxControls.filter(\.isJoystick)
         Grid(alignment: .leading, horizontalSpacing: 16, verticalSpacing: 5) {
             ForEach(0..<4, id: \.self) { row in
                 GridRow {
-                    cell(store.auxControls[safe: row])
-                    cell(store.auxControls[safe: row + 4])
+                    cell(dial[safe: row])
+                    cell(joystick[safe: row])
                 }
             }
             if store.settings.analogEnabled {
                 ForEach(0..<2, id: \.self) { row in
                     GridRow {
-                        cell(store.analogControls[safe: row], label: "Joystick sector \(row + 1) (analog)")
-                        cell(store.analogControls[safe: row + 2], label: "Joystick sector \(row + 3) (analog)")
+                        cell(store.analogControls[safe: row])
+                        cell(store.analogControls[safe: row + 2])
                     }
                 }
             }
@@ -815,20 +872,13 @@ struct AuxBindingsEditor: View {
     }
 
     @ViewBuilder
-    private func cell(_ control: DeckAuxControl?, label: String? = nil) -> some View {
+    private func cell(_ control: DeckAuxControl?) -> some View {
         if let control {
-            LabeledContent(label ?? control.label) {
-                Picker("", selection: Binding(
-                    get: { control.mapping ?? "" },
-                    set: { store.setAuxBinding(index: control.index, action: $0.isEmpty ? nil : $0) })) {
-                    Text("Unset").tag("")
-                    ForEach(Self.actions, id: \.self) { action in
-                        Text(DeckControls.actionLabel(action)).tag(action)
-                    }
-                }
-                .labelsHidden()
-                .accessibilityLabel(label ?? control.label)
-                .fixedSize()
+            HStack(spacing: 8) {
+                Text(control.label)
+                    .frame(width: 110, alignment: .leading)
+                    .accessibilityHidden(true)
+                AuxActionPicker(store: store, control: control).fixedSize()
             }
             .foregroundStyle(JRBarTokens.Ink.secondary)
             .jrbarType(.caption)
@@ -1128,7 +1178,7 @@ struct RestoreKeymapSheet: View {
     }
 }
 
-/// Clear absent…: the Python confirmation, word for word.
+/// Remove finished agents…: what goes, and what that does to the keys.
 struct ClearAbsentSheet: View {
     @Bindable var store: DeckStore
 
@@ -1141,8 +1191,8 @@ struct ClearAbsentSheet: View {
                     .font(.system(size: 30))
                     .foregroundStyle(JRBarTokens.Ink.secondary)
                 VStack(alignment: .leading, spacing: 4) {
-                    Text("Reassign absent session slots?").jrbarType(.title3).fontWeight(.semibold)
-                    Text("Unpinned sessions no longer observed will be removed. Later keys may move. Pending session-key actions will be refused.")
+                    Text("Remove finished agents from the keys?").jrbarType(.title3).fontWeight(.semibold)
+                    Text("Agents that are gone and not pinned lose their keys. Later keys may move up, and a key press still waiting is refused.")
                         .foregroundStyle(JRBarTokens.Ink.secondary)
                         .jrbarType(.callout)
                         .fixedSize(horizontal: false, vertical: true)
@@ -1163,9 +1213,9 @@ struct ClearAbsentSheet: View {
                     store.confirmSheet()
                 } label: {
                     if store.sheetBusy {
-                        DelayedWait { Text("Clear absent slots") }.frame(minWidth: 130)
+                        DelayedWait { Text("Remove") }.frame(minWidth: 130)
                     } else {
-                        Text("Clear absent slots").frame(minWidth: 130)
+                        Text("Remove").frame(minWidth: 130)
                     }
                 }
                 .buttonStyle(.borderedProminent)

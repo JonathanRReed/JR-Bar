@@ -38,7 +38,7 @@ struct DeckModelTests {
         #expect(deck.keymap.layers.map(\.boardScope) == ["automatic", "codex", "claude"])
         #expect(deck.inputCheck)
         #expect(deck.lastInput == DeckInput(index: 14, kind: "dial", at: 1788999900.0))
-        #expect(deck.lastInput?.sentence == "Encoder 1 input 2 turned")
+        #expect(deck.lastInput?.sentence == "Dial turned left")
         #expect(deck.scope == "automatic" && deck.scopes == ["codex", "claude", "devin"])
         #expect(deck.settings.enabled && deck.settings.sessionMode && !deck.settings.analogEnabled)
         #expect(deck.settings.bindings == [DeckBinding(index: 13, action: "previous_bank"),
@@ -87,7 +87,7 @@ struct DeckModelTests {
         #expect(aux[0].mapping == "previous_bank" && aux[0].mappingLabel == "Previous bank" && aux[0].isEncoder)
         #expect(aux[3].isJoystick && aux[3].mappingLabel == "Reveal current ask")
         #expect(aux[4].mapping == nil)
-        #expect(aux[5].label == "Joystick sector 3" && aux[5].mapping == nil, "missing controls get their default label")
+        #expect(aux[5].label == "Joystick 3" && aux[5].mapping == nil, "missing controls get their default label")
         #expect(!aux.contains { $0.label == "not an aux control" }, "index 3 is a key, not an auxiliary control")
     }
 
@@ -118,12 +118,12 @@ struct DeckModelTests {
         #expect(keys.allSatisfy { $0.state == .unavailable && !$0.pinned && !$0.navigable && !$0.isLit && $0.color == "#000000" })
         #expect(keys[0].title == "Reserved" && keys[0].subtitle == "Session not observed" && keys[0].shortSubtitle == "Not observed")
         #expect(deck.boundSessions.isEmpty)
-        #expect(deck.absentSlots.count == 13, "Clear absent would take every one of them")
+        #expect(deck.absentSlots.count == 13, "Remove finished agents would take every one of them")
         // Seven auxiliary controls, none mapped, with the daemon's labels.
         let aux = deck.auxControls
         #expect(aux.map(\.index) == Array(13...19))
         #expect(aux.allSatisfy { $0.mapping == nil && $0.mappingLabel == nil })
-        #expect(aux[0].label == "Encoder 1 input 1" && aux[0].isEncoder && aux[3].label == "Joystick sector 1" && aux[3].isJoystick)
+        #expect(aux[0].label == "Dial right" && aux[0].isEncoder && aux[3].label == "Joystick 1" && aux[3].isJoystick)
         // The rest of the real frame decodes around it.
         #expect(state.sessions.count == 21)
         #expect(state.sessions.allSatisfy { $0.shortId != nil })
@@ -185,15 +185,16 @@ struct DeckModelTests {
         #expect(DeckControls.position(of: 12)! == (3, 2))
         #expect(DeckControls.position(of: 13) == nil)
         #expect(DeckControls.label(for: 0) == "Key 1" && DeckControls.label(for: 12) == "Key 13")
-        #expect(DeckControls.label(for: 13) == "Encoder 1 input 1" && DeckControls.label(for: 15) == "Encoder 1 input 3")
-        #expect(DeckControls.label(for: 16) == "Joystick sector 1" && DeckControls.label(for: 19) == "Joystick sector 4")
-        #expect(DeckControls.label(for: 20) == "Analog sector 1" && DeckControls.label(for: 23) == "Analog sector 4")
+        #expect((13...15).map(DeckControls.label(for:)) == ["Dial right", "Dial left", "Dial press"])
+        #expect(DeckControls.label(for: 16) == "Joystick 1" && DeckControls.label(for: 19) == "Joystick 4")
+        #expect(DeckControls.label(for: 20) == "Joystick 1 (analog)" && DeckControls.label(for: 23) == "Joystick 4 (analog)")
         #expect(DeckControls.label(for: 24) == "AG24")
         #expect(DeckControls.keycode(for: 0) == "KV_OAI_AG00" && DeckControls.keycode(for: 19) == "KV_OAI_AG19")
         #expect(DeckControls.actionLabel("open_control_center") == "Creator Micro")
         #expect(DeckControls.actionLabel("something_else") == "Something Else")
         #expect(DeckInput(index: 3).sentence == "Key 4 pressed")
-        #expect(DeckInput(index: 17, kind: "joystick").sentence == "Joystick sector 2 moved")
+        #expect(DeckInput(index: 17, kind: "joystick").sentence == "Joystick 2 moved")
+        #expect(DeckInput(index: 15, kind: "dial").sentence == "Dial pressed", "a press is not a turn")
     }
 
     @Test("banks wrap both ways and a single bank is a fixed point")
@@ -289,7 +290,7 @@ struct DeckModelTests {
         ]))
         let decoded = try #require(plan)
         #expect(decoded.layer == 1 && decoded.includeAuxiliary && decoded.changes.count == 1 && !decoded.isNoop)
-        #expect(decoded.controls.map(\.label) == ["Key 1", "Encoder 1 input 1"])
+        #expect(decoded.controls.map(\.label) == ["Key 1", "Dial right"])
         #expect(DeckKeymapPlan(.object(["changes": .array([])])) == nil, "no preview, no plan")
     }
 

@@ -531,8 +531,8 @@ three layers):
   Unknown / Ended, unconfirmed) and `color` the solid per-key colour the
   lighting layer writes (ask `#FF3A00` for input_required and failure,
   working `#00E5FF`, done `#00FF66`, else `#020204`; `#000000` when the pad
-  is not driven). `aux[]`: `{index 13..19, label, mapping}` for Encoder 1
-  inputs 1–3 and Joystick sectors 1–4 with their explicit deck action
+  is not driven). `aux[]`: `{index 13..19, label, mapping}` for the dial
+  (right, left, press) and Joystick 1–4 with their explicit deck action
   (`next_bank`, `open_usage`, … or null). `banks {index, count}` (13 slots
   per bank, wrapping). `rail {edge: off|left|right|top|bottom}`. `keymap
   {state: stock|applied|recovering, backup_at, generation, layers[{profile,
@@ -547,7 +547,7 @@ three layers):
   session assigned." / "Configure this auxiliary control in Settings >
   Devices."), `input_check` while input check is on.
 * `deck_pin {index}` → `{index, identity, pinned}` toggles the pin on the
-  identity at that key (pins are per identity and survive Clear absent);
+  identity at that key (pins are per identity and survive Remove finished agents);
   `not_found` for an unassigned key.
 * `deck_bank {delta}` → `{index, count}`, wrapping. `deck_rail {edge}` →
   `{edge}`. `deck_clear_absent` → `{removed, banks}`: unpinned identities
@@ -556,7 +556,7 @@ three layers):
   layer, include_auxiliary, changes[], preview, controls[{index, label}]}`,
   the `plan_keymap` result: `changes` are "Key N: old -> KV_OAI_AGnn;
   replaces its normal keystroke with a JR-Bar device input." (and
-  "Encoder 1 input N: … replaces its normal firmware action." with the
+  "Dial right: … replaces its normal firmware action." with the
   auxiliary switch), `preview` the review alert's text. `invalid_plan`
   with the ValueError message otherwise.
 * `deck_apply_keymap {profile, layer, include_auxiliary}` → `{code,
@@ -1040,8 +1040,8 @@ three layers):
   configure supported dial and joystick mappings", the `deck_plan_keymap`
   preview re-read 150 ms after each change and retried when the core
   comes up, Apply → `deck_apply_keymap`), Restore original… (the Python
-  confirmation, `deck_restore_keymap`), Clear absent… (the Python
-  confirmation, `deck_clear_absent`), and the compact-rail edge popup
+  confirmation, `deck_restore_keymap`), Remove finished agents…
+  (`deck_clear_absent`), and the "Keys at screen edge" popup
   (`deck_rail`). Pins, bank steps and clears are
   shown optimistically until the next `state`. Empty states: "Core not
   connected"; with no pad the same board, dimmed, and "Turn on your

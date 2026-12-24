@@ -289,7 +289,7 @@ enum SettingsSearch {
         SettingsFormRows.checkFirmware,
         .init(.devices, SurfaceWords.creatorMicro, "Enable Creator Micro", subtitle: "The background service drives the approved pad's per-key colours and listens to its inputs."),
         .init(.devices, SurfaceWords.creatorMicro, "Session keys", subtitle: "The thirteen keys follow the session board; only the dial, joystick and analog sectors take explicit mappings."),
-        .init(.devices, SurfaceWords.creatorMicro, "Analog joystick sectors", subtitle: "Sectors 1–4 (AG20–AG23) count as inputs and can carry mappings in Creator Micro."),
+        .init(.devices, SurfaceWords.creatorMicro, "Analog joystick sectors", subtitle: "Joystick 1–4 (analog) count as inputs and can carry mappings in Creator Micro."),
         .init(.devices, SurfaceWords.creatorMicro, "Details"),
         .init(.devices, SurfaceWords.creatorMicro, "Layers", subtitle: "Who each hardware layer belongs to. Layer 1 is always JR-Bar's; a layer handed to Codex, Claude or other apps is left to that writer instead of fought over."),
         .init(.devices, SurfaceWords.creatorMicro, SurfaceWords.creatorMicro, subtitle: "Pins, banks, the rail, input check and the keymap.",
