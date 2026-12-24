@@ -57,7 +57,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     private let askAnnouncer = AskAnnouncer()
     private var pendingHookRefreshStamp: String?
     private var lastFileProgram: (text: String, source: LEDFeed.Source, anchor: Double?, sourceLedCount: Int)?
-    private var lastLightsSource: String?
     /// When the last `completed` event arrived: the menu bar's state dot
     /// holds green for `completionDotWindow` after it.
     private var lastCompletionAt: Date?
@@ -337,6 +336,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         statusItem.onTogglePanel = { [weak panel] in panel?.toggle() }
         statusItem.onUnsnoozeAll = { [weak core] in core?.snooze(session: nil, seconds: 0) }
         if store.onRestartCore != nil { statusItem.onRestartService = { [weak store] in store?.restartCore() } }
+        statusItem.lightsLine = { [weak self] in self?.lightsLine() ?? StatusMenuLines.lightsStarting }
         // Menu open is the reader's moment: force a usage refresh so the
         // meters answer with now, not the idle cadence's last reading.
         // The daemon admission-controls the poke, so rapid opens cost
@@ -599,7 +599,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
                 category: .plain))
         }
         cardTimers.onFire = fireTimer
-        screenBar.focusProvider = { [weak store] in store?.screenBarFocus }
+        screenBar.focusProvider = { [weak store] in store?.screenBarSubject }
         screenBar.islandBusy = { [weak notch = toysStore.notch] in
             guard let notch else { return false }
             return notch.hoverHeld || notch.islandHoverPeek || notch.islandExpanded
@@ -617,7 +617,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
                 screenBar?.capsule = capsule
                 self?.toysStore?.noteAlcoveCapsule(capsule)
                 self?.toysStore?.notch.syncSensorMonitor()
-                self?.lastLightsSource = nil
                 self?.refreshLights()
             }
             self.alcove = alcove
@@ -2123,15 +2122,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         guard let core, let screenBar else { return }
         if core.isLive, let surface = core.lights?.screenBar, !surface.program.isEmpty {
             screenBar.apply(programText: surface.program, anchorEpoch: surface.anchor, stripTransfer: surface.stripTransfer, sourceLedCount: surface.sourceLedCount)
-            let description = StatusMenuLines.lights(live: true, explanation: store?.lightExplanation, offline: nil,
-                                                      refused: screenBar.lastRejection != nil, notes: lightsNotes(screenBar))
-            if description != lastLightsSource {
-                lastLightsSource = description
-                statusItem?.setFeed(description: description)
-            }
         } else if !core.isLive {
             applyFileProgram()
         }
+        statusItem?.lightsChanged()
+    }
+
+    /// The menu's lights line: the light on the bar now and why.
+    private func lightsLine() -> String {
+        guard let screenBar else { return StatusMenuLines.lightsStarting }
+        let live = core?.isLive == true
+        let source = lastFileProgram.map { ScreenBarSourceLine.OfflineFeed($0.source) }
+        let playing = live ? core?.lights?.screenBar?.program.isEmpty == false : source != nil
+        guard playing else { return StatusMenuLines.lightsStarting }
+        return StatusMenuLines.lights(live: live, explanation: live ? store?.lightExplanation : nil,
+                                      offline: live ? nil : source,
+                                      refused: screenBar.lastRejection != nil, notes: lightsNotes(screenBar))
     }
 
     /// "still under Reduce Motion", "following Alcove": why the band is
@@ -2154,13 +2160,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         screenBar.apply(programText: last.text, anchorEpoch: last.anchor,
                         sourceLedCount: last.sourceLedCount)
         ScreenBarLiveStatus.shared.noteOfflineFeed(last.source)
-        let description = StatusMenuLines.lights(live: false, explanation: nil,
-                                                  offline: ScreenBarSourceLine.OfflineFeed(last.source),
-                                                  refused: screenBar.lastRejection != nil, notes: lightsNotes(screenBar))
-        if description != lastLightsSource {
-            lastLightsSource = description
-            statusItem?.setFeed(description: description)
-        }
+        statusItem?.lightsChanged()
     }
 
     // MARK: Socket directory watch

@@ -1030,6 +1030,14 @@ final class PanelStore {
     /// the aggregate word. The click target is stricter: an ask's session or
     /// the working one, else nothing.
     var screenBarFocus: ScreenBarFocus {
+        var focus = screenBarSubject
+        focus.explanation = lightExplanation?.reason
+        return focus
+    }
+
+    /// The focus without the light's reason, for readers that name only
+    /// the session: the reason is worked out from the whole roster.
+    var screenBarSubject: ScreenBarFocus {
         let rows = rows
         let pick = focusPick
         // The click opens a local terminal; a mirrored remote row has none,
@@ -1045,12 +1053,10 @@ final class PanelStore {
         if let pick {
             let word = pick.ask?.isQuieted == false ? "Needs you" : pick.activity.word
             return ScreenBarFocus(style: pick.style, label: pick.label, word: word,
-                                  clickSession: clickable?.id, focusSession: pick.id,
-                                  explanation: lightExplanation?.reason)
+                                  clickSession: clickable?.id, focusSession: pick.id)
         }
         let word = core.isLive ? aggregate.label : (fallbackState == .idle ? "Idle" : fallbackState.label)
-        return ScreenBarFocus(style: nil, label: "JR-Bar", word: word, clickSession: nil,
-                              explanation: lightExplanation?.reason)
+        return ScreenBarFocus(style: nil, label: "JR-Bar", word: word, clickSession: nil)
     }
 
     /// The wing slots' content (`screen_bar_notch_wings`). Left is the
