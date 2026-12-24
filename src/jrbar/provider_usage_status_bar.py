@@ -77,6 +77,17 @@ else:
     _BaseStatusBarController = install_deck_status_bar(_host.JRStatusBarController)
 
 
+def provider_usage_is_on(provider_id: str, path: Path | None = None) -> bool:
+    """That provider's Read usage switch, as saved; off when it cannot be read."""
+    from .provider_usage_settings import load_provider_usage_settings
+
+    try:
+        preference = load_provider_usage_settings(path).settings.preference(provider_id)
+    except Exception:
+        return False
+    return preference.enabled and preference.usage_consented
+
+
 def _publish_reset_wire_events(controller, reset_events) -> None:
     """Publish each reset as a ``quota_reset`` core event.
 
@@ -164,7 +175,7 @@ else:
                     return ()
                 from .cliproxy_hub import HubSource
 
-                source = HubSource(settings_loader=lambda: self.settings)
+                source = HubSource(usage_on=provider_usage_is_on, settings_loader=lambda: self.settings)
                 self._jrbar_cliproxy_hub_source = source
             return source(now, force=force)
 

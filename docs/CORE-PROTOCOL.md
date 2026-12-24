@@ -2091,7 +2091,8 @@ never costs the rest of the file):
   readings stand in for OAuth; `statusline_text_enabled` (default true)
   keeps `statusline.txt` written while the source is on.
 - `cliproxy_hub`: `{enabled: false, url: "http://127.0.0.1:8317",
-  min_interval_seconds: 300}`. A non-loopback URL is kept but refused at
+  min_interval_seconds: 300}`. It asks only about providers whose
+  `usage_consent` is granted and that are enabled. A non-loopback URL is kept but refused at
   collection time; the interval is clamped to 300–3600. The management key
   is never here: it is the Keychain's (`providers credential set cliproxy
   management`).

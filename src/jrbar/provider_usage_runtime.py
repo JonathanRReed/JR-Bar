@@ -937,11 +937,21 @@ class ProviderUsageService:
             return tuple(snapshots)
         from .provider_usage_consent import overlay_usage_off
 
+        def hub_reading_of_an_off_provider(item: ProviderUsageSnapshot) -> bool:
+            # The CLIProxyAPI hub's accounts follow the provider's own switch.
+            main = preferences.get((item.provider_id, "default"))
+            return (
+                item.provider_id in gated
+                and item.source_instance_id.startswith("cliproxy")
+                and not (main is not None and main.enabled and main.usage_consented)
+            )
+
         return tuple(
             overlay_usage_off(item, preferences[item.identity])
             if item.provider_id in gated and item.identity in preferences
             else item
             for item in snapshots
+            if not hub_reading_of_an_off_provider(item)
         )
 
     @staticmethod

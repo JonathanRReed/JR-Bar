@@ -156,13 +156,16 @@ def test_the_hub_reads_no_key_and_asks_no_proxy(settings: AgentMonitorSettings) 
 
     with tripwires() as net:
         source = HubSource(
+            usage_on=lambda _provider: True,
             settings_loader=lambda: settings,
             key_reader=net.trap("hub management key read"),
             identities=net.trap("hub local identities read"),
         )
         assert source(NOW) == ()
         assert source(NOW + 1000.0, force=True) == ()
-        assert collect_hub(settings, now=NOW, key_reader=net.trap("hub management key read")) == ()
+        assert collect_hub(
+            settings, now=NOW, key_reader=net.trap("hub management key read"), usage_on=lambda _provider: True
+        ) == ()
     assert net.calls == []
 
 

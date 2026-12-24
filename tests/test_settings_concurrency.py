@@ -173,7 +173,7 @@ def _read_extra_homes() -> object:
 def _read_hub_settings() -> object:
     from jrbar.cliproxy_hub import HubSource
 
-    return HubSource(key_reader=lambda: None)._settings()
+    return HubSource(key_reader=lambda: None, usage_on=lambda _provider: True)._settings()
 
 
 def _read_default_sources() -> object:
