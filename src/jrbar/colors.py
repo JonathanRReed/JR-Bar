@@ -2099,22 +2099,10 @@ def _single_agent_program(
         and settings.agent_animation(provider) != PROVIDER_ANIMATION_AUTO
     ):
         duration_ms = provider_cycle_ms(provider, settings)
-        body, settle = _provider_motion_parts(
-            provider, color, settings, led_count=led_count, state=state
-        )
-        # The settle line is a courtesy, not part of the shape: it eases a
-        # mid-breath interruption back to rest. A bouncing sweep spends most
-        # of the 512 bytes on its two lines, so when both will not fit the
-        # settle line goes first and the motion stays -- refusing the write
-        # entirely would freeze the strip on its previous program. A motion
-        # that never rests at its floor has none (``_provider_motion_parts``).
-        candidates = [[*body, "repeat"]]
-        if settle is not None:
-            candidates.insert(0, [settle, *body, "repeat"])
-        for candidate in candidates:
-            program = apply_brightness("\n".join(candidate), brightness)
-            if _fits_with_brightness(program):
-                return program
+        body = _whole_strip_motion(provider, color, settings, led_count=led_count, state=state)
+        program = apply_brightness("\n".join([*body, "repeat"]), brightness)
+        if _fits_with_brightness(program):
+            return program
         rest = f"{_floor_for_state(color, state, settings)} {settle_duration_ms(duration_ms)}ms cosine"
         return apply_brightness(
             "\n".join([rest, f"{_peak_for_state(color, state, settings)} "
@@ -2150,10 +2138,8 @@ def provider_motion_lines(
     *,
     led_count: int = 8,
     state: LedDisplayState = LedDisplayState.WORKING,
-) -> tuple[list[str], str | None] | None:
-    """The body of one provider's chosen motion, and the short ease to its
-    resting colour that goes in front of it (None for a motion that plays
-    without one).
+) -> list[str] | None:
+    """The lines of one provider's chosen motion, without its ``repeat``.
 
     What the live Pro plays for one working agent and what every preview
     shows are both built from this, so they cannot drift apart again. None
@@ -2167,37 +2153,27 @@ def provider_motion_lines(
         or settings.agent_animation(provider) == PROVIDER_ANIMATION_AUTO
     ):
         return None
-    return _provider_motion_parts(provider, color, settings, led_count=led_count, state=state)
+    return _whole_strip_motion(provider, color, settings, led_count=led_count, state=state)
 
 
-def _provider_motion_parts(
+def _whole_strip_motion(
     provider: str,
     color: str,
     settings: ColorSettings,
     *,
     led_count: int,
     state: LedDisplayState,
-) -> tuple[list[str], str | None]:
-    """The motion's body and its settle ease, or None where the motion
-    plays without one: a held colour, and a sweep that turns at a lit end,
-    which the ease would pull dark at LED 0 once a loop
-    (``motion_shapes.UNSETTLED_MOTIONS``)."""
-    from .motion_shapes import UNSETTLED_MOTIONS
-
-    duration_ms = provider_cycle_ms(provider, settings)
-    body = _motion_turn_lines(
+) -> list[str]:
+    """The motion drawn in full, as the only thing in its program."""
+    return _motion_turn_lines(
         color,
         state,
         settings,
         provider=provider,
         led_count=led_count,
-        duration_ms=duration_ms,
+        duration_ms=provider_cycle_ms(provider, settings),
+        alone=True,
     )
-    motion = agent_motion(state, cycle_ms=duration_ms, provider=provider, settings=settings)
-    if motion in UNSETTLED_MOTIONS:
-        return body, None
-    lead = f"{_floor_for_state(color, state, settings)} {settle_duration_ms(duration_ms)}ms cosine"
-    return body, lead
 
 
 def provider_motion_preview_program(
@@ -2738,6 +2714,7 @@ def _motion_turn_lines(
     led_count: int,
     duration_ms: int,
     compact: bool = False,
+    alone: bool = False,
 ) -> list[str]:
     """A whole-strip rendering of this color/state's chosen rhythm.
 
@@ -2788,6 +2765,7 @@ def _motion_turn_lines(
         dot_travel=settings.render_dot_travel,
         head=head,
         ceiling=ceiling,
+        alone=alone,
     )
 
 

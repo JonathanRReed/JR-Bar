@@ -48,7 +48,8 @@ MAX_STEP_MS = 320
 #: lead-in lasts exactly one roll step, so the wave arrives at its own
 #: travelling speed instead of appearing all at once -- and on every lap
 #: after the first the repaint has nothing to change, because a full roll
-#: leaves the profile exactly where it started.
+#: leaves the profile exactly where it started. A linked Dot also counts on
+#: that length: it uses the pause to come back to rest between sets.
 PROFILE_LEAD_MS = 320
 
 #: Head-and-tail profiles, brightest first. Each is a fraction of the peak
@@ -191,9 +192,7 @@ def travelling_wave(
         )
     direction = "roll-left" if reverse else "roll-right"
     duration = max(MIN_STEP_MS * max(1, int(led_count)), int(lap_ms))
-    lead = (
-        step_ms_for(duration, led_count) if lead_ms is None else int(lead_ms)
-    )
+    lead = step_ms_for(duration, led_count) if lead_ms is None else int(lead_ms)
     return [
         _profile_line(
             color, tail, led_count=led_count, lead_ms=lead, floor=floor, head=head
@@ -213,29 +212,22 @@ def gradient_wave(
     ends: tuple[str, str] | None = None,
     reverse: bool = False,
 ) -> list[str]:
-    """A full hue ramp travelling the strip: colour moves, brightness does not.
+    """A hue ramp travelling the strip: colour moves, brightness does not.
 
     The one motion with no dark LED at any instant, so it never reads as a
-    flash however fast it is set to run. ``ends`` replaces the hue ramp
-    with a blend between two chosen colours that goes there and back round
+    flash however fast it is set to run. The ramp goes there and back round
     the strip (A to B to A), so the roll has no seam: a straight A-to-B
-    ramp put B beside A once a lap, and two chosen colours are usually far
-    enough apart for that to show as a hard jump.
+    ramp put B beside A once a lap, and that edge was what the eye followed.
+    ``ends`` replaces the hue ramp with a blend between two chosen colours.
     """
-    from .presentation_policy import _hue_shifted_color
+    from .light_frames import turned_hue
 
     count = max(1, int(led_count))
+    there_and_back = [1.0 - abs(2.0 * index / count - 1.0) for index in range(count)]
     if ends is not None:
-        shades = [
-            mix(ends[0], ends[1], 1.0 - abs(2.0 * index / count - 1.0)) for index in range(count)
-        ]
+        shades = [mix(ends[0], ends[1], place) for place in there_and_back]
     else:
-        shades = [
-            _hue_shifted_color(
-                color, (index / max(1, count - 1) - 0.5) * float(span_degrees)
-            )
-            for index in range(count)
-        ]
+        shades = [turned_hue(color, (place - 0.5) * float(span_degrees)) for place in there_and_back]
     duration = max(MIN_STEP_MS * count, int(lap_ms))
     lead = step_ms_for(duration, count) if lead_ms is None else int(lead_ms)
     direction = "roll-left" if reverse else "roll-right"
@@ -252,8 +244,10 @@ def bounce(
     led_count: int,
     step_ms: int,
     tail_leds: float = 2.0,
+    mirrored: bool = False,
 ) -> list[str]:
     """One bright head with a decaying tail, sweeping out and back forever.
+    ``mirrored`` sweeps both halves at once, from the ends to the middle.
 
     Each direction has its own line. Each LED gets a raised-cosine bump centred
     on the moment the head passes it and ``tail_leds`` LEDs wide, so at any
@@ -272,24 +266,32 @@ def bounce(
     step = max(1, int(step_ms))
     half = max(1, int(round(step * float(tail_leds))))
     width = 2 * half
+    places = (count + 1) // 2 if mirrored else count
+
+    def lit(place: int, shown: str) -> str:
+        leds = sorted({place, count - 1 - place}) if mirrored else [place]
+        return " ".join(f"{led}:{shown}" for led in leds)
 
     def sweep(order: list[int]) -> str:
         segments = []
-        for position, led in enumerate(order):
+        for position, place in enumerate(order):
             if position == 0:
-                segments.append(f"{led}:{floor_color} {_time(half)} cosine")
+                segments.append(f"{lit(place, floor_color)} {_time(half)} cosine")
             elif position == len(order) - 1:
                 delay = (len(order) - 1) * step
-                segments.append(f"{led}:{color} {_time(half)} {_time(delay)}")
+                segments.append(f"{lit(place, color)} {_time(half)} {_time(delay)}")
             else:
                 delay = (position - 1) * step
                 tail = f" {_time(delay)}" if delay else ""
-                segments.append(f"{led}:{color} {_time(width)} pulse{tail}")
+                segments.append(f"{lit(place, color)} {_time(width)} pulse{tail}")
         return "; ".join(segments)
 
     # Pulse returns to its starting colour. Seed that baseline without blanking the loop's returning head.
-    forward = list(range(count))
-    return [f"{floor_color} 0ms; 0:{color} 0ms", sweep(forward), sweep(list(reversed(forward)))]
+    # The mirrored sweep takes a moment over it, so it joins from another
+    # light with an ease; in the loop that moment is the heads' turn.
+    forward = list(range(places))
+    timing = f"{MIN_STEP_MS}ms cosine" if mirrored else "0ms"
+    return [f"{floor_color} {timing}; {lit(0, color)} {timing}", sweep(forward), sweep(list(reversed(forward)))]
 
 
 def converge(
@@ -332,6 +334,7 @@ def fill(
     cycle_ms: int,
     reverse: bool = False,
     release: str = "all_at_once",
+    alone: bool = False,
 ) -> list[str]:
     """A progress bar: each LED eases up in turn, then the whole bar drains.
 
@@ -349,7 +352,7 @@ def fill(
     """
     count = max(1, int(led_count))
     total = max(1, int(cycle_ms))
-    step = max(MIN_STEP_MS, int(total * 0.62) // count)
+    step = max(MIN_STEP_MS, int(total * (0.52 if alone else 0.62)) // count)
     order = list(range(count))
     if reverse:
         order.reverse()
@@ -373,6 +376,12 @@ def fill(
             for position, led in enumerate(reversed(order))
         ]
         return ["; ".join(segments), "; ".join(emptied)]
+    if alone:
+        # The full bar rests a moment, so the last LED is seen to complete
+        # it, and lets go in a fade the eye reads as even.
+        from .light_frames import fall
+
+        return ["; ".join(segments), *fall(color, floor_color, drain)]
     return ["; ".join(segments), f"{floor_color} {_time(drain)} cosine"]
 
 
@@ -1171,26 +1180,26 @@ TRAVELLING_MOTIONS = frozenset(
 )
 #: Motions whose head can wear the tool tint.
 TINTABLE_MOTIONS = frozenset({CHASE, COMET, GLINT})
+#: The quickest step two mirrored heads take. The middle pair is passed twice
+#: a loop, so anything quicker flashes faster than two times a second.
+CONVERGE_MIN_STEP_MS = 110
 #: How many laps a circulating motion rolls before repainting its profile.
 #: The repaint is a short hesitation once per set, so amortising it over
 #: several laps is the difference between a wave and a wave with a hiccup.
-ROLL_LAPS = 6
+#: A linked Dot carries every lap on past the end of the strip and needs a
+#: line and some fifty bytes for each. Six left it no room at a slow pace,
+#: and it stopped following; five fit at every pace, wherever they are cut.
+ROLL_LAPS = 5
 #: The registry's default seeds. A seed at its default keeps the shipped
 #: pattern exactly; any other value picks another repeatable one.
 DEFAULT_SCATTER_SEED = 271
 DEFAULT_AURORA_SEED = 617
-#: Bytes a motion leaves for its caller: a settle ease, ``repeat`` and a
-#: ``brightness`` line.
-RENDER_RESERVE_BYTES = 48
-#: Motions that play without the settle ease in front. The ease goes back
-#: to the floor at the top of every loop, and these never rest there: a
-#: sweep that turns at a lit end (Knight Rider, Scanner, Pendulum) went
-#: dark for up to a fifth of a second at LED 0 on every swing, and a held
-#: colour blinked. They keep only ``repeat`` and a brightness line.
-UNSETTLED_MOTIONS = frozenset({STEADY, KITT, SCANNER, PENDULUM})
-#: What an unsettled motion leaves for its caller: ``repeat`` and a
-#: ``brightness`` line, with their line breaks.
-UNSETTLED_RESERVE_BYTES = 24
+#: Bytes a motion leaves for its caller: ``repeat`` and a ``brightness``
+#: line, with their line breaks. Nothing goes in front of a motion: its own
+#: first line eases from whatever was lit, and because ``repeat`` returns to
+#: a program's first line, an extra ease to the resting colour there blinked
+#: the strip dark on every loop.
+RENDER_RESERVE_BYTES = 24
 #: ``aurora.wave_count`` 1-4 as the swell width it stands for.
 AURORA_STRETCH: dict[int, float] = {1: 2.8, 2: 2.0, 3: 1.5, 4: 1.1}
 
@@ -1258,6 +1267,7 @@ def render_motion(
     ceiling: float = 1.0,
     reserve_bytes: int = RENDER_RESERVE_BYTES,
     strict: bool = False,
+    alone: bool = False,
 ) -> list[str]:
     """One motion as whole-strip lines: the only geometry JR-Bar has.
 
@@ -1281,22 +1291,23 @@ def render_motion(
     shared strip and a Cycle turn turn round with it, not only one motion.
 
     When the chosen values would leave less than ``reserve_bytes`` of the
-    firmware's 512 for the caller's own lines (a settle ease, ``repeat``, a
-    brightness line), only the values that do not fit go back to their
+    firmware's 512 for the caller's own lines (``repeat`` and a brightness
+    line), only the values that do not fit go back to their
     defaults, one at a time, and the rest are kept: a slightly plainer
     motion beats a program the strip cannot take, and one long knob should
-    not undo every other. An unsettled motion (``UNSETTLED_MOTIONS``) plays
-    without the settle ease, so it only needs ``UNSETTLED_RESERVE_BYTES``.
+    not undo every other.
     If the defaults still do not fit, a circulating motion drops to one lap.
+    ``alone`` says this motion has the whole program to itself, so it is
+    drawn in full (``light_frames``: even fades, seamless loops, and an idea
+    of its own on two LEDs). A share or a Cycle turn gets the leaner drawing.
     ``strict`` keeps every value. The caller must check the budget and
     report any fallback instead of dropping parameters here.
     """
     values = params if isinstance(params, dict) else {}
     reserve = int(reserve_bytes)
-    if motion in UNSETTLED_MOTIONS:
-        reserve = min(reserve, UNSETTLED_RESERVE_BYTES)
 
     def draw(knobs: dict, *, one_lap: bool = compact) -> list[str]:
+        full = alone and not one_lap
         return _motion_lines(
             motion,
             peak,
@@ -1308,6 +1319,7 @@ def render_motion(
             dot_travel=dot_travel,
             head=head if motion in TINTABLE_MOTIONS else None,
             ceiling=max(0.0, min(1.0, float(ceiling))),
+            alone=full,
         )
 
     lines = draw(values)
@@ -1338,8 +1350,9 @@ def _motion_lines(
     dot_travel: str,
     head: str | None,
     ceiling: float,
+    alone: bool,
 ) -> list[str]:
-    from .presentation_policy import _hue_shifted_color
+    from . import light_frames as frames
 
     count = led_count
     cycle = cycle_ms
@@ -1363,13 +1376,15 @@ def _motion_lines(
         return [f"{peak} {half}ms none", f"{floor_color} {half}ms none"]
     if motion == HEARTBEAT:
         rest = _number(params, "rest_ratio", HEARTBEAT_REST_RATIO, 0.35, 0.8)
+        if alone:
+            return frames.heart(peak, floor_color, led_count=count, cycle_ms=cycle, rest_ratio=rest)
         return lub_dub(peak, floor_color, cycle_ms=cycle, rest_ratio=rest)
     if motion == DUOTONE:
         palette = _palette(params, "palette", most=2)
         if palette:
             return crossfade(shade(palette[0], ceiling), shade(palette[1], ceiling), cycle_ms=cycle)
         offset = _number(params, "secondary_hue_offset_degrees", 40.0, -180.0, 180.0)
-        return crossfade(peak, _hue_shifted_color(peak, offset), cycle_ms=cycle)
+        return crossfade(peak, frames.turned_hue(peak, offset), cycle_ms=cycle)
     if motion in (TWINKLE, FLICKER):
         # Twinkle sparks over darkness; flicker shimmers over a lit bed at a
         # shorter spark, so the two read as different weather rather than
@@ -1389,6 +1404,12 @@ def _motion_lines(
         stride, jitter = _seeded(params, "seed", DEFAULT_SCATTER_SEED, (5, 3))
         bed = _number(params, "luminance_floor", 0.35, 0.1, 0.8)
         variation = _number(params, "variation", 0.25, 0.0, 0.5)
+        if alone:
+            seed = _whole(params, "seed", DEFAULT_SCATTER_SEED, 0, 2_147_483_647)
+            return frames.candle(
+                peak, led_count=count, cycle_ms=cycle, bed=bed, variation=variation,
+                seed=seed - DEFAULT_SCATTER_SEED,
+            )
         return scatter(
             peak,
             shade(peak, round(bed * 0.12 / 0.35, 4)),
@@ -1400,6 +1421,8 @@ def _motion_lines(
         )
     if motion == DRIFT:
         detune = _number(params, "detune", 0.08, 0.0, 0.25)
+        if alone:
+            return frames.cloud(peak, led_count=count, cycle_ms=cycle, detune=detune / 0.25)
         return drift(
             peak,
             shade(peak, 0.06),
@@ -1415,6 +1438,12 @@ def _motion_lines(
         stride, jitter = _seeded(params, "seed", DEFAULT_AURORA_SEED, (5, 3))
         waves = _whole(params, "wave_count", 2, 1, 4)
         palette = tuple(shade(color, ceiling) for color in _palette(params, "palette", most=4))
+        if alone:
+            seed = _whole(params, "seed", DEFAULT_AURORA_SEED, 0, 2_147_483_647)
+            return frames.aurora(
+                peak, led_count=count, cycle_ms=cycle, waves=waves, palette=palette,
+                seed=seed - DEFAULT_AURORA_SEED,
+            )
         return drift(
             peak,
             shade(peak, 0.22),
@@ -1428,18 +1457,29 @@ def _motion_lines(
         )
     if motion == EMBER:
         bed = _number(params, "bed", 0.30, 0.05, 0.6)
+        if alone:
+            return frames.coals(peak, floor_color, led_count=count, cycle_ms=cycle, bed=bed)
         return ember(peak, floor_color, led_count=count, cycle_ms=cycle, bed=bed)
     if motion == FRONTIER:
         level = _number(params, "level", 0.625, 0.0, 1.0)
+        if alone:
+            return frames.held_fill(peak, floor_color, led_count=count, cycle_ms=cycle, level=level)
         return frontier(peak, floor_color, led_count=count, cycle_ms=cycle, level=level)
     if motion == RIPPLE:
         decay = _number(params, "fade", RIPPLE_DECAY, 0.0, 0.5)
+        if alone and count == 2:
+            return frames.dot_echo(peak, floor_color, cycle_ms=cycle, fade=decay)
         return ripple(peak, floor_color, led_count=count, cycle_ms=cycle, decay=decay)
 
     if motion in TRAVELLING_MOTIONS and motion not in {KITT, SCANNER, PENDULUM} and not positional(count):
         # Two LEDs have nowhere for a head to travel: the Dot wipes or
         # crossfades, never a two-LED strobe.
         backwards = _choice(params, "direction", "forward", ("forward", "reverse")) == "reverse"
+        if alone and count == 2 and dot_travel != DOT_TRAVEL_CROSSFADE:
+            own = _dot_drawing(motion, peak, floor_color, cycle_ms=cycle, params=params,
+                               reverse=backwards, head=tinted, ceiling=ceiling)
+            if own is not None:
+                return own
         return travelling_wave(
             peak,
             led_count=count,
@@ -1533,9 +1573,20 @@ def _motion_lines(
         reach = _number(params, "glow", PENDULUM_TAIL_LEDS, 1.0, 3.0)
         return pendulum(peak, floor_color, led_count=count, cycle_ms=cycle, tail_leds=reach)
     if motion == CONVERGE:
+        if alone:
+            # Knight Rider's sweep on the two halves at once, mirrored: the
+            # heads turn at a lit end and a lit middle, so nothing goes dark.
+            return bounce(
+                peak, floor_color, led_count=count, step_ms=max(CONVERGE_MIN_STEP_MS, cycle // (count + 1)),
+                tail_leds=2.0, mirrored=True,
+            )
         return converge(peak, floor_color, led_count=count, step_ms=_travel_step(cycle, count))
     if motion == BLOOM:
         hold = _number(params, "hold_ratio", 0.0, 0.0, 0.7)
+        if alone:
+            return frames.flower(
+                peak, floor_color, led_count=count, cycle_ms=cycle, hold_ms=int(round(hold * cycle))
+            )
         # Two LEDs have no pairs to open outward, only one rise and one
         # drain, so their step follows the cycle all the way up.
         step = _travel_step(cycle, count) if positional(count) else max(MIN_STEP_MS, cycle // 6)
@@ -1550,11 +1601,50 @@ def _motion_lines(
         backwards = _choice(params, "fill_direction", "forward", ("forward", "reverse")) == "reverse"
         release = _choice(params, "release_behavior", "all_at_once", ("all_at_once", "hold", "decay"))
         return fill(
-            peak, floor_color, led_count=count, cycle_ms=cycle, reverse=backwards, release=release
+            peak, floor_color, led_count=count, cycle_ms=cycle, reverse=backwards, release=release,
+            alone=alone,
         )
     amplitude = _number(params, "amplitude", 1.0, 0.1, 1.0)
     rest = floor_color if amplitude >= 1.0 else mix(peak, floor_color, amplitude)
+    if alone:
+        inhale = round(cycle * 0.38)
+        return [*frames.rise(rest, peak, inhale), *frames.fall(peak, rest, cycle - inhale)]
     return breath(peak, rest, cycle_ms=cycle)
+
+
+def _dot_drawing(
+    motion: str, peak: str, floor_color: str, *, cycle_ms: int, params: dict,
+    reverse: bool, head: str | None, ceiling: float,
+) -> list[str] | None:
+    """A travelling motion's own idea for two LEDs, or None for Chase, whose
+    idea is the wipe itself."""
+    from . import light_frames as frames
+
+    if motion == COMET:
+        return frames.dot_comet(peak, floor_color, lap_ms=cycle_ms, reverse=reverse, head=head)
+    if motion == GRADIENT:
+        palette = _palette(params, "palette", most=2)
+        span = _number(params, "hue_span_degrees", 48.0, 0.0, 120.0)
+        ends = (
+            (shade(palette[0], ceiling), shade(palette[1], ceiling)) if palette
+            else (frames.turned_hue(peak, -span / 2.0), frames.turned_hue(peak, span / 2.0))
+        )
+        return frames.dot_swap(*(ends[::-1] if reverse else ends), lap_ms=cycle_ms, move=1.0)
+    if motion == MARQUEE:
+        rotation = _number(params, "palette_rotation_degrees", 0.0, 0.0, 180.0)
+        other = shade(frames.turned_hue(peak, rotation), 0.55 if rotation else MARQUEE_TAIL[2])
+        return frames.dot_swap(*((other, peak) if reverse else (peak, other)), lap_ms=cycle_ms, move=0.4)
+    if motion == TIDE:
+        ebb = tide_ebb(_number(params, "fill_floor", 0.15, 0.0, 0.8))
+        span = _number(params, "fill_range", TIDE_FULL_RANGE, 0.1, TIDE_FULL_RANGE)
+        return frames.dot_tide(peak, lap_ms=2 * cycle_ms, low=ebb, high=ebb + (1.0 - ebb) * span / TIDE_FULL_RANGE)
+    if motion == CONVERGE:
+        return frames.dot_meet(peak, floor_color, cycle_ms=cycle_ms)
+    if motion == STACK:
+        release = _choice(params, "release_behavior", "all_at_once", ("all_at_once", "hold", "decay"))
+        return fill(peak, floor_color, led_count=2, cycle_ms=cycle_ms, reverse=reverse,
+                    release=release, alone=True)
+    return None
 
 
 #: ``tide.fill_range`` at which the tide reaches full light: its default and
@@ -1581,12 +1671,12 @@ def _rotated_bands(line: str, peak: str, degrees: float, *, crests: int, led_cou
     bar carries a small palette instead of one colour. A single crest has
     no alternate to turn, so everything behind its bright head takes the
     second colour instead: a head in one colour trailing the other."""
-    from .presentation_policy import _hue_shifted_color
+    from .light_frames import turned_hue
 
     tokens = line.split()
     count = max(1, int(led_count))
     colors, timing = tokens[:count], tokens[count:]
-    other = _hue_shifted_color(peak, degrees)
+    other = turned_hue(peak, degrees)
     waves = max(1, int(crests))
     head = max(1, count // 4)
     painted = []

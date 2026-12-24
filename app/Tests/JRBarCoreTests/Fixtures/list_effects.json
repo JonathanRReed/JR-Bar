@@ -28,7 +28,7 @@
    "catalog": "provider_animation",
    "role": "adaptive",
    "preview": {
-    "program": "#000203 160ms cosine\n#007280 836ms cosine\n#000203 1364ms cosine\nrepeat",
+    "program": "#004048 460ms ease-in\n#007280 376ms ease-out\n#004048 614ms ease-in\n#000203 750ms ease-out\nrepeat",
     "led_count": 8
    }
   },
@@ -67,7 +67,7 @@
    "catalog": "provider_animation",
    "role": "ambient",
    "preview": {
-    "program": "#000203 160ms cosine\n#007280 836ms cosine\n#000203 1364ms cosine\nrepeat",
+    "program": "#004048 460ms ease-in\n#007280 376ms ease-out\n#004048 614ms ease-in\n#000203 750ms ease-out\nrepeat",
     "led_count": 8
    }
   },
@@ -106,7 +106,7 @@
    "catalog": "provider_animation",
    "role": "ambient",
    "preview": {
-    "program": "#000203 160ms cosine\n#000607 #000F11 #00191C #002024 #002024 #00191C #000F11 #000607 220ms cosine\n0:#002C31 1210ms pulse; 1:#00424A 1210ms pulse; 2:#005C67 1210ms pulse; 3:#006E7B 1210ms pulse; 4:#006E7B 1210ms pulse; 5:#005C67 1210ms pulse; 6:#00424A 1210ms pulse; 7:#002C31 1210ms pulse\n#000607 #000F11 #00191C #002024 #002024 #00191C #000F11 #000607 990ms cosine\nrepeat",
+    "program": "#003F47 #005F6A #007280 #00616D #004048 #001F23 #00191C #00191C 924ms cosine\n#001315 #00181B #001D21 #002125 #002125 #001D21 #00181B #001315 1276ms cosine\n#00191C #00191C #001F23 #004048 #00616D #007280 #005F6A #003F47 924ms cosine\n#001315 #00181B #001D21 #002125 #002125 #001D21 #00181B #001315 1276ms cosine\nrepeat",
     "led_count": 8
    }
   },
@@ -155,7 +155,7 @@
    "catalog": "provider_animation",
    "role": "identity_state",
    "preview": {
-    "program": "#000203 160ms cosine\n#007280 1100ms cosine\n#001D80 1100ms cosine\nrepeat",
+    "program": "#007280 1100ms cosine\n#3B6895 1100ms cosine\nrepeat",
     "led_count": 8
    }
   },
@@ -174,7 +174,7 @@
      "type": "number",
      "default": 2.2,
      "description": "How long one full cycle takes.",
-     "minimum": 0.3,
+     "minimum": 1.0,
      "maximum": 10.0,
      "unit": "seconds"
     },
@@ -212,7 +212,7 @@
    "catalog": "provider_animation",
    "role": "directional_flow",
    "preview": {
-    "program": "#000203 160ms cosine\n#007280 #003B43 #001B1F #000B0D #000304 #000000 #000000 #000000 275ms cosine\nroll-right 2200ms linear\nroll-right 2200ms linear\nroll-right 2200ms linear\nroll-right 2200ms linear\nroll-right 2200ms linear\nroll-right 2200ms linear\nrepeat",
+    "program": "#007280 #003B43 #001B1F #000B0D #000304 #000000 #000000 #000000 275ms cosine\nroll-right 2200ms linear\nroll-right 2200ms linear\nroll-right 2200ms linear\nroll-right 2200ms linear\nroll-right 2200ms linear\nrepeat",
     "led_count": 8
    }
   },
@@ -231,7 +231,7 @@
      "type": "number",
      "default": 2.2,
      "description": "How long one full cycle takes.",
-     "minimum": 0.3,
+     "minimum": 0.5,
      "maximum": 10.0,
      "unit": "seconds"
     },
@@ -271,7 +271,7 @@
    "catalog": "provider_animation",
    "role": "ambient",
    "preview": {
-    "program": "#000203 160ms cosine\n#00805B #008069 #008078 #007980 #006B80 #005C80 #004D80 #003F80 275ms cosine\nroll-right 2200ms linear\nroll-right 2200ms linear\nroll-right 2200ms linear\nroll-right 2200ms linear\nroll-right 2200ms linear\nroll-right 2200ms linear\nrepeat",
+    "program": "#07756C #217274 #007280 #157088 #276D8F #157088 #007280 #217274 275ms cosine\nroll-right 2200ms linear\nroll-right 2200ms linear\nroll-right 2200ms linear\nroll-right 2200ms linear\nroll-right 2200ms linear\nrepeat",
     "led_count": 8
    }
   },
@@ -310,7 +310,7 @@
    "catalog": "provider_animation",
    "role": "provider_identity",
    "preview": {
-    "program": "#000203 160ms cosine\n#007280 286ms pulse\n#000203 176ms cosine\n#00444D 286ms pulse\n#000203 1452ms cosine\nrepeat",
+    "program": "#007280 180ms ease-in\n#000B0D 194ms ease-out\n#005B66 180ms ease-in\n#000B0D 194ms ease-out\n#000203 1452ms ease-out\nrepeat",
     "led_count": 8
    }
   },
@@ -325,11 +325,20 @@
    ],
    "parameters": [
     {
+     "name": "background_glow",
+     "type": "number",
+     "default": 0.0,
+     "description": "Brightness behind the moving head.",
+     "minimum": 0.0,
+     "maximum": 100.0,
+     "unit": "%"
+    },
+    {
      "name": "duration_seconds",
      "type": "number",
      "default": 2.2,
      "description": "How long one full cycle takes.",
-     "minimum": 0.5,
+     "minimum": 1.0,
      "maximum": 10.0,
      "unit": "seconds"
     },
@@ -353,11 +362,11 @@
    "safety": "safe",
    "energy": "medium",
    "reduce_motion_fallback": "steady",
-   "version": 1,
+   "version": 2,
    "catalog": "provider_animation",
    "role": "mechanical",
    "preview": {
-    "program": "0:#000203 128ms cosine; 1:#007280 256ms pulse; 2:#007280 256ms pulse 85ms; 3:#007280 256ms pulse 170ms; 4:#007280 256ms pulse 255ms; 5:#007280 256ms pulse 340ms; 6:#007280 256ms pulse 425ms; 7:#007280 128ms cosine 595ms\n7:#000203 128ms cosine; 6:#007280 256ms pulse; 5:#007280 256ms pulse 85ms; 4:#007280 256ms pulse 170ms; 3:#007280 256ms pulse 255ms; 2:#007280 256ms pulse 340ms; 1:#007280 256ms pulse 425ms; 0:#007280 128ms cosine 595ms\nrepeat",
+    "program": "#000000 0ms; 0:#007280 0ms\n0:#000000 128ms cosine; 1:#007280 256ms pulse; 2:#007280 256ms pulse 85ms; 3:#007280 256ms pulse 170ms; 4:#007280 256ms pulse 255ms; 5:#007280 256ms pulse 340ms; 6:#007280 256ms pulse 425ms; 7:#007280 128ms 595ms\n7:#000000 128ms cosine; 6:#007280 256ms pulse; 5:#007280 256ms pulse 85ms; 4:#007280 256ms pulse 170ms; 3:#007280 256ms pulse 255ms; 2:#007280 256ms pulse 340ms; 1:#007280 256ms pulse 425ms; 0:#007280 128ms 595ms\nrepeat",
     "led_count": 8
    }
   },
@@ -371,6 +380,15 @@
     "settings_preview"
    ],
    "parameters": [
+    {
+     "name": "background_glow",
+     "type": "number",
+     "default": 0.0,
+     "description": "Brightness behind the moving head.",
+     "minimum": 0.0,
+     "maximum": 100.0,
+     "unit": "%"
+    },
     {
      "name": "duration_seconds",
      "type": "number",
@@ -400,11 +418,11 @@
    "safety": "safe",
    "energy": "medium",
    "reduce_motion_fallback": "steady",
-   "version": 1,
+   "version": 2,
    "catalog": "provider_animation",
    "role": "mechanical",
    "preview": {
-    "program": "0:#000203 244ms cosine; 1:#007280 488ms pulse; 2:#007280 488ms pulse 122ms; 3:#007280 488ms pulse 244ms; 4:#007280 488ms pulse 366ms; 5:#007280 488ms pulse 488ms; 6:#007280 488ms pulse 610ms; 7:#007280 244ms cosine 854ms\n7:#000203 244ms cosine; 6:#007280 488ms pulse; 5:#007280 488ms pulse 122ms; 4:#007280 488ms pulse 244ms; 3:#007280 488ms pulse 366ms; 2:#007280 488ms pulse 488ms; 1:#007280 488ms pulse 610ms; 0:#007280 244ms cosine 854ms\nrepeat",
+    "program": "#000000 0ms; 0:#007280 0ms\n0:#000000 244ms cosine; 1:#007280 488ms pulse; 2:#007280 488ms pulse 122ms; 3:#007280 488ms pulse 244ms; 4:#007280 488ms pulse 366ms; 5:#007280 488ms pulse 488ms; 6:#007280 488ms pulse 610ms; 7:#007280 244ms 854ms\n7:#000000 244ms cosine; 6:#007280 488ms pulse; 5:#007280 488ms pulse 122ms; 4:#007280 488ms pulse 244ms; 3:#007280 488ms pulse 366ms; 2:#007280 488ms pulse 488ms; 1:#007280 488ms pulse 610ms; 0:#007280 244ms 854ms\nrepeat",
     "led_count": 8
    }
   },
@@ -418,6 +436,15 @@
     "settings_preview"
    ],
    "parameters": [
+    {
+     "name": "background_glow",
+     "type": "number",
+     "default": 0.0,
+     "description": "Brightness behind the moving head.",
+     "minimum": 0.0,
+     "maximum": 100.0,
+     "unit": "%"
+    },
     {
      "name": "duration_seconds",
      "type": "number",
@@ -439,11 +466,11 @@
    "safety": "safe",
    "energy": "medium",
    "reduce_motion_fallback": "steady",
-   "version": 1,
+   "version": 2,
    "catalog": "provider_animation",
    "role": "mechanical",
    "preview": {
-    "program": "0:#000203 419ms cosine; 1:#006571 491ms pulse 118ms; 2:#005863 274ms pulse 312ms; 3:#004B54 219ms pulse 408ms; 4:#004B54 219ms pulse 472ms; 5:#005863 274ms pulse 513ms; 6:#006571 491ms pulse 490ms; 7:#007280 419ms cosine 681ms\n7:#000203 419ms cosine; 6:#006571 491ms pulse 118ms; 5:#005863 274ms pulse 312ms; 4:#004B54 219ms pulse 408ms; 3:#004B54 219ms pulse 472ms; 2:#005863 274ms pulse 513ms; 1:#006571 491ms pulse 490ms; 0:#007280 419ms cosine 681ms\nrepeat",
+    "program": "#000000 0ms; 0:#007280 0ms\n0:#000000 419ms cosine; 1:#006571 491ms pulse 118ms; 2:#005863 274ms pulse 312ms; 3:#004B54 219ms pulse 408ms; 4:#004B54 219ms pulse 472ms; 5:#005863 274ms pulse 513ms; 6:#006571 491ms pulse 490ms; 7:#007280 419ms 681ms\n7:#000000 419ms cosine; 6:#006571 491ms pulse 118ms; 5:#005863 274ms pulse 312ms; 4:#004B54 219ms pulse 408ms; 3:#004B54 219ms pulse 472ms; 2:#005863 274ms pulse 513ms; 1:#006571 491ms pulse 490ms; 0:#007280 419ms 681ms\nrepeat",
     "led_count": 8
    }
   },
@@ -462,7 +489,7 @@
      "type": "number",
      "default": 2.2,
      "description": "How long one full cycle takes.",
-     "minimum": 0.5,
+     "minimum": 1.0,
      "maximum": 10.0,
      "unit": "seconds"
     },
@@ -511,7 +538,7 @@
    "catalog": "provider_animation",
    "role": "transition",
    "preview": {
-    "program": "#000203 160ms cosine\n#007280 #002B31 #001012 #000606 #000101 #000000 #000000 #000000 165ms cosine\nroll-right 1320ms linear\nroll-right 1320ms linear\nroll-right 1320ms linear\nroll-right 1320ms linear\nroll-right 1320ms linear\nroll-right 1320ms linear\nrepeat",
+    "program": "#007280 #002B31 #001012 #000606 #000101 #000000 #000000 #000000 165ms cosine\nroll-right 1320ms linear\nroll-right 1320ms linear\nroll-right 1320ms linear\nroll-right 1320ms linear\nroll-right 1320ms linear\nrepeat",
     "led_count": 8
    }
   },
@@ -550,7 +577,7 @@
    "catalog": "provider_animation",
    "role": "identity",
    "preview": {
-    "program": "#000203 160ms cosine\n#007280 #00474F #00474F #00474F #00474F #00474F #00474F #00474F 275ms cosine\nroll-right 2200ms linear\nroll-right 2200ms linear\nroll-right 2200ms linear\nroll-right 2200ms linear\nroll-right 2200ms linear\nroll-right 2200ms linear\nrepeat",
+    "program": "#007280 #00474F #00474F #00474F #00474F #00474F #00474F #00474F 275ms cosine\nroll-right 2200ms linear\nroll-right 2200ms linear\nroll-right 2200ms linear\nroll-right 2200ms linear\nroll-right 2200ms linear\nrepeat",
     "led_count": 8
    }
   },
@@ -569,7 +596,7 @@
      "type": "number",
      "default": 2.2,
      "description": "How long one full cycle takes.",
-     "minimum": 1.2,
+     "minimum": 1.7,
      "maximum": 10.0,
      "unit": "seconds"
     },
@@ -605,7 +632,7 @@
    "catalog": "provider_animation",
    "role": "ambient",
    "preview": {
-    "program": "#000203 160ms cosine\n#000E0F 183ms cosine\n0:#007280 330ms pulse; 1:#007280 330ms pulse 1189ms; 2:#007280 330ms pulse 509ms; 3:#007280 330ms pulse 1699ms; 4:#007280 330ms pulse 1019ms; 5:#007280 330ms pulse 338ms; 6:#007280 330ms pulse 1412ms; 7:#007280 330ms pulse 732ms\nrepeat",
+    "program": "#004D57 #005C67 #006773 #006E7B #006C79 #006370 #005762 #004850 660ms linear\n#002D32 #003A42 #00464E #004E58 #00545E #00545E #004E57 #00454D 363ms linear\n#00444C #00535D #005F6A #006773 #006875 #00626E #005762 #004952 495ms linear\n#00545F #00626E #006D7A #007280 #006E7B #006470 #005661 #00464E 891ms linear\n#003F47 #00464E #004A53 #004851 #00434B #003B43 #003238 #00282D 330ms linear\n#003940 #004851 #00545E #005D68 #00616D #005D68 #00545F #004951 561ms linear\nrepeat",
     "led_count": 8
    }
   },
@@ -657,7 +684,7 @@
    "catalog": "provider_animation",
    "role": "progress",
    "preview": {
-    "program": "#000203 160ms cosine\n0:#007280 340ms cosine; 1:#007280 340ms cosine 170ms; 2:#007280 340ms cosine 340ms; 3:#007280 340ms cosine 510ms; 4:#007280 340ms cosine 680ms; 5:#007280 340ms cosine 850ms; 6:#007280 340ms cosine 1020ms; 7:#007280 340ms cosine 1190ms\n#000203 670ms cosine\nrepeat",
+    "program": "0:#007280 286ms cosine; 1:#007280 286ms cosine 143ms; 2:#007280 286ms cosine 286ms; 3:#007280 286ms cosine 429ms; 4:#007280 286ms cosine 572ms; 5:#007280 286ms cosine 715ms; 6:#007280 286ms cosine 858ms; 7:#007280 286ms cosine 1001ms\n#004048 411ms ease-in\n#000203 502ms ease-out\nrepeat",
     "led_count": 8
    }
   },
@@ -676,7 +703,7 @@
      "type": "number",
      "default": 2.2,
      "description": "How long one full cycle takes.",
-     "minimum": 1.2,
+     "minimum": 1.7,
      "maximum": 10.0,
      "unit": "seconds"
     },
@@ -704,7 +731,7 @@
    "catalog": "provider_animation",
    "role": "ambient",
    "preview": {
-    "program": "#000203 160ms cosine\n#000203 183ms cosine\n0:#007280 572ms pulse; 1:#007280 572ms pulse 646ms; 2:#007280 572ms pulse 1293ms; 3:#007280 572ms pulse 210ms; 4:#007280 572ms pulse 857ms; 5:#007280 572ms pulse 1503ms; 6:#007280 572ms pulse 421ms; 7:#007280 572ms pulse 1067ms\nrepeat",
+    "program": "#000203 183ms cosine\n0:#007280 572ms pulse; 1:#007280 572ms pulse 646ms; 2:#007280 572ms pulse 1293ms; 3:#007280 572ms pulse 210ms; 4:#007280 572ms pulse 857ms; 5:#007280 572ms pulse 1503ms; 6:#007280 572ms pulse 421ms; 7:#007280 572ms pulse 1067ms\nrepeat",
     "led_count": 8
    }
   },
@@ -743,7 +770,7 @@
    "catalog": "provider_animation",
    "role": "ambient",
    "preview": {
-    "program": "#000203 160ms cosine\n#000708 220ms cosine\n0:#007280 3520ms pulse; 1:#007280 3657ms pulse 412ms; 2:#007280 3794ms pulse 825ms; 3:#007280 3600ms pulse 137ms; 4:#007280 3737ms pulse 550ms; 5:#007280 3543ms pulse 962ms; 6:#007280 3680ms pulse 275ms; 7:#007280 3817ms pulse 687ms\nrepeat",
+    "program": "#003D45 #00474F #004E57 #00515B #00515B #004E58 #004952 #00434B 1100ms linear\n#00434B #003C43 #00333A #002B30 #002429 #002024 #001E22 #001F22 1100ms linear\n#00434B #003339 #00262B #001E22 #001B1F #001B1F #001B1F #001C1F 1100ms linear\n#003E45 #00353B #002F34 #002C31 #002C31 #002E34 #003339 #00383F 1100ms linear\n#00383F #003F47 #004851 #00535D #005D68 #006571 #006976 #006875 1100ms linear\n#00383F #004951 #005A65 #006976 #007280 #007280 #007280 #006F7D 1100ms linear\nrepeat",
     "led_count": 8
    }
   },
@@ -784,7 +811,7 @@
    "catalog": "provider_animation",
    "role": "handoff",
    "preview": {
-    "program": "#000203 160ms cosine\n0:#000203 244ms cosine; 1:#007280 488ms pulse; 2:#007280 488ms pulse 122ms; 3:#007280 488ms pulse 244ms; 4:#007280 488ms pulse 244ms; 5:#007280 488ms pulse 122ms; 6:#007280 488ms pulse; 7:#000203 244ms cosine\n0:#007280 488ms pulse 305ms; 1:#007280 488ms pulse 183ms; 2:#007280 488ms pulse 61ms; 3:#007280 488ms pulse; 4:#007280 488ms pulse; 5:#007280 488ms pulse 61ms; 6:#007280 488ms pulse 183ms; 7:#007280 488ms pulse 305ms\nrepeat",
+    "program": "#000203 60ms cosine; 0:#007280 7:#007280 60ms cosine\n0:#000203 7:#000203 488ms cosine; 1:#007280 6:#007280 976ms pulse; 2:#007280 5:#007280 976ms pulse 244ms; 3:#007280 4:#007280 488ms 732ms\n3:#000203 4:#000203 488ms cosine; 2:#007280 5:#007280 976ms pulse; 1:#007280 6:#007280 976ms pulse 244ms; 0:#007280 7:#007280 488ms 732ms\nrepeat",
     "led_count": 8
    }
   },
@@ -803,7 +830,7 @@
      "type": "number",
      "default": 2.2,
      "description": "How long one full cycle takes.",
-     "minimum": 0.7,
+     "minimum": 1.0,
      "maximum": 10.0,
      "unit": "seconds"
     },
@@ -823,7 +850,7 @@
    "catalog": "provider_animation",
    "role": "transition",
    "preview": {
-    "program": "#000203 160ms cosine\n0:#007280 244ms cosine 366ms; 1:#007280 244ms cosine 244ms; 2:#007280 244ms cosine 122ms; 3:#007280 244ms cosine; 4:#007280 244ms cosine; 5:#007280 244ms cosine 122ms; 6:#007280 244ms cosine 244ms; 7:#007280 244ms cosine 366ms\n#000203 366ms cosine\nrepeat",
+    "program": "0:#007280 7:#007280 484ms ease-in 396ms; 1:#007280 6:#007280 484ms ease-in 264ms; 2:#007280 5:#007280 484ms ease-in 132ms; 3:#007280 4:#007280 484ms ease-in\n#007280 264ms cosine\n0:#000203 7:#000203 581ms ease-out; 1:#000203 6:#000203 581ms ease-out 158ms; 2:#000203 5:#000203 581ms ease-out 317ms; 3:#000203 4:#000203 581ms ease-out 475ms\nrepeat",
     "led_count": 8
    }
   },
@@ -862,7 +889,7 @@
    "catalog": "provider_animation",
    "role": "transition",
    "preview": {
-    "program": "#000203 160ms cosine\n#000203 60ms cosine\n0:#00272C 1210ms pulse 660ms; 1:#004048 1210ms pulse 440ms; 2:#005964 1210ms pulse 220ms; 3:#007280 1210ms pulse; 4:#007280 1210ms pulse; 5:#005964 1210ms pulse 220ms; 6:#004048 1210ms pulse 440ms; 7:#00272C 1210ms pulse 660ms\n#000203 270ms cosine\nrepeat",
+    "program": "#000203 60ms cosine\n0:#00272C 1210ms pulse 660ms; 1:#004048 1210ms pulse 440ms; 2:#005964 1210ms pulse 220ms; 3:#007280 1210ms pulse; 4:#007280 1210ms pulse; 5:#005964 1210ms pulse 220ms; 6:#004048 1210ms pulse 440ms; 7:#00272C 1210ms pulse 660ms\n#000203 270ms cosine\nrepeat",
     "led_count": 8
    }
   },
@@ -918,7 +945,7 @@
    "catalog": "provider_animation",
    "role": "ambient",
    "preview": {
-    "program": "#000203 160ms cosine\n#00191C 220ms cosine\n0:#007280 4400ms pulse; 1:#007280 4537ms pulse 687ms; 2:#007280 4674ms pulse 275ms; 3:#007280 4480ms pulse 962ms; 4:#007280 4617ms pulse 550ms; 5:#007280 4423ms pulse 137ms; 6:#007280 4560ms pulse 825ms; 7:#007280 4697ms pulse 412ms\nrepeat",
+    "program": "#0C5B51 #0E6C60 #09756B #227270 #206C72 #035C69 #0C4554 #0E303D 1247ms linear\n#1C5E5D #206B6C #206E72 #1F6870 #005D68 #034E59 #03404A #01373F 1247ms linear\n#104455 #114051 #0F3A49 #0B3441 #06323B #00353B #113B3E #154746 1247ms linear\n#112938 #0C1E28 #0A1A22 #071A21 #031D22 #0C292C #113C3D #005350 1247ms linear\n#0A2630 #061E25 #041D22 #022025 #00292E #103439 #134146 #164B51 1247ms linear\n#123C3B #13403F #154746 #164D4E #175054 #004E58 #094653 #0F3948 1247ms linear\nrepeat",
     "led_count": 8
    }
   },
@@ -965,7 +992,7 @@
    "catalog": "provider_animation",
    "role": "capacity",
    "preview": {
-    "program": "#000203 160ms cosine\n#007280 #00626E #00444D #00292E #00191C #001B1F #003238 #00525C 320ms cosine\nroll-right 4400ms linear\nroll-right 4400ms linear\nroll-right 4400ms linear\nroll-right 4400ms linear\nroll-right 4400ms linear\nroll-right 4400ms linear\nrepeat",
+    "program": "#007280 #00626E #00444D #00292E #00191C #001B1F #003238 #00525C 320ms cosine\nroll-right 4400ms linear\nroll-right 4400ms linear\nroll-right 4400ms linear\nroll-right 4400ms linear\nroll-right 4400ms linear\nrepeat",
     "led_count": 8
    }
   },
@@ -1004,7 +1031,7 @@
    "catalog": "provider_animation",
    "role": "capacity",
    "preview": {
-    "program": "#000203 160ms cosine\n0:#006471 990ms cosine; 1:#006471 990ms cosine; 2:#006471 990ms cosine; 3:#006471 990ms cosine; 4:#006471 990ms cosine; 5:#007280 990ms pulse; 6:#000203 990ms cosine; 7:#000203 990ms cosine\nrepeat",
+    "program": "#006471 #006471 #006471 #006471 #006471 #004048 #000203 #000203 506ms ease-in\n5:#007280 440ms ease-out\n5:#004048 572ms ease-in\n5:#000203 682ms ease-out\nrepeat",
     "led_count": 8
    }
   },
@@ -1073,7 +1100,7 @@
    "catalog": "provider_animation",
    "role": "identity",
    "preview": {
-    "program": "#000203 160ms cosine\n#007280 #00333A #001012 #000304 #007280 #00333A #001012 #000304 275ms cosine\nroll-right 2200ms linear\nroll-right 2200ms linear\nroll-right 2200ms linear\nroll-right 2200ms linear\nroll-right 2200ms linear\nroll-right 2200ms linear\nrepeat",
+    "program": "#007280 #00333A #001012 #000304 #007280 #00333A #001012 #000304 275ms cosine\nroll-right 2200ms linear\nroll-right 2200ms linear\nroll-right 2200ms linear\nroll-right 2200ms linear\nroll-right 2200ms linear\nrepeat",
     "led_count": 8
    }
   },
@@ -1369,7 +1396,7 @@
    "pack": "nightlab",
    "pack_name": "Night Lab",
    "preview": {
-    "program": "#030100 160ms cosine\n#0B0501 250ms cosine\n0:#803D0D 450ms pulse; 1:#803D0D 450ms pulse 1730ms; 2:#803D0D 450ms pulse 752ms; 3:#803D0D 450ms pulse 2324ms; 4:#803D0D 450ms pulse 1346ms; 5:#803D0D 450ms pulse 367ms; 6:#803D0D 450ms pulse 1939ms; 7:#803D0D 450ms pulse 961ms\nrepeat",
+    "program": "#512608 #632F0A #72360C #7A3A0C #78390C #6D340B #5D2C09 #492307 900ms linear\n#271204 #381B06 #462207 #522708 #592A09 #592A09 #512708 #452107 495ms linear\n#442107 #572A09 #67310A #71360C #73370C #6B330B #5D2C09 #4B2408 675ms linear\n#5A2B09 #6C330B #793A0C #803D0D #7A3A0C #6E340B #5C2C09 #472207 1215ms linear\n#3E1D06 #472207 #4C2408 #4A2308 #432007 #391B06 #2D1505 #200F03 450ms linear\n#361A06 #492307 #592A09 #64300A #6A330B #65300A #5A2B09 #4A2308 765ms linear\nrepeat",
     "led_count": 8
    }
   },
@@ -1522,7 +1549,7 @@
    "pack": "nightlab",
    "pack_name": "Night Lab",
    "preview": {
-    "program": "0:#030202 310ms cosine; 1:#807458 620ms pulse; 2:#807458 620ms pulse 155ms; 3:#807458 620ms pulse 310ms; 4:#807458 620ms pulse 465ms; 5:#807458 620ms pulse 620ms; 6:#807458 620ms pulse 775ms; 7:#807458 310ms cosine 1085ms\n7:#030202 310ms cosine; 6:#807458 620ms pulse; 5:#807458 620ms pulse 155ms; 4:#807458 620ms pulse 310ms; 3:#807458 620ms pulse 465ms; 2:#807458 620ms pulse 620ms; 1:#807458 620ms pulse 775ms; 0:#807458 310ms cosine 1085ms\nrepeat",
+    "program": "#000000 0ms; 0:#807458 0ms\n0:#000000 310ms cosine; 1:#807458 620ms pulse; 2:#807458 620ms pulse 155ms; 3:#807458 620ms pulse 310ms; 4:#807458 620ms pulse 465ms; 5:#807458 620ms pulse 620ms; 6:#807458 620ms pulse 775ms; 7:#807458 310ms 1085ms\n7:#000000 310ms cosine; 6:#807458 620ms pulse; 5:#807458 620ms pulse 155ms; 4:#807458 620ms pulse 310ms; 3:#807458 620ms pulse 465ms; 2:#807458 620ms pulse 620ms; 1:#807458 620ms pulse 775ms; 0:#807458 310ms 1085ms\nrepeat",
     "led_count": 8
    }
   },
@@ -1655,5 +1682,5 @@
    "rest_ms": 1400
   }
  ],
- "generation": 1133555385
+ "generation": 1280611960
 }

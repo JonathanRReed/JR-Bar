@@ -584,8 +584,16 @@ def apply_strip_transfer_to_hex(hex_color: str, gains: tuple[float, float, float
         # exempt -- they have no hue to protect, and the white-balance
         # ratio is finest at the unlifted drive.
         if peak < STRIP_HUE_READABLE_DRIVE:
-            scale = STRIP_HUE_READABLE_DRIVE / peak
-            floats = [value * scale for value in floats]
+            # The hue is read off the same colour at full strength. sRGB is
+            # straight, not curved, near black, so a dimmed colour's own
+            # decoded ratio is greyer than the colour: the tail of an orange
+            # wave came out mauve.
+            full = [
+                _strip_drive_float(round(value * 255 / nominal_peak), gain)
+                for value, gain in zip(channels, gains)
+            ]
+            scale = STRIP_HUE_READABLE_DRIVE / max(full)
+            floats = [value * scale for value in full]
     elif peak < STRIP_HUE_HOLDING_DRIVE:
         # A whisper: too dim to hold a hue, and not worth lifting -- the
         # die imbalance would paint it green.

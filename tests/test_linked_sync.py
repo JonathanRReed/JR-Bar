@@ -435,7 +435,7 @@ def test_continue_carries_every_pass_onto_the_dot__and_1_more(effect: str) -> No
         assert any(abs(top - (exit + step)) <= frame for top in arrivals), (effect, exit, arrivals)
         assert any(abs(top - (exit + 2 * step)) <= frame for top in onward), (effect, exit, onward)
         checked += 1
-    assert checked >= 10
+    assert checked >= 9  # two laps of five passes, less the one the window cuts
     # One Dot pass for every strip pass: nothing missing, nothing extra.
     window = [top for top in arrivals if lap + step + frame < top < 3 * lap - frame]
     expected = [exit for exit in exits if lap + frame < exit + step < 3 * lap - frame]
@@ -599,3 +599,15 @@ def test_zero_duration_frames_keep_the_timed_programs_actual_clock_rate():
     assert prepared.rotation == "exact"
     assert prepared.lap_ms == 1017
     assert prepared.effective_rate == 1.0
+
+
+@pytest.mark.parametrize("cycle_ms", (1000, 1800, 2200, 3000))
+def test_the_dot_follows_a_chase_at_every_pace(cycle_ms: int) -> None:
+    """A slow Chase ran out of the Dot's 512 bytes, so the Dot quietly
+    stopped carrying the wave on and mirrored the strip instead."""
+    from jrbar.dot_continue import continue_program
+    from jrbar.motion_shapes import render_motion
+
+    lines = render_motion("chase", "#007280", "#000203", led_count=8, cycle_ms=cycle_ms, alone=True)
+    locked = continue_program("\n".join([*lines, "repeat"]), source_leds=8)
+    assert locked is not None and locked.rung == "continue"
