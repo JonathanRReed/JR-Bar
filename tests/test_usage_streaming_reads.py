@@ -42,11 +42,11 @@ def _whole_file_claude(path: Path, info: os.stat_result, resume_offset: int = 0)
     for line in lines:
         if usage_stats.USAGE_MARKER not in line:
             continue
-        record = usage_stats._record_from_line(line, session_id, SECRET)
-        if record is None:
+        parsed, _summary = usage_stats._claude_line(line, session_id, SECRET)
+        if not parsed:
             malformed += 1
         else:
-            records.append(record)
+            records.append(parsed[0])
     return usage_stats._ParseResult(records, malformed, True, (), True, parsed_size)
 
 

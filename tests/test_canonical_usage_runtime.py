@@ -24,7 +24,6 @@ from jrbar.usage_stats import (
     PricingCoverage,
     UsageSourceStatus,
     scan_usage,
-    usage_summary_line,
 )
 
 
@@ -163,11 +162,6 @@ def test_provider_usage_result_is_immutable_source_scoped_and_privacy_safe__and_
     assert mixed.unpriced_record_count == 1
     assert mixed.covered_cost_estimate_usd == pytest.approx(2.0)
     assert mixed.covered_cache_savings_estimate_usd == pytest.approx(0.0)
-
-    totals = scan_usage(mixed_root)
-    copy = usage_summary_line(totals, "cost")
-    assert copy is not None
-    assert "Estimate, known models only" in copy
 
     known_root = tmp_path / "known"
     _write_rows(
