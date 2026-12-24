@@ -45,8 +45,10 @@ class DeviceAsleepError(OSError):
 def note_sleep(*, clock: Callable[[], float] = time.monotonic) -> None:
     global _asleep_at, _epoch
     with _LOCK:
-        if _asleep_at is None:
-            _asleep_at = clock()
+        now = clock()
+        # A sleep whose wake was missed has run out and makes room for this one.
+        if _asleep_at is None or now - _asleep_at >= MISSED_WAKE_SECONDS:
+            _asleep_at = now
             _epoch += 1
 
 

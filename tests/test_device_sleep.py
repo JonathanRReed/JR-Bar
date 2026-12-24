@@ -68,6 +68,9 @@ def test_a_missed_wake_notice_does_not_leave_the_lights_dark() -> None:
     limit = device_sleep.MISSED_WAKE_SECONDS
     assert device_sleep.asleep(clock=lambda: 100.0 + limit - 1)
     assert not device_sleep.asleep(clock=lambda: 100.0 + limit)
+    # The next sleep is a sleep of its own, and holds writes again.
+    device_sleep.note_sleep(clock=lambda: 5000.0)
+    assert device_sleep.asleep(clock=lambda: 5000.0 + limit - 1)
 
 
 def test_a_slow_drive_is_written_only_after_it_answers(volume: Path) -> None:
