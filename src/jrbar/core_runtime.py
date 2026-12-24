@@ -4032,6 +4032,7 @@ def _history_rows_named(self, rows: list[dict[str, Any]]) -> list[dict[str, Any]
 @command("list_history", main_thread=False)
 def _cmd_list_history(self, args):
     since = args.get("since")
+    floor = float(since) if isinstance(since, (int, float)) else None
     try:
         limit = int(args.get("limit") or 500)
     except (TypeError, ValueError):
@@ -4043,7 +4044,7 @@ def _cmd_list_history(self, args):
     from .provider_event_identity import controller_event_identity
     visual, privacy = controller_event_identity(self)
     rows = _history_rows_named(
-        self, history_rows(ledger, since=float(since) if isinstance(since, (int, float)) else None,
+        self, history_rows(ledger, since=floor,
                            limit=limit, instance_visual=visual, privacy_mode=privacy)
     )
     # The power log's rows ("let go: Mac too hot", "put the Mac to sleep")
@@ -4053,10 +4054,18 @@ def _cmd_list_history(self, args):
     rows = core_power.merge_history(
         self,
         rows,
-        since=float(since) if isinstance(since, (int, float)) else None,
+        since=floor,
         limit=limit,
         last_seen=float(ledger.last_seen_epoch or 0.0),
     )
+    gap = getattr(self, "_core_gap", None)
+    if gap is not None:
+        from .keep_awake import merge_history_rows
+
+        rows = merge_history_rows(rows, gap.history_rows(
+            since=floor,
+            last_seen=float(ledger.last_seen_epoch or 0.0),
+        ), limit=limit)
     return {"rows": rows, "total": len(ledger.entries), "last_seen": ledger.last_seen_epoch}
 
 
@@ -5619,6 +5628,8 @@ def build_headless_controller_class() -> type:
             # Clear while the launch's spool drain is unfinished: the ingress
             # holds live hooks behind it (hook_pending).
             self._core_backlog_gate: threading.Event | None = None
+            # The time this daemon was not running, once a launch looked (daemon_gap).
+            self._core_gap = None
             self._core_visual_expiry_timer = None
             self._core_provider_health_timer = None
             self._core_provider_health_at = None
@@ -5634,6 +5645,7 @@ def build_headless_controller_class() -> type:
             self._core_supervisor_pid = None
             self._core_liveness_due = None
             self._core_liveness_watch = None
+            self._core_row_checker = None
             self._core_liveness_identities: dict[int, int] = {}
             self._core_liveness_watch_closed = False
             self._core_liveness_watch_lock = threading.Lock()
@@ -5767,8 +5779,11 @@ def build_headless_controller_class() -> type:
             # behind it (``_core_backlog_gate``, read by the ingress service).
             # Its refresh hints wait for the end of each pass, so the monitor
             # rereads each provider's log once per drain, not once per hook.
+            from .daemon_gap import DaemonGap
             from .hook_ingress import DeferredRefreshHints
 
+            # Looks at the backlog before the drain takes it away.
+            self._core_gap = DaemonGap(default_state_dir(), now=time.time(), log=legacy.log_status_bar)
             self._core_backlog_gate = threading.Event()
             self._core_backlog_gate.set()
             self._core_pending_hints = DeferredRefreshHints(self.handle_hook_event_message)
@@ -5883,9 +5898,13 @@ def build_headless_controller_class() -> type:
 
                 threading.Thread(target=run, daemon=True).start()
 
+            def note_gap() -> None:
+                self._core_gap.start(self._core_on_main_later, self._core_record_gap)
+
             # AppKit swallows what a timer callback raises, so each step says
             # its own failure and never keeps the next one from starting.
             for label, step in (
+                ("gap note", note_gap),
                 ("deck", start_deck),
                 ("installed agents", self.refresh_installed_agent_inventory),
                 ("remote peers", start_remote_peers),
@@ -5909,6 +5928,13 @@ def build_headless_controller_class() -> type:
                 f"deferred={finished - started:.2f}s"
             )
 
+        def _core_record_gap(self, found) -> bool:
+            """Turns that finished while the daemon was away, into History only."""
+            from .daemon_gap import history_entries
+
+            entries = history_entries(found.turns, self.ensure_activity_ledger())
+            return not entries or self.record_activity_entries(entries, notify_entries=())
+
         def applicationWillTerminate_(self, notification):
             if getattr(self, "_runtime_termination_started", False):
                 return None
@@ -5921,6 +5947,8 @@ def build_headless_controller_class() -> type:
         def _core_quit_flush(self) -> None:
             """The daemon's last words: the usage sample buffer to disk,
             then every mounted strip off."""
+            if self._core_gap is not None and getattr(self, "_core_ready_at", None) is not None:
+                self._core_gap.stop(time.time())
             # A consent sealed in the last second has not reached the
             # settings yet: put it in, so the next start judges the consent
             # files by the seals they were written under.
@@ -6126,8 +6154,31 @@ def build_headless_controller_class() -> type:
             try:
                 if self.reap_dead_agent_processes():
                     self.schedule_event_refresh(urgent=True)
+                self._core_check_rows()
             finally:
                 self._liveness_worker_sweep_at = self._runtime_worker_monotonic()
+
+        def _core_check_rows(self) -> None:
+            """Compare the published rows with the agents' own records. Log only."""
+            from .provider_homes import claude_project_roots, codex_session_roots
+            from .row_check import LOG_NAME, RowChecker
+
+            readings = getattr(getattr(self, "monitor", None), "t3_statuses", None)
+            snapshot = getattr(self, "last_snapshot", None)
+            if snapshot is None or not callable(readings):
+                return
+            if self._core_row_checker is None:
+                homes = self.settings.provider_extra_homes or {}
+                self._core_row_checker = RowChecker(
+                    default_state_dir() / LOG_NAME,
+                    lambda: claude_project_roots(extras=tuple(homes.get("claude", ()))),
+                    lambda: codex_session_roots(extras=tuple(homes.get("codex", ()))),
+                    log=legacy.log_status_bar,
+                )
+            try:
+                self._core_row_checker.run(snapshot.statuses, t3=readings(), now=time.time())
+            except Exception as exc:
+                legacy.log_status_bar(f"row check failed: {exc.__class__.__name__}")
 
         def _core_update_liveness_watches(self, identities) -> None:
             with self._core_liveness_watch_lock:
@@ -6523,6 +6574,8 @@ def build_headless_controller_class() -> type:
             self._core_capture_outcomes()
             if getattr(self, "_core", None) is None:
                 return result
+            if self._core_gap is not None:
+                self._core_gap.touch(time.time())
             self._core_reconcile_liveness_deadline()
             operator_for_asks = getattr(self, "current_operator_state", None)
             asks = {
@@ -10367,6 +10420,7 @@ def build_headless_controller_class() -> type:
                 "memory": memory_report(),
                 "appkit_loaded": appkit_loaded(),
                 "performance": performance,
+                "row_checks": self._core_row_checker.report() if self._core_row_checker is not None else None,
             }
 
         def _core_performance_document(self) -> dict[str, Any]:

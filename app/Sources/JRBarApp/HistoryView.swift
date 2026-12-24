@@ -142,7 +142,11 @@ struct AwayBanner: View {
     @Bindable var store: HistoryStore
 
     var body: some View {
-        StatusBanner(summary.text, detail: "Since \(HistoryStore.clock(summary.since))") {
+        let gap = summary.gap?.gapLine()
+        let since = "Since \(HistoryStore.clock(summary.since))"
+        // Nothing but the gap happened: the banner is that one sentence.
+        let alone = summary.sessions == 0 ? gap : nil
+        StatusBanner(alone ?? summary.text, detail: alone == nil ? gap ?? since : nil) {
             if let first = summary.rows.first(where: { $0.kind == "asked" && store.isLiveSession($0.session) })
                 ?? summary.rows.first(where: { store.isLiveSession($0.session) }) {
                 Button("Open latest") { store.open(first) }
@@ -489,6 +493,7 @@ enum HistoryKindStyle {
         case "ended": return "stop.fill"
         case "quota_crossed": return "percent"
         case "ask_expired": return "hourglass"
+        case "not_running": return "powersleep"
         default: return "circle.fill"
         }
     }
@@ -581,6 +586,8 @@ struct HistoryRowView: View {
                     // Room for "12:35 PM" on a 12-hour clock.
                     .frame(width: 56, alignment: .trailing)
                 ProviderTile(style: style, size: 22)
+                    // No agent on this row: keep the column, draw no "?".
+                    .opacity(row.isGap ? 0 : 1)
                 VStack(alignment: .leading, spacing: 2) {
                     HStack(spacing: 6) {
                         Text(row.displayTitle(privacyMode: store.core.state?.usage?.privacyMode)).fontWeight(.medium).lineLimit(1)
@@ -600,7 +607,7 @@ struct HistoryRowView: View {
                             UnseenDot().help("Newer than your last visit here")
                         }
                     }
-                    if let detail = row.displayDetail {
+                    if let detail = row.gapDetail() ?? row.displayDetail {
                         Text(detail).foregroundStyle(JRBarTokens.Ink.secondary).jrbarType(.caption).lineLimit(1).truncationMode(.middle)
                     } else {
                         Text(style.name).foregroundStyle(JRBarTokens.Ink.tertiary).jrbarType(.caption)
@@ -610,7 +617,7 @@ struct HistoryRowView: View {
                 Text(HistoryStore.duration(row.duration) ?? "")
                     .foregroundStyle(JRBarTokens.Ink.secondary).jrbarType(.caption).fontWeight(.medium).monospacedDigit()
                     .frame(width: 58, alignment: .trailing)
-                    .help(row.duration.map { "Took \(Int(saturating: $0.rounded())) s" } ?? "")
+                    .help(row.isGap ? "" : row.duration.map { "Took \(Int(saturating: $0.rounded())) s" } ?? "")
                 if resumable, hovering || selected {
                     // An ended run picks back up where it ran.
                     Button("Resume") { store.resume(row) }
@@ -672,7 +679,7 @@ struct HistoryRowView: View {
                 Button("Open in Agents") { store.onRevealSession?(session) }
             }
         }
-        .help(openable
+        .help(row.isGap ? "" : openable
               ? "Open the session"
               : (expandable ? "Ended: click to see what it did"
                             : (resumable ? "Ended: Resume picks it back up where it ran"

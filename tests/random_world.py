@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import random
 from dataclasses import replace
 from datetime import datetime, timezone
@@ -9,6 +10,8 @@ from datetime import datetime, timezone
 from jrbar import collector, lineage_adapters
 from jrbar.ask_lifetime import ask_dismissal_key
 from jrbar.collector import LiveAgentMonitor, _default_clock_sample
+from jrbar.hook import process_hook_payload
+from jrbar.hook_dedupe import ResidentDeduplicators
 from jrbar.models import AgentMode, AgentStatus, HookEvent, ParentLink
 from jrbar.operator_state import request_opened_epoch
 
@@ -19,16 +22,27 @@ LIMITS = (20.0, 120.0, 600.0, 900.0, 3600.0, 86_400.0)
 class World:
     """A monitor driven by random, seeded events on a clock moved by hand."""
 
-    def __init__(self, seed, monkeypatch, path=None):
+    def __init__(self, seed, monkeypatch, path=None, logs=None):
+        """``path`` lets it restart from its saved state. ``logs`` is a folder: most
+        hooks then arrive as the daemon's do, through a provider's hook log."""
+        self.logs = logs
+        self.deduplicators = ResidentDeduplicators()
         self.random = random.Random(seed)
         self.offset = 0.0
         self.acknowledged = frozenset()
         self.dismissed = frozenset()
         self.path = path
         self.open_calls = []
+        self.busy = "s0"
         monkeypatch.setattr(lineage_adapters, "_HERMES_ALIASES", type(lineage_adapters._HERMES_ALIASES)())
         monkeypatch.setattr(collector.time, "time", lambda: START.wall_epoch + self.offset)
         self.monitor = self.start()
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_):
+        self.deduplicators.close()
 
     def start(self):
         monitor = LiveAgentMonitor(
@@ -54,8 +68,14 @@ class World:
         session = f"s{self.random.randrange(24)}"
         agent = pick([None, None, None, "w1", "w2"]) if provider in {"claude", "codex", "devin"} else None
         name = pick(["SubagentStart", "SubagentStop", "PreToolUse", "PostToolUse", "PermissionRequest"]) if agent else pick([
-            "SessionStart", "UserPromptSubmit", "PreToolUse", "PostToolUse", "PostToolUse", "Stop", "Stop",
+            "SessionStart", "UserPromptSubmit", "PreToolUse", "PreToolUse", "PostToolUse", "PostToolUse",
+            "PostToolUseFailure", "PreCompact", "PreCompact", "PostCompact", "Stop", "Stop",
             "Notification", "PermissionRequest", "PermissionRequest", "SessionEnd", "StopFailure"])
+        job = name == "Stop" and self.random.random() < 0.6
+        if name in {"UserPromptSubmit", "PreToolUse"} and provider == "claude" and not agent:
+            self.busy = session
+        elif job or name in {"PreCompact", "PostCompact"}:
+            provider, session = "claude", self.busy  # Only a session at work can do these.
         raw = {"hook_event_name": name, "session_id": session, "cwd": f"/synthetic/p{int(session[1:]) % 3}"}
         if "Tool" in name or name == "PermissionRequest":
             call = pick(self.open_calls) if self.open_calls and name == "PostToolUse" else f"t{self.random.random()}"
@@ -64,14 +84,31 @@ class World:
                 self.open_calls = [*self.open_calls[-5:], call]
         if name == "Notification":
             raw.update(notification_type="permission_prompt", message="Claude needs your permission")
+        if job:
+            raw.update(background_tasks=[{"type": "shell", "status": "running"}])
         if agent:
             raw.update(agent_id=f"{session}-{agent}", agent_type="Explore")
         if provider in {"hermes", "grok", "openclaw"} and self.random.random() < 0.4:
             raw.update(parent_session_id=f"s{self.random.randrange(24)}", child_session_id=session,
                        child_subagent_id=f"sub-{session}")
+        if self.logs is not None and self.random.random() < 0.7:
+            self.send(provider, raw)
+            return
         self.monitor.ingest_record(HookEvent(
             provider, self.stamp(self.now - pick([0, 0, 0, 2, 400])), name, raw, session_id=session,
             agent_id=raw.get("agent_id"), cwd=raw["cwd"], tool_name=raw.get("tool_name")))
+
+    def send(self, provider, raw):
+        """Through the hook log. A late one brings its admission, and some are only
+        written: the next hook of that provider reads both lines."""
+        log, late = self.logs / f"{provider}.jsonl", self.random.random() < 0.3
+        age = self.random.choice([0.5, 30, 400, 1799, 1801]) if late else 0
+        unread = self.random.random() < 0.2
+        process_hook_payload(
+            provider, log, json.dumps({**raw, "agent_origin": "Synthetic"}),
+            logged_at=self.stamp(self.now - age).isoformat(), deduplicator_for=self.deduplicators, _recent_replay=late,
+            appended_handler=lambda hint, appended: None if unread else self.monitor.reconcile_appended_line(
+                hint, appended, log_path=log))
 
     def threads(self):
         pick = self.random.choice

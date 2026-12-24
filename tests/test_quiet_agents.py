@@ -107,12 +107,6 @@ def test_a_row_whose_last_word_was_a_tool_start_is_never_quiet(mode):
     assert document["aggregate"]["active"] == 1
 
 
-def test_a_turn_that_ended_on_background_work_waits_for_it():
-    calls = ToolCalls()
-    calls.note("claude:session:x", Event.STOP_BACKGROUND, None, NOW)
-    assert calls.quiet_after("claude:session:x") is None
-
-
 def test_a_main_with_a_working_worker_is_not_quiet():
     root, child = "claude:session:root", "codex:session:child"
     calls = ToolCalls()

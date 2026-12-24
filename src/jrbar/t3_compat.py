@@ -319,7 +319,6 @@ class T3ThreadView:
             event_name=event_name,
             session_id=session_id,
             cwd=self.worktree_path or self.workspace_root,
-            tool_name=self.model,
             message=message,
             origin=origin,
             stale=stale,
@@ -1270,7 +1269,9 @@ def _read_v2_snapshot(
                 # Current v2 provider columns contain user-defined instance IDs.
                 # The bound provider thread owns the actual driver identity.
                 binding = bindings_by_thread.get(provider_thread, ())
-                provider = binding[0]["driver"] if len(binding) == 1 else "other"
+                # A task that has not started has none yet and keeps T3's choice.
+                if binding:
+                    provider = binding[0]["driver"] if len(binding) == 1 else "other"
                 if len(binding) == 1 and binding[0]["provider_instance_id"]:
                     bound_instance_id = binding[0]["provider_instance_id"]
                     if provider_instance != bound_instance_id:
@@ -1359,7 +1360,13 @@ def _read_v2_snapshot(
                     recent = " AND julianday(updated_at) >= julianday(?)"
                     parameters.append((observed_at - timedelta(hours=24)).isoformat())
                     ordering = " ORDER BY updated_at DESC"
-                binding_column = "provider_thread_id" if "provider_thread_id" in subagent_columns else "NULL"
+                # T3 leaves this empty for a delegated task. The child's own
+                # thread still names the provider thread it runs in.
+                binding_column = (
+                    "COALESCE(" + ("NULLIF(provider_thread_id, '')" if "provider_thread_id" in subagent_columns else "NULL")
+                    + ", (SELECT child.active_provider_thread_id FROM orchestration_v2_projection_threads child "
+                    "WHERE child.thread_id = child_thread_id))"
+                )
                 subagents = [dict(row) for row in connection.execute(
                     f"SELECT thread_id, child_thread_id, {status_column} AS status, {instance_column} AS provider_instance_id, "
                     f"{binding_column} AS binding_id, {native_ref} AS native_task_ref, "

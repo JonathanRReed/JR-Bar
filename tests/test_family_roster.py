@@ -2,13 +2,15 @@
 
 from __future__ import annotations
 
+from collections import Counter
 from dataclasses import replace
 
 import pytest
 from random_world import World
 
-from jrbar import collector
+from jrbar import collector, ipc
 from jrbar.family_roster import roster_differences
+from jrbar.live_captions import current_captions
 from jrbar.models import AgentMode, AgentStatus, HookEvent, ParentLink
 
 
@@ -20,7 +22,9 @@ def assert_same(world, step):
         monitor._expire_restored_asks_locked(now)
         monitor._reapply_acknowledgements_locked()
         state = monitor.operator_state
-        inputs = (state, dict(monitor._status_overlays_by_work_key), monitor._supplemental_statuses_locked(state), now)
+        overlays = {**monitor._status_overlays_by_work_key,
+                    **current_captions(monitor._caption_overlays, state.works_by_key)}
+        inputs = (state, overlays, monitor._supplemental_statuses_locked(state), now)
     for retain in (False, True):
         options = {"health": monitor.restore_health, "retain_liveness_candidates": retain}
         quick = monitor._roster_snapshot(*inputs, **options)
@@ -41,18 +45,35 @@ def assert_same(world, step):
             assert getattr(quick, name) == getattr(whole, name), (step, retain, name)
         for name in ("statuses", "stale_statuses"):
             assert not roster_differences(getattr(whole, name), getattr(quick, name)), (step, retain, name)
-    return len(whole.statuses) + len(whole.stale_statuses)
+        if retain:
+            shown = monitor.liveness_statuses_by_key()
+        else:
+            snapshot = monitor.snapshot(check=False)
+            shown = {row.agent_id: row for row in (*snapshot.statuses, *snapshot.stale_statuses)}
+        assert shown == {row.agent_id: row for row in (*whole.statuses, *whole.stale_statuses)}, (step, retain)
+    return (*whole.statuses, *whole.stale_statuses)
 
 
 @pytest.mark.parametrize("restarts", [False, True])
 @pytest.mark.parametrize("seed", [0, 1, 2, *(pytest.param(seed, marks=pytest.mark.full_suite) for seed in range(3, 10))])
 def test_the_roster_matches_a_full_rebuild_after_every_event(tmp_path, monkeypatch, seed, restarts):
-    world = World(seed, monkeypatch, tmp_path / "latest.json" if restarts else None)
-    rows = 0
-    for step in range(250):
-        world.step()
-        rows += assert_same(world, step)
-    assert rows > 1000
+    seen, claim = Counter(), ipc._claim_admission
+
+    def claimed(*args):
+        admission = claim(*args)
+        seen["late"] += admission is not None
+        return admission
+
+    monkeypatch.setattr(ipc, "_claim_admission", claimed)
+    with World(seed, monkeypatch, tmp_path / "latest.json" if restarts else None, logs=tmp_path) as world:
+        for step in range(250):
+            world.step()
+            rows = assert_same(world, step)
+            seen["rows"] += len(rows)
+            seen["tools"] += sum(row.tool_name is not None for row in rows)
+            seen["compacting"] += sum(row.event_name == "PreCompact" for row in rows)
+            seen["jobs"] += sum(row.mode is AgentMode.LONG_TASK_PROGRESS and row.event_name == "Stop" for row in rows)
+    assert seen["rows"] > 1000 and all(seen[kind] for kind in ("late", "tools", "compacting", "jobs")), seen
 
 
 def test_a_worker_known_only_by_a_link_keeps_its_parent_working_until_its_limit(monkeypatch):

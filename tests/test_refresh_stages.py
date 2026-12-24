@@ -24,17 +24,17 @@ from jrbar.settings import AgentMonitorSettings
 SEEDS = [0, 1, 2, *(pytest.param(seed, marks=pytest.mark.full_suite) for seed in range(3, 10))]
 
 
-def snapshots(seed, monkeypatch, steps=250):
-    world = World(seed, monkeypatch)
-    for _ in range(steps):
-        world.step()
-        yield world, world.monitor.snapshot(check=False)
+def snapshots(seed, monkeypatch, logs, steps=250):
+    with World(seed, monkeypatch, logs=logs) as world:
+        for _ in range(steps):
+            world.step()
+            yield world, world.monitor.snapshot(check=False)
 
 
 @pytest.mark.parametrize("seed", SEEDS)
-def test_the_fleet_plan_is_remembered_only_while_nothing_in_it_moved(monkeypatch, seed):
+def test_the_fleet_plan_is_remembered_only_while_nothing_in_it_moved(tmp_path, monkeypatch, seed):
     remembering, plans = SimpleNamespace(), set()
-    for world, snapshot in snapshots(seed, monkeypatch):
+    for world, snapshot in snapshots(seed, monkeypatch, tmp_path):
         state = world.monitor.operator_state
         remembering.last_snapshot = snapshot
         before = getattr(remembering, "_ambient_fleet_plan", None)
@@ -75,7 +75,7 @@ def test_the_fleet_is_planned_again_when_any_part_of_it_moves(monkeypatch):
 
 
 @pytest.mark.parametrize("seed", SEEDS)
-def test_a_remembered_grouping_is_the_one_the_rows_have_now(monkeypatch, seed):
+def test_a_remembered_grouping_is_the_one_the_rows_have_now(tmp_path, monkeypatch, seed):
     calls, kept = Counter(), agent_groups._resolve_agent_groups
 
     def resolve(*args):
@@ -84,7 +84,7 @@ def test_a_remembered_grouping_is_the_one_the_rows_have_now(monkeypatch, seed):
 
     monkeypatch.setattr(agent_groups, "_resolve_agent_groups", resolve)
     monkeypatch.setattr(agent_groups, "_resolved", {})
-    for world, snapshot in snapshots(seed, monkeypatch):
+    for world, snapshot in snapshots(seed, monkeypatch, tmp_path):
         rows, now = (*snapshot.statuses, *snapshot.stale_statuses), snapshot.collected_at.timestamp()
         # As a refresh asks: every row, in another order, some, and one twice.
         for some in (rows, rows[::-1], rows[: len(rows) // 2], (*rows, *rows[:1]), (*rows, *(
@@ -118,9 +118,9 @@ def test_a_grouping_is_worked_out_again_when_a_devin_session_stops_or_an_id_is_c
 
 
 @pytest.mark.parametrize("seed", SEEDS)
-def test_quiet_worker_asks_match_a_pass_over_every_work(monkeypatch, seed):
+def test_quiet_worker_asks_match_a_pass_over_every_work(tmp_path, monkeypatch, seed):
     asks = 0
-    for world, snapshot in snapshots(seed, monkeypatch):
+    for world, snapshot in snapshots(seed, monkeypatch, tmp_path):
         state, resolution = world.monitor.operator_state, snapshot.agent_group_resolution
         statuses = (*snapshot.statuses, *snapshot.stale_statuses)
         grouped = {(row.provider, row.agent_id.split(":", 2)[2]) for row in statuses
@@ -170,7 +170,7 @@ class ProcessFacts:
 
 
 @pytest.mark.parametrize("seed", SEEDS)
-def test_a_state_document_from_remembered_rows_is_the_one_built_afresh(monkeypatch, seed):
+def test_a_state_document_from_remembered_rows_is_the_one_built_afresh(tmp_path, monkeypatch, seed):
     memo, facts, seen = StateProjectionMemo(), ProcessFacts(seed), Counter()
     settings = AgentMonitorSettings()
     built = core_projection.session_document
@@ -180,7 +180,7 @@ def test_a_state_document_from_remembered_rows_is_the_one_built_afresh(monkeypat
         return built(*args, **options)
 
     monkeypatch.setattr(core_projection, "session_document", count)
-    for world, snapshot in snapshots(seed, monkeypatch):
+    for world, snapshot in snapshots(seed, monkeypatch, tmp_path):
         rows = (*snapshot.statuses, *snapshot.stale_statuses)
         facts.step(world, rows)
         waiting = quiet_waiting_worker_ids(rows, settings, resolution=snapshot.agent_group_resolution)
@@ -207,7 +207,8 @@ def test_a_state_document_from_remembered_rows_is_the_one_built_afresh(monkeypat
             seen["quiet"] += sum(bool(row.get("quiet")) for row in document["sessions"])
             seen["asks"] += len(document["asks"])
             assert document == build_state_document(**options)
-    assert seen["again"] < seen["rows"] * 0.7, seen
+    # A row with an ask is always made again. Most others are not.
+    assert seen["again"] - seen["asks"] < (seen["rows"] - seen["asks"]) * 0.7, seen
     assert seen["quiet"] and seen["asks"], seen
     assert memo.check_counts() == {"checks": 15, "differed": 0, "fields": {}}
 

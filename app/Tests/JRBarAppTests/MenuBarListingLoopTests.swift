@@ -143,21 +143,43 @@ struct MenuBarListingLoopTests {
     }
 
     @MainActor
+    @Test("bar activity is counted and announced")
+    func barActivityIsAnnounced() {
+        @MainActor final class Heard { var count = 0 }
+        let heard = Heard()
+        let token = NotificationCenter.default.addObserver(
+            forName: MenuBarItemLister.activityChanged, object: nil, queue: nil) { _ in
+            MainActor.assumeIsolated { heard.count += 1 }
+        }
+        defer { NotificationCenter.default.removeObserver(token) }
+        // Nothing here waits, so no other test can add to the count.
+        let before = MenuBarItemLister.barActivity
+        MenuBarItemLister.noteBarActivity()
+        #expect(MenuBarItemLister.barActivity == before + 1)
+        #expect(heard.count == 1)
+    }
+
+    @MainActor
     @Test("inventory notifications interrupt a calm wait after the debounce")
     func activityBringsTheQuickPaceBack() async {
         let room = VirtualListing()
-        let token = room.wait.observeActivity(MenuBarItemLister.activityChanged)
-        defer { NotificationCenter.default.removeObserver(token) }
+        // Its own centre and count: the app's are shared with every other
+        // menu bar test running at the same moment.
+        let center = NotificationCenter()
+        var activity: UInt64 = 0
+        let token = room.wait.observeActivity(MenuBarItemLister.activityChanged, in: center)
+        defer { center.removeObserver(token) }
         let loop = MenuBarListingLoop(
             visible: { true }, trusted: { true },
             scan: { room.scans.append(room.time); return [self.item("fixture", x: 900)] },
-            activity: { MenuBarItemLister.barActivity }, afterScan: {},
+            activity: { activity }, afterScan: {},
             sleep: { await room.wait.wait($0) }, keepGoing: { room.running })
         let task = Task { await loop.run() }
         await room.settled()
         await room.advance(to: 10)
         #expect(room.scans == [0, 2])
-        MenuBarItemLister.noteBarActivity()
+        activity += 1
+        center.post(name: MenuBarItemLister.activityChanged, object: nil)
         await room.advance(to: 10.74)
         #expect(room.scans == [0, 2])
         await room.advance(to: 60)

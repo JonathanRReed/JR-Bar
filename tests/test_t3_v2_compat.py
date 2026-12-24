@@ -887,7 +887,10 @@ def test_delegated_worker_without_native_binding_keeps_its_explicit_parent(tmp_p
 
 @pytest.mark.parametrize("binding_status", ["idle"])
 @pytest.mark.parametrize("child_status", ["completed", "interrupted"])
-def test_settled_native_children_keep_lineage_after_the_activity_window(tmp_path, binding_status, child_status):
+# T3 leaves the binding empty for a delegated task; the child's own thread has it.
+@pytest.mark.parametrize("recorded_binding", ["child-binding", None, ""])
+def test_settled_native_children_keep_lineage_after_the_activity_window(
+        tmp_path, binding_status, child_status, recorded_binding):
     from jrbar.agent_groups import resolve_agent_groups
     database = _v2(tmp_path)
     _thread(database, 'root', active_provider_thread_id='parent-binding')
@@ -904,7 +907,7 @@ def test_settled_native_children_keep_lineage_after_the_activity_window(tmp_path
         connection.execute('CREATE TABLE orchestration_v2_projection_subagents '
                            '(thread_id TEXT, child_thread_id TEXT, provider_thread_id TEXT, status TEXT, updated_at TEXT, payload_json TEXT)')
         connection.execute('INSERT INTO orchestration_v2_projection_subagents VALUES (?,?,?,?,?,?)',
-                           ('root', 'old-child', 'child-binding', child_status, EARLIER, '{}'))
+                           ('root', 'old-child', recorded_binding, child_status, EARLIER, '{}'))
     now = datetime.fromisoformat(NOW)
     observed = read_t3_snapshot(base_dir=tmp_path, now=lambda: now)
     assert observed.compatible
@@ -1042,7 +1045,7 @@ def test_only_resumed_autonomous_codex_quiets_an_unmatched_permission(tmp_path, 
 
     assert not session.asks()
     projected = session.snapshot()
-    assert projected.statuses[0].mode is AgentMode.WORKING
+    assert projected.statuses[0].mode is AgentMode.TOOL_RUNNING
     assert projected.operator_state.requests[0].quieted
     session.at(61)
     session.send("PermissionRequest", tool_name="Read", tool_input={"file_path": "example"})
@@ -1066,3 +1069,24 @@ def test_a_read_that_waits_for_a_busy_mac_finishes(monkeypatch, waited, worked, 
                 connection.execute(query).fetchone()
     finally:
         connection.close()
+
+
+def test_a_running_thread_sends_no_model_as_its_tool(tmp_path):
+    database = _v2(tmp_path)
+    _thread(database)
+    _run(database, "thread-1", 1, "running")
+    thread = _only(read_t3_snapshot(base_dir=tmp_path))
+    assert thread.model == "synthetic-model"
+    assert thread.to_agent_status().tool_name is None
+
+
+@pytest.mark.parametrize("bindings, expected", [(0, "claude"), (1, "codex"), (2, "other")])
+def test_a_task_that_has_not_started_keeps_its_chosen_provider(tmp_path, bindings, expected):
+    database = _v2(tmp_path)
+    _thread(database, active_provider_thread_id="handle" if bindings else None)
+    with sqlite3.connect(database) as connection:
+        connection.execute("CREATE TABLE orchestration_v2_projection_provider_threads "
+                           "(provider_thread_id TEXT, thread_id TEXT, driver TEXT, payload_json TEXT)")
+        for _ in range(bindings):
+            connection.execute("INSERT INTO orchestration_v2_projection_provider_threads VALUES ('handle','thread-1','codex','{}')")
+    assert _only(read_t3_snapshot(base_dir=tmp_path)).provider == expected

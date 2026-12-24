@@ -13,6 +13,8 @@ public struct CoreHistoryRow: Codable, Hashable, Sendable, Identifiable {
     public var detail: String?
     /// Seconds the thing took, when the daemon knows (a completed run, an answered ask).
     public var duration: Double?
+    /// On a `not_running` row, how many sessions finished in the gap.
+    public var finished: Int?
     /// True when the row is newer than the daemon's `last_seen` watermark —
     /// everything recorded since the History window last looked, however the
     /// Mac spent that time (asleep, locked, or simply unopened).
@@ -59,7 +61,8 @@ public struct CoreHistoryRow: Codable, Hashable, Sendable, Identifiable {
 
 
     public init(at: Double, kind: String, provider: String? = nil, session: String? = nil, label: String? = nil,
-                detail: String? = nil, duration: Double? = nil, unseen: Bool = false, instance: String? = nil, instanceLabel: String? = nil) {
+                detail: String? = nil, duration: Double? = nil, unseen: Bool = false, instance: String? = nil, instanceLabel: String? = nil,
+                finished: Int? = nil) {
         self.at = at
         self.kind = kind
         self.provider = provider
@@ -69,11 +72,12 @@ public struct CoreHistoryRow: Codable, Hashable, Sendable, Identifiable {
         self.label = label
         self.detail = detail
         self.duration = duration
+        self.finished = finished
         self.unseen = unseen
     }
 
     enum CodingKeys: String, CodingKey {
-        case at, kind, provider, session, label, detail, duration, unseen, instance
+        case at, kind, provider, session, label, detail, duration, finished, unseen, instance
         case instanceLabel = "instance_label"
     }
 
@@ -88,6 +92,7 @@ public struct CoreHistoryRow: Codable, Hashable, Sendable, Identifiable {
         label = c.optional(String.self, forKey: .label)
         detail = c.optional(String.self, forKey: .detail)
         duration = c.optional(Double.self, forKey: .duration)
+        finished = c.optional(Int.self, forKey: .finished)
         unseen = c.optional(Bool.self, forKey: .unseen) ?? false
     }
 
@@ -111,14 +116,42 @@ public struct CoreHistoryRow: Codable, Hashable, Sendable, Identifiable {
 
     public var date: Date { Date(timeIntervalSince1970: at) }
 
+    /// True for the row that says JR-Bar was not running while agents worked.
+    public var isGap: Bool { kind == "not_running" }
+
+    /// "1:10 PM to 3:02 PM. 14 sessions finished in that time.", nil on any
+    /// other row. A gap that began on an earlier day names that day.
+    public func gapDetail(calendar: Calendar = .current, locale: Locale = .autoupdatingCurrent) -> String? {
+        guard isGap, let duration, duration.isFinite, at.isFinite else { return nil }
+        let start = at - duration
+        let sameDay = calendar.isDate(Date(timeIntervalSince1970: start), inSameDayAs: date)
+        let from = UsageDateFormatters.shared.withFormatter(locale: locale, timeZone: calendar.timeZone,
+                                                            format: .template(sameDay ? "jm" : "MMMdjm")) {
+            $0.string(from: Date(timeIntervalSince1970: start))
+        }
+        let until = UsageTime.clock(at, locale: locale, timeZone: calendar.timeZone)
+        let outcome: String
+        switch finished ?? 0 {
+        case ..<1: outcome = "Agents were working in that time."
+        case 1: outcome = "1 session finished in that time."
+        case let count: outcome = "\(count) sessions finished in that time."
+        }
+        return "\(from) to \(until). \(outcome)"
+    }
+
+    /// "JR-Bar was not running from 1:10 PM to 3:02 PM. 14 sessions finished in that time."
+    public func gapLine(calendar: Calendar = .current, locale: Locale = .autoupdatingCurrent) -> String? {
+        gapDetail(calendar: calendar, locale: locale).map { "JR-Bar was not running from \($0)" }
+    }
+
     /// The kinds the daemon's `list_history` emits (`completed`, `asked`,
-    /// `failed`, `quota_crossed`, `ask_expired`) plus the ones older
+    /// `failed`, `quota_crossed`, `ask_expired`, `not_running`) plus the ones older
     /// documents carried.
     public static let kinds = ["started", "completed", "asked", "answered", "failed", "ended",
-                               "quota_crossed", "ask_expired"]
+                               "quota_crossed", "ask_expired", "not_running"]
 
     /// "Started", "Needed you", "Answered", "Finished", "Failed", "Ended",
-    /// "Quota crossed", "Ask expired unanswered".
+    /// "Quota crossed", "Ask expired unanswered", "Not running".
     public var kindWord: String {
         switch kind {
         case "started": return "Started"
@@ -129,6 +162,7 @@ public struct CoreHistoryRow: Codable, Hashable, Sendable, Identifiable {
         case "ended": return "Ended"
         case "quota_crossed": return "Quota crossed"
         case "ask_expired": return "Ask expired unanswered"
+        case "not_running": return "Not running"
         default: return EventKindWords.title(kind)
         }
     }
@@ -264,6 +298,9 @@ public struct AwaySummary: Equatable, Sendable {
     public var counts: [String: Int]
     /// How many sessions the run covers, sessionless rows each as one.
     public var sessions: Int
+    /// The newest time JR-Bar was not running while agents worked, if the
+    /// run has one. It is about JR-Bar, so it is not counted above.
+    public var gap: CoreHistoryRow? { rows.first(where: \.isGap) }
 
     public var text: String {
         let order = ["completed", "asked", "failed", "answered", "started", "quota_crossed", "ask_expired", "ended"]
@@ -296,7 +333,7 @@ public struct AwaySummary: Equatable, Sendable {
         guard !run.isEmpty else { return nil }
         var seen: [String: Set<String>] = [:]
         var everyone: Set<String> = []
-        for row in run {
+        for row in run where !row.isGap {
             let who = row.session.flatMap { $0.isEmpty ? nil : $0 } ?? "row:\(row.id)"
             seen[row.kind, default: []].insert(who)
             everyone.insert(who)
