@@ -874,6 +874,9 @@ PENDULUM_TAIL_LEDS = 1.6
 #: How much dimmer the swing is as it rushes through the middle than where
 #: it hangs at either end.
 PENDULUM_MIDDLE_DIM = 0.4
+#: The slowest swing. Slower, its times take a digit more, the program no
+#: longer fits the strip and the light would stand still instead.
+PENDULUM_LONGEST_SECONDS = 8.0
 
 
 def pendulum(
@@ -897,7 +900,8 @@ def pendulum(
     so a turn is a dwell at full light, never a blink.
     """
     count = max(2, int(led_count))
-    half = max(MIN_STEP_MS * 2, max(2, int(cycle_ms)) // 2)
+    cycle_ms = min(int(PENDULUM_LONGEST_SECONDS * 1000), int(cycle_ms))
+    half = max(MIN_STEP_MS * 2, max(2, cycle_ms) // 2)
     reach = max(0.5, min(3.0, float(tail_leds)))
     last = count - 1
 

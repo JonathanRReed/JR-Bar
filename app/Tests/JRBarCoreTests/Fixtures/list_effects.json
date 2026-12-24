@@ -451,7 +451,7 @@
      "default": 2.2,
      "description": "How long one full cycle takes.",
      "minimum": 1.2,
-     "maximum": 10.0,
+     "maximum": 8.0,
      "unit": "seconds"
     },
     {

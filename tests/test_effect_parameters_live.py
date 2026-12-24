@@ -297,6 +297,31 @@ def _solo_dsl(settings) -> str:
     ).dsl
 
 
+def test_no_slider_position_stops_a_motion() -> None:
+    """A program that comes out too long is replaced by a still light. The
+    longest ones are drawn at a motion's slowest speed, and not always at the
+    ends of its other knobs: Pendulum froze at its default glow."""
+    frozen = []
+    for effect in PROVIDER_ANIMATION_EFFECTS:
+        knobs = {p.name: p for p in effect.parameter_metadata}
+        slowest = {"duration_seconds": knobs["duration_seconds"].maximum} if "duration_seconds" in knobs else {}
+        looks = [slowest]
+        if slowest:
+            looks.append({"duration_seconds": knobs["duration_seconds"].minimum})
+        for name, knob in knobs.items():
+            if name != "duration_seconds" and (effect.identifier, name) not in POLICY_PARAMETERS:
+                values = _extremes(knob)
+                if knob.value_type == "number":
+                    values.append((knob.minimum + knob.maximum) / 2)
+                looks += [{**slowest, name: value} for value in values]
+        for look in looks:
+            settings = colors_module.ColorSettings.defaults().with_blend_mode("cycle").with_agent_animation(
+                "claude", effect.identifier).with_agent_animation_parameters("claude", look)
+            if "repeat" not in _solo_dsl(settings):
+                frozen.append((effect.identifier, look))
+    assert {name for name, _look in frozen} <= {"steady"}, frozen
+
+
 def test_a_provider_assignment_with_parameters_reaches_the_live_light() -> None:
     """``set_assignment`` for a provider stores the Effect Studio values in
     settings, and the solo light the Pro plays changes with them."""

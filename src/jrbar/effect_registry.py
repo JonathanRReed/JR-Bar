@@ -12,6 +12,7 @@ from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 
 from . import colors as colors_module
+from .motion_shapes import PENDULUM_LONGEST_SECONDS
 
 PACK_EFFECT_METADATA_KEYS = frozenset(
     {
@@ -463,7 +464,7 @@ def _palette(
     )
 
 
-def _duration(*, minimum: float | None = None) -> EffectParameter:
+def _duration(*, minimum: float | None = None, maximum: float | None = None) -> EffectParameter:
     """One cycle's length. Each motion's floor is the shortest cycle at
     which every combination of its other knobs still passes the safety
     compiler untouched (measured 2026-09-24): faster than that, the
@@ -474,7 +475,7 @@ def _duration(*, minimum: float | None = None) -> EffectParameter:
         colors_module.DEFAULT_CYCLE_SPEED_SECONDS,
         "How long one full cycle takes.",
         colors_module.MIN_CYCLE_SPEED_SECONDS if minimum is None else minimum,
-        colors_module.MAX_CYCLE_SPEED_SECONDS,
+        colors_module.MAX_CYCLE_SPEED_SECONDS if maximum is None else maximum,
         unit="seconds",
     )
 
@@ -699,7 +700,7 @@ _PROVIDER_PARAMETER_METADATA: dict[str, tuple[EffectParameter, ...]] = {
     ),
     colors_module.MOTION_PENDULUM: (
         _background_glow(),
-        _duration(minimum=1.2),
+        _duration(minimum=1.2, maximum=PENDULUM_LONGEST_SECONDS),
         _number(
             "glow",
             1.6,
