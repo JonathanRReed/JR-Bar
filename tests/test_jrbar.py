@@ -2943,7 +2943,7 @@ for (const event of [
         dot = program_for_display_state(
             LedDisplayState.WORKING, led_count=2, dot_travel="crossfade"
         ).splitlines()
-        self.assertEqual(dot[0], "#00E5FF #002529 320ms cosine")
+        self.assertEqual(dot[0], "#00E5FF #002529 20ms cosine")
         self.assertEqual(set(dot[1:-1]), {"roll-right 2200ms linear"})
         self.assertEqual(dot[-1], "repeat")
         wipe = program_for_display_state(LedDisplayState.WORKING, led_count=2).splitlines()
