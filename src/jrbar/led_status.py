@@ -2155,6 +2155,7 @@ class AgentLedController:
             self.foreign_write_paused = False
         # A forced write (a linked Dot riding a strip restart or the closed
         # loop) is never checked.
+        foreign = None
         if reassert:
             if timing is None:
                 foreign = self._foreign_write_seen(now)
@@ -2176,26 +2177,37 @@ class AgentLedController:
 
         to_write = program
         running_nominal = nominal
-        if reassert and self.last_applied_monotonic is not None and timing is None:
+        resumes = reassert and self.last_applied_monotonic is not None and timing is None
+        if resumes:
             # Rotate the program actually running, including its full loop.
             # Dropping an approach here would change the period on every lap.
             to_write = self.last_program or program
             running_nominal = self.last_nominal_program or nominal
             timing = DeviceTiming(anchor=self.last_applied_monotonic, preserve_phase=True,
                                   nominal_program=running_nominal)
-        extra = {} if timing is None else {"timing": timing}
         from .device_writer import take_receipt
 
-        take_receipt()
-        try:
-            written_target = write_led_program(
+        def put() -> Path:
+            return write_led_program(
                 to_write,
                 device_path=self.device_path,
                 file_name=self.file_name,
                 dry_run=self.dry_run,
                 preserve_existing_inode=not self.dry_run,
-                **extra,
+                **({} if timing is None else {"timing": timing}),
             )
+
+        take_receipt()
+        try:
+            try:
+                written_target = put()
+            except PhaseRotationUnavailable:
+                if not (resumes and foreign):
+                    raise
+                # Something else is on the device, so there is no running
+                # clock of ours to keep: start the program again.
+                to_write, running_nominal, timing = program, nominal, None
+                written_target = put()
         except PhaseRotationUnavailable:
             # A full program can have no room for a sliced curve. Keep its
             # running clock rather than restart it at a different phase.
