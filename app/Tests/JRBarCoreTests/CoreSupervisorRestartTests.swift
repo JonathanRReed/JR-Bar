@@ -32,12 +32,18 @@ struct CoreSupervisorRestartTests {
     }
 
     private func child(log: Log, deadlines: Deadlines? = nil, cooperative: Bool = false) -> CoreSupervisor {
-        let handler = cooperative ? "lambda *_: sys.exit(0)" : "signal.SIG_IGN"
+        // `Process.terminate()` signals the child's process group, and macOS now and
+        // then delivers that twice. A handler that calls sys.exit is reset while Python
+        // shuts down, so the second one killed it. Waiting for a blocked signal has
+        // no such gap.
+        let setup = cooperative ? "signal.pthread_sigmask(signal.SIG_BLOCK, {signal.SIGTERM})"
+            : "signal.signal(signal.SIGTERM, signal.SIG_IGN)"
+        let ending = cooperative ? "signal.sigwait({signal.SIGTERM}); sys.exit(0)" : "signal.pause()"
         let supervisor = CoreSupervisor(executable: "/usr/bin/python3", arguments: ["-u", "-c", """
             import signal, sys
-            signal.signal(signal.SIGTERM, \(handler))
+            \(setup)
             print("ready", flush=True)
-            signal.pause()
+            \(ending)
             """], backoffScale: 0.001)
         supervisor.onOutput = { log.append($0, $1) }
         supervisor.onExit = { log.append($0) }
@@ -49,7 +55,7 @@ struct CoreSupervisorRestartTests {
         await yieldUntil(predicate)
     }
 
-    @Test("Restart replaces a ready child that ignores termination without waiting on the caller")
+    @Test("Restart replaces a ready child that ignores termination")
     func stubbornChildIsReplaced() async throws {
         let supervisor = CoreSupervisor(executable: "/usr/bin/python3", arguments: ["-u", "-c", """
             import signal
@@ -66,10 +72,9 @@ struct CoreSupervisorRestartTests {
             Issue.record("Synthetic child did not start")
             return
         }
-        let clock = ContinuousClock()
-        let started = clock.now
+        // Runs the real three-second deadline. That Restart does not wait for the
+        // child is proved without a clock in `repeatedRestartsCoalesce`.
         supervisor.restart()
-        #expect(started.duration(to: clock.now) < .milliseconds(250), "Restart must not wait for child termination")
         #expect(await until { log.readyCount == 2 }, "Restart left its termination-resistant child running")
         if case .running(let replacement) = supervisor.state {
             #expect(replacement != original)

@@ -73,7 +73,7 @@ struct BackgroundFileLookupTests {
     @Test("protected paths submit no reads until that exact item joins the Shelf", .hangGuard)
     func protectedPathsNeedShelfMembership() async {
         let read = TestSignal()
-        let metadata = ExternalFileMetadata(home: "/Users/synthetic", reader: { _ in
+        let metadata = ExternalFileMetadata.withoutDeadline(home: "/Users/synthetic", reader: { _ in
             #expect(!Thread.isMainThread)
             read.signal()
             return ExternalFileSnapshot(available: true)
@@ -133,7 +133,7 @@ struct BackgroundFileLookupTests {
     @Test("removing and re-adding a Shelf path retires its previous cached grant", .hangGuard)
     func shelfGrantIsRetired() async throws {
         let reads = TestEvents<ExternalFileMetadata.Request>()
-        let metadata = ExternalFileMetadata(home: "/Users/synthetic", reader: { request in
+        let metadata = ExternalFileMetadata.withoutDeadline(home: "/Users/synthetic", reader: { request in
             reads.send(request)
             return ExternalFileSnapshot(available: true)
         })
@@ -172,7 +172,7 @@ struct BackgroundFileLookupTests {
         }
         let png = try #require(bitmap.representation(using: .png, properties: [:]))
         try png.write(to: resources.appendingPathComponent("Fish.png"))
-        let metadata = ExternalFileMetadata()
+        let metadata = ExternalFileMetadata.withoutDeadline()
         let icon = try #require(await metadata.resolveIcon(app))
         let cgImage = try #require(icon.cgImage(forProposedRect: nil, context: nil, hints: nil))
         let pixel = try #require(NSBitmapImageRep(cgImage: cgImage).colorAt(x: 0, y: 0)?.usingColorSpace(.deviceRGB))
@@ -184,7 +184,7 @@ struct BackgroundFileLookupTests {
     @MainActor
     @Test("a path's standard form is worked out once and remembered, within a bound")
     func standardPathsAreRemembered() {
-        let metadata = ExternalFileMetadata(home: "/Users/synthetic", reader: { _ in nil })
+        let metadata = ExternalFileMetadata.withoutDeadline(home: "/Users/synthetic", reader: { _ in nil })
         let url = URL(fileURLWithPath: "/Applications/../Applications/Synthetic.app")
         #expect(metadata.standardPath(url) == url.standardizedFileURL.path)
         #expect(metadata.standardPath(url) == "/Applications/Synthetic.app")

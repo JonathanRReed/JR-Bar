@@ -211,7 +211,7 @@ struct ShelfKeyboardSelectionTests {
             defaults = try #require(UserDefaults(suiteName: suite))
             root = TestTemporaryDirectory.currentURL.appendingPathComponent(suite, isDirectory: true)
             try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
-            tray = ShelfTrayModel(defaults: defaults)
+            tray = ShelfTrayModel(defaults: defaults, metadata: .withoutDeadline())
         }
 
         func file(_ name: String, folder: String) throws -> URL {

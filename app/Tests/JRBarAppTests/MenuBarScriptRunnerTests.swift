@@ -322,9 +322,8 @@ struct MenuBarScriptRunnerTests {
 
         func waitUntilReady() -> pid_t? {
             var data = Data()
-            let deadline = ProcessInfo.processInfo.systemUptime + 5
             var bytes = [UInt8](repeating: 0, count: 128)
-            while ProcessInfo.processInfo.systemUptime < deadline {
+            while !Task.isCancelled { // the suite's hang guard ends a wait that never finishes
                 let count = Darwin.read(readyFD, &bytes, bytes.count)
                 if count > 0 {
                     data.append(contentsOf: bytes.prefix(count))

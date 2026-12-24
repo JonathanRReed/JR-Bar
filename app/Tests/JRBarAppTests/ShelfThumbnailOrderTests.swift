@@ -18,7 +18,7 @@ struct ShelfThumbnailOrderTests {
 
         init() throws {
             defaults = try #require(UserDefaults(suiteName: suite))
-            tray = ShelfTrayModel(defaults: defaults)
+            tray = ShelfTrayModel(defaults: defaults, metadata: .withoutDeadline())
             root = TestTemporaryDirectory.currentURL.appendingPathComponent(suite, isDirectory: true)
             try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
             tray.loadThumbnail = { [weak self] _, completion in self?.replies.append(completion) }

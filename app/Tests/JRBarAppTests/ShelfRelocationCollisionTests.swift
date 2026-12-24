@@ -16,7 +16,7 @@ struct ShelfRelocationCollisionTests {
 
         init() throws {
             defaults = try #require(UserDefaults(suiteName: suite))
-            tray = ShelfTrayModel(defaults: defaults)
+            tray = ShelfTrayModel(defaults: defaults, metadata: .withoutDeadline())
         }
 
         func file(_ name: String) throws -> URL {
@@ -98,7 +98,7 @@ struct ShelfRelocationCollisionTests {
         let expectedSelection = f.tray.selectedIDs.union(f.tray.entries[cursorIndex...].map(\.id))
         f.tray.extendSelection(to: last)
         #expect(f.tray.selectedIDs == expectedSelection)
-        let reloaded = ShelfTrayModel(defaults: f.defaults)
+        let reloaded = ShelfTrayModel(defaults: f.defaults, metadata: .withoutDeadline())
         #expect(Set(reloaded.items.map(\.path)) == expectedPaths)
         #expect(reloaded.items.count == expectedPaths.count)
     }
@@ -144,12 +144,12 @@ struct ShelfRelocationCollisionTests {
             ["path": third.path]
         ]
         f.defaults.set(records, forKey: "jrbar.shelfTray.paths")
-        let loaded = ShelfTrayModel(defaults: f.defaults)
+        let loaded = ShelfTrayModel(defaults: f.defaults, metadata: .withoutDeadline())
         #expect(loaded.items.map(\.path) == [first.path, second.path, third.path])
         let stack = try #require(loaded.entries.first { $0.id == "stack-synthetic" })
         #expect(stack.displayName == "Saved group")
         #expect(stack.items.map(\.path) == [second.path, third.path])
-        let reloaded = ShelfTrayModel(defaults: f.defaults)
+        let reloaded = ShelfTrayModel(defaults: f.defaults, metadata: .withoutDeadline())
         #expect(reloaded.entries == loaded.entries)
         let stored = try #require(f.defaults.array(forKey: "jrbar.shelfTray.paths") as? [[String: Any]])
         let paths = stored.flatMap { record -> [String] in

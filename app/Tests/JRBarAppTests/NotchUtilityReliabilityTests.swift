@@ -160,7 +160,7 @@ struct NotchUtilityReliabilityTests {
     func undoClearShelf() async throws {
         let suite = "jrbar-notch-shelf-\(UUID().uuidString)"
         let defaults = try #require(UserDefaults(suiteName: suite))
-        let tray = ShelfTrayModel(defaults: defaults)
+        let tray = ShelfTrayModel(defaults: defaults, metadata: .withoutDeadline())
         tray.add([URL(fileURLWithPath: "/tmp/jrbar-fixture-one/a.txt"),
                   URL(fileURLWithPath: "/tmp/jrbar-fixture-two/b.txt")])
         await tray.refreshMetadata()
@@ -175,7 +175,7 @@ struct NotchUtilityReliabilityTests {
         #expect(tray.entries == saved)
         #expect(tray.selectedIDs == [stack.id])
         #expect(!tray.canUndoClear)
-        let restored = ShelfTrayModel(defaults: defaults)
+        let restored = ShelfTrayModel(defaults: defaults, metadata: .withoutDeadline())
         await restored.refreshMetadata()
         #expect(restored.entries == saved)
         tray.undoClear()
@@ -185,7 +185,7 @@ struct NotchUtilityReliabilityTests {
     @Test("a new landing retires undo clear and a disabled shelf cannot restore references")
     func undoClearBounds() throws {
         let defaults = try #require(UserDefaults(suiteName: "jrbar-notch-shelf-\(UUID().uuidString)"))
-        let tray = ShelfTrayModel(defaults: defaults)
+        let tray = ShelfTrayModel(defaults: defaults, metadata: .withoutDeadline())
         tray.add([URL(fileURLWithPath: "/tmp/jrbar-fixture-one/a.txt")])
         tray.removeAll()
         tray.shelfEnabled = { false }
@@ -204,7 +204,7 @@ struct NotchUtilityReliabilityTests {
         let suite = "jrbar-shelf-close-\(UUID().uuidString)"
         let defaults = try #require(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
-        let tray = ShelfTrayModel(defaults: defaults)
+        let tray = ShelfTrayModel(defaults: defaults, metadata: .withoutDeadline())
         for index in 1...3 {
             tray.add([URL(fileURLWithPath: "/tmp/jrbar-close-fixture-\(index)/file.txt")])
         }
@@ -254,7 +254,7 @@ struct NotchTimerRowRenderProofTests {
     @Test(.enabled(if: ProcessInfo.processInfo.environment["JRBAR_RENDER_PROOF"] == "1"))
     func clearedShelf() throws {
         let defaults = try #require(UserDefaults(suiteName: "jrbar-proof-shelf-\(UUID().uuidString)"))
-        let tray = ShelfTrayModel(defaults: defaults)
+        let tray = ShelfTrayModel(defaults: defaults, metadata: .withoutDeadline())
         tray.add([URL(fileURLWithPath: "/tmp/jrbar-fixture-one/a.txt")])
         tray.removeAll()
         let row = ShelfTrayRow(tray: tray, style: .island)
@@ -304,7 +304,7 @@ struct NotchTimerRowRenderProofTests {
                      references.appendingPathComponent("Notes.txt"),
                      notes.appendingPathComponent("Checklist.txt")]
         for file in files { try Data("Fixture".utf8).write(to: file) }
-        let tray = ShelfTrayModel(defaults: defaults)
+        let tray = ShelfTrayModel(defaults: defaults, metadata: .withoutDeadline())
         tray.add(Array(files.prefix(2)))
         tray.add([files[2]])
         #expect(tray.entries.count == 2)
