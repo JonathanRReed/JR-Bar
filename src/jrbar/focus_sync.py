@@ -163,29 +163,3 @@ def focus_is_over(identifier: str | None, since_epoch: float) -> bool:
     if identifier is None:
         return bool(ended)
     return identifier in ended or all(mode != identifier for mode, _name in configured_focus_modes())
-
-
-def _has_active_assertion(node: object) -> bool:
-    if isinstance(node, dict):
-        records = node.get("storeAssertionRecords")
-        if isinstance(records, list) and records:
-            return True
-        return any(_has_active_assertion(value) for value in node.values())
-    if isinstance(node, list):
-        return any(_has_active_assertion(item) for item in node)
-    return False
-
-
-def is_focus_active() -> bool:
-    """True if at least one macOS Focus is currently active.
-
-    Raises FocusSyncUnavailableError if this can't be determined right now
-    (no Full Disk Access, file missing, or unparseable) -- callers must
-    treat that the same as "assume not active" rather than let it
-    propagate into the LED sync loop.
-    """
-    data = _load_focus_json(ASSERTIONS_PATH)
-    try:
-        return _has_active_assertion(data)
-    except RecursionError as exc:
-        raise FocusSyncUnavailableError("Active Focus unavailable") from exc

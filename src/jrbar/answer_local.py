@@ -82,9 +82,6 @@ ANSWER_REFUSAL_CODES: Final = (
 ACCESSIBILITY_SETTINGS_PANE: Final = "System Settings > Privacy & Security > Accessibility"
 #: The row to turn on when the running process cannot name itself.
 DEFAULT_ACCESSIBILITY_APP_NAME: Final = "JR-Bar"
-ACCESSIBILITY_SETTINGS_PATH: Final = (
-    f"{ACCESSIBILITY_SETTINGS_PANE} > {DEFAULT_ACCESSIBILITY_APP_NAME}"
-)
 
 
 def accessibility_refusal_message(app_name: str | None = None) -> str:
@@ -1475,7 +1472,6 @@ def _decision_for(answer_kind: object) -> str | None:
 
 __all__ = [
     "ACCESSIBILITY_SETTINGS_PANE",
-    "ACCESSIBILITY_SETTINGS_PATH",
     "ANSWER_KEYS",
     "ANSWER_REFUSAL_CODES",
     "DEFAULT_ACCESSIBILITY_APP_NAME",

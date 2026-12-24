@@ -325,7 +325,7 @@ def test_dnd_environment_selectors_refresh_the_existing_controller__and_1_more(c
     controller.dndWorkspaceWillSleep_(None)
     controller.dndScreensDidWake_(None)
     controller.dndScreensDidSleep_(None)
-    controller.applicationDidBecomeActive_(None)
+    controller.dndSessionDidBecomeActive_(None)
     controller.dndSystemClockDidChange_(None)
     controller.dndSystemTimeZoneDidChange_(None)
 

@@ -67,8 +67,6 @@ from .providers import PROVIDER_REGISTRY
 from .remote_peer_model import RemotePeerSettings
 from .scenes import (
     DEFAULT_SCENE,
-    ScenePolicy,
-    effective_policy_for_scene,
     scene_from_value,
 )
 from .session_actions import SESSION_OPEN_CHOICES
@@ -1439,17 +1437,6 @@ class AgentMonitorSettings:
     def with_milestone_odometer_steps(self, steps: object) -> AgentMonitorSettings:
         return replace(self, milestone_odometer_steps=_milestone_steps_setting(steps))
 
-    def effective_scene_policy(
-        self,
-        accessibility_preferences: object | None = None,
-    ) -> ScenePolicy | None:
-        """Return the active pure policy using a cached accessibility value."""
-        return effective_policy_for_scene(
-            self.active_scene,
-            accessibility_preferences=accessibility_preferences,
-            overrides=_active_scene_pack_overrides(self.active_scene_pack),
-        )
-
     def dnd_settings(self) -> ParsedDndSettings:
         parsed = parse_dnd_settings(
             {
@@ -2062,26 +2049,6 @@ def _focus_dim_rules(raw: object) -> dict[str, float]:
 def _scene_setting(raw: object) -> str:
     selected = scene_from_value(raw)
     return DEFAULT_SCENE.value if selected is None else selected.value
-
-
-def _active_scene_pack_overrides(pack_id: object):
-    """The selected pack's validated ``Scene -> ScenePolicy`` rows, or None.
-
-    Imported lazily because the pack store is a persistence owner this
-    module must not load at import time; the read itself is mtime-cached
-    inside ``ScenePackStore.policy_overrides``, so the per-tick policy
-    lookups this feeds cost one lstat. Every failure -- no pack selected,
-    the pack removed, the store unreadable -- fails closed to the
-    built-in policies rather than surfacing on the scene path.
-    """
-    if type(pack_id) is not str or not pack_id.strip():
-        return None
-    try:
-        from .scene_pack_store import ScenePackStore
-
-        return ScenePackStore().policy_overrides(pack_id.strip())
-    except Exception:
-        return None
 
 
 def _ambient_cues_disabled_setting(raw: object) -> tuple[str, ...]:

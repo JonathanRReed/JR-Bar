@@ -18,7 +18,7 @@ import os
 import plistlib
 import stat
 import subprocess
-from collections.abc import Callable, Sequence
+from collections.abc import Callable
 from dataclasses import dataclass
 from enum import Enum
 from pathlib import Path
@@ -29,11 +29,6 @@ from .trusted_tools import trusted_system_tool
 TERMINAL_BUNDLE_IDENTIFIER = "com.apple.Terminal"
 ITERM_BUNDLE_IDENTIFIER = "com.googlecode.iterm2"
 GHOSTTY_BUNDLE_IDENTIFIER = "com.mitchellh.ghostty"
-REVIEWED_TERMINAL_BUNDLE_IDENTIFIERS = (
-    TERMINAL_BUNDLE_IDENTIFIER,
-    ITERM_BUNDLE_IDENTIFIER,
-    GHOSTTY_BUNDLE_IDENTIFIER,
-)
 GHOSTTY_APPLICATION_PATHS = (Path("/Applications/Ghostty.app"),)
 UNSUPPORTED_TERMINAL_FALLBACK_COPY = (
     f"{PRODUCT_DISPLAY_NAME} does not support this terminal yet, so it opened Terminal."
@@ -92,18 +87,6 @@ class TerminalLaunchPlan:
             UNAVAILABLE_GHOSTTY_FALLBACK_COPY,
         }:
             raise ValueError("invalid terminal fallback copy")
-
-
-def terminal_navigation_requires_apple_events(
-    bundle_identifiers: Sequence[str] = REVIEWED_TERMINAL_BUNDLE_IDENTIFIERS,
-    *,
-    fallback_to_terminal: bool = True,
-) -> bool:
-    """Return whether an enabled reviewed terminal action sends Apple Events."""
-    reviewed = frozenset(bundle_identifiers)
-    return fallback_to_terminal or bool(
-        reviewed & {TERMINAL_BUNDLE_IDENTIFIER, ITERM_BUNDLE_IDENTIFIER}
-    )
 
 
 def _safe_real_directory(path: Path) -> bool:

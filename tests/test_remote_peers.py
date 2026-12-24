@@ -1142,9 +1142,7 @@ def test_every_reported_failure_is_from_the_closed_vocabulary__and_2_more() -> N
     remote_row = merged.remote_rows[0]
     assert remote_row.is_remote is True
     assert remote_row.machine == "mac-b"
-    assert "mac-b" in remote_row.ledger_label
     assert merged.local_rows[0].is_remote is False
-    assert merged.local_rows[0].ledger_label == "jr-bar"
 
     # --- scenario: a_remote_row_is_not_locally_actionable
     """There is no local session behind it. `origin` stays empty so no
@@ -1459,8 +1457,8 @@ def test_machine_b_blocked_appears_on_machine_a_and_stays_out_of_its_leds__and_2
         now=NOW,
     )
 
-    labels = [row.ledger_label for row in merged.rows]
-    assert labels == ["deploy (mac-b)", "jr-bar"]
+    labels = [(row.status.display_name, row.machine) for row in merged.rows]
+    assert labels == [("deploy", "mac-b"), ("jr-bar", "mac-a")]
     assert len(merged.rows) == 2  # the remote sub-agent never travelled
     assert [row.key for row in remote_peers.interrupt_eligible_rows(merged)] == [
         "claude:session:local"

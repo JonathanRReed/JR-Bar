@@ -61,26 +61,6 @@ def authorization_status() -> str:
     return AUTH_DENIED
 
 
-def request_access(completion) -> None:
-    """Presents the system Reminders prompt; ``completion(granted)`` is
-    called on an arbitrary queue."""
-    eventkit = _eventkit()
-    store = _shared_store()
-
-    def _handler(granted, _error):
-        try:
-            completion(bool(granted))
-        except Exception:
-            pass
-
-    if hasattr(store, "requestFullAccessToRemindersWithCompletion_"):
-        store.requestFullAccessToRemindersWithCompletion_(_handler)
-    else:  # pragma: no cover - pre-macOS 14 fallback
-        store.requestAccessToEntityType_completion_(
-            eventkit.EKEntityTypeReminder, _handler
-        )
-
-
 # --- the app's reading --------------------------------------------------------
 #
 # calendar_watch's sibling rule: the app already reads Reminders for the

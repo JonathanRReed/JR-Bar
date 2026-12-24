@@ -182,7 +182,6 @@ class RemotePeerWiringTests(unittest.TestCase):
         # Marked by origin: the SAME channel a cloud agent's row uses, so
         # every renderer that already prints an origin prints the machine.
         self.assertEqual(row.status.origin, "mac-b")
-        self.assertEqual(row.ledger_label, "there (mac-b)")
         self.assertTrue(row.status.agent_id.startswith("remote:mac-b:"))
 
     def test_a_peer_row_is_muted_in_the_interrupt_budget_by_default(self) -> None:
@@ -667,7 +666,7 @@ class RemotePeerRefreshCadenceTests(unittest.TestCase):
                 seen.append(tuple(kwargs["breakers"])) or PeerRefreshResult()
             ),
         ):
-            self.controller.refresh_remote_peers()
+            self.controller.collect_remote_peer_ledgers()
         self.assertEqual(len(seen), 1)
         self.assertEqual(seen[0][0].host, "mac-b")
 

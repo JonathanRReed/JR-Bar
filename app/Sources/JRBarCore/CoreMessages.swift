@@ -200,7 +200,7 @@ public struct CoreAsk: Codable, Hashable, Sendable, Identifiable {
     }
 
     /// An age in the words a person says ("12 minutes", "9 hours",
-    /// "3 days"); the daemon's `ask_age_words` says the same.
+    /// "3 days").
     public static func ageWords(_ seconds: Double) -> String {
         UsageTime.spokenAge(seconds)
     }

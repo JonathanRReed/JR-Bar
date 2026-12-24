@@ -16,6 +16,7 @@ from jrbar.lineage_adapters import t3_parent_links
 from jrbar.models import AgentMode, AgentStatus, ParentLink
 from jrbar.navigation_policy import NavigationCandidate
 from jrbar.provider_facts import SourceFreshness, SourceKey, WorkIdentifier, WorkKey
+from jrbar.providers import HOOK_PROVIDERS
 from jrbar.session_navigation import T3_BUNDLE_ID, resolve_open_navigation, t3_open_targets, valid_t3_url
 from jrbar.settings import AgentMonitorSettings
 from jrbar.t3_compat import _deep_link, read_t3_snapshot
@@ -279,7 +280,7 @@ def test_canonical_hook_ask_keeps_external_t3_binding(stale):
     assert t3_open_targets(snapshot.statuses, now=snapshot.collected_at.timestamp())[status.agent_id].value == observed.t3_open_url
 
 
-@pytest.mark.parametrize("provider", session_actions.provider_session_opener_providers())
+@pytest.mark.parametrize("provider", HOOK_PROVIDERS)
 @pytest.mark.parametrize("environment", [None, "env-1"])
 def test_host_precedence_does_not_depend_on_provider(provider, environment):
     status = row(provider, t3_thread_id="thread-1", t3_open_url=_deep_link(environment, "thread-1"))

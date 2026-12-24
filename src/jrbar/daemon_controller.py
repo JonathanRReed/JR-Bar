@@ -1780,9 +1780,6 @@ class StatusBarController(NSObject):
     def dndSessionDidResignActive_(self, _notification) -> None:
         self._refresh_dnd_environment("handle_environment_refresh")
 
-    def applicationDidBecomeActive_(self, _notification) -> None:
-        self._refresh_dnd_environment("handle_activation")
-
     def dndSystemClockDidChange_(self, _notification) -> None:
         self._refresh_dnd_environment("handle_clock_change")
 
@@ -2011,13 +2008,6 @@ class StatusBarController(NSObject):
                 False,
             )
         )
-
-    def virtual_display_state(
-        self,
-        projection: AttentionProjection,
-        active_signal: ActiveSignal | None,
-    ) -> LedDisplayState:
-        return display_state_for_projection(projection, active_signal)
 
     def resolve_presentation_glance(
         self,
@@ -2493,12 +2483,6 @@ class StatusBarController(NSObject):
         except Exception as exc:
             log_status_bar(f"remote_peers error: {exc}")
             return PeerRefreshResult(breakers=breakers)
-
-    def refresh_remote_peers(self) -> PeerRefreshResult:
-        """Fetch and install, synchronously. NEVER call this from refresh_."""
-        result = self.collect_remote_peer_ledgers()
-        self._remote_refresh = result
-        return result
 
     def start_remote_peer_refresh(self) -> None:
         """Kick one bounded fetch off the main thread."""
@@ -3645,31 +3629,6 @@ class StatusBarController(NSObject):
             for row in self.current_dnd_projection().contributions
         )
 
-    def active_focus_policy(self) -> str:
-        """Return the strictest named policy under public active Focus."""
-        policy_map = self.settings.focus_signal_policy
-        if not policy_map:
-            return signals_module.FOCUS_POLICY_ALL
-        dnd_controller = getattr(self, "dnd_controller", None)
-        observation = getattr(dnd_controller, "focus_observation", None)
-        if not (
-            self.settings.focus_named_rules_enabled
-            and getattr(observation, "authorization", None)
-            is FocusAuthorization.AUTHORIZED
-            and getattr(observation, "activity", None) is FocusActivity.ACTIVE
-        ):
-            return signals_module.FOCUS_POLICY_ALL
-        ranking = {
-            policy: rank
-            for rank, policy in enumerate(signals_module.FOCUS_SIGNAL_POLICIES)
-        }
-        best = signals_module.FOCUS_POLICY_ALL
-        for identifier in getattr(dnd_controller, "named_focus_identifiers", ()):
-            candidate = policy_map.get(identifier, signals_module.FOCUS_POLICY_ALL)
-            if ranking.get(candidate, 0) > ranking[best]:
-                best = candidate
-        return best
-
     def focus_is_active(self) -> bool:
         """Compatibility read over the legacy named-Focus cache."""
         return bool(self.active_focus_ids_cached())
@@ -3721,11 +3680,6 @@ class StatusBarController(NSObject):
     def budgeted_signal_style(self, kind: str):
         """Apply the interrupt cadence floor to one configured style."""
         return signals_module.budgeted_style(self.settings.signal_style(kind))
-
-    def courtesy_signals_held(self) -> bool:
-        """Whether the retained policy holds routine visual cues."""
-        return not self.may_interrupt(signals_module.SIGNAL_COMPLETION)
-
 
     def current_escalation_stage(self) -> int:
         elapsed = (

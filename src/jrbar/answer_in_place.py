@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from enum import Enum
 from typing import Final
 
@@ -259,44 +259,6 @@ def reconcile_answer_attempt(
     )
 
 
-def reduce_answer_intent(
-    attempt: AnswerAttempt,
-    action: AnswerActionKind,
-    draft_text: str | None = None,
-) -> AnswerAttempt:
-    if type(attempt) is not AnswerAttempt:
-        raise ValueError("invalid answer attempt")
-    if type(action) is not AnswerActionKind:
-        return attempt
-    next_attempt = attempt
-    if draft_text is not None:
-        if type(draft_text) is not str:
-            return attempt
-        next_attempt = replace(
-            next_attempt,
-            draft_text=_bounded_single_line_text(draft_text, allow_empty=True),
-        )
-    if action in {
-        AnswerActionKind.APPROVE,
-        AnswerActionKind.DENY,
-        AnswerActionKind.REPLY,
-    }:
-        return replace(next_attempt, state=AnswerAttemptState.SENDING, last_error=None)
-    if action is AnswerActionKind.CANCEL:
-        if next_attempt.state is not AnswerAttemptState.SENDING:
-            return next_attempt
-        return replace(next_attempt, state=AnswerAttemptState.CANCELLED, last_error=None)
-    if action is AnswerActionKind.RETRY:
-        if next_attempt.state not in {
-            AnswerAttemptState.FAILED,
-            AnswerAttemptState.TIMED_OUT,
-            AnswerAttemptState.CANCELLED,
-        }:
-            return next_attempt
-        return replace(next_attempt, state=AnswerAttemptState.SENDING, last_error=None)
-    return next_attempt
-
-
 def project_answer_controls(
     request_kind: RequestKind,
     capability: AnswerCapability,
@@ -441,5 +403,4 @@ __all__ = [
     "answer_capability_for_request",
     "project_answer_controls",
     "reconcile_answer_attempt",
-    "reduce_answer_intent",
 ]

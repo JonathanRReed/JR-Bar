@@ -313,7 +313,7 @@ class ControllerDefaultOffTests(unittest.TestCase):
         ):
             controller.start_remote_peer_refresh()
             controller.refreshRemotePeers_(None)
-            result = controller.refresh_remote_peers()
+            result = controller.collect_remote_peer_ledgers()
             controller.publish_local_ledger_now([])
         self.assertEqual((result.ledgers, result.health), ((), ()))
         publisher.request.assert_not_called()

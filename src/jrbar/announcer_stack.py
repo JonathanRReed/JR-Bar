@@ -570,18 +570,6 @@ def reconcile_announcer_stack(
     )
 
 
-def expand_announcer_stack(state: AnnouncerStackState) -> AnnouncerStackState:
-    if type(state) is not AnnouncerStackState:
-        raise ValueError("invalid announcer stack state")
-    return _bump(state, expanded=True) if not state.expanded else state
-
-
-def collapse_announcer_stack(state: AnnouncerStackState) -> AnnouncerStackState:
-    if type(state) is not AnnouncerStackState:
-        raise ValueError("invalid announcer stack state")
-    return _bump(state, expanded=False) if state.expanded else state
-
-
 def _navigate(state: AnnouncerStackState, delta: int) -> AnnouncerStackState:
     if not state.ordered_identities:
         return state
@@ -748,9 +736,7 @@ __all__ = [
     "AnnouncerStackState",
     "AnnouncerStackVisibility",
     "announcer_alert_identity",
-    "collapse_announcer_stack",
     "empty_announcer_stack_state",
-    "expand_announcer_stack",
     "legacy_announcer_alert_identity",
     "mark_selected_announcer_alert_seen",
     "project_announcer_stack",

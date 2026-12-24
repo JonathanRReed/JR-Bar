@@ -679,8 +679,6 @@ def test_invalid_inputs_are_refused_before_save() -> None:
         harness.controller.set_focus_mode("pause")  # type: ignore[arg-type]
     with pytest.raises(ValueError):
         harness.controller.set_override("mute")  # type: ignore[arg-type]
-    with pytest.raises(ValueError):
-        harness.controller.set_follow_focus(1)  # type: ignore[arg-type]
     assert harness.saved == []
 
 

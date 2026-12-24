@@ -26,7 +26,6 @@ from .provider_instances import (
     ProviderInstanceError,
     ProviderInstanceKey,
 )
-from .providers import HOOK_PROVIDERS
 
 SESSION_OPEN_APP = "app"
 SESSION_OPEN_TERMINAL = "terminal"
@@ -382,10 +381,6 @@ def new_session_parts(provider: object, cwd: object) -> tuple[str, str] | None:
     if opener is None:
         return None
     return str(cwd), opener[0]
-
-
-def provider_session_opener_providers() -> tuple[str, ...]:
-    return HOOK_PROVIDERS
 
 
 def default_session_open_action(status: AgentStatus) -> str:

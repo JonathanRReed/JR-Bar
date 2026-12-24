@@ -104,6 +104,7 @@ from jrbar.led_status import (
     LedDisplayState,
     apply_strip_transfer_to_hex,
     display_state_for_mode,
+    display_state_for_projection,
     led_count_for_target,
     program_for_display_state,
     write_mode_to_leds,
@@ -185,7 +186,6 @@ from jrbar.session_actions import (
     SESSION_OPEN_VSCODE,
     activate_navigation_resolution,
     default_session_open_action,
-    provider_session_opener_providers,
     session_deep_link,
     session_open_target,
     session_resume_command,
@@ -5839,9 +5839,6 @@ team id YOUR_TEAM_ID, push key '/path/to/AuthKey_YOUR_KEY_ID.p8'
         open_url.assert_not_called()
         open_terminal.assert_not_called()
 
-        # --- scenario: session_opener_providers_follow_hook_registry
-        self.assertEqual(provider_session_opener_providers(), HOOK_PROVIDERS)
-
 
 def _status(
     provider: str,
@@ -7022,57 +7019,6 @@ class ChannelGainCalibrationTests(unittest.TestCase):
         settings = AgentMonitorSettings().with_device_channel_gain("SidePulseDot", "green", 0.5)
         settings = settings.with_device_brightness("SidePulseDot", 90)
         self.assertEqual(settings.channel_gains_for_device("SidePulseDot"), (1.0, 0.5, 1.0))
-
-
-class FocusSyncTests(unittest.TestCase):
-    """Detects an active macOS Focus via ~/Library/DoNotDisturb/DB/
-    Assertions.json -- unverified against a real live Focus session (that
-    file is TCC-protected and reading it during development would have
-    required first granting Full Disk Access to a background process), so
-    these test the parsing logic against synthetic JSON shaped like the
-    documented format rather than a real capture."""
-
-    def test_has_active_assertion(self) -> None:
-        from jrbar.focus_sync import _has_active_assertion
-
-        self.assertFalse(_has_active_assertion({"data": [{"storeAssertionRecords": []}]}))
-
-        data = {
-            "data": [
-                {
-                    "storeAssertionRecords": [
-                        {"assertionDetails": {"assertionDetailsModeIdentifier": "com.apple.focus.work"}}
-                    ]
-                }
-            ]
-        }
-        self.assertTrue(_has_active_assertion(data))
-
-        # The exact schema isn't documented and has shifted across macOS
-        # releases -- the search must not depend on one exact key path.
-        deeply_nested = {"a": {"b": [{"c": {"storeAssertionRecords": [{"x": 1}]}}]}}
-        self.assertTrue(_has_active_assertion(deeply_nested))
-
-    def test_is_focus_active(self) -> None:
-        from jrbar import focus_sync
-        from jrbar.focus_sync import ASSERTIONS_PATH
-
-        self.assertEqual(str(ASSERTIONS_PATH), str(Path.home() / "Library/DoNotDisturb/DB/Assertions.json"))
-
-        with tempfile.TemporaryDirectory(prefix="jrbar-focus-") as root:
-            assertions = Path(root) / "assertions.json"
-            with patch.object(focus_sync, "ASSERTIONS_PATH", assertions):
-                with patch.object(focus_sync.Path, "open", side_effect=PermissionError("no FDA")):
-                    with self.assertRaises(focus_sync.FocusSyncUnavailableError):
-                        focus_sync.is_focus_active()
-                assertions.write_bytes(b"not json")
-                with self.assertRaises(focus_sync.FocusSyncUnavailableError):
-                    focus_sync.is_focus_active()
-                assertions.write_bytes(b"")
-                self.assertFalse(focus_sync.is_focus_active())
-                payload = {"data": [{"storeAssertionRecords": [{"assertionDetails": {"id": "synthetic"}}]}]}
-                assertions.write_bytes(json.dumps(payload).encode("utf-8"))
-                self.assertTrue(focus_sync.is_focus_active())
 
 
 def isolate_controller(case, *, build_controller=True):
@@ -10329,7 +10275,7 @@ class FailureSignalProjectionContractTests(unittest.TestCase):
                 self.status_bar.LED_DISPLAY_FAILURE,
             )
         self.assertEqual(
-            self.controller.virtual_display_state(projection, active),
+            display_state_for_projection(projection, active),
             LedDisplayState.FAILED,
         )
         pinned = self.controller.projected_rows_for_device(projection, device)
@@ -10383,7 +10329,7 @@ class FailureSignalProjectionContractTests(unittest.TestCase):
             self.status_bar.LED_DISPLAY_AGENT,
         )
         self.assertEqual(
-            self.controller.virtual_display_state(projection, None),
+            display_state_for_projection(projection, None),
             LedDisplayState.ASK,
         )
         self.assertEqual(
@@ -11844,8 +11790,7 @@ class FocusSignalPolicyTests(unittest.TestCase):
         inactive one holds nothing.'''
         # --- scenario: policy_defaults_to_all
         self.setUp()  # fresh isolated controller per scenario
-        self.assertEqual(self.controller.active_focus_policy(), "all")
-        self.assertFalse(self.controller.courtesy_signals_held())
+        self.assertTrue(self.controller.may_interrupt("completion"))
 
         # --- scenario: strictest_active_policy_wins
         self.setUp()  # fresh isolated controller per scenario
@@ -11871,18 +11816,17 @@ class FocusSignalPolicyTests(unittest.TestCase):
         )
         self.controller.dnd_controller._named_focus_reader = lambda: tuple(named)
         self.controller.dnd_controller.start()
-        self.assertEqual(self.controller.active_focus_policy(), "asks_only")
-        self.assertTrue(self.controller.courtesy_signals_held())
+        self.assertFalse(self.controller.may_interrupt("completion"))
+        self.assertTrue(self.controller.interrupt_grant("ask").audible)
         named.append("focus-sleep")
         self.controller.dnd_controller.refresh()
-        self.assertEqual(self.controller.active_focus_policy(), "silent")
+        self.assertFalse(self.controller.interrupt_grant("ask").audible)
 
         # --- scenario: inactive_policy_holds_nothing
         self.setUp()  # fresh isolated controller per scenario
         self.controller.settings = self.controller.settings.with_focus_signal_policy("focus-work", "silent")
         self.controller._focus_ids_cache = (float("inf"), [])
-        self.assertEqual(self.controller.active_focus_policy(), "all")
-        self.assertFalse(self.controller.courtesy_signals_held())
+        self.assertTrue(self.controller.may_interrupt("completion"))
 
     def test_focus_signal_policy_effects(self) -> None:
         '''A durable mute keeps visual truth while holding outbound axes; the
@@ -11901,7 +11845,7 @@ class FocusSignalPolicyTests(unittest.TestCase):
             )
         )
         self.controller.dnd_controller.start()
-        self.assertFalse(self.controller.courtesy_signals_held())
+        self.assertTrue(self.controller.may_interrupt("completion"))
         grant = self.controller.interrupt_grant("completion")
         self.assertFalse(grant.banner_allowed)
         self.assertFalse(grant.audible)
@@ -12413,13 +12357,7 @@ class ReminderObservationRuntimeTests(unittest.TestCase):
         # --- scenario: reminder_intent_is_disabled_by_default_and_withdrawn_immediately
         self.setUp()  # fresh isolated controller per scenario
         self.controller.settings = self.controller.settings.with_reminder_alerts_enabled(False)
-        with (
-            patch.object(self.status_bar.reminders_watch, "fetch_due") as fetch_due,
-            patch.object(
-                self.status_bar.reminders_watch,
-                "request_access",
-            ) as request_access,
-        ):
+        with patch.object(self.status_bar.reminders_watch, "fetch_due") as fetch_due:
             self.controller.reconcile_presentation_timers(self._inputs())
             self.controller._reminders_observation_timer_fired()
 
@@ -12429,7 +12367,6 @@ class ReminderObservationRuntimeTests(unittest.TestCase):
             )
             self.assertEqual(self.controller._os_poll_worker.snapshot().submitted, 0)
             fetch_due.assert_not_called()
-            request_access.assert_not_called()
 
             self.controller.settings = self.controller.settings.with_reminder_alerts_enabled(True)
             for _ in range(100):

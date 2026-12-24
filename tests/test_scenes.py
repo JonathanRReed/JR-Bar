@@ -1,6 +1,5 @@
 import json
 
-from jrbar.accessibility_display import AccessibilityDisplayPreferences
 from jrbar.dnd_policy import DisplayAdmission
 from jrbar.scenes import (
     DEFAULT_SCENE,
@@ -11,7 +10,6 @@ from jrbar.scenes import (
     Scene,
     ScenePolicy,
     SurfaceRole,
-    effective_policy_for_scene,
     policy_for_scene,
     scene_from_value,
 )
@@ -40,23 +38,7 @@ def test_all_scenes_have_bounded_policies__and_2_more() -> None:
     assert policy_for_scene(Scene.DEMO).effective_motion is MotionLevel.FULL
 
 
-
-def test_effective_policy_consumes_existing_accessibility_snapshot__and_2_more() -> None:
-    # --- scenario: effective_policy_consumes_existing_accessibility_snapshot
-    preferences = AccessibilityDisplayPreferences(reduce_motion=True)
-
-    policy = effective_policy_for_scene(
-        Scene.DEMO,
-        accessibility_preferences=preferences,
-    )
-
-    assert policy is not None
-    assert policy.motion is MotionLevel.FULL
-    assert policy.effective_motion is MotionLevel.STATIC
-
-
-
-def test_settings_persist_active_scene_and_apply_accessibility_snapshot(tmp_path):
+def test_settings_persist_active_scene(tmp_path):
     path = tmp_path / "settings.json"
     settings = AgentMonitorSettings().with_active_scene(Scene.DEMO)
 
@@ -65,12 +47,6 @@ def test_settings_persist_active_scene_and_apply_accessibility_snapshot(tmp_path
 
     assert loaded.active_scene == Scene.DEMO.value
     assert loaded.to_dict()["active_scene"] == Scene.DEMO.value
-    policy = loaded.effective_scene_policy(
-        AccessibilityDisplayPreferences(reduce_motion=True)
-    )
-    assert policy is not None
-    assert policy.scene is Scene.DEMO
-    assert policy.effective_motion is MotionLevel.STATIC
 
 
 def test_settings_default_scene_is_backward_compatible_for_missing_or_bad_values(
@@ -96,7 +72,7 @@ def _pack_row(scene: Scene, **fields) -> ScenePolicy:
     return ScenePolicy(**values)
 
 
-def test_policy_for_scene_merges_pack_overrides_over_the_base_policy__and_2_more() -> None:
+def test_policy_for_scene_merges_pack_overrides_over_the_base_policy__and_1_more() -> None:
     # --- scenario: policy_for_scene_merges_pack_overrides_over_the_base_policy
     overrides = {
         Scene.CALM: _pack_row(
@@ -162,42 +138,3 @@ def test_policy_for_scene_merges_pack_overrides_over_the_base_policy__and_2_more
         )
         == base
     )
-
-    # --- scenario: effective_policy_for_scene_forwards_pack_overrides
-    overrides = {Scene.DEMO: _pack_row(Scene.DEMO, brightness=0.1)}
-
-    policy = effective_policy_for_scene(Scene.DEMO, overrides=overrides)
-
-    assert policy is not None
-    assert policy.brightness == 0.1
-    assert policy.reduce_motion is False
-
-
-
-def test_settings_resolve_the_selected_scene_through_the_active_pack(
-    monkeypatch,
-):
-    import jrbar.scene_pack_store as store_module
-
-    monkeypatch.setattr(
-        store_module.ScenePackStore,
-        "policy_overrides",
-        lambda _self, pack_id: (
-            {Scene.CALM: _pack_row(Scene.CALM, brightness=0.9)}
-            if pack_id == "quiet-work"
-            else None
-        ),
-    )
-
-    settings = (
-        AgentMonitorSettings()
-        .with_active_scene("calm")
-        .with_active_scene_pack("quiet-work")
-    )
-    policy = settings.effective_scene_policy()
-    assert policy is not None and policy.brightness == 0.9
-
-    # An uninstalled or unreadable pack id fails closed to built-ins.
-    fallback = settings.with_active_scene_pack("missing").effective_scene_policy()
-    assert fallback is not None
-    assert fallback.brightness == SCENE_POLICIES[Scene.CALM].brightness

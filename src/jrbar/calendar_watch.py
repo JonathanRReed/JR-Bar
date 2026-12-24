@@ -63,25 +63,6 @@ def authorization_status() -> str:
     return AUTH_DENIED
 
 
-def request_access(completion) -> None:
-    """Presents the system Calendars prompt; ``completion(granted)`` is
-    called on an arbitrary EventKit queue -- dispatch back to the main
-    thread before touching any UI."""
-    eventkit = _eventkit()
-    store = _shared_store()
-
-    def _handler(granted, _error):
-        try:
-            completion(bool(granted))
-        except Exception:
-            pass
-
-    if hasattr(store, "requestFullAccessToEventsWithCompletion_"):
-        store.requestFullAccessToEventsWithCompletion_(_handler)
-    else:  # pragma: no cover - pre-macOS 14 fallback
-        store.requestAccessToEntityType_completion_(eventkit.EKEntityTypeEvent, _handler)
-
-
 # --- the app's reading --------------------------------------------------------
 #
 # The app already holds the Calendars grant for the notch shelf and reads

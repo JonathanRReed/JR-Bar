@@ -108,13 +108,6 @@ COMPLETED_RECENT_SECONDS: Final = 120.0
 COMPLETED_GLOW_SECONDS: Final = 20.0
 
 
-def completed_work_no_longer_recent(work, now_epoch: float | None) -> bool:
-    """True when a COMPLETED work finished past the recent window."""
-    return (
-        work.lifecycle is WorkLifecycle.COMPLETED
-        and now_epoch is not None
-        and now_epoch - getattr(work, "observed_at_epoch", work.watermark.occurred_at_epoch) > COMPLETED_RECENT_SECONDS
-    )
 TIMING_RECOVERY_CONFIRMATIONS: Final = 2
 MAX_CANONICAL_WORKS: Final = 1_000
 # A work whose newest event is older than a day is history, not state:

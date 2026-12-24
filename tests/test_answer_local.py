@@ -8,7 +8,6 @@ import pytest
 
 from jrbar.answer_in_place import MAX_ANSWER_REPLY_LENGTH
 from jrbar.answer_local import (
-    ACCESSIBILITY_SETTINGS_PATH,
     ANSWER_KEYS,
     ANSWER_REFUSAL_CODES,
     AnswerHostFacts,
@@ -206,7 +205,7 @@ def test_every_failed_check_refuses_with_its_own_reason__and_2_more() -> None:
             ask_live=True,
             facts=facts(accessibility_trusted=False),
         )
-    assert ACCESSIBILITY_SETTINGS_PATH in raised.value.message
+    assert "System Settings > Privacy & Security > Accessibility > JR-Bar" in raised.value.message
 
     # --- scenario: a_provider_without_a_recipe_is_unsupported_not_refused_as_a_window
     with pytest.raises(AnswerRefusal) as raised:
