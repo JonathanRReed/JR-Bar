@@ -9,6 +9,8 @@ the working agent's colour when agents are still running).
 
 from __future__ import annotations
 
+from dataclasses import replace
+
 import pytest
 
 from jrbar import lid_presets
@@ -178,7 +180,7 @@ def test_the_app_can_list_lid_looks_finishes_and_a_providers_light() -> None:
     from jrbar import core_runtime
 
     settings = AgentMonitorSettings()
-    settings = settings.with_colors(settings.colors.with_done_celebration_style("land"))
+    settings = settings.with_colors(replace(settings.colors, done_celebration_style="land"))
     host = SimpleNamespace(
         settings=settings,
         last_snapshot=None,

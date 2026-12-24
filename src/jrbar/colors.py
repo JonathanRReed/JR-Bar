@@ -1431,11 +1431,6 @@ class ColorSettings:
     def with_done_celebration_enabled(self, enabled: bool) -> ColorSettings:
         return replace(self, done_celebration_enabled=bool(enabled))
 
-    def with_done_celebration_style(self, style: str) -> ColorSettings:
-        from .celebrations import normalize_done_celebration_style
-
-        return replace(self, done_celebration_style=normalize_done_celebration_style(style))
-
     def with_color_by_project(self, enabled: bool) -> ColorSettings:
         return replace(self, color_by_project=bool(enabled))
 

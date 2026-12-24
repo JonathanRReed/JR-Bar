@@ -8,6 +8,7 @@ samples badly is a shape that looks wrong on the desk.
 
 from __future__ import annotations
 
+from dataclasses import replace
 from itertools import pairwise
 
 import pytest
@@ -322,12 +323,12 @@ def test_a_finish_can_land_or_ripple__and_ends_dark() -> None:
     )
     bloom = program_for_snapshot(done, led_count=8, colors=ColorSettings.defaults().with_blend_mode("round_robin"))[1]
     landed = program_for_snapshot(
-        done, led_count=8, colors=ColorSettings.defaults().with_blend_mode("round_robin").with_done_celebration_style("land")
+        done, led_count=8, colors=replace(ColorSettings.defaults().with_blend_mode("round_robin"), done_celebration_style="land")
     )[1]
     assert bloom != landed
     assert landed.startswith("off 90ms cosine")
     restored = ColorSettings.from_dict(
-        ColorSettings.defaults().with_done_celebration_style("ripple").to_dict()
+        replace(ColorSettings.defaults(), done_celebration_style="ripple").to_dict()
     )
     assert restored.done_celebration_style == "ripple"
     assert ColorSettings.from_dict({"done_celebration_style": "confetti"}).done_celebration_style == "bloom"

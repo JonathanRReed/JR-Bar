@@ -11,6 +11,7 @@ import sys
 import tempfile
 import threading
 import time
+from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
 from typing import ClassVar
@@ -2547,7 +2548,7 @@ def test_linked_dot_program_folds_brightness_lines(headless) -> None:
     )
 
     # --- not following: the Dot's own policy (auto included) is the cap
-    controller.settings = controller.settings.with_linked_sync(follow_brightness=False)
+    controller.settings = replace(controller.settings, linked_follow_brightness=False)
     out = controller._core_dot_plan(auto_dimmed, "brightness 100\n#112233 500ms\nrepeat", device=dot)
     assert out.program == "brightness 11\n#112233 500ms\nrepeat"
 

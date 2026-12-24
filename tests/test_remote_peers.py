@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import json
 import subprocess
+from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -1360,9 +1361,10 @@ def test_a_stale_remote_ask_never_interrupts_even_when_unmuted__and_2_more() -> 
 def test_toggling_one_machine_is_reversible__and_2_more() -> None:
     # --- scenario: toggling_one_machine_is_reversible
     policy = remote_peers.RemoteInterruptPolicy()
-    unmuted = policy.with_machine_muted("mac-b", False)
+    assert policy.allows_machine("mac-b") is False
+    unmuted = replace(policy, unmuted_machines=frozenset({"mac-b"}))
     assert unmuted.allows_machine("mac-b") is True
-    assert unmuted.with_machine_muted("mac-b", True).allows_machine("mac-b") is False
+    assert replace(unmuted, muted_machines=frozenset({"mac-b"})).allows_machine("mac-b") is False
 
     # --- scenario: settings_default_to_off_and_muted
     settings = remote_peers.RemotePeerSettings()

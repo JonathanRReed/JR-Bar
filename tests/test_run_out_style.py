@@ -13,7 +13,7 @@ def test_missing_or_invalid_style_defaults_to_time_left(value):
 @pytest.mark.parametrize("style", ["time_left", "clock"])
 def test_style_persists_through_unrelated_changes(tmp_path, style):
     target = tmp_path / "settings.json"
-    configured = AgentMonitorSettings().with_usage_run_out_style(style)
+    configured = AgentMonitorSettings(usage_run_out_style=style)
     save_settings(configured, target)
     reloaded = load_settings(target).with_completion_sweep_enabled(False)
     save_settings(reloaded, target)

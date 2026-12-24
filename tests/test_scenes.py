@@ -40,7 +40,7 @@ def test_all_scenes_have_bounded_policies__and_2_more() -> None:
 
 def test_settings_persist_active_scene(tmp_path):
     path = tmp_path / "settings.json"
-    settings = AgentMonitorSettings().with_active_scene(Scene.DEMO)
+    settings = AgentMonitorSettings(active_scene=Scene.DEMO.value)
 
     save_settings(settings, path)
     loaded = load_settings(path)

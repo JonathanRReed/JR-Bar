@@ -386,20 +386,6 @@ class RemoteInterruptPolicy:
             return True
         return not self.default_muted
 
-    def with_machine_muted(self, machine: str, muted: bool) -> RemoteInterruptPolicy:
-        return replace(
-            self,
-            unmuted_machines=(
-                frozenset(self.unmuted_machines - {machine})
-                if muted
-                else frozenset(self.unmuted_machines | {machine})
-            ),
-            muted_machines=(
-                frozenset(self.muted_machines | {machine})
-                if muted
-                else frozenset(self.muted_machines - {machine})
-            ),
-        )
 
 def interrupt_eligible_rows(
     merged: MergedLedger,

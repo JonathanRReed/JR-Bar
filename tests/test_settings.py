@@ -14,6 +14,7 @@ from jrbar.settings import (
     load_settings,
     save_settings,
     settings_from_data,
+    settings_from_mapping,
 )
 
 
@@ -73,7 +74,8 @@ def test_sleep_dim_and_idle_auto_off_are_separate_persisted_choices(
         AgentMonitorSettings(),
         sleep_dim_enabled=True,
         idle_auto_off_enabled=True,
-    ).with_sleep_dim_fraction(0.2).with_idle_auto_off_after_minutes(45.0)
+        idle_auto_off_after_minutes=45.0,
+    ).with_sleep_dim_fraction(0.2)
 
     save_settings(configured, target)
     restored = load_settings(target)
@@ -109,17 +111,17 @@ def test_screen_bar_notch_shape_defaults_validate_and_round_trip(tmp_path: Path)
         "custom",
     )
     for profile in profiles:
-        assert defaults.with_screen_bar_notch_profile(profile).screen_bar_notch_profile == profile
+        assert settings_from_mapping({"screen_bar_notch_profile": profile}).screen_bar_notch_profile == profile
 
-    configured = defaults.with_screen_bar_notch_profile(
-        "macbook_pro_14"
+    configured = replace(
+        defaults, screen_bar_notch_profile="macbook_pro_14"
     ).with_screen_bar_notch_corner(12.5)
     save_settings(configured, target)
     restored = load_settings(target)
 
     assert restored.screen_bar_notch_profile == "macbook_pro_14"
     assert restored.screen_bar_notch_corner == 12.5
-    assert AgentMonitorSettings().with_screen_bar_notch_profile("unknown").screen_bar_notch_profile == "auto"
+    assert settings_from_mapping({"screen_bar_notch_profile": "unknown"}).screen_bar_notch_profile == "auto"
     assert AgentMonitorSettings().with_screen_bar_notch_corner(2).screen_bar_notch_corner == 4.0
     assert AgentMonitorSettings().with_screen_bar_notch_corner(20).screen_bar_notch_corner == 16.0
 
@@ -265,9 +267,7 @@ def test_settings_migration_programmatic_legacy_quota_controls_fail_closed(
     preferences now.
     """
     settings = (
-        AgentMonitorSettings()
-        .with_quota_alerts_enabled(True)
-        .with_quota_alert_thresholds((25.0,))
+        AgentMonitorSettings(quota_alerts_enabled=True, quota_alert_thresholds=(25.0,))
         .with_led_display(LED_DISPLAY_QUOTA_RUNWAY)
         .with_device_display(
             "SidePulsePro",
@@ -344,7 +344,7 @@ def test_removing_a_provider_animation_actually_persists(tmp_path: Path) -> None
 def test_scene_pack_selection_round_trips_and_decodes_tolerantly__and_1_more(tmp_path: Path,) -> None:
     # --- scenario: scene_pack_selection_round_trips_and_decodes_tolerantly
     target = tmp_path / "settings.json"
-    settings = AgentMonitorSettings().with_active_scene_pack("quiet-work")
+    settings = AgentMonitorSettings(active_scene_pack="quiet-work")
 
     save_settings(settings, target)
     loaded = load_settings(target)
@@ -352,7 +352,7 @@ def test_scene_pack_selection_round_trips_and_decodes_tolerantly__and_1_more(tmp
     assert loaded.active_scene_pack == "quiet-work"
     assert loaded.to_dict()["active_scene_pack"] == "quiet-work"
 
-    save_settings(loaded.with_active_scene_pack(None), target)
+    save_settings(replace(loaded, active_scene_pack=None), target)
     cleared = load_settings(target)
     assert cleared.active_scene_pack is None
     assert cleared.to_dict()["active_scene_pack"] is None
@@ -362,10 +362,6 @@ def test_scene_pack_selection_round_trips_and_decodes_tolerantly__and_1_more(tmp
             json.dumps({"settings_schema_version": 2, "active_scene_pack": bad})
         )
         assert load_settings(target).active_scene_pack is None, bad
-
-    for invalid in ("", "   ", 7, True):
-        with pytest.raises(ValueError):
-            AgentMonitorSettings().with_active_scene_pack(invalid)
 
     # --- scenario: ambient_cue_settings_default_off_and_round_trip
     defaults = AgentMonitorSettings()

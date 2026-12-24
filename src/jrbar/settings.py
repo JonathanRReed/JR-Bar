@@ -1038,17 +1038,6 @@ class AgentMonitorSettings:
             )
         return replace(self, devices=tuple(devices))
 
-    def with_device_channel_gains_reset(self, device_id: str) -> AgentMonitorSettings:
-        """Back to (1.0, 1.0, 1.0) -- a no-op correction, i.e. write the
-        true hex unmodified."""
-        devices = tuple(
-            replace(device, red_gain=DEFAULT_CHANNEL_GAIN, green_gain=DEFAULT_CHANNEL_GAIN, blue_gain=DEFAULT_CHANNEL_GAIN)
-            if device.device_id == device_id
-            else device
-            for device in self.devices
-        )
-        return replace(self, devices=devices)
-
     def with_remembered_device(
         self,
         *,
@@ -1062,12 +1051,6 @@ class AgentMonitorSettings:
             name=name,
             path=path,
         )
-
-    def without_device(self, device_id: str) -> AgentMonitorSettings:
-        devices = tuple(device for device in self.devices if device.device_id != device_id)
-        if devices == self.devices:
-            return self
-        return replace(self, devices=devices)
 
     def session_open_action(self, provider: str, origin: str | None = None) -> str | None:
         if origin:
@@ -1188,12 +1171,6 @@ class AgentMonitorSettings:
             raise TypeError("auto_dim must be AutoDimSettings")
         return replace(self, auto_dim=auto_dim)
 
-    def with_idle_auto_off_after_minutes(self, minutes: float) -> AgentMonitorSettings:
-        return replace(
-            self,
-            idle_auto_off_after_minutes=normalize_idle_auto_off_after_minutes(minutes),
-        )
-
     def with_completion_notification_enabled(self, enabled: bool) -> AgentMonitorSettings:
         return replace(
             self,
@@ -1227,27 +1204,6 @@ class AgentMonitorSettings:
             rules[identifier] = policy
         return replace(self, focus_signal_policy=rules)
 
-    def with_studio_saved_look(self, name: str, program: str) -> AgentMonitorSettings:
-        cleaned = str(name).strip()
-        if not cleaned:
-            raise ValueError("a saved look needs a name")
-        library = tuple(
-            (existing, existing_program)
-            for existing, existing_program in self.studio_library
-            if existing != cleaned
-        )
-        return replace(self, studio_library=(*library, (cleaned, str(program))))
-
-    def without_studio_look(self, name: str) -> AgentMonitorSettings:
-        return replace(
-            self,
-            studio_library=tuple(
-                (existing, program)
-                for existing, program in self.studio_library
-                if existing != name
-            ),
-        )
-
     def with_escalation_webhook_url(self, url: str) -> AgentMonitorSettings:
         return replace(self, escalation_webhook_url=str(url).strip())
 
@@ -1261,67 +1217,6 @@ class AgentMonitorSettings:
         if not any(rule["id"] == LEGACY_RULE_ID for rule in normalized["rules"]):
             path = ""
         return replace(self, usage_hooks=normalized, usage_event_hook_path=path)
-
-    def with_usage_run_out_style(self, style: str) -> AgentMonitorSettings:
-        if style not in ("time_left", "clock"):
-            raise ValueError("run-out style is time_left or clock")
-        return replace(self, usage_run_out_style=style)
-
-    def with_usage_display_mode(self, mode: str) -> AgentMonitorSettings:
-        if mode not in ("tokens", "cost", "sessions", "percent"):
-            raise ValueError(
-                "usage display mode is tokens, cost, sessions, or percent"
-            )
-        return replace(self, usage_display_mode=mode)
-
-    def with_usage_graph_providers(
-        self,
-        provider_ids: tuple[str, ...],
-    ) -> AgentMonitorSettings:
-        # Any registry provider: token/cost series exist only for the two
-        # with local transcripts, but the percent metric charts everyone,
-        # and the old {claude, codex} allowlist was why the chart looked
-        # like a two-provider app no matter what was enabled.
-        from .provider_usage_platform import provider_descriptors
-
-        allowed = {
-            descriptor.provider_id for descriptor in provider_descriptors()
-        }
-        if (
-            type(provider_ids) is not tuple
-            or not provider_ids
-            or len(provider_ids) != len(set(provider_ids))
-            or any(provider_id not in allowed for provider_id in provider_ids)
-        ):
-            raise ValueError("usage graph providers must be selected and supported")
-        return replace(self, usage_graph_providers=provider_ids)
-
-    def with_usage_graph_days(self, days: int) -> AgentMonitorSettings:
-        if int(days) not in (7, 30, 90, 365):
-            raise ValueError("graph range is 7, 30, 90 or 365 days")
-        return replace(self, usage_graph_days=int(days))
-
-    def with_quota_alerts_enabled(self, enabled: bool) -> AgentMonitorSettings:
-        # Un-neutered 2026-08-26. This setter used to delete its
-        # argument and force False, the loader forced False, and no
-        # switch existed -- yet FOUR alert features routed their only
-        # visible surface through the flag (quota blink, pace
-        # notifications, reset blink, connection cues), so all of them
-        # were unreachable by construction. The authority concern the
-        # old comment cited (a stale reading blinking the lights) is
-        # answered by the edge detectors themselves now: pace alerts
-        # and reset events fire on TRANSITIONS of the JR plane's own
-        # gated snapshots, not raw percentages.
-        return replace(self, quota_alerts_enabled=bool(enabled))
-
-    def with_quota_alert_thresholds(self, thresholds) -> AgentMonitorSettings:
-        # Honoured since 2026-09-10: the native Settings window edits the
-        # two steppers over the socket. The activity ledger uses the tuple
-        # to record crossings of authorised capacity readings.
-        # normalize_quota_thresholds keeps the values sane (0 < x <= 100,
-        # sorted, deduplicated, at most four) and falls back to 90/95 for
-        # anything unusable, including an empty list.
-        return replace(self, quota_alert_thresholds=normalize_quota_thresholds(thresholds))
 
     def with_alert_burst(self, burst: object) -> AgentMonitorSettings:
         """Honours its argument: unlike the threshold effects above, the
@@ -1346,33 +1241,6 @@ class AgentMonitorSettings:
 
     def with_dot_role(self, role: object) -> AgentMonitorSettings:
         return replace(self, dot_role=normalize_dot_role(role))
-
-    def with_linked_sync(
-        self,
-        *,
-        clock_correction: bool | None = None,
-        phase_trim_ms: object = None,
-        tolerance_ms: object = None,
-        follow_brightness: bool | None = None,
-    ) -> AgentMonitorSettings:
-        """The linked pair's timing keys, each clamped; ``None`` keeps one."""
-        return replace(
-            self,
-            linked_dot_clock_correction=(
-                self.linked_dot_clock_correction if clock_correction is None else bool(clock_correction)
-            ),
-            linked_dot_phase_trim_ms=(
-                self.linked_dot_phase_trim_ms if phase_trim_ms is None else _clamp_phase_trim(phase_trim_ms)
-            ),
-            linked_sync_tolerance_ms=(
-                self.linked_sync_tolerance_ms
-                if tolerance_ms is None
-                else _clamp_sync_tolerance(tolerance_ms)
-            ),
-            linked_follow_brightness=(
-                self.linked_follow_brightness if follow_brightness is None else bool(follow_brightness)
-            ),
-        )
 
     def with_screen_bar_min_glow(self, fraction: float) -> AgentMonitorSettings:
         return replace(
@@ -1414,25 +1282,6 @@ class AgentMonitorSettings:
 
     def with_focus_sync_enabled(self, enabled: bool) -> AgentMonitorSettings:
         return replace(self, focus_sync_enabled=bool(enabled))
-
-    def with_active_scene(self, scene: object) -> AgentMonitorSettings:
-        selected = scene_from_value(scene)
-        if selected is None:
-            raise ValueError("invalid scene")
-        return replace(self, active_scene=selected.value)
-
-    def with_active_scene_pack(self, pack_id: object) -> AgentMonitorSettings:
-        """``None`` (or a blank value) restores the built-in scene policies.
-
-        The id is only stored, not resolved here -- whether it names an
-        installed pack is the store's question to answer at read time, so
-        a pack installed later simply starts applying.
-        """
-        if pack_id is None:
-            return replace(self, active_scene_pack=None)
-        if type(pack_id) is not str or not pack_id.strip():
-            raise ValueError("invalid scene pack")
-        return replace(self, active_scene_pack=pack_id.strip())
 
     def with_milestone_odometer_steps(self, steps: object) -> AgentMonitorSettings:
         return replace(self, milestone_odometer_steps=_milestone_steps_setting(steps))
@@ -1504,14 +1353,6 @@ class AgentMonitorSettings:
             dnd_persisted_refusals=(),
         )
 
-    def with_screen_bar_notch_profile(self, profile: object) -> AgentMonitorSettings:
-        normalized = (
-            profile
-            if isinstance(profile, str) and profile in SCREEN_BAR_NOTCH_PROFILE_CHOICES
-            else "auto"
-        )
-        return replace(self, screen_bar_notch_profile=normalized)
-
     def with_screen_bar_notch_corner(self, corner: object) -> AgentMonitorSettings:
         normalized = _optional_dimension(corner, 4.0, 16.0)
         return replace(
@@ -1550,20 +1391,6 @@ class AgentMonitorSettings:
                 return device.dot_travel_style
         return "wipe"
 
-    def with_device_signal_policy(
-        self, device_id: str, policy: str | None
-    ) -> AgentMonitorSettings:
-        """policy=None restores every signal."""
-        if policy is not None and policy != "asks_only":
-            raise ValueError(f"Unknown device signal policy: {policy}")
-        devices = tuple(
-            replace(device, signal_policy=policy)
-            if device.device_id == device_id
-            else device
-            for device in self.devices
-        )
-        return replace(self, devices=devices)
-
     def device_provider_pin(self, device_id: str) -> str | None:
         for device in self.devices:
             if device.device_id == device_id:
@@ -1582,14 +1409,6 @@ class AgentMonitorSettings:
             replace(device, provider_pin=provider)
             if device.device_id == device_id
             else device
-            for device in self.devices
-        )
-        return replace(self, devices=devices)
-
-    def with_device_blend_mode(self, device_id: str, mode: str | None) -> AgentMonitorSettings:
-        """mode=None restores the global Colors-window blend choice."""
-        devices = tuple(
-            replace(device, blend_mode=mode) if device.device_id == device_id else device
             for device in self.devices
         )
         return replace(self, devices=devices)
@@ -1650,17 +1469,6 @@ class AgentMonitorSettings:
     def with_studio_program(self, program: str) -> AgentMonitorSettings:
         return replace(self, studio_program=str(program))
 
-    def with_focus_profile_rule(self, focus_identifier: str, slot: str | None) -> AgentMonitorSettings:
-        """slot=None removes the rule."""
-        if slot is not None and slot not in CALIBRATION_PROFILE_SLOTS:
-            raise ValueError(f"Unknown profile slot: {slot}")
-        rules = dict(self.focus_profile_rules)
-        if slot is None:
-            rules.pop(focus_identifier, None)
-        else:
-            rules[focus_identifier] = slot
-        return replace(self, focus_profile_rules=rules)
-
     def with_calendar_lead_minutes(self, minutes: float) -> AgentMonitorSettings:
         return replace(self, calendar_lead_minutes=max(1.0, min(60.0, float(minutes))))
 
@@ -1670,29 +1478,6 @@ class AgentMonitorSettings:
         if tier not in ESCALATION_TIERS:
             raise ValueError(f"Unknown escalation tier: {tier}")
         return replace(self, escalation_tier=tier)
-
-    def with_escalation_thresholds(
-        self,
-        ramp_seconds: float | None = None,
-        menu_bar_seconds: float | None = None,
-        final_seconds: float | None = None,
-    ) -> AgentMonitorSettings:
-        def clamp(value, low, high):
-            return max(low, min(high, float(value)))
-
-        ramp = clamp(ramp_seconds, 5.0, 600.0) if ramp_seconds is not None else self.escalation_ramp_seconds
-        menu = clamp(menu_bar_seconds, ramp, 1800.0) if menu_bar_seconds is not None else max(
-            self.escalation_menu_bar_seconds, ramp
-        )
-        final = clamp(final_seconds, menu, 3600.0) if final_seconds is not None else max(
-            self.escalation_final_seconds, menu
-        )
-        return replace(
-            self,
-            escalation_ramp_seconds=ramp,
-            escalation_menu_bar_seconds=menu,
-            escalation_final_seconds=final,
-        )
 
     def signal_style(self, key: str):
         """The effective SignalStyle for a signal: the user's override
@@ -1714,15 +1499,6 @@ class AgentMonitorSettings:
         if key in CONTINUOUS_SIGNALS and style.pattern in ONE_SHOT_PATTERNS:
             style = _replace(style, pattern=PATTERN_BREATHE)
         return style
-
-    def with_signal_style(self, key: str, style) -> AgentMonitorSettings:
-        from .signals import DEFAULT_SIGNAL_STYLES
-
-        if key not in DEFAULT_SIGNAL_STYLES:
-            raise ValueError(f"Unknown signal: {key}")
-        styles = dict(self.signal_styles)
-        styles[key] = style.normalized().to_dict()
-        return replace(self, signal_styles=styles)
 
     def focus_dim_fraction(self, mode_identifier: str) -> float:
         """The brightness fraction to apply while this Focus is active --
@@ -1758,22 +1534,6 @@ class AgentMonitorSettings:
         if type(remote) is not RemotePeerSettings:
             return self
         return replace(self, remote_peers=remote.normalized())
-
-    def with_remote_machine_muted(self, machine: str, muted: bool) -> AgentMonitorSettings:
-        """Mute or unmute ONE peer machine's rows in the interrupt budget.
-
-        The ledger keeps showing that machine either way -- this only
-        decides whether its rows may take a light on this desk.
-        """
-        current = self.remote_peers.normalized()
-        policy = current.interrupt_policy().with_machine_muted(str(machine), bool(muted))
-        return self.with_remote_peers(
-            replace(
-                current,
-                unmuted_machines=tuple(sorted(policy.unmuted_machines)),
-                muted_machines=tuple(sorted(policy.muted_machines)),
-            )
-        )
 
     def to_dict(self) -> dict[str, Any]:
         dnd_payload = serialize_dnd_settings(self.dnd_settings())

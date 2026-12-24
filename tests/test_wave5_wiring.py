@@ -62,6 +62,12 @@ def status(
     )
 
 
+def _with_unmuted(settings, machine):
+    return dataclass_replace(
+        settings, remote_peers=dataclass_replace(settings.remote_peers, unmuted_machines=(machine,))
+    )
+
+
 class FakePopup:
     """Just enough NSPopUpButton for the library popup's real refresh path.
 
@@ -197,9 +203,7 @@ class RemotePeerWiringTests(unittest.TestCase):
         )
 
     def test_unmuting_one_machine_by_name_admits_only_that_machine(self) -> None:
-        self.controller.settings = self.controller.settings.with_remote_machine_muted(
-            "mac-b", False
-        )
+        self.controller.settings = _with_unmuted(self.controller.settings, "mac-b")
         self._refresh_with(
             local=(status("codex:session:here"),),
             remote=(status("codex:session:there"),),
@@ -220,9 +224,7 @@ class RemotePeerWiringTests(unittest.TestCase):
 
     def test_a_stale_peer_document_never_reaches_the_interrupt_budget(self) -> None:
         """An unmuted machine whose news is old is still not proof."""
-        self.controller.settings = self.controller.settings.with_remote_machine_muted(
-            "mac-b", False
-        )
+        self.controller.settings = _with_unmuted(self.controller.settings, "mac-b")
         self.controller._remote_refresh = PeerRefreshResult(
             ledgers=(
                 peer_ledger(

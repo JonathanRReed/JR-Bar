@@ -204,6 +204,7 @@ from jrbar.settings import (
     default_lid_animation,
     load_settings,
     save_settings,
+    settings_from_mapping,
 )
 from jrbar.status_bar_launch import remove_retired_launch_agents
 
@@ -3679,7 +3680,7 @@ for (const event of [
             )
         )
 
-        updated = settings.without_device("/Volumes/SidePulseDot")
+        updated = dataclass_replace(settings, devices=settings.devices[:1])
 
         self.assertEqual([device.device_id for device in updated.devices], ["/Volumes/SidePulsePro"])
         self.assertEqual(updated.display_for_device("/Volumes/SidePulseDot"), "agent")
@@ -7009,10 +7010,6 @@ class ChannelGainCalibrationTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             AgentMonitorSettings().with_device_channel_gain("SidePulseDot", "purple", 1.0)
 
-        settings = AgentMonitorSettings().with_device_channel_gain("SidePulseDot", "green", 0.4)
-        reset = settings.with_device_channel_gains_reset("SidePulseDot")
-        self.assertEqual(reset.channel_gains_for_device("SidePulseDot"), (1.0, 1.0, 1.0))
-
         # Same field-preservation class of bug as auto_brightness_enabled --
         # with_device_brightness must not silently reset calibration back
         # to neutral.
@@ -7754,7 +7751,8 @@ class IdleTimeoutDimmingTests(unittest.TestCase):
         self.controller.settings = dataclass_replace(
             self.controller.settings.with_idle_dim_fraction(0.5),
             idle_auto_off_enabled=True,
-        ).with_idle_auto_off_after_minutes(30.0)
+            idle_auto_off_after_minutes=30.0,
+        )
         self.controller._presentation_scheduler_inputs = SimpleNamespace(display_asleep=False)
         self.controller.idle_since_monotonic = time.monotonic() - (31 * 60)
         self.assertEqual(
@@ -8219,7 +8217,7 @@ class SignalEngineTests(unittest.TestCase):
         from jrbar import signals
 
         style = signals.SignalStyle("#112233", signals.PATTERN_SWEEP, 2.0, 0.6)
-        configured = AgentMonitorSettings().with_signal_style("calendar", style)
+        configured = AgentMonitorSettings(signal_styles={"calendar": style.to_dict()})
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "settings.json"
             save_settings(configured, path)
@@ -8240,12 +8238,6 @@ class SignalEngineTests(unittest.TestCase):
         style = reloaded.signal_style("calendar")
         self.assertIn(style.pattern, signals.SIGNAL_PATTERNS)
         self.assertLessEqual(style.speed_seconds, signals.MAX_SPEED_SECONDS)
-
-    def test_unknown_signal_key_is_rejected(self) -> None:
-        from jrbar import signals
-
-        with self.assertRaises(ValueError):
-            AgentMonitorSettings().with_signal_style("nope", signals.DEFAULT_SIGNAL_STYLES["calendar"])
 
 
 class IdentityColorTests(unittest.TestCase):
@@ -8361,11 +8353,12 @@ class EscalationTests(unittest.TestCase):
         self.assertEqual(stage(300.0, tier="chime"), 3)
 
     def test_escalation_settings_round_trip_and_ordering(self) -> None:
-        configured = (
-            AgentMonitorSettings()
-            .with_escalation_tier("chime")
-            .with_escalation_thresholds(ramp_seconds=60, menu_bar_seconds=45, final_seconds=10)
-        )
+        configured = settings_from_mapping({
+            "escalation_tier": "chime",
+            "escalation_ramp_seconds": 60,
+            "escalation_menu_bar_seconds": 45,
+            "escalation_final_seconds": 10,
+        })
         # Thresholds can never be out of order: each floor is the prior.
         self.assertEqual(configured.escalation_ramp_seconds, 60.0)
         self.assertGreaterEqual(configured.escalation_menu_bar_seconds, 60.0)
@@ -9503,16 +9496,13 @@ class AskInboxAndActionsTests(unittest.TestCase):
 
         # --- scenario: focus_profile_rule_round_trips_and_validates
         self.setUp()  # fresh isolated controller per scenario
-        configured = AgentMonitorSettings().with_focus_profile_rule("com.apple.focus.work", "Day")
+        configured = AgentMonitorSettings(focus_profile_rules={"com.apple.focus.work": "Day"})
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "settings.json"
             save_settings(configured, path)
             reloaded = load_settings(path)
         self.assertEqual(reloaded.focus_profile_rules["com.apple.focus.work"], "Day")
-        cleared = reloaded.with_focus_profile_rule("com.apple.focus.work", None)
-        self.assertNotIn("com.apple.focus.work", cleared.focus_profile_rules)
-        with self.assertRaises(ValueError):
-            AgentMonitorSettings().with_focus_profile_rule("x", "Disco")
+        self.assertEqual(settings_from_mapping({"focus_profile_rules": {"x": "Disco"}}).focus_profile_rules, {})
 
 
 class CompletionBatchControllerTests(unittest.TestCase):
@@ -9682,16 +9672,14 @@ class DeferredRoadmapTests(unittest.TestCase):
     def test_per_device_blend_override_round_trips(self) -> None:
         from jrbar.settings import DeviceDisplaySetting
 
-        device = DeviceDisplaySetting(device_id="pro", name="Pro", path="/Volumes/Pro")
-        configured = AgentMonitorSettings(devices=(device,)).with_device_blend_mode("pro", "relay")
+        device = DeviceDisplaySetting(device_id="pro", name="Pro", path="/Volumes/Pro", blend_mode="relay")
+        configured = AgentMonitorSettings(devices=(device,))
         self.assertEqual(configured.device_blend_mode("pro"), "relay")
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "settings.json"
             save_settings(configured, path)
             reloaded = load_settings(path)
         self.assertEqual(reloaded.device_blend_mode("pro"), "relay")
-        cleared = reloaded.with_device_blend_mode("pro", None)
-        self.assertIsNone(cleared.device_blend_mode("pro"))
 
     def test_calibration_profiles_save_and_apply(self) -> None:
         from dataclasses import replace as dc_replace
@@ -9953,11 +9941,10 @@ class UsageGraphRangeTests(unittest.TestCase):
     def test_range_validation_and_round_trip(self) -> None:
         from jrbar.settings import AgentMonitorSettings, load_settings, save_settings
 
-        configured = (
-            AgentMonitorSettings()
-            .with_usage_graph_days(365)
-            .with_usage_display_mode("sessions")
-            .with_usage_graph_providers(("claude",))
+        configured = AgentMonitorSettings(
+            usage_graph_days=365,
+            usage_display_mode="sessions",
+            usage_graph_providers=("claude",),
         )
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "settings.json"
@@ -9966,10 +9953,10 @@ class UsageGraphRangeTests(unittest.TestCase):
             self.assertEqual(restored.usage_graph_days, 365)
             self.assertEqual(restored.usage_display_mode, "sessions")
             self.assertEqual(restored.usage_graph_providers, ("claude",))
-        with self.assertRaises(ValueError):
-            AgentMonitorSettings().with_usage_graph_days(14)
-        with self.assertRaises(ValueError):
-            AgentMonitorSettings().with_usage_graph_providers(())
+        default = AgentMonitorSettings()
+        refused = settings_from_mapping({"usage_graph_days": 14, "usage_graph_providers": []})
+        self.assertEqual(refused.usage_graph_days, default.usage_graph_days)
+        self.assertEqual(refused.usage_graph_providers, default.usage_graph_providers)
 
     def test_daily_buckets_scale_to_a_year(self) -> None:
         from jrbar import usage_stats
@@ -10705,22 +10692,16 @@ class StudioLibraryTests(unittest.TestCase):
     def setUp(self) -> None:
         isolate_controller(self)
 
-    def test_save_load_delete_round_trip(self) -> None:
+    def test_save_load_round_trip(self) -> None:
         from jrbar.settings import load_settings, save_settings
 
-        settings = self.controller.settings.with_studio_saved_look("Aurora", "#00E5FF 500ms pulse\nrepeat")
-        settings = settings.with_studio_saved_look("Ember", "#FF9F0A 400ms pulse\nrepeat")
-        # Re-saving a name replaces, never duplicates.
-        settings = settings.with_studio_saved_look("Aurora", "#12E3B0 300ms pulse\nrepeat")
-        self.assertEqual(len(settings.studio_library), 2)
+        looks = (("Ember", "#FF9F0A 400ms pulse\nrepeat"), ("Aurora", "#12E3B0 300ms pulse\nrepeat"))
+        settings = dataclass_replace(self.controller.settings, studio_library=looks)
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "settings.json"
             save_settings(settings, path)
             loaded = load_settings(path)
-        self.assertEqual(dict(loaded.studio_library)["Aurora"], "#12E3B0 300ms pulse\nrepeat")
-        self.assertEqual(len(loaded.without_studio_look("Ember").studio_library), 1)
-        with self.assertRaises(ValueError):
-            settings.with_studio_saved_look("  ", "x")
+        self.assertEqual(loaded.studio_library, looks)
 
 class OvertimePatinaWebhookTests(unittest.TestCase):
     def setUp(self) -> None:
@@ -10908,15 +10889,14 @@ class DeviceSignalPolicyTests(unittest.TestCase):
 
     def test_policy_round_trips(self) -> None:
         settings = AgentMonitorSettings(
-            devices=(DeviceDisplaySetting(device_id="Dot", name="Dot", path="/Volumes/Dot"),)
-        ).with_device_signal_policy("Dot", "asks_only")
+            devices=(DeviceDisplaySetting(device_id="Dot", name="Dot", path="/Volumes/Dot", signal_policy="asks_only"),)
+        )
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "settings.json"
             save_settings(settings, path)
             self.assertEqual(load_settings(path).device_signal_policy("Dot"), "asks_only")
-        self.assertIsNone(settings.with_device_signal_policy("Dot", None).device_signal_policy("Dot"))
-        with self.assertRaises(ValueError):
-            settings.with_device_signal_policy("Dot", "sometimes")
+        unknown = settings_from_mapping({"devices": [{"id": "Dot", "signal_policy": "sometimes"}]})
+        self.assertIsNone(unknown.device_signal_policy("Dot"))
 
     def test_display_kind_error_logging_deduplicates_battery_claims(self) -> None:
         class BrokenDisplayDevice:
@@ -11865,13 +11845,13 @@ class QuotaAlertTests(unittest.TestCase):
         isolate_controller(self)
 
     def test_threshold_settings_normalise_and_round_trip(self) -> None:
-        from jrbar.settings import AgentMonitorSettings, load_settings, save_settings
+        from jrbar.settings import load_settings, save_settings
 
-        configured = AgentMonitorSettings().with_quota_alert_thresholds([90, 50.5, 90])
+        configured = settings_from_mapping({"quota_alert_thresholds": [90, 50.5, 90], "quota_alerts_enabled": True})
         self.assertEqual(configured.quota_alert_thresholds, (50.5, 90.0))
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "settings.json"
-            save_settings(configured.with_quota_alerts_enabled(True), path)
+            save_settings(configured, path)
             loaded = load_settings(path)
             payload = json.loads(path.read_text())
         # Alerts and thresholds persist (real, consumed, edited from the
@@ -11882,7 +11862,7 @@ class QuotaAlertTests(unittest.TestCase):
         self.assertIn("quota_alerts_enabled", payload)
         self.assertEqual(payload["quota_alert_thresholds"], [50.5, 90.0])
         self.assertEqual(
-            AgentMonitorSettings().with_quota_alert_thresholds([]).quota_alert_thresholds,
+            settings_from_mapping({"quota_alert_thresholds": []}).quota_alert_thresholds,
             (90.0, 95.0),
         )
 

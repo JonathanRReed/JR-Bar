@@ -75,7 +75,7 @@ def test_passing_both_at_once_says_the_higher_one(alerts) -> None:
 
 
 def test_the_percentages_come_from_settings(alerts) -> None:
-    alerts.controller.settings = alerts.controller.settings.with_quota_alert_thresholds((60, 70))
+    alerts.controller.settings = replace(alerts.controller.settings, quota_alert_thresholds=(60.0, 70.0))
     alerts(usage(T0, 50))
     assert alerts(usage(T0 + 60, 65)) == [("Claude five-hour", "60%", "default")]
 
