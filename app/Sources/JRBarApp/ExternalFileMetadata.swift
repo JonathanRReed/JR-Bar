@@ -120,23 +120,31 @@ final class ExternalFileMetadata {
     @ObservationIgnored private let home: String
     @ObservationIgnored private let reader: @Sendable (Request) -> ExternalFileSnapshot?
     @ObservationIgnored private let iconReader: @Sendable (Request) -> ExternalFileSnapshot?
+    typealias Deadline = @Sendable (TimeInterval, @escaping @Sendable () -> Void) -> Void
+    @ObservationIgnored private let scheduleDeadline: Deadline
 
     init(home: String = NSHomeDirectory(),
          reader: @escaping @Sendable (Request) -> ExternalFileSnapshot? = ExternalFileMetadata.read,
-         iconReader: @escaping @Sendable (Request) -> ExternalFileSnapshot? = ExternalFileMetadata.readIcon) {
+         iconReader: @escaping @Sendable (Request) -> ExternalFileSnapshot? = ExternalFileMetadata.readIcon,
+         scheduleDeadline: @escaping Deadline = { delay, work in
+             DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + delay, execute: work)
+         }) {
         self.home = home
         self.reader = reader
         self.iconReader = iconReader
+        self.scheduleDeadline = scheduleDeadline
     }
     @ObservationIgnored private lazy var cache = BackgroundLookupCache<Request, ExternalFileSnapshot>(
+        scheduleDeadline: scheduleDeadline,
         changed: { [weak self] in Task { @MainActor in self?.version &+= 1 } },
         load: reader)
     @ObservationIgnored private lazy var icons = BackgroundLookupCache<Request, ExternalFileSnapshot>(
+        keepsLateResults: true, scheduleDeadline: scheduleDeadline,
         changed: { [weak self] in Task { @MainActor in self?.version &+= 1 } }, load: iconReader)
     @ObservationIgnored private lazy var validations = BackgroundLookupCache<Request, ExternalFileSnapshot>(
-        capacity: 64, load: reader)
-    @ObservationIgnored private let attachments = BackgroundLookupCache<Request, ExternalFileSnapshot>(
-        limit: 1, capacity: 2, load: ExternalFileMetadata.readAttachment)
+        capacity: 64, scheduleDeadline: scheduleDeadline, load: reader)
+    @ObservationIgnored private lazy var attachments = BackgroundLookupCache<Request, ExternalFileSnapshot>(
+        limit: 1, capacity: 2, scheduleDeadline: scheduleDeadline, load: ExternalFileMetadata.readAttachment)
 
     struct Request: Hashable, Sendable {
         let url: URL

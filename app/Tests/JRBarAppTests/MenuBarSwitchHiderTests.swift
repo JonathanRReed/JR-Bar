@@ -157,6 +157,14 @@ import Testing
         #expect(!rig.hider.standing && rig.hider.outcome?.off == ["net.example.chat"])
     }
 
+    @Test func tryingAgainTellsTheBarToRedraw() {
+        let rig = Rig.hiding("net.example.chat")
+        var redraws = 0
+        rig.hider.changed = { redraws += 1 }
+        rig.hider.tryAgain()
+        #expect(redraws == 1)
+    }
+
     @Test(.hangGuard) func theWatchFollowsTheFileWhenItIsReplaced() async throws {
         let url = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
         try Data("a".utf8).write(to: url)

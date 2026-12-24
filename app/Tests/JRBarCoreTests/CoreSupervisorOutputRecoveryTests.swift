@@ -38,13 +38,13 @@ struct CoreSupervisorOutputRecoveryTests {
         let capture = Capture()
         let supervisor = CoreSupervisor(executable: "/usr/bin/python3", arguments: ["-u", "-c", """
             import signal, sys
-            signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
+            signal.pthread_sigmask(signal.SIG_BLOCK, {signal.SIGTERM})
             print("ready", flush=True)
             sys.stdout.write("out-tail")
             sys.stdout.flush()
             sys.stderr.write("err-tail")
             sys.stderr.flush()
-            signal.pause()
+            signal.sigwait({signal.SIGTERM})
             """], backoffScale: 0.001)
         supervisor.onOutput = { capture.append($0, $1) }
         supervisor.onExit = { _ in capture.append("event", "exit") }
@@ -99,10 +99,10 @@ struct CoreSupervisorOutputRecoveryTests {
             let prefix = capture.nextLaunch() == 1 ? "old" : "new"
             process.arguments = ["-u", "-c", """
                 import os, signal, sys
-                signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
+                signal.pthread_sigmask(signal.SIG_BLOCK, {signal.SIGTERM})
                 os.write(2, b"\(prefix)-error")
                 os.write(1, b"\(prefix)-ready\\n\(prefix)-tail")
-                signal.pause()
+                signal.sigwait({signal.SIGTERM})
                 """]
             try capture.retainWriter(of: try #require(process.standardOutput as? Pipe))
             try capture.retainWriter(of: try #require(process.standardError as? Pipe))

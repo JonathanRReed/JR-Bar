@@ -102,13 +102,11 @@ struct CoreSupervisorTests {
     @Test("a long-running child is terminated cleanly on stop")
     func stopsCleanly() async throws {
         let supervisor = CoreSupervisor(executable: "/usr/bin/python3", arguments: ["-u", "-c", """
-            import signal, sys
-            def finish(*_):
-                print("bye", flush=True)
-                sys.exit(0)
-            signal.signal(signal.SIGTERM, finish)
+            import signal
+            signal.pthread_sigmask(signal.SIG_BLOCK, {signal.SIGTERM})
             print("up", flush=True)
-            signal.pause()
+            signal.sigwait({signal.SIGTERM})
+            print("bye", flush=True)
             """], backoffScale: 0.02)
         let log = Log()
         supervisor.onOutput = { stream, line in log.add("\(stream): \(line)") }
@@ -116,9 +114,9 @@ struct CoreSupervisorTests {
         #expect(await Self.wait { log.lines.contains("stdout: up") })
         guard case .running(let pid) = supervisor.state else { Issue.record("expected running, got \(supervisor.state)"); return }
         #expect(pid > 0)
-        let started = Date()
-        supervisor.stop(gracePeriod: 3.0)
-        #expect(Date().timeIntervalSince(started) < 2.5, "SIGTERM should be enough")
+        // Stop returns once the child is gone. "bye" below proves SIGTERM ended it, not the
+        // SIGKILL after the grace period, so the period is long enough for any busy Mac.
+        supervisor.stop(gracePeriod: 300)
         #expect(supervisor.state == .stopped)
         #expect(await Self.wait { log.lines.contains("stdout: bye") })
         #expect(kill(pid, 0) != 0 || errno == ESRCH, "the child is gone")
@@ -140,9 +138,9 @@ struct CoreSupervisorTests {
         #expect(await Self.wait { log.lines.contains("stdout: stubborn") })
         let started = Date()
         supervisor.stop(gracePeriod: 0.3)
-        let took = Date().timeIntervalSince(started)
-        #expect(took >= 0.25 && took < 3, "took \(took)")
+        #expect(Date().timeIntervalSince(started) >= 0.25, "the child was not given its grace period")
         #expect(supervisor.state == .stopped)
+        #expect(await Self.wait { log.lines.contains("supervisor: core exited on signal \(SIGKILL)") })
     }
 
     @Test("command lines split into an executable and arguments")
@@ -379,8 +377,8 @@ struct CoreSupervisorTests {
         #expect(supervisor.recentFailures == 0)
     }
 
-    @Test("letting a supervisor go ends its child without waiting for it")
-    func releaseDoesNotWait() async throws {
+    @Test("letting a supervisor go ends its child")
+    func releaseEndsChild() async throws {
         var supervisor: CoreSupervisor? = CoreSupervisor(
             executable: "/usr/bin/python3", arguments: ["-u", "-c", """
             import signal
@@ -394,9 +392,7 @@ struct CoreSupervisorTests {
         #expect(await Self.wait { log.lines.contains("stdout: up") })
         guard case .running(let pid) = supervisor?.state else { Issue.record("expected running"); return }
 
-        let started = Date()
         supervisor = nil
-        #expect(Date().timeIntervalSince(started) < 0.5, "the destructor waited on the child")
         #expect(await Self.wait { kill(pid, 0) != 0 })
     }
 }

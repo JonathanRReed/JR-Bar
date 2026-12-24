@@ -14,11 +14,18 @@ An Apple silicon Mac on macOS 26 or newer, the Command Line Tools (Swift
 
 ```sh
 ./scripts/bootstrap-dev.sh          # .venv with the pinned tools
-make fast                           # lint, imports, contract and focused tests
+make fast                           # lint, imports and the tests for what you changed, about 30 seconds
 .venv/bin/python -m pytest tests    # the full Python suite, about five minutes
 cd app && swift build && swift test # the Swift package
 make package                        # the bundle, PKG and Sparkle archive (signs with what the keychain has)
 ```
+
+`make test-full` runs the full Python suite too, on several cores, and records which
+tests run which code. `make fast` then picks the tests that run the code you changed
+since that run, and says what it left out: tests over its time budget, Swift, and new
+code no test has run yet. It can also miss a change that reaches a test through data
+rather than a call. So it answers quickly while you work, and the full suite still has
+to pass before a merge.
 
 The same three checks run in CI on every push
 ([.github/workflows/tests.yml](.github/workflows/tests.yml)). Packaging,

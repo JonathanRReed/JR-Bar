@@ -499,3 +499,13 @@ def test_a_session_without_the_breakdown_still_prices_writes_as_five_minute(tmp_
     doc, _gap = session_usage.session_usage("claude", SID, cwd="/tmp/work", home=tmp_path)
 
     assert doc["estimated_cost_usd"] == pytest.approx(2.5, abs=1e-4)
+
+
+def test_a_transcript_another_client_is_reading_answers_reading_instead_of_waiting(tmp_path):
+    path = _claude_path(tmp_path)
+    _write(path, [_assistant("msg_1", at="2026-09-13T10:00:00Z")])
+    state = session_usage._entry("claude", path, path.stat())
+    with state.lock:
+        # The clock stands still, so the whole budget is what this waits for the lock.
+        reply = session_usage_document([("a", "claude", SID, "/tmp/work")], home=tmp_path, budget=0.01, clock=lambda: 0.0)
+    assert (reply["sessions"], reply["gaps"]) == ({}, {"a": "reading"})

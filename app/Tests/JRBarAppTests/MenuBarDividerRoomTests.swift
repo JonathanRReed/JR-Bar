@@ -44,6 +44,17 @@ struct MenuBarDividerRoomTests {
         #expect(watch.room == .unknown)
     }
 
+    @Test("time spent under a long spacer does not count towards no room")
+    func roomGraceStartsOverAfterSpacer() {
+        var watch = MenuBarDividerRoomWatch()
+        watch.note(iconOnRow: false, spacerIsMinimal: true, now: 0)
+        watch.note(iconOnRow: false, spacerIsMinimal: false, now: 5)
+        watch.note(iconOnRow: false, spacerIsMinimal: true, now: 9)
+        #expect(watch.room == .unknown)
+        watch.note(iconOnRow: false, spacerIsMinimal: true, now: 17)
+        #expect(watch.room == .noRoom)
+    }
+
     // MARK: What a crowded bar costs
 
     @Test("the fewest items that free the icon's seat go first, widest first")

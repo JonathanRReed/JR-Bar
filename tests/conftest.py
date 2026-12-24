@@ -13,6 +13,7 @@ import ipaddress
 import os
 import shutil
 import socket
+import socketserver
 import subprocess
 import sys
 import tempfile
@@ -85,6 +86,10 @@ try:  # pragma: no cover - environment-dependent, no AppKit on CI
     )
 except Exception:
     pass
+
+# A test's own HTTP server notices shutdown() at its next poll, half a second
+# apart by default. The daemon passes its own interval, so only tests see this.
+socketserver.BaseServer.serve_forever.__defaults__ = (0.01,)
 
 # ``HTTPServer`` asks DNS for the name of its own address. On the hosted Macs
 # nobody answers, and the first test to open a server waited 35 seconds.

@@ -34,8 +34,9 @@ JRBAR_PYTEST_WORKERS ?= 8
 test:
 	"$(PYTHON)" -m pytest tests -q -n "$(JRBAR_PYTEST_WORKERS)" --dist loadfile -m "not full_suite"
 
+# Also records which tests run which code, so `make fast` can pick the tests for a change.
 test-full:
-	"$(PYTHON)" -m pytest tests -q -n "$(JRBAR_PYTEST_WORKERS)" --dist loadfile
+	PYTHONPATH="$(CURDIR):$(PYTHONPATH)" "$(PYTHON)" -m pytest tests -q -n "$(JRBAR_PYTEST_WORKERS)" --dist loadfile -p scripts.test_map
 
 test-serial:
 	"$(PYTHON)" -m pytest tests -q

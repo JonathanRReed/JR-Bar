@@ -933,3 +933,23 @@ def test_a_cut_short_frame_wakes_the_spool_drain(tmp_path: Path) -> None:
         assert woken == ["drain"]
     finally:
         assert service.close(timeout_seconds=1.0)
+
+
+def test_a_permission_request_leaves_its_preview_on_the_way_in(monkeypatch: pytest.MonkeyPatch) -> None:
+    from jrbar import answer_decisions
+
+    previews = answer_decisions.AskPreviews()
+    monkeypatch.setattr(answer_decisions, "_DEFAULT_PREVIEWS", previews)
+    payload = json.dumps({"hook_event_name": "PermissionRequest", "session_id": "synthetic", "tool_name": "Bash",
+                          "tool_input": {"command": "echo synthetic"}})
+    with tempfile.TemporaryDirectory(prefix="jrbar-hi-", dir="/tmp") as directory:
+        socket_path = Path(directory) / "hook-ingress.sock"
+        service = HookIngressService(process=lambda _request: None, socket_path=socket_path)
+        service.start()
+        try:
+            request = HookIngressRequest("claude", "/tmp/state/claude.jsonl", payload)
+            submit_hook_ingress(request, socket_path=socket_path, timeout_seconds=1.0)
+        finally:
+            assert service.close(timeout_seconds=10.0)
+    request_id = answer_decisions.permission_facts("claude", payload).request_id
+    assert previews.lookup("claude", request_id)[0] == "echo synthetic"

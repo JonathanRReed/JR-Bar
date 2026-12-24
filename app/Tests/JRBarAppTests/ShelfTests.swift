@@ -132,11 +132,12 @@ import JRBarCore
         #expect(!tray.items.contains { $0.name == "a.txt" })
     }
 
-    @Test func missingFilesMarkNotVanish() async {
-        let defaults = UserDefaults.standard
-        defaults.removeObject(forKey: "jrbar.shelfTray.paths")
-        let tray = ShelfTrayModel()
-        defer { defaults.removeObject(forKey: "jrbar.shelfTray.paths") }
+    @Test func missingFilesMarkNotVanish() async throws {
+        // Its own store: another test clears the shared one while this one waits.
+        let suite = "jrbar-shelf-\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let tray = ShelfTrayModel(defaults: defaults, metadata: .withoutDeadline())
 
         let real = TestTemporaryDirectory.currentURL
             .appendingPathComponent("jrbar-tray-\(UUID().uuidString).txt")
@@ -157,11 +158,12 @@ import JRBarCore
         #expect(tray.items.first { $0.path == real.path }?.missing == true)
     }
 
-    @Test func missingEntryCannotRevealOrShare() async {
-        let defaults = UserDefaults.standard
-        defaults.removeObject(forKey: "jrbar.shelfTray.paths")
-        let tray = ShelfTrayModel()
-        defer { defaults.removeObject(forKey: "jrbar.shelfTray.paths") }
+    @Test func missingEntryCannotRevealOrShare() async throws {
+        // Its own store: another test clears the shared one while this one waits.
+        let suite = "jrbar-shelf-\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let tray = ShelfTrayModel(defaults: defaults, metadata: .withoutDeadline())
 
         let gone = URL(fileURLWithPath: "/tmp/jrbar-gone-\(UUID().uuidString)")
         tray.add([gone])

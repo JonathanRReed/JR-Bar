@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from types import SimpleNamespace
+
 import pytest
 
 from jrbar.answer_in_place import MAX_ANSWER_REPLY_LENGTH
@@ -513,3 +515,13 @@ def test_the_accessibility_row_named_is_the_process_that_posts_the_key():
             facts=facts(accessibility_trusted=False, accessibility_app_name="jrbar-core"),
         )
     assert "jrbar-core" in raised.value.message
+
+
+@pytest.mark.parametrize("printed,terminal", [
+    ("ttys008\n", "/dev/ttys008"), ("/dev/ttys008\n", "/dev/ttys008"), ("??\n", None), ("", None),
+])
+def test_a_session_is_matched_to_the_terminal_ps_names(monkeypatch, printed, terminal):
+    import jrbar.answer_local as module
+
+    monkeypatch.setattr(module.subprocess, "run", lambda *_args, **_kwargs: SimpleNamespace(stdout=printed))
+    assert module.tty_for_pid(900) == terminal

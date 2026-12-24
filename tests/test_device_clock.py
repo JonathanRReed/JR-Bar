@@ -9,7 +9,6 @@ from __future__ import annotations
 
 import random
 import threading
-import time
 from pathlib import Path
 
 from jrbar.device_clock import (
@@ -214,9 +213,8 @@ def test_fresh_reads_are_bounded__and_2_more(tmp_path: Path) -> None:
         return DOT_STATUS.encode(), 1.0
 
     stalled_root = tmp_path / "stalled"
-    started = time.monotonic()
+    # Waiting for the reader would answer with its text, five seconds later.
     assert read_fresh_status(stalled_root, timeout=0.05, reader=stuck) is None
-    assert time.monotonic() - started < 1.0
     assert entered.wait(1.0)
     assert read_fresh_status(stalled_root, timeout=0.05, reader=stuck) is None
     release.set()

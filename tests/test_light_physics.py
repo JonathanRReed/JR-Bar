@@ -117,9 +117,20 @@ def test_a_finish_fills_the_strip_and_then_goes_out(leds: int) -> None:
         assert weight(frames[-1]) == 0
 
 
-def test_the_blocks_land_until_the_row_is_full() -> None:
-    lines = physics.falling_blocks(CLAUDE, led_count=8, cycle_ms=2200, seed=0)
+@pytest.mark.parametrize("seed", range(len(physics.BLOCK_ROWS)))
+def test_the_blocks_land_until_the_row_is_full(seed: int) -> None:
+    """Each piece stays where it fell, so the row fills from the far end
+    before the bright click, which lights every LED whatever landed."""
+    lines = physics.falling_blocks(CLAUDE, led_count=8, cycle_ms=2200, seed=seed)
     program = looped(lines)
     loop = loop_duration_ms(parse_animation(program, led_count=8))
-    lit = [sum(max(pixel) > 0 for pixel in frame) for frame in played(program, 8, loop)]
-    assert 0 in lit and 8 in lit
+    frames = played(program, 8, loop)
+    assert any(weight(frame) == 0 for frame in frames)
+    landed = 0
+    for count, size in enumerate(physics.BLOCK_ROWS[seed], start=2):
+        landed += size
+        rested = animation_duration_ms(parse_animation(text(lines[:count]), led_count=8))
+        frame = frames[rested // 20 - 1]
+        lit = [led for led, pixel in enumerate(frame) if max(pixel) > 60]
+        assert lit == list(range(8 - landed, 8)), (count, frame)
+    assert landed == 8

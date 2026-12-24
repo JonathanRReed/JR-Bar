@@ -39,7 +39,7 @@ struct ShelfCopyTextOrderTests {
 
         init() throws {
             defaults = try #require(UserDefaults(suiteName: suite))
-            tray = ShelfTrayModel(defaults: defaults)
+            tray = ShelfTrayModel(defaults: defaults, metadata: .withoutDeadline())
             board = NSPasteboard(name: .init(suite))
             root = TestTemporaryDirectory.currentURL.appendingPathComponent(suite, isDirectory: true)
             try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
@@ -170,7 +170,7 @@ struct ShelfCopyTextOrderTests {
         defer { f.clean() }
         let reader = Reader()
         let entry = try await f.entry("released.txt")
-        var tray: ShelfTrayModel? = ShelfTrayModel(defaults: f.defaults)
+        var tray: ShelfTrayModel? = ShelfTrayModel(defaults: f.defaults, metadata: .withoutDeadline())
         weak var releasedTray = tray
         let pending = tray?.copyText([entry], to: f.board, reader: { await reader.read($0) })
         let task = try #require(pending)

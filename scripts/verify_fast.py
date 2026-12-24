@@ -1,5 +1,11 @@
 #!/usr/bin/env python3
-"""Fast, fail-closed verification for ordinary JR-Bar source changes."""
+"""Fast, fail-closed verification for ordinary JR-Bar source changes.
+
+When a full run has recorded a test map (`make test-full`, scripts/test_map.py), the
+focused step runs the tests that enter the code changed since then, and the tests of
+the checkers themselves run only when a checker changed. Without a map, as on CI, the
+fixed lists below run. Either way this is a quick answer, not the full suite.
+"""
 
 from __future__ import annotations
 
@@ -14,6 +20,10 @@ from pathlib import Path
 from typing import Final
 
 ROOT: Final = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+
+from scripts import test_map  # noqa: E402
+
 CHECK_PATHS: Final = ("src", "tests", "packaging", "scripts")
 IMPORT_MODULES: Final = (
     "jrbar",
@@ -26,7 +36,6 @@ IMPORT_MODULES: Final = (
     "jrbar.provider_usage_status_bar",
 )
 CONTRACT_TESTS: Final = (
-    "tests/test_temp_cleanup.py",
     "tests/test_deterministic_timing_contract.py",
     "tests/test_status_bar_facade_contract.py",
     "tests/test_status_bar_adapter_reload_contract.py",
@@ -39,15 +48,20 @@ CONTRACT_TESTS: Final = (
     "tests/test_sbom_binding.py",
     "tests/test_runtime_sbom.py",
     "tests/test_packaging_namespace.py",
-    "tests/test_executable_packaging.py",
-    "tests/test_release_gate_contract.py",
     "tests/test_dependency_and_entitlements.py",
     # The provider marks are current with their pinned sources.
     "tests/test_provider_logo_data.py",
     # The protocol doc names every command the daemon answers.
     "tests/test_core_protocol_doc_contract.py",
-    "tests/test_design_token_guard.py",
     "tests/test_swift_test_gates.py",
+)
+# These test the checkers and the release scripts, not the tree: the checks themselves
+# are steps of their own. The map picks them when one of those files changes.
+CHECKER_TESTS: Final = (
+    "tests/test_temp_cleanup.py",
+    "tests/test_release_gate_contract.py",
+    "tests/test_executable_packaging.py",
+    "tests/test_design_token_guard.py",
     # The agent rules in AGENTS.md that a machine can check.
     "tests/test_agent_rules_guard.py",
 )
@@ -116,8 +130,18 @@ def _pytest_step(python: str, name: str, tests: tuple[str, ...]) -> GateStep:
     return GateStep(name, (python, "-m", "pytest", "-q", *tests))
 
 
-def build_steps(*, python: str, root: Path, fix: bool) -> tuple[GateStep, ...]:
+def _focused_step(python: str, change: test_map.Pick | None) -> GateStep:
+    if change is None:
+        return _pytest_step(python, "Focused tests", FOCUSED_TESTS)
+    if not change.tests:
+        return GateStep("Focused tests", (python, "-c", "print('    no test enters what changed')"))
+    step = _pytest_step(python, "Focused tests", change.tests)
+    return GateStep(step.name, (*step.command, "-n", "4")) if change.seconds > 5 else step
+
+
+def build_steps(*, python: str, root: Path, fix: bool, change: test_map.Pick | None = None) -> tuple[GateStep, ...]:
     """Build the complete auditable step list without executing anything."""
+    contract = CONTRACT_TESTS if change else (*CHECKER_TESTS, *CONTRACT_TESTS)
     import_code = (
         "import importlib; "
         f"names={IMPORT_MODULES!r}; "
@@ -128,7 +152,7 @@ def build_steps(*, python: str, root: Path, fix: bool) -> tuple[GateStep, ...]:
         GateStep("Swift test gates", (python, str(root / "scripts" / "swift_test_gates.py"), "check")),
         GateStep("Design tokens", (python, str(root / "scripts" / "check_design_tokens.py"), "--root", str(root))),
         GateStep("Import smoke", (python, "-c", import_code)),
-        _pytest_step(python, "Contract tests", CONTRACT_TESTS),
+        _pytest_step(python, "Contract tests", contract),
         GateStep(
             "Tracked secret scan",
             (python, str(root / "scripts" / "scan_secrets.py"), "--root", str(root)),
@@ -146,7 +170,7 @@ def build_steps(*, python: str, root: Path, fix: bool) -> tuple[GateStep, ...]:
             (python, str(root / "scripts" / "check_commit_messages.py"), "--root", str(root)),
         ),
         _pytest_step(python, "Fixture validation", FIXTURE_TESTS),
-        _pytest_step(python, "Focused tests", FOCUSED_TESTS),
+        _focused_step(python, change),
         GateStep(
             "Bytecode compilation",
             (python, "-m", "compileall", "-q", *CHECK_PATHS),
@@ -223,12 +247,22 @@ def _parser() -> argparse.ArgumentParser:
 
 def main(arguments: list[str] | None = None) -> int:
     options = _parser().parse_args(arguments)
-    steps = build_steps(python=sys.executable, root=ROOT, fix=options.fix)
+    change = test_map.pick(ROOT)
+    steps = build_steps(python=sys.executable, root=ROOT, fix=options.fix, change=change)
     if options.list:
         for step in steps:
             print(f"{step.name}: {shlex.join(step.command)}")
         return 0
-    return run_steps(steps, root=ROOT)
+    result = run_steps(steps, root=ROOT)
+    if change is None:
+        print("No test map yet, so the fixed list ran. `make test-full` records one.")
+    else:
+        print(f"Picked for what changed since the last full run: {len(change.tests)} files and tests, "
+              f"about {change.seconds:.0f} s of work.")
+        for note in change.notes:
+            print(f"  not covered here: {note}")
+    print("The full suite still has to pass before a merge.")
+    return result
 
 
 if __name__ == "__main__":

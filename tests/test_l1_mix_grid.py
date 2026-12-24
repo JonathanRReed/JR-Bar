@@ -104,21 +104,23 @@ def raw_firmware(request):
 
 
 def grid_cases(shard):
-    # Round-robin across the ordered inputs keeps each worker's mix of cheap
-    # and expensive programs similar. The eight files retain loadfile scheduling.
-    combinations = sorted({case[:4] for case in CASES})
-    for index, case in enumerate(combinations):
-        if (index // 4 + index % 4) % 8 != shard:
-            continue
-        if case[2] == "default":
-            yield case
-        else:
-            yield pytest.param(*case, marks=pytest.mark.full_suite)
+    """One case per animation at its default settings and one at its extremes. Each holds every mix
+    and number of providers on both strips. Eight files share them out, so workers can too."""
+    cases = []
+    for profile, marks in (("default", ()), ("extremes", pytest.mark.full_suite)):
+        for animation in PROVIDER_ANIMATION_CHOICES:
+            held = [case for case in CASES if case[1] == animation and (case[2] == "default") == (profile == "default")]
+            if held:
+                cases.append(pytest.param(held, id=f"{animation}-{profile}", marks=marks))
+    return cases[shard::8]
 
 
-@pytest.fixture(scope="module", params=(2, 8))
-def grid_firmware(request):
-    count = request.param
+@pytest.fixture(scope="module")
+def grid_firmware():
+    return cache(_grid_firmware)
+
+
+def _grid_firmware(count):
     firmware = RawSdLedWasmController(count)
 
     @cache
@@ -131,8 +133,8 @@ def grid_firmware(request):
     return count, accepts_after_reset
 
 
-def assert_grid_case(grid_firmware, mix, animation, variant, providers):
-    count, accepts_after_reset = grid_firmware
+def assert_grid_case(grid_firmware, mix, animation, variant, providers, count):
+    count, accepts_after_reset = grid_firmware(count)
     settings = settings_for_case(mix, animation, variant)
     rows = statuses(providers)
     plan = plan_agent_mix(_active_agents(rows, settings), settings, led_count=count)
@@ -152,7 +154,8 @@ def assert_grid_case(grid_firmware, mix, animation, variant, providers):
             assert state is LedDisplayState.ASK
             ordinary = settings_for_case(mix, "auto", "default")
             assert live == program_for_snapshot(current, colors=ordinary, led_count=count)[1]
-        for cue in ("none", "ember", "celebration"):
+        # An ask ignores the cue (test_asks_win_over_every_mix_and_cue), so one is enough here.
+        for cue in ("celebration",) if asking else ("none", "ember", "celebration"):
             explanation = explain_what_plays(current, settings, led_count=count, ambient=cue_for(cue, count))
             program = explanation["program"]
             assert len(program.encode()) + 15 <= 512

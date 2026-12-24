@@ -235,4 +235,13 @@ import Testing
         try Data("half a fi".utf8).write(to: url)
         #expect(throws: (any Error).self) { try file.load() }
     }
+
+    /// The record is what puts the icons back after a crash, so a disk that refuses it must be believed.
+    @Test func aRecordFileThatCannotBeWrittenSaysSo() throws {
+        let blocked = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: blocked) }
+        try Data("a file where the folder should be".utf8).write(to: blocked)
+        let file = MenuBarSwitchRecordFile(url: blocked.appending(path: "record.json"))
+        #expect(!file.save(MenuBarSwitchRecord(apps: [chat: .off])))
+    }
 }

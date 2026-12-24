@@ -106,18 +106,19 @@ def test_deck_board_store_recovers_after_1025_consecutive_failures(
 def test_cycle_planning_solid_mode_avoids_quadratic_retries() -> None:
     settings = ColorSettings().with_blend_mode("cycle").with_mode_animation("working", "solid")
     rows = statuses((1, 1), "working")
-    t0 = time.monotonic()
+    # This thread's own CPU time: a busy Mac does not count against the plan.
+    t0 = time.thread_time()
     plan = plan_agent_mix(_active_agents(rows, settings), settings, led_count=8)
-    elapsed = time.monotonic() - t0
+    elapsed = time.thread_time() - t0
     assert elapsed < 0.5
     assert plan.played == "cycle"
     assert len(plan.program.splitlines()) <= 19
 
     # 32 distinct ASK sessions stay individual in selected_agents; cycle must bail out immediately.
     ask_rows = statuses((16, 16), "ask")
-    t1 = time.monotonic()
+    t1 = time.thread_time()
     ask_plan = plan_agent_mix(_active_agents(ask_rows, settings), settings, led_count=8)
-    ask_elapsed = time.monotonic() - t1
+    ask_elapsed = time.thread_time() - t1
     assert ask_elapsed < 0.5
     assert ask_plan.program
 

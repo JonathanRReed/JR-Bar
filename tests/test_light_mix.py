@@ -313,3 +313,23 @@ def test_calm_asks_still_blink_and_failures_stay_visible(firmware, mix):
     frames = firmware.step_batch(0, 40, 250)
     assert all(any(sum(pixel) for pixel in frame) for frame in frames)
     assert all(frame == frames[0] for frame in frames)
+
+
+def test_a_part_width_is_rounded_to_whole_leds_and_says_so():
+    from jrbar.light_mix import mix_parameters
+
+    warnings = []
+    settings = replace(ColorSettings.defaults(), mix_parameters={"weave": {"width": 2.6}})
+    assert mix_parameters(settings, "weave", warnings)["width"] == 3
+    assert warnings == ["width was rounded to 3 LEDs."]
+
+
+def test_knight_rider_keeps_its_chosen_overlap_when_providers_take_turns():
+    def program(overlap):
+        settings = settings_for("cycle", "kitt").with_agent_animation_parameters(
+            "codex", {**PARAMETERS["kitt"], "beam_width": 6, "overlap": overlap})
+        plan = plan_agent_mix(_active_agents(statuses(2), settings), settings)
+        assert plan.played == "cycle"
+        return plan.program
+
+    assert len({program(0.1), program(0.5), program(1)}) == 3

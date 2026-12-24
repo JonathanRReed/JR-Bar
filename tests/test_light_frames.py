@@ -69,6 +69,15 @@ def test_a_breath_fades_evenly_to_the_eye() -> None:
     assert 0.45 <= sum(level >= middle for level in levels) / len(levels) <= 0.55
 
 
+def test_the_coals_sink_after_every_breath() -> None:
+    """Two breaths a loop, hottest on one side and then the other, and the
+    bed sinks as low after the second as after the first."""
+    glow = [sum(frame) for frame in second_loop(program("ember", 8), 8)]
+    after_first, after_second = glow[len(glow) // 2], glow[-1]
+    assert abs(after_first - after_second) < 0.1 * after_first
+    assert max(glow) > 1.15 * max(after_first, after_second)
+
+
 @pytest.mark.parametrize("color", ("#D97757", "#4F8BFF", "#12B886"))
 def test_a_turned_hue_is_as_bright_as_the_colour_it_came_from(color: str) -> None:
     for degrees in (-60, -24, 24, 60):
