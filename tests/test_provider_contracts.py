@@ -4,20 +4,6 @@ from collections.abc import Iterator
 
 import pytest
 
-from jrbar.capacity_types import (
-    MAX_LANES_PER_OBSERVATION,
-    CapacitySourceHealth,
-    CapacityUnit,
-    CapacityValue,
-    ObservationState,
-    QuotaEffect,
-    QuotaHorizon,
-    QuotaLaneKey,
-    ResetFact,
-    ResetState,
-    SourceHealthKind,
-    SourceKey,
-)
 from jrbar.provider_contracts import (
     MAX_CAPABILITY_DECLARATIONS,
     MAX_DIAGNOSTICS,
@@ -28,8 +14,6 @@ from jrbar.provider_contracts import (
     AdapterIdentifier,
     CapabilityAuthority,
     CapabilityIdentifier,
-    CapacityLaneDescriptor,
-    CapacitySourceDescriptor,
     ContractDiagnostic,
     ContractStatus,
     ContractValidationError,
@@ -90,40 +74,10 @@ def _ids(capabilities) -> tuple[str, ...]:
     return tuple(capability.identifier.value for capability in capabilities)
 
 
-def _capacity_source_key(
-    *,
-    capability_id: str = "remote_quota_windows",
-) -> SourceKey:
-    return SourceKey("codex", "quota", "source:local-01", capability_id)
 
 
-def _capacity_lane_key(
-    *,
-    window: str = "session",
-    effect: QuotaEffect = QuotaEffect.ALL_WORKLOADS,
-) -> QuotaLaneKey:
-    return QuotaLaneKey(
-        source=_capacity_source_key(),
-        opaque_scope="all",
-        pool="requests",
-        model=None,
-        window=window,
-        effect=effect,
-    )
 
 
-def _capacity_descriptor(
-    *lanes: CapacityLaneDescriptor,
-    version: SchemaVersion = SchemaVersion(1, 0),
-) -> CapacitySourceDescriptor:
-    return CapacitySourceDescriptor(
-        provider_id=ProviderIdentifier("codex"),
-        adapter_id=AdapterIdentifier("quota"),
-        source_instance_id=SourceInstanceIdentifier("source:local-01"),
-        capability_id=CapabilityIdentifier("remote_quota_windows"),
-        capability_version=version,
-        lanes=lanes,
-    )
 
 
 def test_static_registration_builds_the_exact_v1_contract_document__and_2_more() -> None:
@@ -230,7 +184,6 @@ def test_static_registration_builds_the_exact_v1_contract_document__and_2_more()
     assert result.product_capability(ProductCapability.ANSWERING).binding is None
 
 
-
 def test_absent_product_capabilities_are_visible_and_inert__and_2_more() -> None:
     # --- scenario: absent_product_capabilities_are_visible_and_inert
     result = negotiate_provider_contract(_document())
@@ -288,7 +241,6 @@ def test_absent_product_capabilities_are_visible_and_inert__and_2_more() -> None
     assert invocation.source_instance_id == SourceInstanceIdentifier("opaque:a-b")
     assert invocation.capability_id == CapabilityIdentifier("live_agent_events")
     assert invocation.capability_version == SchemaVersion(1, 1)
-
 
 
 def test_product_declaration_rejects_implicit_or_ambiguous_support__and_2_more() -> None:
@@ -359,7 +311,6 @@ def test_product_declaration_rejects_implicit_or_ambiguous_support__and_2_more()
     )
     assert invocation.capability_id is None
     assert invocation.capability_version is None
-
 
 
 def test_answering_rejects_non_exact_local_surface_name__and_2_more() -> None:
@@ -448,7 +399,6 @@ def test_answering_rejects_non_exact_local_surface_name__and_2_more() -> None:
     assert supported_adapter.product_capability("transcript_fallback").supported is True
 
 
-
 def test_transcript_fallback_cannot_bypass_usage_source_with_local_binding__and_2_more() -> None:
     # --- scenario: transcript_fallback_cannot_bypass_usage_source_with_local_binding
     result = negotiate_provider_contract(
@@ -501,7 +451,6 @@ def test_transcript_fallback_cannot_bypass_usage_source_with_local_binding__and_
         )
 
 
-
 def test_each_capability_negotiates_its_highest_exact_version__and_1_more() -> None:
     # --- scenario: each_capability_negotiates_its_highest_exact_version
     """Using one contract-wide version would select an unsupported capability."""
@@ -539,7 +488,6 @@ def test_each_capability_negotiates_its_highest_exact_version__and_1_more() -> N
     assert result.observation_invocation_allowed is False
     with pytest.raises(ContractValidationError, match="capability is not negotiated"):
         result.action_identity_for("account_switching")
-
 
 
 class _ExplodingCapabilities:
@@ -587,7 +535,6 @@ def test_unsupported_schema_major_stays_visible_and_invokes_nothing__and_1_more(
         assert result.status is expected_status
         assert result.observation_capabilities == ()
         assert result.observation_invocation_allowed is False
-
 
 
 class _Poison:
@@ -649,7 +596,6 @@ def test_same_major_unknown_fields_and_capabilities_are_inert_and_counted__and_2
     assert result.diagnostics[0].count == 1
 
 
-
 def test_action_identity_includes_the_opaque_source_instance__and_2_more() -> None:
     # --- scenario: action_identity_includes_the_opaque_source_instance
     """Dropping or splitting source identity could route an action to a sibling source."""
@@ -704,7 +650,6 @@ def test_action_identity_includes_the_opaque_source_instance__and_2_more() -> No
             identifier_type(value)
 
 
-
 def test_contract_identifier_fields_require_strings__and_2_more() -> None:
     # --- scenario: contract_identifier_fields_require_strings
     for field_value in [None, True, 1, b"codex", [], {}]:
@@ -737,7 +682,6 @@ def test_contract_identifier_fields_require_strings__and_2_more() -> None:
 
         with pytest.raises(ContractValidationError, match="capabilities must be a list"):
             negotiate_provider_contract(document)
-
 
 
 def test_same_major_rejects_custom_collection_types_without_traversing_them__and_2_more() -> None:
@@ -781,7 +725,6 @@ def test_same_major_rejects_custom_collection_types_without_traversing_them__and
 
     with pytest.raises(ContractValidationError, match="too many unknown fields"):
         negotiate_provider_contract(_document(capabilities=[capability]))
-
 
 
 def test_duplicate_capability_identifier_fails_closed__and_2_more() -> None:
@@ -834,229 +777,4 @@ def test_duplicate_capability_identifier_fails_closed__and_2_more() -> None:
         ContractDiagnostic(
             DiagnosticIdentifier("unknown_capabilities_ignored"),
             MAX_CAPABILITY_DECLARATIONS + 1,
-        )
-
-
-
-def test_capacity_descriptor_supplies_semantic_name_and_horizon__and_2_more() -> None:
-    # --- scenario: capacity_descriptor_supplies_semantic_name_and_horizon
-    """Provider labels or reset duration must not author window semantics."""
-    key = _capacity_lane_key(window="provider-window-300")
-    descriptor = _capacity_descriptor(
-        CapacityLaneDescriptor(
-            key=key,
-            semantic_name="Session window",
-            horizon=QuotaHorizon.SHORT,
-            bindable=True,
-        )
-    )
-    health = CapacitySourceHealth(
-        source=descriptor.source,
-        kind=SourceHealthKind.HEALTHY,
-        observed_at=1_800_000_000.0,
-        last_attempt_at=1_800_000_000.0,
-        retry_at=None,
-        reason_code=None,
-        has_last_known_good=False,
-    )
-
-    observation = descriptor.build_observation(
-        key=key,
-        value=CapacityValue(
-            CapacityUnit.PERCENT_REMAINING,
-            25.0,
-            ObservationState.OBSERVED,
-        ),
-        reset=ResetFact(
-            state=ResetState.FUTURE,
-            reset_epoch=1_800_003_600.0,
-            window_minutes=10_080.0,
-            observed_at=1_800_000_000.0,
-        ),
-        observed_at=1_800_000_000.0,
-        source_health=health,
-        account_discriminator=None,
-    )
-
-    assert observation.semantic_name == "Session window"
-    assert observation.horizon is QuotaHorizon.SHORT
-    assert observation.reset.window_minutes == 10_080.0
-    assert observation.key.window == "provider-window-300"
-
-    # --- scenario: unknown_effect_cannot_be_declared_bindable
-    """Unknown scope authority must never become eligible through a descriptor flag."""
-    unknown_key = _capacity_lane_key(effect=QuotaEffect.UNKNOWN)
-
-    with pytest.raises(ContractValidationError, match="unknown quota effect"):
-        CapacityLaneDescriptor(
-            key=unknown_key,
-            semantic_name="Other window",
-            horizon=QuotaHorizon.OTHER,
-            bindable=True,
-        )
-
-    descriptor = CapacityLaneDescriptor(
-        key=unknown_key,
-        semantic_name="Other window",
-        horizon=QuotaHorizon.OTHER,
-        bindable=False,
-    )
-    assert descriptor.bindable is False
-
-    # --- scenario: capacity_source_descriptor_uses_exact_contract_identity_and_capability_version
-    """Dropping capability or source-instance identity would merge sibling quota sources."""
-    lane = CapacityLaneDescriptor(
-        key=_capacity_lane_key(),
-        semantic_name="Session window",
-        horizon=QuotaHorizon.SHORT,
-        bindable=True,
-    )
-    descriptor = _capacity_descriptor(lane)
-
-    assert descriptor.source == _capacity_source_key()
-    assert descriptor.capability_version == SchemaVersion(1, 0)
-    assert descriptor.lanes == (lane,)
-
-
-
-class _ExplodingCapacityLanes:
-    def __iter__(self) -> Iterator[object]:
-        raise AssertionError("unsupported capacity lanes were traversed")
-
-
-def test_unsupported_capacity_capability_major_fails_before_lane_traversal__and_2_more() -> None:
-    # --- scenario: unsupported_capacity_capability_major_fails_before_lane_traversal
-    """An unsupported major must stay inert without touching adapter-supplied lane data."""
-    with pytest.raises(ContractValidationError, match="unsupported capacity capability version"):
-        CapacitySourceDescriptor(
-            provider_id=ProviderIdentifier("codex"),
-            adapter_id=AdapterIdentifier("quota"),
-            source_instance_id=SourceInstanceIdentifier("source:local-01"),
-            capability_id=CapabilityIdentifier("remote_quota_windows"),
-            capability_version=SchemaVersion(2, 0),
-            lanes=_ExplodingCapacityLanes(),  # type: ignore[arg-type]
-        )
-
-    # --- scenario: capacity_source_descriptor_caps_and_deduplicates_lane_keys
-    """Unbounded or duplicate declarations could make adapter order author truth."""
-    duplicate = CapacityLaneDescriptor(
-        key=_capacity_lane_key(),
-        semantic_name="Session window",
-        horizon=QuotaHorizon.SHORT,
-        bindable=True,
-    )
-    with pytest.raises(ContractValidationError, match="duplicate capacity lane"):
-        _capacity_descriptor(duplicate, duplicate)
-
-    too_many = tuple(
-        CapacityLaneDescriptor(
-            key=_capacity_lane_key(window=f"window-{index}"),
-            semantic_name=f"Window {index}",
-            horizon=QuotaHorizon.OTHER,
-            bindable=True,
-        )
-        for index in range(MAX_LANES_PER_OBSERVATION + 1)
-    )
-    with pytest.raises(ContractValidationError, match="too many capacity lanes"):
-        _capacity_descriptor(*too_many)
-
-    # --- scenario: capacity_descriptor_rejects_lane_from_another_exact_source
-    """A lane from a sibling source must not be stamped with this source's semantics."""
-    other_key = QuotaLaneKey(
-        source=SourceKey("codex", "quota", "source:other", "remote_quota_windows"),
-        opaque_scope="all",
-        pool="requests",
-        model=None,
-        window="session",
-        effect=QuotaEffect.ALL_WORKLOADS,
-    )
-
-    with pytest.raises(ContractValidationError, match="capacity lane source"):
-        _capacity_descriptor(
-            CapacityLaneDescriptor(
-                key=other_key,
-                semantic_name="Session window",
-                horizon=QuotaHorizon.SHORT,
-                bindable=True,
-            )
-        )
-
-
-
-def test_capacity_descriptor_keeps_distinct_feature_scopes__and_1_more() -> None:
-    # --- scenario: capacity_descriptor_keeps_distinct_feature_scopes
-    """A descriptor must preserve each declared feature's independent lane identity."""
-    fable_key = QuotaLaneKey(
-        source=_capacity_source_key(),
-        opaque_scope="fable",
-        pool="requests",
-        model=None,
-        window="weekly",
-        effect=QuotaEffect.FEATURE,
-    )
-    research_key = QuotaLaneKey(
-        source=_capacity_source_key(),
-        opaque_scope="deep-research",
-        pool="requests",
-        model=None,
-        window="weekly",
-        effect=QuotaEffect.FEATURE,
-    )
-
-    descriptor = _capacity_descriptor(
-        CapacityLaneDescriptor(
-            key=fable_key,
-            semantic_name="Fable-only weekly",
-            horizon=QuotaHorizon.LONG,
-            bindable=True,
-        ),
-        CapacityLaneDescriptor(
-            key=research_key,
-            semantic_name="Weekly window",
-            horizon=QuotaHorizon.LONG,
-            bindable=True,
-        ),
-    )
-
-    assert tuple(lane.key.opaque_scope for lane in descriptor.lanes) == (
-        "fable",
-        "deep-research",
-    )
-
-    # --- scenario: capacity_descriptor_refuses_undeclared_lane_observation
-    """A source must not inject arbitrary lane labels through a declared descriptor."""
-    declared = CapacityLaneDescriptor(
-        key=_capacity_lane_key(),
-        semantic_name="Session window",
-        horizon=QuotaHorizon.SHORT,
-        bindable=True,
-    )
-    descriptor = _capacity_descriptor(declared)
-    undeclared = _capacity_lane_key(window="weekly")
-
-    with pytest.raises(ContractValidationError, match="capacity lane is not declared"):
-        descriptor.build_observation(
-            key=undeclared,
-            value=CapacityValue(
-                CapacityUnit.PERCENT_REMAINING,
-                25.0,
-                ObservationState.OBSERVED,
-            ),
-            reset=ResetFact(
-                state=ResetState.UNKNOWN,
-                reset_epoch=None,
-                window_minutes=None,
-                observed_at=1_800_000_000.0,
-            ),
-            observed_at=1_800_000_000.0,
-            source_health=CapacitySourceHealth(
-                source=descriptor.source,
-                kind=SourceHealthKind.HEALTHY,
-                observed_at=1_800_000_000.0,
-                last_attempt_at=None,
-                retry_at=None,
-                reason_code=None,
-                has_last_known_good=False,
-            ),
-            account_discriminator=None,
         )

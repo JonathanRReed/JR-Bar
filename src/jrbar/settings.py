@@ -1366,11 +1366,8 @@ class AgentMonitorSettings:
         return replace(self, alert_burst=normalize_alert_burst(burst))
 
     def with_claude_plan_limits_enabled(self, enabled: bool) -> AgentMonitorSettings:
-        # Honours its argument now that the consumer policy declares real
-        # lanes and claude/quota/oauth negotiates them, so there is something
-        # for capacity_authority.select_binding_lanes to authorise. It stays
-        # OFF by default: the policy is opt_in_required, and the opt-in is the
-        # user's consent to present their subscription credential at all.
+        # OFF by default: the opt-in is the user's consent to present their
+        # subscription credential at all.
         #
         # Only this mutator stamps consent, and only a stamp from THIS
         # generation survives `load_settings`. That is what stops a `true`

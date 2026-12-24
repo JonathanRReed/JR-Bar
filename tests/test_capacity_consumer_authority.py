@@ -7,9 +7,8 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
-from jrbar.capacity_authority import select_binding_lanes
+from jrbar.capacity_authority import evaluate_lane_authority
 from jrbar.capacity_types import (
-    CapacitySnapshot,
     CapacitySourceHealth,
     CapacityUnit,
     CapacityValue,
@@ -107,21 +106,8 @@ _EXPECTED_REFUSAL = {
     # about binding authority, which outlived the forecaster.)
     "healthy_control": None,
 }
-# Whether the lane may still be SHOWN. A refused BINDING is not the same as a
-# hidden row: a stale number and a window with no reset are true things that
-# happened, while an inapplicable, foreign or partial reading has no honest
-# number to render at all.
-_EXPECTED_PRESENTABLE = {
-    "stale_last_known_good": True,
-    "model_inapplicable": False,
-    "unknown_source": False,
-    "missing_reset": True,
-    "partial_observation": False,
-    "healthy_control": True,
-}
 
-
-def _canonical_case(case_name: str) -> tuple[CapacitySnapshot, ExecutionContext]:
+def _canonical_case(case_name: str) -> tuple[QuotaLaneObservation, ExecutionContext]:
     context = ExecutionContext(("codex",), ("local",), "gpt-5", None)
     if case_name == "stale_last_known_good":
         observation = _observation(
@@ -145,14 +131,7 @@ def _canonical_case(case_name: str) -> tuple[CapacitySnapshot, ExecutionContext]
         observation = _observation()
     else:
         raise AssertionError(f"unknown adversary: {case_name}")
-    return (
-        CapacitySnapshot(
-            observed_at=NOW,
-            lanes=(observation,),
-            source_health=(observation.source_health,),
-        ),
-        context,
-    )
+    return observation, context
 
 
 @pytest.fixture
@@ -189,13 +168,11 @@ def test_unauthoritative_capacity_cannot_reach_any_consumer__and_2_more(controll
         "healthy_control",
     ):
         target, status_bar = controller
-        snapshot, context = _canonical_case(case_name)
-        projection = select_binding_lanes(snapshot, context, NOW, allow_unbound_legacy=True)
-        (authority,) = projection.detail_lanes
+        observation, context = _canonical_case(case_name)
+        authority = evaluate_lane_authority(observation, context, NOW, allow_unbound_legacy=True)
         expected = _EXPECTED_REFUSAL[case_name]
         assert authority.refusal_code == expected
-        assert authority.presentable is _EXPECTED_PRESENTABLE[case_name]
-        assert projection.binding_lanes == (() if expected else (authority,))
+        assert authority.bindable is (expected is None)
 
         # The LEGACY capacity plane still cannot feed the runway LED: this
         # base controller's producer stays None. Since 2026-08-26 the

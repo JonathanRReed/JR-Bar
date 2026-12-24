@@ -8,7 +8,6 @@ import json
 import re
 import secrets
 import time
-from dataclasses import dataclass
 from pathlib import Path
 
 from .private_io import atomic_private_write, read_private_text
@@ -160,16 +159,6 @@ def codex_account_discriminator(home: Path, account_id: object) -> str | None:
     return f"codex-account-{digest}"
 
 
-@dataclass(frozen=True, slots=True)
-class ProviderAccountIdentityPresentation:
-    """Only labels that are safe to hand to a renderer."""
-
-    primary_label: str
-    account_detail: str | None
-    full_label: str
-    collision_suffix: str
-
-
 def human_readable_account_label(value: str | None) -> str | None:
     """Return a bounded human label, never an internal ID or profile path."""
 
@@ -209,68 +198,10 @@ def configured_user_alias(
     return None if alias in generated else alias
 
 
-def _collision_suffix(
-    provider_id: str,
-    source_instance_id: str,
-    account_label: str | None,
-) -> str:
-    material = "\0".join((provider_id, source_instance_id, account_label or ""))
-    return hashlib.blake2s(
-        material.encode("utf-8", "surrogatepass"),
-        digest_size=4,
-        person=b"SidePuls",
-    ).hexdigest()
-
-
-def project_provider_account_identity(
-    *,
-    provider_id: str,
-    source_instance_id: str,
-    account_label: str | None,
-    user_alias: str | None = None,
-    privacy_mode: bool = False,
-) -> ProviderAccountIdentityPresentation:
-    """Apply the alias, account-label, and opaque-fallback display policy."""
-
-    provider_label = provider_descriptor(provider_id).label
-    if privacy_mode:
-        return ProviderAccountIdentityPresentation(
-            provider_label,
-            None,
-            provider_label,
-            "private",
-        )
-
-    suffix = _collision_suffix(provider_id, source_instance_id, account_label)
-    fallback = f"{provider_label} #{suffix}"
-    alias = human_readable_account_label(user_alias)
-    account = human_readable_account_label(account_label)
-    if alias is not None:
-        full_label = alias if account is None or account == alias else f"{alias} · {account}"
-        return ProviderAccountIdentityPresentation(alias, None, full_label, suffix)
-    if account is not None:
-        return ProviderAccountIdentityPresentation(
-            provider_label,
-            account,
-            f"{provider_label} · {account}",
-            suffix,
-        )
-    if source_instance_id == "default" and account_label is None:
-        return ProviderAccountIdentityPresentation(
-            provider_label,
-            None,
-            provider_label,
-            suffix,
-        )
-    return ProviderAccountIdentityPresentation(fallback, None, fallback, suffix)
-
-
 __all__ = [
-    "ProviderAccountIdentityPresentation",
     "claude_account_metadata",
     "codex_account_discriminator",
     "configured_user_alias",
     "grok_account_metadata",
     "human_readable_account_label",
-    "project_provider_account_identity",
 ]

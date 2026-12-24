@@ -33,13 +33,11 @@ project already paid for:
    subprocess's stderr, because `tailscale`'s stderr can contain `tskey-`
    auth keys and node names.
 
-5. NO CAPACITY NUMBERS ON THE WIRE. A capacity reading may only reach a
-   user-visible consumer through `capacity_authority.select_binding_lanes`,
-   and a remote provider's raw percentage has no binding lane on this
-   machine. The v1 wire schema therefore has no capacity field at all, and
-   its exact-field validation rejects any document that grows one. Remote
-   *capacity* is a later wave with an authority story; remote *agent state*
-   is this one.
+5. NO CAPACITY NUMBERS ON THE WIRE. A remote provider's raw percentage
+   belongs to an account this machine cannot check. The v1 wire schema
+   therefore has no capacity field at all, and its exact-field validation
+   rejects any document that grows one. Remote *capacity* is a later wave
+   with an authority story; remote *agent state* is this one.
 
 Sub-agents are absent from the payload entirely -- dropped by the publisher
 and dropped again by the parser. They are never a row, never a light, never
@@ -574,10 +572,8 @@ def build_remote_ledger_document(
     row cap and the byte cap; the count that was dropped is published so a
     receiver can say "and N more" instead of silently lying.
 
-    No capacity number is emitted. A remote provider's raw reading has no
-    binding lane on the receiving machine, and
-    `capacity_authority.select_binding_lanes` is the only path by which a
-    capacity reading may reach a user-visible consumer.
+    No capacity number is emitted: the receiving machine cannot check which
+    account a remote provider's raw reading belongs to.
     """
     if not machine_name_is_safe(machine):
         raise ValueError("invalid machine name")
@@ -682,7 +678,7 @@ def _exact_fields(payload: object, fields: frozenset[str]) -> dict[str, object] 
 
     Exact, not "at least": an unknown field is a rejection. That is what
     keeps a future capacity number from riding in on this wire and
-    reaching the UI without passing capacity_authority.
+    reaching the UI unchecked.
     """
     if type(payload) is not dict or frozenset(payload) != fields:
         return None
