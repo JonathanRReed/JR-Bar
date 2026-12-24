@@ -235,6 +235,22 @@ for label in $AGENT_LABELS; do
 done
 quit_process "JR-Bar"
 quit_process "jrbar-core"
+# JR-Bar turns the menu bar apps it hid back on when it quits. A crash or the
+# kill above leaves its note of them behind: have the app put them right while
+# it is still here. `open` starts it as itself, which is who macOS let use the
+# list of switches; it asks for nothing and quits.
+SWITCH_STATE="$TARGET_HOME/.local/state"
+case "${XDG_STATE_HOME-}" in /*) SWITCH_STATE="$XDG_STATE_HOME" ;; esac
+SWITCH_NOTE="$SWITCH_STATE/jrbar/menubar-switches.json"
+if [ -f "$SWITCH_NOTE" ]; then
+    if [ "$DRY_RUN" -eq 1 ] || [ -d "$APP_PATH" ]; then
+        run_as_user /usr/bin/open -n -W --env JRBAR_MENU_BAR_SWITCHES=restore \
+            --env "XDG_STATE_HOME=$SWITCH_STATE" "$APP_PATH" || true
+    fi
+    if [ "$DRY_RUN" -eq 0 ] && [ -f "$SWITCH_NOTE" ]; then
+        echo "note: some apps JR-Bar hid may still be off the menu bar. Turn them on in System Settings > Menu Bar." >&2
+    fi
+fi
 # Claude Code's status line points at a shim inside this bundle: put back
 # the one the person had (or remove ours) before the bundle goes.
 #

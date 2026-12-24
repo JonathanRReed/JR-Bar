@@ -251,6 +251,11 @@ struct SettingsBundle: Equatable, Sendable {
         }
         keep("Dock", \.dock.enabled)
         keep("Menu Bar", \.menuBar.enabled)
+        // Which apps macOS's menu bar switches hide was agreed on this Mac.
+        if imported.menuBar.curation.switches.enabled, !current.menuBar.curation.switches.enabled {
+            held.append("Menu Bar app switches")
+        }
+        state.menuBar.curation.switches = current.menuBar.curation.switches
         // A Menu Bar rule that runs a shell command is a program. A file may
         // carry the rules that already live here; any other waits for the
         // person to write it on this Mac.

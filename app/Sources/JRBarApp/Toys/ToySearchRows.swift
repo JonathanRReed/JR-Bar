@@ -179,6 +179,7 @@ enum ToySearchCatalog {
             ToySearchRow("Show items when they update", keywords: ["Show for updates"]),
             ToySearchRow("Profile at this desk"),
             ToySearchRow("Profile per display"),
+            ToySearchRow(SettingsWords.hideWithSwitches, keywords: ["system settings", "allow in the menu bar", "icons"], moreOptions: false),
             ToySearchRow(SettingsWords.hideItemsInPlace, keywords: ["Cover in place"]),
             ToySearchRow("Search name", keywords: ["alias", "rename", "item bar", "find icon"]),
             ToySearchRow("Tint hidden areas", keywords: ["Tint the cover"]),

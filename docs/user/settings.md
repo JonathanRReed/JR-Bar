@@ -53,6 +53,8 @@ Open Options… from Notch & Tools or Toys to change how a feature works:
   Recovery warnings explain when hiding could not be confirmed after the
   bar changed. Show everything reveals all items; Hide my picks
   again restores your choices. A warning also offers Turn Menu Bar off.
+  Hide apps with macOS's own switches is off until you turn it on. It asks
+  for one file, shows the apps first, and hides them without moving the bar.
   Under Overrides, Search name lets you find an item by a name you choose,
   such as "Work VPN". Its original app name and title remain visible and
   searchable. Names stay in JR-Bar's local settings and are included when

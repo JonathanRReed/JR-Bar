@@ -389,6 +389,8 @@ public struct MenuBarCuration: Equatable, Codable, Sendable {
     public var itemBarAt: MenuBarItemBarAnchor
     /// Local search names keyed by the item's bundle and Accessibility identifier.
     public var searchNames: [String: String]
+    /// Hiding apps with macOS's own switches instead of the icon's spacer.
+    public var switches = MenuBarSwitchSettings()
 
     /// The profile model this build writes.
     public static let currentProfileModel = 1
@@ -423,7 +425,7 @@ public struct MenuBarCuration: Equatable, Codable, Sendable {
         case overlay, activeProfileID, profileModel, stateRules, sceneBeforeRule
         case positionModel, dividerSuggestions, dividerHintDismissed
         case deskProfiles, lastDeskKey, updateWatch
-        case itemBarAt, searchNames
+        case itemBarAt, searchNames, switches
         // Keys an older build wrote that no engine reads any more are
         // simply unlisted, so they decode to nothing and encode never
         // writes them: the engine pick (`enginePreference`, and the older
@@ -458,6 +460,32 @@ public struct MenuBarCuration: Equatable, Codable, Sendable {
         updateWatch = (try? c.decodeIfPresent([String].self, forKey: .updateWatch)) ?? []
         itemBarAt = (try? c.decodeIfPresent(MenuBarItemBarAnchor.self, forKey: .itemBarAt)) ?? .icon
         searchNames = (try? c.decodeIfPresent([String: String].self, forKey: .searchNames)) ?? [:]
+        switches = (try? c.decodeIfPresent(MenuBarSwitchSettings.self, forKey: .switches)) ?? MenuBarSwitchSettings()
+    }
+}
+
+/// Hiding apps' icons with the switches in System Settings > Menu Bar
+/// (docs/UTILITIES.md). Off until the person turns it on, and nothing is
+/// switched until they have seen the list of apps and confirmed it.
+public struct MenuBarSwitchSettings: Codable, Equatable, Sendable {
+    public var enabled = false
+    /// The person has seen the list and asked for it.
+    public var confirmed = false
+    /// The hidden apps, by the bundle identifier macOS lists them under.
+    /// nil until the list is first drawn up from the older saved choices.
+    public var apps: [String]?
+
+    public init(enabled: Bool = false, confirmed: Bool = false, apps: [String]? = nil) {
+        self.enabled = enabled
+        self.confirmed = confirmed
+        self.apps = apps
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        enabled = (try? c.decodeIfPresent(Bool.self, forKey: .enabled)) ?? false
+        confirmed = (try? c.decodeIfPresent(Bool.self, forKey: .confirmed)) ?? false
+        apps = (try? c.decodeIfPresent([String].self, forKey: .apps)) ?? nil
     }
 }
 

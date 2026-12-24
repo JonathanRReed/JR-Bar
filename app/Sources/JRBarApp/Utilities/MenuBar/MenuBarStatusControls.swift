@@ -133,6 +133,10 @@ enum MenuBarCardCopy {
             return "JR-Bar cannot verify hidden items without Accessibility access."
         }
         if input.inventoryComplete, let note = input.liveActivityNote { return note }
+        if let off = input.switchedOff, !input.noRoom {
+            let count = off + input.hiddenByPlace.count
+            return count == 0 ? "JR-Bar is hiding no apps." : "JR-Bar is hiding \(count == 1 ? "one app" : "\(count) apps")."
+        }
         if input.noRoom { return "JR-Bar cannot hide items by position because the menu bar has no room for its icon." }
         if input.revealed { return "Hidden items are showing for now." }
         if input.engine == .parked { return "JR-Bar is checking which items it can hide." }
