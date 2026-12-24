@@ -3,28 +3,17 @@
   {
    "id": "auto",
    "label": "Automatic",
-   "description": "Follows the state: breathe when idle, chase while working.",
+   "description": "A wave runs along the lights while the agent works, and they breathe slowly while it is idle.",
    "meaning": "provider animation: auto",
    "surfaces": [
     "screen_bar",
     "settings_preview"
    ],
-   "parameters": [
-    {
-     "name": "mapping_source",
-     "type": "choice",
-     "default": "state",
-     "description": "Choose the current state map or a Scene-specific map.",
-     "choices": [
-      "state",
-      "scene"
-     ]
-    }
-   ],
+   "parameters": [],
    "safety": "safe",
    "energy": "medium",
    "reduce_motion_fallback": "steady",
-   "version": 1,
+   "version": 2,
    "catalog": "provider_animation",
    "preview": {
     "program": "#004048 460ms ease-in\n#007280 376ms ease-out\n#004048 614ms ease-in\n#000203 750ms ease-out\nrepeat",
@@ -34,7 +23,7 @@
   {
    "id": "breathe",
    "label": "Breathe",
-   "description": "One slow swell, every LED together.",
+   "description": "All the lights rise and fall together, slowly.",
    "meaning": "provider animation: breathe",
    "surfaces": [
     "screen_bar",
@@ -54,7 +43,7 @@
      "name": "amplitude",
      "type": "number",
      "default": 1.0,
-     "description": "Relative distance between the luminous floor and crest.",
+     "description": "How far the light sinks between breaths.",
      "minimum": 0.1,
      "maximum": 1.0
     }
@@ -72,7 +61,7 @@
   {
    "id": "ember",
    "label": "Ember",
-   "description": "Coals glowing: the middle burns hottest, the rim barely smoulders, all as one slow swell. Shared strips ride it as a unison swell over a warm bed.",
+   "description": "Coals that glow and cool, hotter on one side and then on the other.",
    "meaning": "provider animation: ember",
    "surfaces": [
     "screen_bar",
@@ -92,7 +81,7 @@
      "name": "bed",
      "type": "number",
      "default": 0.3,
-     "description": "Relative luminance the coals never sink below.",
+     "description": "How warm the coals stay at their coolest.",
      "minimum": 0.05,
      "maximum": 0.6
     }
@@ -110,7 +99,7 @@
   {
    "id": "duotone",
    "label": "Two Tones",
-   "description": "A slow swell that alternates between two tones of the color. Cycle turns keep both tones; interleaved strips breathe.",
+   "description": "The colour takes turns with a deeper second tone, each held for a moment.",
    "meaning": "provider animation: duotone",
    "surfaces": [
     "screen_bar",
@@ -129,7 +118,7 @@
     {
      "name": "secondary_hue_offset_degrees",
      "type": "number",
-     "default": 40.0,
+     "default": 60.0,
      "description": "How far round the colour wheel the second tone sits, when no palette is set.",
      "minimum": -150.0,
      "maximum": 150.0,
@@ -148,17 +137,17 @@
    "safety": "safe",
    "energy": "low",
    "reduce_motion_fallback": "steady",
-   "version": 1,
+   "version": 2,
    "catalog": "provider_animation",
    "preview": {
-    "program": "#007280 1100ms cosine\n#3B6895 1100ms cosine\nrepeat",
+    "program": "#007280 484ms cosine\n#007280 616ms linear\n#3D4A71 484ms cosine\n#3D4A71 616ms linear\nrepeat",
     "led_count": 8
    }
   },
   {
    "id": "chase",
    "label": "Chase",
-   "description": "The same swell, staggered into a travelling wave.",
+   "description": "A soft wave rolls along with no head and no tail, the same in front as behind.",
    "meaning": "provider animation: chase",
    "surfaces": [
     "screen_bar",
@@ -178,7 +167,7 @@
      "name": "direction",
      "type": "choice",
      "default": "forward",
-     "description": "Direction of travel.",
+     "description": "Which way it runs.",
      "choices": [
       "forward",
       "reverse"
@@ -196,7 +185,7 @@
      "name": "softness",
      "type": "number",
      "default": 1.0,
-     "description": "How gently the wave's tail fades: 0 is a comet's short tail, 1 a long soft one.",
+     "description": "How wide and soft the wave is: 0 is narrow, 1 is wide.",
      "minimum": 0.0,
      "maximum": 1.0
     }
@@ -204,17 +193,17 @@
    "safety": "safe",
    "energy": "medium",
    "reduce_motion_fallback": "steady",
-   "version": 1,
+   "version": 2,
    "catalog": "provider_animation",
    "preview": {
-    "program": "#007280 #003B43 #001B1F #000B0D #000304 #000000 #000000 #000000 275ms cosine\nroll-right 2200ms linear\nroll-right 2200ms linear\nroll-right 2200ms linear\nroll-right 2200ms linear\nroll-right 2200ms linear\nrepeat",
+    "program": "#007280 #00505A #002226 #000000 #000000 #000000 #002226 #00505A 275ms cosine\nroll-right 2200ms linear\nroll-right 2200ms linear\nroll-right 2200ms linear\nroll-right 2200ms linear\nroll-right 2200ms linear\nrepeat",
     "led_count": 8
    }
   },
   {
    "id": "gradient",
    "label": "Gradient",
-   "description": "The travelling wave, but each LED carries its own shade of the color \u2014 a gradient rolling by. Shared strips keep the flare; Cycle turns keep the shades.",
+   "description": "Several shades of the colour roll by, from light to deep and back.",
    "meaning": "provider animation: gradient",
    "surfaces": [
     "screen_bar",
@@ -234,7 +223,7 @@
      "name": "direction",
      "type": "choice",
      "default": "forward",
-     "description": "Direction of gradient travel.",
+     "description": "Which way the shades roll.",
      "choices": [
       "forward",
       "reverse"
@@ -243,8 +232,8 @@
     {
      "name": "hue_span_degrees",
      "type": "number",
-     "default": 48.0,
-     "description": "Derived palette span when no explicit endpoints are supplied.",
+     "default": 90.0,
+     "description": "How far round the colour wheel the shades reach, when no palette is set.",
      "minimum": 0.0,
      "maximum": 120.0,
      "unit": "degrees"
@@ -262,17 +251,17 @@
    "safety": "safe",
    "energy": "medium",
    "reduce_motion_fallback": "steady",
-   "version": 1,
+   "version": 2,
    "catalog": "provider_animation",
    "preview": {
-    "program": "#07756C #217274 #007280 #157088 #276D8F #157088 #007280 #217274 275ms cosine\nroll-right 2200ms linear\nroll-right 2200ms linear\nroll-right 2200ms linear\nroll-right 2200ms linear\nroll-right 2200ms linear\nrepeat",
+    "program": "#416796 #216583 #00616D #035B54 #1D513E #035B54 #00616D #216583 275ms cosine\nroll-right 2200ms linear\nroll-right 2200ms linear\nroll-right 2200ms linear\nroll-right 2200ms linear\nroll-right 2200ms linear\nrepeat",
     "led_count": 8
    }
   },
   {
    "id": "heartbeat",
    "label": "Heartbeat",
-   "description": "Two quick swells, then a long rest \u2014 a lub-dub.",
+   "description": "Two quick beats, the second softer, then a long rest.",
    "meaning": "provider animation: heartbeat",
    "surfaces": [
     "screen_bar",
@@ -292,7 +281,7 @@
      "name": "rest_ratio",
      "type": "number",
      "default": 0.66,
-     "description": "Fraction of the cycle that rests after the two beats.",
+     "description": "How long it rests after the two beats.",
      "minimum": 0.35,
      "maximum": 0.8
     }
@@ -310,7 +299,7 @@
   {
    "id": "scanner",
    "label": "Scanner",
-   "description": "A bright dot sweeps end to end and bounces back. Shared strips ride it as a narrow travelling flare.",
+   "description": "A thin dim line runs along like radar, and what it finds flares up and slowly fades.",
    "meaning": "provider animation: scanner",
    "surfaces": [
     "screen_bar",
@@ -321,7 +310,7 @@
      "name": "background_glow",
      "type": "number",
      "default": 0.0,
-     "description": "Brightness behind the moving head.",
+     "description": "Brightness behind the moving light.",
      "minimum": 0.0,
      "maximum": 100.0,
      "unit": "%"
@@ -339,7 +328,7 @@
      "name": "beam_width",
      "type": "integer",
      "default": 1,
-     "description": "Width of the bright scanning beam in LEDs.",
+     "description": "How wide the passing line is.",
      "minimum": 1,
      "maximum": 4
     },
@@ -347,7 +336,7 @@
      "name": "trail",
      "type": "number",
      "default": 0.35,
-     "description": "Relative length of the fading trail.",
+     "description": "How long what the line finds takes to fade.",
      "minimum": 0.0,
      "maximum": 1.0
     }
@@ -355,17 +344,17 @@
    "safety": "safe",
    "energy": "medium",
    "reduce_motion_fallback": "steady",
-   "version": 2,
+   "version": 3,
    "catalog": "provider_animation",
    "preview": {
-    "program": "#000000 0ms; 0:#007280 0ms\n0:#000000 128ms cosine; 1:#007280 256ms pulse; 2:#007280 256ms pulse 85ms; 3:#007280 256ms pulse 170ms; 4:#007280 256ms pulse 255ms; 5:#007280 256ms pulse 340ms; 6:#007280 256ms pulse 425ms; 7:#007280 128ms 595ms\n7:#000000 128ms cosine; 6:#007280 256ms pulse; 5:#007280 256ms pulse 85ms; 4:#007280 256ms pulse 170ms; 3:#007280 256ms pulse 255ms; 2:#007280 256ms pulse 340ms; 1:#007280 256ms pulse 425ms; 0:#007280 128ms 595ms\nrepeat",
+    "program": "#000000 0ms; 7:#007280 0ms\n7:#000000 927ms; 1:#00333A 384ms pulse 192ms; 2:#00333A 384ms pulse 384ms; 3:#00333A 384ms pulse 576ms; 4:#00333A 384ms pulse 768ms; 5:#007280 160ms 992ms\n5:#000000 773ms; 7:#00333A 384ms pulse 192ms; 0:#00333A 384ms pulse 384ms; 1:#00333A 384ms pulse 576ms; 2:#007280 160ms 800ms\n2:#000000 773ms; 4:#00333A 384ms pulse 192ms; 5:#00333A 384ms pulse 384ms; 6:#00333A 384ms pulse 576ms; 7:#007280 160ms 800ms\nrepeat",
     "led_count": 8
    }
   },
   {
    "id": "kitt",
    "label": "Knight Rider",
-   "description": "The classic scanner: a wide bright eye sweeps end to end and back, overlapping as it goes. Shared strips ride it as a narrow travelling flare.",
+   "description": "One wide bright eye sweeps from end to end and back.",
    "meaning": "provider animation: kitt",
    "surfaces": [
     "screen_bar",
@@ -376,7 +365,7 @@
      "name": "background_glow",
      "type": "number",
      "default": 0.0,
-     "description": "Brightness behind the moving head.",
+     "description": "Brightness behind the moving light.",
      "minimum": 0.0,
      "maximum": 100.0,
      "unit": "%"
@@ -402,7 +391,7 @@
      "name": "overlap",
      "type": "number",
      "default": 0.5,
-     "description": "Overlap between the eye's light bands.",
+     "description": "How wide the eye is.",
      "minimum": 0.1,
      "maximum": 1.0
     }
@@ -420,7 +409,7 @@
   {
    "id": "pendulum",
    "label": "Pendulum",
-   "description": "A weight on a string: the light hangs at each end and rushes, dimmer, through the middle. Shared strips ride it as a narrow travelling flare.",
+   "description": "A light swings from end to end, hanging at each side and rushing dimly through the middle.",
    "meaning": "provider animation: pendulum",
    "surfaces": [
     "screen_bar",
@@ -431,7 +420,7 @@
      "name": "background_glow",
      "type": "number",
      "default": 0.0,
-     "description": "Brightness behind the moving head.",
+     "description": "Brightness behind the moving light.",
      "minimum": 0.0,
      "maximum": 100.0,
      "unit": "%"
@@ -467,7 +456,7 @@
   {
    "id": "comet",
    "label": "Comet",
-   "description": "A bright head sweeps one way, trailing off behind. Shared strips ride it as a narrow travelling flare.",
+   "description": "One sharp bright head races along with a tail fading behind it.",
    "meaning": "provider animation: comet",
    "surfaces": [
     "screen_bar",
@@ -487,7 +476,7 @@
      "name": "head_width",
      "type": "integer",
      "default": 1,
-     "description": "Width of the bright comet head in LEDs.",
+     "description": "How many lights the head covers.",
      "minimum": 1,
      "maximum": 4
     },
@@ -495,7 +484,7 @@
      "name": "trail_length",
      "type": "integer",
      "default": 3,
-     "description": "Length of the fading trail in LEDs.",
+     "description": "How many lights the tail covers.",
      "minimum": 1,
      "maximum": 6
     },
@@ -534,7 +523,7 @@
   {
    "id": "glint",
    "label": "Glint",
-   "description": "One thin bright pass sweeping a lit strip, like light catching a rim. Shared strips ride it as a narrow flare over a lit bed.",
+   "description": "A quick white spark runs along lights that stay lit, like sun on the rim of a glass.",
    "meaning": "provider animation: glint",
    "surfaces": [
     "screen_bar",
@@ -553,8 +542,8 @@
     {
      "name": "bed",
      "type": "number",
-     "default": 0.62,
-     "description": "Relative luminance the strip holds while the glint passes.",
+     "default": 0.75,
+     "description": "How bright the lights stay while the spark passes.",
      "minimum": 0.3,
      "maximum": 0.9
     }
@@ -562,17 +551,17 @@
    "safety": "safe",
    "energy": "medium",
    "reduce_motion_fallback": "steady",
-   "version": 1,
+   "version": 2,
    "catalog": "provider_animation",
    "preview": {
-    "program": "#007280 #00474F #00474F #00474F #00474F #00474F #00474F #00474F 275ms cosine\nroll-right 2200ms linear\nroll-right 2200ms linear\nroll-right 2200ms linear\nroll-right 2200ms linear\nroll-right 2200ms linear\nrepeat",
+    "program": "#005660 1344ms cosine\n0:#4D7A80 240ms pulse; 1:#4D7A80 240ms pulse 88ms; 2:#4D7A80 240ms pulse 176ms; 3:#4D7A80 240ms pulse 264ms; 4:#4D7A80 240ms pulse 352ms; 5:#4D7A80 240ms pulse 440ms; 6:#4D7A80 240ms pulse 528ms; 7:#4D7A80 240ms pulse 616ms\nrepeat",
     "led_count": 8
    }
   },
   {
    "id": "flicker",
    "label": "Flicker",
-   "description": "A warm candle-like shimmer that never quite repeats.",
+   "description": "A candle flame that burns steadily, ducks suddenly in a draught and recovers.",
    "meaning": "provider animation: flicker",
    "surfaces": [
     "screen_bar",
@@ -600,7 +589,7 @@
      "name": "luminance_floor",
      "type": "number",
      "default": 0.35,
-     "description": "Lowest relative luminance.",
+     "description": "How bright the flame stays when it ducks.",
      "minimum": 0.1,
      "maximum": 0.8
     },
@@ -608,7 +597,7 @@
      "name": "variation",
      "type": "number",
      "default": 0.25,
-     "description": "How far the brightness wanders as it flickers.",
+     "description": "How deep the flame ducks.",
      "minimum": 0.0,
      "maximum": 0.5
     }
@@ -616,17 +605,17 @@
    "safety": "safe",
    "energy": "low",
    "reduce_motion_fallback": "steady",
-   "version": 1,
+   "version": 2,
    "catalog": "provider_animation",
    "preview": {
-    "program": "#004D57 #005C67 #006773 #006E7B #006C79 #006370 #005762 #004850 660ms linear\n#002D32 #003A42 #00464E #004E58 #00545E #00545E #004E57 #00454D 363ms linear\n#00444C #00535D #005F6A #006773 #006875 #00626E #005762 #004952 495ms linear\n#00545F #00626E #006D7A #007280 #006E7B #006470 #005661 #00464E 891ms linear\n#003F47 #00464E #004A53 #004851 #00434B #003B43 #003238 #00282D 330ms linear\n#003940 #004851 #00545E #005D68 #00616D #005D68 #00545F #004951 561ms linear\nrepeat",
+    "program": "#00636F #006A77 #006E7C #006E7C #006976 #00626E #005964 #004F58 1188ms linear\n#00424A 165ms linear\n#006571 264ms linear\n#004952 198ms linear\n#004E58 #005964 #00636F #006B78 #00707E #007280 #006E7B #006773 429ms linear\n#006B78 726ms linear\n#004B55 132ms linear\n#00707E 198ms linear\nrepeat",
     "led_count": 8
    }
   },
   {
    "id": "stack",
    "label": "Stack",
-   "description": "LEDs pile on one by one until full, then it all lets go. Keeps its hard pile-on in shared strips.",
+   "description": "Lights pile up one by one until the row is full, then all let go.",
    "meaning": "provider animation: stack",
    "surfaces": [
     "screen_bar",
@@ -646,7 +635,7 @@
      "name": "fill_direction",
      "type": "choice",
      "default": "forward",
-     "description": "Direction in which LEDs accumulate.",
+     "description": "Which end fills first.",
      "choices": [
       "forward",
       "reverse"
@@ -656,7 +645,7 @@
      "name": "release_behavior",
      "type": "choice",
      "default": "all_at_once",
-     "description": "How a completed stack returns to its luminous floor.",
+     "description": "How the row lets go once it is full.",
      "choices": [
       "all_at_once",
       "hold",
@@ -677,7 +666,7 @@
   {
    "id": "twinkle",
    "label": "Twinkle",
-   "description": "A dim base with single LEDs briefly sparking, scattered.",
+   "description": "Single lights spark here and there in the dark, like stars.",
    "meaning": "provider animation: twinkle",
    "surfaces": [
     "screen_bar",
@@ -697,7 +686,7 @@
      "name": "density",
      "type": "number",
      "default": 0.15,
-     "description": "Maximum fraction of LEDs sparkling at once.",
+     "description": "How many lights spark at once.",
      "minimum": 0.02,
      "maximum": 0.3
     },
@@ -723,7 +712,7 @@
   {
    "id": "drift",
    "label": "Drift",
-   "description": "Glacial detuned swells, like light on slow water.",
+   "description": "One dim patch of light wanders slowly back and forth in the dark.",
    "meaning": "provider animation: drift",
    "surfaces": [
     "screen_bar",
@@ -743,7 +732,7 @@
      "name": "detune",
      "type": "number",
      "default": 0.08,
-     "description": "How far each LED's slow swell strays from the others.",
+     "description": "How small the wandering patch is: 0 is wide, the top is a single light.",
      "minimum": 0.0,
      "maximum": 0.25
     }
@@ -751,17 +740,17 @@
    "safety": "safe",
    "energy": "low",
    "reduce_motion_fallback": "steady",
-   "version": 1,
+   "version": 2,
    "catalog": "provider_animation",
    "preview": {
-    "program": "#003D45 #00474F #004E57 #00515B #00515B #004E58 #004952 #00434B 1100ms linear\n#00434B #003C43 #00333A #002B30 #002429 #002024 #001E22 #001F22 1100ms linear\n#00434B #003339 #00262B #001E22 #001B1F #001B1F #001B1F #001C1F 1100ms linear\n#003E45 #00353B #002F34 #002C31 #002C31 #002E34 #003339 #00383F 1100ms linear\n#00383F #003F47 #004851 #00535D #005D68 #006571 #006976 #006875 1100ms linear\n#00383F #004951 #005A65 #006976 #007280 #007280 #007280 #006F7D 1100ms linear\nrepeat",
+    "program": "#005B67 #005D69 #00424A #001F23 #000000 #000000 #000000 #000000 1320ms linear\n0:#000000 1:#003238 2:#00545E 3:#00616C 4:#004C56 5:#00292F 1320ms linear\n1:#000000 2:#00292F 3:#004C56 4:#00616C 5:#00545E 6:#003238 1320ms linear\n2:#000000 3:#000000 4:#001F23 5:#00424A 6:#005D69 7:#005B67 1320ms linear\n4:#00343A 5:#005560 6:#00606C 7:#004A54 1320ms linear\n#004A54 #00606C #005560 #00343A #000000 #000000 #000000 #000000 1320ms linear\nrepeat",
     "led_count": 8
    }
   },
   {
    "id": "converge",
    "label": "Meet in the Middle",
-   "description": "Two dots leave the ends and meet in the middle. In a Split block the fronts meet mid-block.",
+   "description": "Two lights leave the ends, meet in the middle and go back.",
    "meaning": "provider animation: converge",
    "surfaces": [
     "screen_bar",
@@ -776,22 +765,12 @@
      "minimum": 1.2,
      "maximum": 10.0,
      "unit": "seconds"
-    },
-    {
-     "name": "variant",
-     "type": "choice",
-     "default": "endpoints_to_center",
-     "description": "Convergence geometry used for merge or handoff meaning.",
-     "choices": [
-      "endpoints_to_center",
-      "source_to_destination"
-     ]
     }
    ],
    "safety": "safe",
    "energy": "medium",
    "reduce_motion_fallback": "steady",
-   "version": 1,
+   "version": 2,
    "catalog": "provider_animation",
    "preview": {
     "program": "#000203 60ms cosine; 0:#007280 7:#007280 60ms cosine\n0:#000203 7:#000203 488ms cosine; 1:#007280 6:#007280 976ms pulse; 2:#007280 5:#007280 976ms pulse 244ms; 3:#007280 4:#007280 488ms 732ms\n3:#000203 4:#000203 488ms cosine; 2:#007280 5:#007280 976ms pulse; 1:#007280 6:#007280 976ms pulse 244ms; 0:#007280 7:#007280 488ms 732ms\nrepeat",
@@ -801,7 +780,7 @@
   {
    "id": "bloom",
    "label": "Bloom",
-   "description": "Light opens from the center outward, holds lit, then fades \u2014 the lid-open signature as a loop. Shared strips ride it as the full swell.",
+   "description": "Light opens from the middle like a flower, then folds back in from the edges.",
    "meaning": "provider animation: bloom",
    "surfaces": [
     "screen_bar",
@@ -821,7 +800,7 @@
      "name": "hold_ratio",
      "type": "number",
      "default": 0.0,
-     "description": "Fraction of the cycle the open strip holds lit before it drains.",
+     "description": "How long it stays open before it folds back.",
      "minimum": 0.0,
      "maximum": 0.7
     }
@@ -832,14 +811,14 @@
    "version": 1,
    "catalog": "provider_animation",
    "preview": {
-    "program": "0:#007280 7:#007280 484ms ease-in 396ms; 1:#007280 6:#007280 484ms ease-in 264ms; 2:#007280 5:#007280 484ms ease-in 132ms; 3:#007280 4:#007280 484ms ease-in\n#007280 264ms cosine\n0:#000203 7:#000203 581ms ease-out; 1:#000203 6:#000203 581ms ease-out 158ms; 2:#000203 5:#000203 581ms ease-out 317ms; 3:#000203 4:#000203 581ms ease-out 475ms\nrepeat",
+    "program": "0:#007280 7:#007280 334ms ease-in 546ms; 1:#007280 6:#007280 334ms ease-in 364ms; 2:#007280 5:#007280 334ms ease-in 182ms; 3:#007280 4:#007280 334ms ease-in\n#007280 264ms cosine\n0:#000203 7:#000203 401ms ease-out; 1:#000203 6:#000203 401ms ease-out 218ms; 2:#000203 5:#000203 401ms ease-out 436ms; 3:#000203 4:#000203 401ms ease-out 655ms\nrepeat",
     "led_count": 8
    }
   },
   {
    "id": "ripple",
    "label": "Ripple",
-   "description": "A stone in water: the middle crests first and a wide ring runs outward, dimmer at every step, then the next stone falls. Shared strips ride it as a unison swell.",
+   "description": "A ring spreads from the middle and grows dimmer on the way out, like a stone dropped in water.",
    "meaning": "provider animation: ripple",
    "surfaces": [
     "screen_bar",
@@ -877,7 +856,7 @@
   {
    "id": "aurora",
    "label": "Aurora",
-   "description": "Rolling waves of light over a luminous base.",
+   "description": "Curtains of neighbouring colours sway slowly across lights that never go out.",
    "meaning": "provider animation: aurora",
    "surfaces": [
     "screen_bar",
@@ -906,7 +885,7 @@
      "name": "wave_count",
      "type": "integer",
      "default": 2,
-     "description": "How many slow waves drift across the strip.",
+     "description": "How many curtains of colour share the strip.",
      "minimum": 1,
      "maximum": 4
     },
@@ -922,17 +901,17 @@
    "safety": "safe",
    "energy": "high",
    "reduce_motion_fallback": "steady",
-   "version": 1,
+   "version": 2,
    "catalog": "provider_animation",
    "preview": {
-    "program": "#0C5B51 #0E6C60 #09756B #227270 #206C72 #035C69 #0C4554 #0E303D 1247ms linear\n#1C5E5D #206B6C #206E72 #1F6870 #005D68 #034E59 #03404A #01373F 1247ms linear\n#104455 #114051 #0F3A49 #0B3441 #06323B #00353B #113B3E #154746 1247ms linear\n#112938 #0C1E28 #0A1A22 #071A21 #031D22 #0C292C #113C3D #005350 1247ms linear\n#0A2630 #061E25 #041D22 #022025 #00292E #103439 #134146 #164B51 1247ms linear\n#123C3B #13403F #154746 #164D4E #175054 #004E58 #094653 #0F3948 1247ms linear\nrepeat",
+    "program": "#276349 #2C6F51 #27755A #117567 #206F70 #066373 #195269 #1E4059 1247ms linear\n#0F685C #057069 #217070 #1F6B72 #006471 #065A68 #06505D #044955 1247ms linear\n#1F506B #204D68 #1E4962 #17455A #0E4454 #004750 #174D4D #0C584D 1247ms linear\n#263A55 #203046 #1A2B3F #132D3D #0A323D #133E42 #014E4B #135F50 1247ms linear\n#18394D #113241 #0B313D #06353F #003E45 #15474C #175055 #1A575E 1247ms linear\n#084F48 #0C5248 #0B574E #035C56 #1B5C5D #005A66 #135367 #1E4861 1247ms linear\nrepeat",
     "led_count": 8
    }
   },
   {
    "id": "tide",
    "label": "Tide",
-   "description": "The bar rises to full, then the water pulls back. Shared strips ride it as the full swell.",
+   "description": "A wide, slow swell rolls through lights that stay lit.",
    "meaning": "provider animation: tide",
    "surfaces": [
     "screen_bar",
@@ -952,7 +931,7 @@
      "name": "fill_floor",
      "type": "number",
      "default": 0.15,
-     "description": "Minimum filled fraction before the tide rises.",
+     "description": "How much stays lit when the tide is out.",
      "minimum": 0.0,
      "maximum": 0.8
     },
@@ -960,7 +939,7 @@
      "name": "fill_range",
      "type": "number",
      "default": 0.85,
-     "description": "Additional filled fraction at full tide.",
+     "description": "How much further the tide comes in.",
      "minimum": 0.1,
      "maximum": 0.85
     }
@@ -978,7 +957,7 @@
   {
    "id": "frontier",
    "label": "Leading Edge",
-   "description": "A held fill whose leading edge pulses into the dark \u2014 a progress bar with a live tip. Shared strips pulse the tip over a raised bed.",
+   "description": "A row of steady lights with one at its edge that reaches forward and draws back.",
    "meaning": "provider animation: frontier",
    "surfaces": [
     "screen_bar",
@@ -998,7 +977,7 @@
      "name": "level",
      "type": "number",
      "default": 0.625,
-     "description": "Fraction of the strip held lit behind the breathing tip.",
+     "description": "How much of the strip stays lit behind the edge.",
      "minimum": 0.0,
      "maximum": 1.0
     }
@@ -1016,7 +995,7 @@
   {
    "id": "marquee",
    "label": "Carousel",
-   "description": "A palette seeded from the color, endlessly rotating around the bar. Shared strips ride it as a narrow travelling flare.",
+   "description": "Bands of two neighbouring colours go round and round.",
    "meaning": "provider animation: marquee",
    "surfaces": [
     "screen_bar",
@@ -1044,7 +1023,7 @@
      "name": "direction",
      "type": "choice",
      "default": "forward",
-     "description": "Direction of palette rotation.",
+     "description": "Which way the bands turn.",
      "choices": [
       "forward",
       "reverse"
@@ -1053,7 +1032,7 @@
     {
      "name": "palette_rotation_degrees",
      "type": "number",
-     "default": 0.0,
+     "default": 60.0,
      "description": "Turns every other band's hue by this much; 0 keeps one colour.",
      "minimum": 0.0,
      "maximum": 180.0,
@@ -1074,17 +1053,17 @@
    "safety": "safe",
    "energy": "medium",
    "reduce_motion_fallback": "steady",
-   "version": 1,
+   "version": 2,
    "catalog": "provider_animation",
    "preview": {
-    "program": "#007280 #00333A #001012 #000304 #007280 #00333A #001012 #000304 275ms cosine\nroll-right 2200ms linear\nroll-right 2200ms linear\nroll-right 2200ms linear\nroll-right 2200ms linear\nroll-right 2200ms linear\nrepeat",
+    "program": "#007280 #00333A #001012 #000304 #516297 #252C44 #0B0E15 #030305 275ms cosine\nroll-right 2200ms linear\nroll-right 2200ms linear\nroll-right 2200ms linear\nroll-right 2200ms linear\nroll-right 2200ms linear\nrepeat",
     "led_count": 8
    }
   },
   {
    "id": "water",
    "label": "Water",
-   "description": "Water that rises the longer the agent works without a stop, with a bright crest on its surface. It sloshes when you move the lid, read from the Mac's lid angle sensor, and tops up when the agent finishes.",
+   "description": "Water that rises the longer the agent works without a stop, sloshes when you move the lid, and tops up when the agent finishes.",
    "meaning": "provider animation: water",
    "surfaces": [
     "screen_bar",
@@ -1123,7 +1102,7 @@
   {
    "id": "blocks",
    "label": "Falling Blocks",
-   "description": "Pieces fall and lock until the row is full; it clicks, clears, and starts again. When the agent finishes, the last piece lands.",
+   "description": "Pieces fall and lock until the row is full, then it clicks bright and clears.",
    "meaning": "provider animation: blocks",
    "surfaces": [
     "screen_bar",
@@ -1161,7 +1140,7 @@
   {
    "id": "cradle",
    "label": "Newton's Cradle",
-   "description": "Newton's cradle: a ball swings out and falls back, and the knock comes out of the other side.",
+   "description": "A ball swings out and falls back, and the knock sends out the one on the other side.",
    "meaning": "provider animation: cradle",
    "surfaces": [
     "screen_bar",
@@ -1191,7 +1170,7 @@
   {
    "id": "rain",
    "label": "Rain",
-   "description": "Rain on a window: a drop lands, its ring slides outward and fades, and the next lands somewhere else.",
+   "description": "A drop lands and its ring fades outward, then another lands somewhere else.",
    "meaning": "provider animation: rain",
    "surfaces": [
     "screen_bar",
@@ -1229,7 +1208,7 @@
   {
    "id": "caterpillar",
    "label": "Caterpillar",
-   "description": "A caterpillar crossing the strip: it reaches forward, then gathers itself up.",
+   "description": "A caterpillar crosses the lights, reaching forward and then gathering itself up.",
    "meaning": "provider animation: caterpillar",
    "surfaces": [
     "screen_bar",
@@ -1259,7 +1238,7 @@
   {
    "id": "steady",
    "label": "Steady",
-   "description": "Holds its color. Never moves.",
+   "description": "The colour holds still.",
    "meaning": "provider animation: steady",
    "surfaces": [
     "screen_bar",
@@ -1270,7 +1249,7 @@
      "name": "luminance",
      "type": "number",
      "default": 1.0,
-     "description": "Relative persistent luminance.",
+     "description": "How bright it is.",
      "minimum": 0.05,
      "maximum": 1.0
     }
@@ -1288,7 +1267,7 @@
   {
    "id": "blink",
    "label": "Blink",
-   "description": "Hard-edged on/off, no easing.",
+   "description": "The lights switch fully on and fully off.",
    "meaning": "provider animation: blink",
    "surfaces": [
     "screen_bar",
@@ -1299,7 +1278,7 @@
      "name": "cadence",
      "type": "choice",
      "default": "calm",
-     "description": "Named cadence; arbitrary flash frequency is intentionally unsupported.",
+     "description": "How it blinks. Never faster than twice a second.",
      "choices": [
       "calm",
       "deliberate",
@@ -1545,7 +1524,7 @@
    "pack": "nightlab",
    "pack_name": "Night Lab",
    "preview": {
-    "program": "#512608 #632F0A #72360C #7A3A0C #78390C #6D340B #5D2C09 #492307 900ms linear\n#271204 #381B06 #462207 #522708 #592A09 #592A09 #512708 #452107 495ms linear\n#442107 #572A09 #67310A #71360C #73370C #6B330B #5D2C09 #4B2408 675ms linear\n#5A2B09 #6C330B #793A0C #803D0D #7A3A0C #6E340B #5C2C09 #472207 1215ms linear\n#3E1D06 #472207 #4C2408 #4A2308 #432007 #391B06 #2D1505 #200F03 450ms linear\n#361A06 #492307 #592A09 #64300A #6A330B #65300A #5A2B09 #4A2308 765ms linear\nrepeat",
+    "program": "#6D340B #75380C #7B3B0D #7B3B0C #75380C #6C330B #602E0A #522708 1620ms linear\n#421F07 225ms linear\n#6F350B 360ms linear\n#4B2408 270ms linear\n#512708 #602E0A #6D340B #77390C #7E3C0D #803D0D #7A3A0C #72360C 585ms linear\n#77390C 990ms linear\n#4E2508 180ms linear\n#7E3C0D 270ms linear\nrepeat",
     "led_count": 8
    }
   },
@@ -1706,7 +1685,7 @@
    "pack": "nightlab",
    "pack_name": "Night Lab",
    "preview": {
-    "program": "#000000 0ms; 0:#807458 0ms\n0:#000000 310ms cosine; 1:#807458 620ms pulse; 2:#807458 620ms pulse 155ms; 3:#807458 620ms pulse 310ms; 4:#807458 620ms pulse 465ms; 5:#807458 620ms pulse 620ms; 6:#807458 620ms pulse 775ms; 7:#807458 310ms 1085ms\n7:#000000 310ms cosine; 6:#807458 620ms pulse; 5:#807458 620ms pulse 155ms; 4:#807458 620ms pulse 310ms; 3:#807458 620ms pulse 465ms; 2:#807458 620ms pulse 620ms; 1:#807458 620ms pulse 775ms; 0:#807458 310ms 1085ms\nrepeat",
+    "program": "#000000 0ms; 7:#807458 0ms\n7:#000000 1690ms; 1:#3A3428 1050ms pulse 175ms; 2:#3A3428 1050ms pulse 525ms; 3:#3A3428 1050ms pulse 875ms; 4:#3A3428 700ms pulse 1400ms; 5:#807458 160ms 1940ms\n5:#000000 1409ms; 7:#3A3428 1050ms pulse 175ms; 0:#3A3428 1050ms pulse 525ms; 1:#3A3428 700ms pulse 1050ms; 2:#807458 160ms 1590ms\n2:#000000 1409ms; 4:#3A3428 1050ms pulse 175ms; 5:#3A3428 1050ms pulse 525ms; 6:#3A3428 700ms pulse 1050ms; 7:#807458 160ms 1590ms\nrepeat",
     "led_count": 8
    }
   },
@@ -1843,5 +1822,5 @@
    "rest_ms": 1400
   }
  ],
- "generation": 1004039727
+ "generation": 179798910
 }

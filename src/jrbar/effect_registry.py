@@ -485,7 +485,7 @@ _PROVIDER_PARAMETER_METADATA: dict[str, tuple[EffectParameter, ...]] = {
         _number(
             "amplitude",
             1.0,
-            "Relative distance between the luminous floor and crest.",
+            "How far the light sinks between breaths.",
             0.1,
             1.0,
         ),
@@ -508,7 +508,7 @@ _PROVIDER_PARAMETER_METADATA: dict[str, tuple[EffectParameter, ...]] = {
     ),
     colors_module.MOTION_CHASE: (
         _duration(minimum=1.0),
-        _choice("direction", "forward", "Direction of travel.", _DIRECTIONS),
+        _choice("direction", "forward", "Which way it runs.", _DIRECTIONS),
         _integer("crests", 1, "How many waves travel the strip at once.", 1, 3),
         _number(
             "softness",
@@ -520,7 +520,7 @@ _PROVIDER_PARAMETER_METADATA: dict[str, tuple[EffectParameter, ...]] = {
     ),
     colors_module.MOTION_GRADIENT: (
         _duration(minimum=0.5),
-        _choice("direction", "forward", "Direction of gradient travel.", _DIRECTIONS),
+        _choice("direction", "forward", "Which way the shades roll.", _DIRECTIONS),
         _number(
             "hue_span_degrees",
             GRADIENT_HUES,
@@ -540,7 +540,7 @@ _PROVIDER_PARAMETER_METADATA: dict[str, tuple[EffectParameter, ...]] = {
         _number(
             "rest_ratio",
             0.66,
-            "Fraction of the cycle that rests after the two beats.",
+            "How long it rests after the two beats.",
             0.35,
             0.8,
         ),
@@ -555,12 +555,12 @@ _PROVIDER_PARAMETER_METADATA: dict[str, tuple[EffectParameter, ...]] = {
         _background_glow(),
         _duration(minimum=0.5),
         _integer("beam_width", 3, "Width of the overlapping mechanical eye.", 2, 6),
-        _number("overlap", 0.5, "Overlap between the eye's light bands.", 0.1, 1.0),
+        _number("overlap", 0.5, "How wide the eye is.", 0.1, 1.0),
     ),
     colors_module.MOTION_COMET: (
         _duration(minimum=1.0),
-        _integer("head_width", 1, "Width of the bright comet head in LEDs.", 1, 4),
-        _integer("trail_length", 3, "Length of the fading trail in LEDs.", 1, 6),
+        _integer("head_width", 1, "How many lights the head covers.", 1, 4),
+        _integer("trail_length", 3, "How many lights the tail covers.", 1, 6),
         _choice("direction", "forward", "Direction of comet travel.", _DIRECTIONS),
         _choice(
             "pass_mode",
@@ -577,17 +577,17 @@ _PROVIDER_PARAMETER_METADATA: dict[str, tuple[EffectParameter, ...]] = {
     ),
     colors_module.MOTION_STACK: (
         _duration(minimum=0.5),
-        _choice("fill_direction", "forward", "Direction in which LEDs accumulate.", _DIRECTIONS),
+        _choice("fill_direction", "forward", "Which end fills first.", _DIRECTIONS),
         _choice(
             "release_behavior",
             "all_at_once",
-            "How a completed stack returns to its luminous floor.",
+            "How the row lets go once it is full.",
             ("all_at_once", "hold", "decay"),
         ),
     ),
     colors_module.MOTION_TWINKLE: (
         _duration(minimum=1.7),
-        _number("density", 0.15, "Maximum fraction of LEDs sparkling at once.", 0.02, 0.3),
+        _number("density", 0.15, "How many lights spark at once.", 0.02, 0.3),
         _integer("seed", 271, "Picks one of many repeatable sparkle patterns.", 0, 2_147_483_647),
     ),
     colors_module.MOTION_DRIFT: (
@@ -607,15 +607,15 @@ _PROVIDER_PARAMETER_METADATA: dict[str, tuple[EffectParameter, ...]] = {
     ),
     colors_module.MOTION_TIDE: (
         _duration(minimum=0.5),
-        _number("fill_floor", 0.15, "Minimum filled fraction before the tide rises.", 0.0, 0.8),
-        _number("fill_range", 0.85, "Additional filled fraction at full tide.", 0.1, 0.85),
+        _number("fill_floor", 0.15, "How much stays lit when the tide is out.", 0.0, 0.8),
+        _number("fill_range", 0.85, "How much further the tide comes in.", 0.1, 0.85),
     ),
     colors_module.MOTION_EMBER: (
         _duration(minimum=1.0),
         _number(
             "bed",
             0.30,
-            "Relative luminance the coals never sink below.",
+            "How warm the coals stay at their coolest.",
             0.05,
             0.6,
         ),
@@ -625,7 +625,7 @@ _PROVIDER_PARAMETER_METADATA: dict[str, tuple[EffectParameter, ...]] = {
         _number(
             "hold_ratio",
             0.0,
-            "Fraction of the cycle the open strip holds lit before it drains.",
+            "How long it stays open before it folds back.",
             0.0,
             0.7,
         ),
@@ -635,7 +635,7 @@ _PROVIDER_PARAMETER_METADATA: dict[str, tuple[EffectParameter, ...]] = {
         _number(
             "level",
             0.625,
-            "Fraction of the strip held lit behind the breathing tip.",
+            "How much of the strip stays lit behind the edge.",
             0.0,
             1.0,
         ),
@@ -645,7 +645,7 @@ _PROVIDER_PARAMETER_METADATA: dict[str, tuple[EffectParameter, ...]] = {
         _number(
             "bed",
             0.75,
-            "Relative luminance the strip holds while the glint passes.",
+            "How bright the lights stay while the spark passes.",
             0.3,
             0.9,
         ),
@@ -653,7 +653,7 @@ _PROVIDER_PARAMETER_METADATA: dict[str, tuple[EffectParameter, ...]] = {
     colors_module.MOTION_MARQUEE: (
         _duration(minimum=0.5),
         _integer("crests", 2, "How many bands circle the strip.", 1, 3),
-        _choice("direction", "forward", "Direction of palette rotation.", _DIRECTIONS),
+        _choice("direction", "forward", "Which way the bands turn.", _DIRECTIONS),
         _number(
             "palette_rotation_degrees",
             CAROUSEL_HUE,
@@ -712,13 +712,13 @@ _PROVIDER_PARAMETER_METADATA: dict[str, tuple[EffectParameter, ...]] = {
     ),
     colors_module.MOTION_CATERPILLAR: (_duration(minimum=1.2),),
     colors_module.MOTION_STEADY: (
-        _number("luminance", 1.0, "Relative persistent luminance.", 0.05, 1.0),
+        _number("luminance", 1.0, "How bright it is.", 0.05, 1.0),
     ),
     colors_module.MOTION_BLINK: (
         _choice(
             "cadence",
             "calm",
-            "Named cadence; arbitrary flash frequency is intentionally unsupported.",
+            "How it blinks. Never faster than twice a second.",
             tuple(cadence.identifier for cadence in SAFE_BLINK_CADENCES),
         ),
         _boolean("repeat", True, "Repeat the selected named cadence."),

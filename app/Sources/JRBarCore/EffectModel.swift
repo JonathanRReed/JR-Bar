@@ -122,17 +122,40 @@ public struct EffectParameter: Codable, Hashable, Sendable, Identifiable {
         return ([first.prefix(1).uppercased() + first.dropFirst()] + words.dropFirst()).joined(separator: " ")
     }
 
-    /// The parameters whose ids read as engineering: how long one cycle
-    /// takes, which of the repeatable patterns plays, how far Flicker's
-    /// brightness wanders, how many waves, and which colours. Flicker has
-    /// both a seed and a `variation`, so the seed's "Variation" leaves the
-    /// other a name of its own.
+    /// The parameters whose ids read as engineering, by what a person sees
+    /// change. Flicker has both a seed and a `variation`, so the seed's
+    /// "Variation" leaves the other a name of its own.
     static let plainTitles: [String: String] = [
         "duration_seconds": "Cycle length",
         "seed": "Variation",
         "variation": "Brightness swing",
         "wave_count": "Waves",
         "palette": "Colours",
+        "amplitude": "Depth",
+        "bed": "Resting brightness",
+        "secondary_hue_offset_degrees": "Second colour",
+        "crests": "Waves",
+        "softness": "Wave width",
+        "hue_span_degrees": "Colour range",
+        "rest_ratio": "Rest between beats",
+        "beam_width": "Width",
+        "trail": "Fade",
+        "overlap": "Eye width",
+        "head_width": "Head",
+        "trail_length": "Tail",
+        "luminance_floor": "Lowest brightness",
+        "fill_direction": "Direction",
+        "release_behavior": "When full",
+        "density": "How many",
+        "detune": "Patch size",
+        "hold_ratio": "Time held open",
+        "fade": "Fade outward",
+        "fill_floor": "Low tide",
+        "fill_range": "Rise",
+        "level": "Lights held",
+        "palette_rotation_degrees": "Second colour",
+        "luminance": "Brightness",
+        "cadence": "Rhythm",
     ]
 
     public var control: EffectParameterControl {

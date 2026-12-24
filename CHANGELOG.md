@@ -42,7 +42,8 @@ All notable changes to JR-Bar are documented here.
 
 - Quiet turns every light off, the Dot included. You can also choose quiet that keeps the lights on, or quiet until a macOS Focus ends. That one waits up to twelve hours for the Focus to start, then lasts twelve hours at most.
 - Five new effects: Water fills as an agent works and sloshes when you move the lid, Falling Blocks drops pieces until the row is full, and Newton's Cradle, Rain and Caterpillar join them.
-- The older effects fade evenly, keep their hue when dim and no longer blink at each repeat. On the Dot, each motion has its own look.
+- Every effect now has its own look on the strip and on the Dot. Scanner is a radar sweep instead of a second Knight Rider, and Aurora, Drift, Gradient, Two Tones, Carousel, Flicker, Chase, Glint, Bloom and Ember are redrawn. A test keeps every pair apart.
+- The older effects fade evenly, keep their hue when dim and no longer blink at each repeat.
 - Studio is easier to use. It opens on the light playing now and says why. Every effect is a card that moves in your agent's colour; click one to see it large, then use it. Undo puts the old one back.
 - Studio's sidebar shows every page, each says what it is for, and an agent's light and colour have one place to change them. Controls that did nothing are gone.
 - Effects are grouped Calm, Moving and Bright, and the ones that only play for finishes and notices are apart. Cues are named for what happened, with the same names in Studio, Settings and search.
