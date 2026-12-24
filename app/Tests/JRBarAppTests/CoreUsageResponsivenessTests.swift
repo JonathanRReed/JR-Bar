@@ -81,16 +81,16 @@ struct CoreUsageResponsivenessTests {
         }
     }
 
-    @Test("leaving the overview usage pane cancels its wait without an error")
-    func leavingOverviewCancelsGraph() async throws {
+    @Test("leaving the Trends page cancels its wait without an error")
+    func leavingTrendsCancelsGraph() async throws {
         let fixture = try CoreCommandReplyFixture()
         try await withFixture(fixture) {
-            let store = OverviewStore(core: fixture.core)
-            store.pane = .usage
+            let store = UsageTrendsStore(core: fixture.core)
+            store.isShown = true
             let call = Task { await store.loadGraph() }
             defer { call.cancel() }
             try await fixture.pending(1)
-            store.pane = .roster
+            store.isShown = false
             await call.value
             #expect(!store.graphLoading)
             #expect(store.graphError == nil)
@@ -99,11 +99,11 @@ struct CoreUsageResponsivenessTests {
         }
     }
 
-    @Test("the overview accepts a large graph after rejecting an oversized frame")
+    @Test("Trends accepts a large graph after rejecting an oversized frame")
     func graphTraffic() async throws {
         let fixture = try CoreCommandReplyFixture()
         try await withFixture(fixture) {
-            let store = OverviewStore(core: fixture.core)
+            let store = UsageTrendsStore(core: fixture.core)
             let call = Task { await store.loadGraph() }
             defer { call.cancel() }
             try await fixture.pending(1)

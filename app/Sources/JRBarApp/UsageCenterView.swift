@@ -27,6 +27,13 @@ struct UsageCenterView: View {
                     .jrbarSidebarSelection(visibleSelection == "projects")
                     .listRowBackground(Color.clear)
                     .tag("projects")
+                Label {
+                    Text("Trends")
+                        .foregroundStyle(visibleSelection == "trends" ? JRBarTokens.Ink.onAccent : JRBarTokens.Ink.label)
+                } icon: { Image(systemName: "chart.xyaxis.line") }
+                    .jrbarSidebarSelection(visibleSelection == "trends")
+                    .listRowBackground(Color.clear)
+                    .tag("trends")
                 Section("Providers") {
                     ForEach(store.providers, id: \.identity) { provider in
                         HStack(spacing: JRBarTokens.Space.sm) {
@@ -59,6 +66,8 @@ struct UsageCenterView: View {
                             UsageOverviewTable(store: store, showCost: showCost) { selection = $0 }
                         } else if visibleSelection == "projects" {
                             UsageProjectsPage(store: store, showCost: showCost)
+                        } else if visibleSelection == "trends" {
+                            UsageTrendsPage(store: store, metric: pageMetric)
                         } else if let provider = store.providers.first(where: { $0.identity == visibleSelection }) {
                             UsageProviderDetail(provider: provider, store: store, showCost: showCost)
                         }
@@ -85,8 +94,8 @@ struct UsageCenterView: View {
             }
             if visibleSelection != "overview", visibleSelection != "projects" {
                 ToolbarItem {
-                    Picker("Chart", selection: Binding(get: { showCost ? store.metric : .tokens }, set: { store.metric = $0 })) {
-                        ForEach(UsageCenterStore.Metric.allCases.filter { showCost || $0 == .tokens }) { Text($0.label).tag($0) }
+                    Picker("Chart", selection: Binding(get: { pageMetric }, set: { store.metric = $0 })) {
+                        ForEach(pageMetrics) { Text($0.label).tag($0) }
                     }.pickerStyle(.segmented)
                 }
             }
@@ -111,8 +120,19 @@ struct UsageCenterView: View {
         .onChange(of: store.providers.map(\.identity)) { consumeFocus() }
     }
 
+    /// What this page's chart can show, and what it shows now.
+    private var pageMetrics: [UsageCenterStore.Metric] {
+        UsageCenterStore.Metric.allCases.filter {
+            (showCost || $0 != .cost) && (visibleSelection == "trends" || $0 == $0.onProviderPage)
+        }
+    }
+
+    private var pageMetric: UsageCenterStore.Metric {
+        pageMetrics.contains(store.metric) ? store.metric : .tokens
+    }
+
     private var visibleSelection: String {
-        guard selection != "overview", selection != "projects" else { return selection }
+        guard !["overview", "projects", "trends"].contains(selection) else { return selection }
         let identity = UsageCenterStore.identity(for: selection, in: store.providers)
         return store.providers.contains(where: { $0.identity == identity }) ? identity : "overview"
     }

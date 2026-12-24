@@ -263,7 +263,7 @@ duplicate never doubles a total.
 
 The Claude and Codex cards show tokens and cost for the last 30 days: today
 and the 29 days before it, by this Mac's own calendar. Those are the same
-days the usage graph draws for its 30-day range, so the card and the graph
+days Usage Center › Trends draws for its 30-day range, so the card and the graph
 count the same month. Each message or turn is counted once, however many
 times a resumed or forked session copied it. The cards read what JR-Bar's
 usage scans already worked out and never scan the transcripts themselves.
@@ -300,7 +300,7 @@ usage scans already worked out and never scan the transcripts themselves.
   cannot be kept: a transcript that names more than 256 different models in
   30 days, a timestamp no calendar day holds, or a project folder JR-Bar has
   no permission to read. The scan then writes no totals, and the Claude card
-  shows nothing instead of a total that leaves those days out. The usage graph is not affected: it reads the full scan.
+  shows nothing instead of a total that leaves those days out. Trends is not affected: it reads the full scan.
 
 ## Very large transcripts
 
@@ -315,7 +315,7 @@ reads every one of them. Nothing is skipped for being big.
 - **Reading is done in short passes.** Each pass is about two seconds and runs
   at low priority, then stops on a whole line and saves where it stopped. The
   first time over a Mac with many large transcripts takes several passes. Until
-  it finishes, the Usage Center and the usage graph show what has been read so
+  it finishes, the Usage Center shows what has been read so
   far and say "Still reading N files". Newest files are read first, so the
   recent days fill in first. Nothing waits on it: the menu bar and the app start
   as usual.
@@ -332,7 +332,7 @@ reads every one of them. Nothing is skipped for being big.
 
 ## Token history for Pi, Grok and OpenClaw
 
-The usage graph and the Usage Center read each agent's own session
+The Usage Center reads each agent's own session
 files, read-only:
 
 | agent | folder |

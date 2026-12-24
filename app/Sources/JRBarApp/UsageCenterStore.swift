@@ -10,10 +10,26 @@ import Observation
 @Observable
 final class UsageCenterStore {
     enum Metric: String, CaseIterable, Identifiable {
-        case tokens, cost
+        case tokens, cost, sessions, percent
         var id: String { rawValue }
-        var label: String { self == .tokens ? "Tokens" : "Cost" }
+        var label: String {
+            switch self {
+            case .tokens: "Tokens"
+            case .cost: "Cost"
+            case .sessions: "Agents"
+            case .percent: "Quota"
+            }
+        }
+
+        /// The same choice on a provider's own page, whose history holds
+        /// tokens and cost only.
+        var onProviderPage: Metric { self == .cost ? .cost : .tokens }
     }
+
+    /// What the Trends page draws.
+    let trends: UsageTrendsStore
+    /// A click on a day in Trends: that day's runs, in the Agents window.
+    @ObservationIgnored var onShowDay: ((_ day: String, _ provider: String?) -> Void)?
 
     let core: CoreModel
     let sessionUsage: SessionUsageStore
@@ -34,10 +50,7 @@ final class UsageCenterStore {
         set { setRange(newValue) }
     }
 
-    /// The metric the cards lead with: `usage_display_mode`. "percent"
-    /// and "sessions" are legal daemon values the legacy menu graphs; the
-    /// Usage Center has no such chart, so they read as tokens rather than
-    /// rendering a blank window.
+    /// The metric the charts lead with: `usage_display_mode`.
     var metric: Metric {
         get { pendingMetric?.value ?? (Metric(rawValue: document?.string("usage_display_mode") ?? "") ?? .tokens) }
         set { setMetric(newValue) }
@@ -387,6 +400,7 @@ final class UsageCenterStore {
 
     init(core: CoreModel, sessionUsage: SessionUsageStore? = nil) {
         self.core = core
+        trends = UsageTrendsStore(core: core)
         readOverviewGraph = { try await core.usageGraph(days: 30, metric: "tokens") }
         self.sessionUsage = sessionUsage ?? SessionUsageStore(core: core)
         readResetStatus = { retry in try await core.send("reset_status", args: retry ? ["retry": .bool(true)] : [:]) }
@@ -454,6 +468,7 @@ final class UsageCenterStore {
 
     func windowDidClose() {
         isOpen = false
+        trends.isShown = false
         chartCache.discard()
         for (key, task) in historyTasks {
             historyRequests[key] = nil
@@ -473,6 +488,7 @@ final class UsageCenterStore {
 
     private func tick() {
         now = Date()
+        trends.continueGraphScanIfDue(at: now)
         if !tokenHistoryOff { sessionUsage.refresh(ids: openSessions.map(\.id)) }
         let reduce = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
         if reduceMotion != reduce { reduceMotion = reduce }
@@ -936,6 +952,7 @@ final class UsageCenterStore {
             do {
                 try await self.core.refreshUsage()
                 self.loadOverviewGraph(force: true)
+                if self.trends.isShown { Task { await self.trends.loadGraph() } }
                 self.actionSucceeded(.refresh)
                 for provider in self.historyProviders {
                     self.load(provider: provider, force: true)

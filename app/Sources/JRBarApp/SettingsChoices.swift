@@ -36,7 +36,9 @@ enum SettingChoices {
     static let escalation: [Choice] = [
         ("light", "Light only"), ("menu_bar", "Menu bar"), ("chime", "Chime"), ("takeover", "Take over"),
     ]
-    static let leadWith: [Choice] = [("tokens", "Tokens"), ("cost", "Cost")]
+    static let leadWith: [Choice] = [
+        ("tokens", "Tokens"), ("cost", "Cost"), ("sessions", "Agents"), ("percent", "Quota"),
+    ]
     static let runOutTime: [Choice] = [("time_left", "Time left"), ("clock", "Clock time")]
     static let graphDays: [(value: Int, label: String)] = [
         (7, "7 days"), (30, "30 days"), (90, "90 days"), (365, "A year"),

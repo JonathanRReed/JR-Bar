@@ -16,7 +16,7 @@ struct UsageChartRenderCostTests {
         let history: UsageHistory
         let range: UsageHistoryRange
         let metric: UsageCenterStore.Metric
-        var overview: OverviewStore? = nil
+        var overview: UsageTrendsStore? = nil
         var pointCount: Int {
             overview?.graph?.graph.series.reduce(0) { $0 + $1.values.count }
                 ?? history.days.count * (metric == .tokens ? 3 : 1)
@@ -80,7 +80,7 @@ struct UsageChartRenderCostTests {
             let core = CoreModel(socketPath: NSTemporaryDirectory() + "jrbar-render-cost-fixture.sock")
             core.handle(.connected)
             core.apply(.state(CoreState()))
-            let store = OverviewStore(core: core)
+            let store = UsageTrendsStore(core: core)
             var graph = CoreUsageGraph()
             graph.days = count
             graph.periodLabel = "Synthetic \(count)-day usage"
@@ -92,7 +92,6 @@ struct UsageChartRenderCostTests {
                 })
             }
             graph.scaleMax = 6_000
-            store.pane = .usage
             store.graphDays = count
             store.graph = CoreUsageGraphDocument(graph: graph, summary: "Synthetic rendering fixture")
             store.graphProviderOptions = graph.providers

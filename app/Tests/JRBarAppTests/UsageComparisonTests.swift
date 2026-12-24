@@ -70,8 +70,8 @@ import JRBarCore
         let comparison = try #require(UsageComparison.make(source))
         #expect(comparison.total == 10)
         #expect(comparison.days.count == 1)
-        #expect(comparison.title == "Recorded sessions")
-        #expect(comparison.denominator == "recorded sessions")
+        #expect(comparison.title == "Recorded agents")
+        #expect(comparison.denominator == "recorded agents")
     }
 
     @Test func quotaInstancesNeverGetAnAdditiveComparison() {
@@ -146,7 +146,7 @@ import JRBarCore
         #expect(calendar.drilldownDay(1) == "2025-01-01")
         let comparison = try #require(UsageComparison.make(filtered))
         let store = OverviewStore(core: CoreModel())
-        store.pane = .usage
+        store.pane = .graph
         let view = UsageCompositionView(graph: filtered, comparison: comparison, calendar: calendar) {
             store.showDay($0, provider: "all")
         }

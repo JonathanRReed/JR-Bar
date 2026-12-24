@@ -683,6 +683,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         }
         statusItem.onOpenProviderUsage = { [weak usageWindow] provider in usageWindow?.show(focusedProvider: provider) }
         statusItem.onOpenUsageCenter = { [weak usageWindow] in usageWindow?.show() }
+        overviewStore.onOpenUsageCenter = { [weak usageWindow] in usageWindow?.show() }
+        usageStore.onShowDay = { [weak overviewStore, weak overviewWindow] day, provider in
+            overviewStore?.showDay(day, provider: provider)
+            overviewWindow?.show()
+        }
         settingsStore.onOpenUsageCenter = { [weak usageWindow] in usageWindow?.show() }
         let studioDefaults: UserDefaults = .standard
         let studioSettings: SettingsStore? = settingsStore

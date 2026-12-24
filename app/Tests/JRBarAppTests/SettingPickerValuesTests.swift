@@ -34,8 +34,6 @@ struct SettingPickerValuesTests {
         "usage_graph_days": SettingChoices.graphDays.map { String($0.value) },
         "usage_run_out_style": SettingChoices.runOutTime.map(\.value),
     ]
-    /// Charts only the Agents window's own usage page can draw.
-    private static let notOfferedYet: [String: Set<String>] = ["usage_display_mode": ["sessions", "percent"]]
 
     @Test("every picker shows every value the service accepts")
     func everyAcceptedValueHasAChoice() throws {
@@ -46,7 +44,7 @@ struct SettingPickerValuesTests {
         for (path, values) in accepted {
             let words = values.compactMap { $0.stringValue ?? $0.intValue.map { String($0) } }
             let missing = Set(words).subtracting(Self.shown[path] ?? [])
-            #expect(missing == Self.notOfferedYet[path] ?? [], "\(path) is blank when set to \(missing.sorted())")
+            #expect(missing.isEmpty, "\(path) is blank when set to \(missing.sorted())")
         }
     }
 

@@ -93,7 +93,6 @@ import JRBarCore
         #expect(original.graph.series[0].values == [40, 0, -1, 0.03, 12])
         #expect(percent.series[0].values[0] == 60)
         #expect(percent.series[0].values[2] == -1)
-        #expect(UsageGraphView.displayDocument(original).summary == "Quota used for Claude")
         #expect(UsageGraphView.valueLabel(42, metric: "percent") == "42% used")
         let hits = UsageGraphView.limitDays(percent)
         // One mark per provider per day, even with two accounts spent; a

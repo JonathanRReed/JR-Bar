@@ -75,7 +75,7 @@ struct UsageProviderDetail: View {
                 if showCost, store.metric == .cost, history.costIsUnpriced {
                     Text("No price for this usage").foregroundStyle(JRBarTokens.Ink.secondary)
                 } else {
-                    UsageTokenChart(history: history, range: store.range, accent: accent, metric: showCost ? store.metric : .tokens, cache: store.chartCache)
+                    UsageTokenChart(history: history, range: store.range, accent: accent, metric: showCost ? store.metric.onProviderPage : .tokens, cache: store.chartCache)
                 }
 
                 if showCost {

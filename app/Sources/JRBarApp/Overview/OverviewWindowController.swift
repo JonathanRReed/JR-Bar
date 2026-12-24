@@ -75,11 +75,7 @@ final class OverviewWindowController: NSObject, NSWindowDelegate {
                     }
                     return nil
                 case 15:                                                // ⌘R
-                    if self.store.pane == .usage {
-                        Task { await self.store.loadGraph() }
-                    } else {
-                        Task { await self.store.load(userInitiated: true) }
-                    }
+                    Task { await self.store.load(userInitiated: true) }
                     return nil
                 case 14:                                                // ⌘E
                     Task { await self.store.prepareExport() }
@@ -93,7 +89,7 @@ final class OverviewWindowController: NSObject, NSWindowDelegate {
                 default: return event
                 }
             }
-            // Roster-only keys: on the usage pane there is no visible
+            // Roster-only keys: on the Map there is no visible
             // selection to move, and Return must not fire openSelected
             // against a roster row the user cannot see.
             if tableOwnsKeys || self.store.pane != .roster { return event }
