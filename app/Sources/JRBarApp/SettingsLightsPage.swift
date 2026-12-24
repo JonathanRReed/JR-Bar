@@ -215,7 +215,7 @@ enum DeviceHealthLine {
             let words = why.replacingOccurrences(of: "_", with: " ")
             parts.append(words.prefix(1).uppercased() + words.dropFirst())
         }
-        if let cue = surface?.cue?.name, !cue.isEmpty { parts.append("playing \(cue)") }
+        if let cue = surface?.cue?.name, !cue.isEmpty { parts.append("cue: \(cue)") }
         if let error = device.error, !error.isEmpty {
             parts.append("the last write failed (\(error.replacingOccurrences(of: "_", with: " ")))")
         }

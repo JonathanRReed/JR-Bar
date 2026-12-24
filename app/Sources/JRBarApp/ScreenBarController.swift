@@ -2206,7 +2206,7 @@ enum ScreenBarSourceLine {
         if live, let why, !why.isEmpty {
             parts.append(why.replacingOccurrences(of: "_", with: " "))
         }
-        if live, let cue, !cue.isEmpty { parts.append("playing \(cue)") }
+        if live, let cue, !cue.isEmpty { parts.append("cue: \(cue)") }
         if let rejection {
             parts.append("refused a program (\(rejection)), holding the last safe one")
         }

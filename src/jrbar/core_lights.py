@@ -150,7 +150,7 @@ _CUE_SURFACE_NAMES = {
 
 
 def augment_lights_cues(controller: Any, document: dict[str, Any]) -> None:
-    """Name the cue staged on each surface -- "Handoff baton" instead of an
+    """Name the cue staged on each surface -- "Work passed to another agent" instead of an
     unexplained sweep -- as ``lights.surfaces.<name>.cue``."""
     from .ambient_effect_consumer import active_ambient_presentation
     from .ambient_effect_dispatch import AmbientEffectSurface

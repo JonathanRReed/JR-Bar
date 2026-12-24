@@ -2628,7 +2628,7 @@ public struct CoreLightSurface: Codable, Hashable, Sendable {
     /// Absent when the Dot renders its own display, and never on a preview.
     public var role: String?
     /// Additive: the ambient cue staged on this surface right now
-    /// (`{id, name}`, "Handoff baton"), so a sweep has a name; nil when
+    /// (`{id, name}`, "Work passed to another agent"), so a sweep has a name; nil when
     /// none plays, and on daemons that predate it.
     public var cue: CoreLightCue?
 

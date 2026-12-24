@@ -1668,8 +1668,8 @@ volatile fields: `lights` follows the same `doc_significant_equal` rule as
   output size.
 - `cue` (on `screen_bar`, `hardware` or `dot`, only while one is staged
   there) names the semantic ambient cue on that surface, `{id, name}` --
-  `{"id":"handoff_baton","name":"Handoff baton"}` -- so Why this light can
-  say "Handoff baton" instead of an unexplained sweep. The ids are
+  `{"id":"handoff_baton","name":"Work passed to another agent"}` -- so Why
+  this light can name the event instead of showing an unexplained sweep. The ids are
   `list_cues`'; the Dot's binary heartbeat is a display and never named.
 - `anchor` is epoch seconds: the strip's write-completion moment for
   hardware, the presentation's playback anchor for the Screen Bar; when

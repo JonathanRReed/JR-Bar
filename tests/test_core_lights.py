@@ -4,6 +4,7 @@ profile slots, and the Focus roster."""
 
 from __future__ import annotations
 
+import re
 from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
@@ -12,6 +13,7 @@ import pytest
 
 from jrbar import ambient_effect_runtime, core_runtime, device_writer, focus_sync, led_status
 from jrbar.ambient_cues import (
+    AMBIENT_CUES,
     cue_documents,
     disabled_cue_families,
     normalize_disabled_cues,
@@ -91,7 +93,7 @@ def test_the_lights_document_names_the_cue_on_each_surface(monkeypatch: pytest.M
     )
     document = {"surfaces": {"screen_bar": {"program": "x"}, "hardware": {"program": "y"}, "dot": {"program": "z"}}}
     augment_lights_cues(SimpleNamespace(), document)
-    assert document["surfaces"]["screen_bar"]["cue"] == {"id": "handoff_baton", "name": "Handoff baton"}
+    assert document["surfaces"]["screen_bar"]["cue"] == {"id": "handoff_baton", "name": "Work passed to another agent"}
     # The Dot's own heartbeat is a display, not a cue; nothing is staged on the strip.
     assert "cue" not in document["surfaces"]["dot"]
     assert "cue" not in document["surfaces"]["hardware"]
@@ -102,6 +104,13 @@ def daemon(headless):  # noqa: F811
     controller = headless
     controller.applicationDidFinishLaunching_(None)
     return controller
+
+
+def test_studio_calls_every_cue_by_the_same_name() -> None:
+    """Settings prints the service's name and Studio its own; a person must see one."""
+    source = Path(__file__).parents[1] / "app/Sources/JRBarApp/EffectStudioMoments.swift"
+    studio = dict(re.findall(r'id: "([a-z_]+)", name: "([^"]+)", symbol:', source.read_text(encoding="utf-8")))
+    assert {cue.id: cue.name for cue in AMBIENT_CUES} == {cue.id: studio.get(cue.id) for cue in AMBIENT_CUES}
 
 
 def test_list_and_set_cues(daemon) -> None:

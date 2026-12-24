@@ -24,14 +24,14 @@ struct DeviceHealthLineTests {
     }
 
     @Test func aPlayingCueIsNamed() throws {
-        let surface = try JSONDecoder().decode(CoreLightSurface.self, from: Data(#"{"program": "off", "why": "completed", "cue": {"id": "handoff_baton", "name": "Handoff baton"}}"#.utf8))
-        #expect(surface.cue == CoreLightCue(id: "handoff_baton", name: "Handoff baton"))
+        let surface = try JSONDecoder().decode(CoreLightSurface.self, from: Data(#"{"program": "off", "why": "completed", "cue": {"id": "handoff_baton", "name": "Work passed to another agent"}}"#.utf8))
+        #expect(surface.cue == CoreLightCue(id: "handoff_baton", name: "Work passed to another agent"))
         let line = try #require(DeviceHealthLine.describe(device: Self.pro(), surface: surface, now: Self.now))
-        #expect(line.hasPrefix("Completed · playing Handoff baton · "))
+        #expect(line.hasPrefix("Completed · cue: Work passed to another agent · "))
         let bar = ScreenBarSourceLine.describe(live: true, mirrorSetting: false, stripPresent: false, phaseOffsetMs: nil,
                                                why: "completed", rejection: nil, motionNote: nil, followingAlcove: false,
-                                               cue: "Firefly")
-        #expect(bar == "Its own display · completed · playing Firefly")
+                                               cue: "An agent finished")
+        #expect(bar == "Its own display · completed · cue: An agent finished")
     }
 
     @Test func anAbsentDeviceLeavesItToTheHeader() {

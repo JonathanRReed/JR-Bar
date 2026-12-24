@@ -11,9 +11,9 @@ struct LightMomentCueTests {
     /// A `list_cues` reply in the protocol's shape.
     private static let reply = Data("""
     {"cues": [
-      {"id": "ask_heartbeat", "name": "Ask heartbeat", "meaning": "…", "enabled": true, "default_enabled": true, "setting": "ambient_cues_disabled", "priority": 1000},
-      {"id": "handoff_baton", "name": "Handoff baton", "meaning": "…", "enabled": false, "default_enabled": true, "setting": "ambient_cues_disabled", "priority": 780},
-      {"id": "milestone_odometer", "name": "Milestone odometer", "meaning": "…", "enabled": true, "default_enabled": false,
+      {"id": "ask_heartbeat", "name": "An agent needs you", "meaning": "…", "enabled": true, "default_enabled": true, "setting": "ambient_cues_disabled", "priority": 1000},
+      {"id": "handoff_baton", "name": "Work passed to another agent", "meaning": "…", "enabled": false, "default_enabled": true, "setting": "ambient_cues_disabled", "priority": 780},
+      {"id": "milestone_odometer", "name": "A milestone reached", "meaning": "…", "enabled": true, "default_enabled": false,
        "setting": "milestone_odometer_enabled", "priority": 720, "count": 37, "next_step": 50},
       {"id": "some_future_cue", "enabled": true}
     ]}

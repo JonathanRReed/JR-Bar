@@ -1,13 +1,13 @@
 """The semantic ambient cues by name, with a meaning and a switch each.
 
 The daemon plans eleven finite, content-free cues over the base light --
-a firefly when an agent finishes, a baton when one agent hands to another,
-an ember as a turn runs long -- and until now nobody could say what a
-"baton" or an "ember" was, or turn one off. Hue Sync and Nanoleaf list
-every event effect they play and let each be switched off; this is that
-list for JR-Bar.
+a spark when an agent finishes, a light running the strip when one agent
+hands to another, a warm glow as a turn runs long. Each is named for the
+event it answers, in the same words Studio uses, and each has a switch.
+Hue Sync and Nanoleaf list every event effect they play and let each be
+switched off; this is that list for JR-Bar.
 
-Two cues (Rainstick and the Milestone Odometer) were already opt-in and
+Two cues (All quiet and A milestone reached) were already opt-in and
 keep their own settings flags; the rest default on and are switched off
 through ``ambient_cues_disabled``. The Dot's binary heartbeat and the
 assigned semantic effects are displays, not cues, and are not listed.
@@ -38,59 +38,59 @@ class AmbientCue:
 AMBIENT_CUES: Final[tuple[AmbientCue, ...]] = (
     AmbientCue(
         AmbientEffectFamily.FIREFLY_COMPLETION.value,
-        "Firefly",
+        "An agent finished",
         "When an agent finishes, its own stretch of light flickers once where it was working.",
     ),
     AmbientCue(
         AmbientEffectFamily.COMPLETION_MENISCUS.value,
-        "Meniscus",
+        "A finish you missed",
         "A finished run you have not looked at yet ripples out once from the middle of the Screen Bar.",
     ),
     AmbientCue(
         AmbientEffectFamily.HANDOFF_BATON.value,
-        "Handoff baton",
+        "Work passed to another agent",
         "When one agent finishes and another starts on the same task, a light travels from the first to the second.",
     ),
     AmbientCue(
         AmbientEffectFamily.RECOVERY_GRACE.value,
-        "Recovery grace note",
+        "An agent is reporting again",
         "An agent source that went quiet and came back plays one soft note.",
     ),
     AmbientCue(
         AmbientEffectFamily.ASK_HEARTBEAT.value,
-        "Ask heartbeat",
+        "An agent needs you",
         "Asks that arrive together pulse in step instead of out of phase.",
     ),
     AmbientCue(
         AmbientEffectFamily.TURN_LENGTH_EMBER.value,
-        "Turn-length ember",
+        "A long turn",
         "A turn that runs long warms slowly through four broad bands of age. It is age, not progress.",
     ),
     AmbientCue(
         AmbientEffectFamily.FLEET_ARRIVAL_DEPARTURE.value,
-        "Fleet arrival",
+        "A Mac joined or left",
         "A remote Mac joining or leaving your fleet shows one quiet cue at the edge.",
     ),
     AmbientCue(
         AmbientEffectFamily.COURTESY_SIGNATURE.value,
-        "Courtesy signatures",
+        "A small notice",
         "Completions, notifications and other courtesies each get their own short shape, not just a colour.",
     ),
     AmbientCue(
         AmbientEffectFamily.GLANCE_LIGHT.value,
-        "Glance light",
+        "News you have not seen",
         "A notification you have not seen leaves a small steady glow until you look.",
     ),
     AmbientCue(
         AmbientEffectFamily.RAINSTICK_IDLE.value,
-        "Rainstick",
+        "All quiet",
         "While nothing else owns the strip, one dim pixel drips along it: JR-Bar is alive and watching.",
         setting="rainstick_idle_enabled",
         default_enabled=False,
     ),
     AmbientCue(
         AmbientEffectFamily.MILESTONE_ODOMETER.value,
-        "Milestone odometer",
+        "A milestone reached",
         "A short cue when the number of finished runs crosses one of your steps.",
         setting="milestone_odometer_enabled",
         default_enabled=False,
