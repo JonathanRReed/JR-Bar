@@ -42,7 +42,8 @@ def test_provider_animation_catalog_is_authoritative_and_keeps_ui_order__and_2_m
     energy = {effect.identifier: effect.energy for effect in effects}
     assert set(energy.values()) == {"low", "medium", "high"}
     assert (energy["ember"], energy["comet"], energy["blink"]) == ("low", "medium", "high")
-    assert all(effect.parameter_metadata for effect in effects)
+    # Automatic follows the state, so it alone has nothing to set.
+    assert [effect.identifier for effect in effects if not effect.parameter_metadata] == ["auto"]
 
 
 

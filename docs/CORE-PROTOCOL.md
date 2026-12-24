@@ -3718,11 +3718,18 @@ consent gate. Background collection never invokes `kiro-cli login`.
 
 ### Sweep parameters
 
-Provider animations `kitt`, `scanner` and `pendulum` use catalog version 2.
+Provider animations `kitt`, `scanner` and `pendulum` take a background.
 Their `background_glow` number ranges from 0 to 100, in percent, and defaults
 to 0. It sets the resting colour relative to the moving head's peak. The
 provider assignment stores it with the other animation parameters. This
-background is independent of the global working-state fade floor.
+background is independent of the global working-state fade floor. `scanner`
+runs one way: `beam_width` is the width of its dim line and `trail` is how long
+a find takes to fade.
+
+An animation's catalog `version` rises when its look, values or defaults change.
+`auto` has no parameters, and `converge` has only `duration_seconds`: their old
+`mapping_source` and `variant` never reached a light. Saved copies are dropped
+on reading.
 
 ### Token history index
 
