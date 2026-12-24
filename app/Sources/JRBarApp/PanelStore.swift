@@ -587,6 +587,7 @@ final class PanelStore {
         clock = timer
         refreshSessionUsage()
         Task { [weak self] in await self?.providerList.refresh() }
+        Task { [weak self] in await self?.refreshFocusChoices() }
     }
 
     /// Reads model/tokens/cost/context for the local rows on screen.
@@ -1407,6 +1408,7 @@ final class PanelStore {
         /// `override` (this menu), `schedule`, or `focus` (macOS/named).
         var source: String?
         var until: Date?
+        var untilFocus: CoreFocus.UntilFocus?
     }
 
     var quiet: Quiet? {
@@ -1414,7 +1416,8 @@ final class PanelStore {
               let mode = focus.mode,
               mode != "off", mode != "normal" else { return nil }
         return Quiet(mode: mode, source: focus.source,
-                     until: focus.until.map { Date(timeIntervalSince1970: $0) })
+                     until: focus.until.map { Date(timeIntervalSince1970: $0) },
+                     untilFocus: focus.source == "override" ? focus.untilFocus : nil)
     }
 
     /// The footer's words: "Paused 52m", "Dimmed 1h" — the countdown
@@ -1426,8 +1429,31 @@ final class PanelStore {
         guard let quiet else { return stale ? "Quiet status unavailable" : nil }
         let word = Self.quietWord(quiet.mode)
         if stale { return "\(word) · stale" }
+        if let focus = quiet.untilFocus { return Self.untilFocusSentence(word: word, focus) }
         guard let until = quiet.until else { return word }
         return Self.quietLabel(word: word, secondsLeft: until.timeIntervalSince(stalenessReference))
+    }
+
+    /// "Quiet until Sleep ends", and what it is still waiting for.
+    nonisolated static func untilFocusSentence(word: String, _ focus: CoreFocus.UntilFocus) -> String {
+        guard let name = focus.name else {
+            return "\(word) until Focus ends" + (focus.started ? "" : ". No Focus is on yet.")
+        }
+        return "\(word) until \(name) ends" + (focus.started ? "" : ". \(name) hasn't started yet.")
+    }
+
+    /// The menu's first lines while quiet is on: what it is doing, and the
+    /// latest it can run when a Focus decides the end.
+    var quietStatus: [String] {
+        guard let quiet else { return [] }
+        let word = Self.quietWord(quiet.mode)
+        if let focus = quiet.untilFocus {
+            let sentence = Self.untilFocusSentence(word: word, focus)
+            return [sentence] + (quiet.until.map { ["Ends by \(Self.clockTime($0)) at the latest"] } ?? [])
+        }
+        let from = quietIsOurs ? "" : quiet.source.map { " from \(Self.quietSourceWord($0))" } ?? ""
+        guard let until = quiet.until else { return [word + from] }
+        return ["\(word)\(from) until \(Self.clockTime(until))"]
     }
 
     /// The footer's countdown for a quiet with `secondsLeft` to run. The
@@ -1445,30 +1471,70 @@ final class PanelStore {
     /// button that silently failed would be worse than none.
     var quietIsOurs: Bool { quiet?.source == "override" }
 
-    /// The mode the quiet presets use: Pause hides everything, Dim stills
-    /// the lights, Mute stills the sounds, Asks only lets asks through,
-    /// Dark turns the hardware off. Remembered across opens.
-    var quietMode: String = UserDefaults.standard.string(forKey: "quietMode") ?? "pause" {
-        didSet { UserDefaults.standard.set(quietMode, forKey: "quietMode") }
+    /// The mode the quiet presets use: `dark`, no sound, banner or light,
+    /// unless the person ticked "Keep lights on". The key is new, so a mode
+    /// remembered when Quiet kept the lights on is not carried over.
+    var quietMode: String = UserDefaults.standard.string(forKey: "quietLights") ?? "dark" {
+        didSet { UserDefaults.standard.set(quietMode, forKey: "quietLights") }
     }
 
-    /// The quiet modes the footer's Mode submenu offers, in menu order.
+    /// The quiet modes the menu and the palette offer, the plain one first.
     nonisolated static let quietModes: [(id: String, label: String)] = [
-        ("mute", "Pause alerts"), ("dark", "Lights off"),
+        ("dark", "Quiet"), ("mute", "Quiet, lights on"),
     ]
 
     nonisolated static func quietWord(_ mode: String) -> String {
         switch mode {
-        case "dark": "Lights off"
-        case "mute": "Alerts paused"
+        case "dark": "Quiet"
+        case "mute": "Quiet, lights on"
         case "dim": "Lights dimmed"
         case "asks_only": "Asks only"
         default: "Quiet"
         }
     }
 
-    nonisolated static func quietChoice(_ mode: String) -> String {
-        mode == "dark" ? "dark" : "mute"
+    // MARK: Quiet until a Focus ends
+
+    /// Which Focuses the menu can offer an end for.
+    enum FocusChoices: Equatable {
+        case unknown
+        /// This Mac's own, by the names it gave them.
+        case named([CoreFocus.UntilFocus])
+        /// JR-Bar was not asked to read names.
+        case namesOff
+        /// It was, but macOS keeps the files from the background service.
+        case namesBlocked
+    }
+    var focusChoices = FocusChoices.unknown
+
+    func refreshFocusChoices() async {
+        guard core.isLive else { return }
+        guard settingsDocument?.bool("focus_named_rules_enabled") == true else {
+            focusChoices = .namesOff
+            return
+        }
+        guard let reply = try? await core.request("list_focuses", as: FocusRosterReply.self) else { return }
+        let focuses = (reply.focuses ?? []).compactMap { focus in
+            focus.name.map { CoreFocus.UntilFocus(id: focus.id, name: $0, started: false) }
+        }
+        focusChoices = reply.available == false || focuses.isEmpty ? .namesBlocked : .named(focuses)
+    }
+
+    /// Whether macOS lets JR-Bar see that some Focus is on.
+    @ObservationIgnored var focusIsReadable: @MainActor () -> Bool = { PresenceReporter.systemFocus() != nil }
+
+    /// Takes the person to the switch that lets the menu name their Focuses.
+    func allowFocusNames() {
+        if focusChoices == .namesBlocked {
+            SetupModel.openSettingsPane(SetupModel.fullDiskAccessSettingsURL)
+        } else {
+            openSettings(page: .alerts)
+        }
+    }
+
+    @discardableResult
+    func quietUntilFocusEnds(_ focus: String) -> Task<QuietResult, Never> {
+        requestQuiet(mode: quietMode, seconds: 0, untilFocus: focus)
     }
 
     /// `HH:mm` for "until 08:00" in the toast and the menu's preset label.
@@ -1532,7 +1598,7 @@ final class PanelStore {
 
     @discardableResult
     func quietFor(seconds: Int) -> Task<QuietResult, Never> {
-        requestQuiet(mode: Self.quietChoice(quietMode), seconds: seconds)
+        requestQuiet(mode: quietMode, seconds: seconds)
     }
 
     @discardableResult
@@ -1541,7 +1607,7 @@ final class PanelStore {
     }
 
     @discardableResult
-    func requestQuiet(mode: String, seconds: Int, feedback: Bool = true,
+    func requestQuiet(mode: String, seconds: Int, untilFocus: String? = nil, feedback: Bool = true,
                       onApplied: (@MainActor (Date?) -> Void)? = nil) -> Task<QuietResult, Never> {
         guard !isQuietChanging else {
             let message = "Quiet is already changing. Try again when it finishes."
@@ -1554,10 +1620,20 @@ final class PanelStore {
             defer { self.isQuietChanging = false }
             let result: QuietResult
             do {
-                let reply = try await self.core.quiet(mode: mode, seconds: seconds, indefinite: seconds == -1)
+                let reply = try await self.core.quiet(mode: mode, seconds: seconds, indefinite: seconds == -1,
+                                                      untilFocus: untilFocus)
                 if !reply.ok {
                     let reason = reply.error?.sentence ?? "The background service refused that."
                     result = .refused("Quiet failed: \(reason)")
+                } else if untilFocus != nil {
+                    if case .object(let focus)? = reply.result?["until_focus"],
+                       let id = focus["id"]?.stringValue, let started = focus["started"]?.boolValue {
+                        self.onManualQuietApplied?(-1)
+                        let chosen = CoreFocus.UntilFocus(id: id, name: focus["name"]?.stringValue, started: started)
+                        result = .applied(Self.untilFocusSentence(word: Self.quietWord(mode), chosen))
+                    } else {
+                        result = .refused("Quiet failed: the background service returned an incomplete result.")
+                    }
                 } else if seconds == -1, reply.result?["indefinite"] == .bool(true), reply.result?["until"] == .null {
                     self.onManualQuietApplied?(seconds)
                     result = .applied("\(Self.quietWord(mode)) until you turn it off")

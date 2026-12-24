@@ -147,7 +147,10 @@ final class PresenceReporter {
                   readFocus: { Self.systemFocus() },
                   focusCheckInterval: Self.focusCheckEvery,
                   enabled: { [weak core] in core?.settings?.document["presence_enabled"]?.boolValue ?? true },
-                  focusEnabled: { [weak core] in core?.settings?.document["focus_sync_enabled"]?.boolValue ?? false })
+                  focusEnabled: { [weak core] in
+                      core?.settings?.document["focus_sync_enabled"]?.boolValue ?? false
+                          || core?.focus?.untilFocus != nil
+                  })
         self.cards = cards
         observe(core)
         coreChanged()
@@ -278,6 +281,7 @@ final class PresenceReporter {
         _ = core.isLive
         _ = core.presence
         _ = core.settings
+        _ = core.focus?.untilFocus
     }
 
     private func observe(_ core: CoreModel) {

@@ -588,26 +588,13 @@ struct PanelActionsFooter: View {
             Spacer(minLength: JRBarTokens.Space.xs)
             HStack(spacing: JRBarTokens.Space.xs) {
                 Menu {
-                    Button("1 hour") { store.quietFor(seconds: 60 * 60) }
-                    Button("Until tomorrow") {
-                        store.quietFor(seconds: PanelStore.secondsUntilTomorrowMorning(from: store.now))
-                    }
-                    Button("Until I turn it off") { store.quietFor(seconds: -1) }
-                    Menu("Mode") {
-                        ForEach(PanelStore.quietModes, id: \.id) { mode in
-                            Toggle(mode.label, isOn: Binding(
-                                get: { PanelStore.quietChoice(store.quietMode) == mode.id },
-                                set: { if $0 { store.quietMode = mode.id } }
-                            ))
-                        }
-                    }
-                    if store.quietIsOurs { Button("End quiet") { store.endQuiet() } }
+                    QuietMenuItems(store: store)
                 } label: {
                     Label("Quiet", systemImage: store.quiet == nil ? "moon" : "moon.fill")
                         .foregroundStyle(store.quiet == nil ? JRBarTokens.Ink.label : Color.accentColor)
                 }
                 .menuStyle(.button).menuIndicator(.hidden)
-                .help(store.quietLabel.map { "Quiet: \($0)" } ?? "Quiet")
+                .help(store.quietLabel ?? "Quiet")
                 .accessibilityLabel("Quiet").accessibilityValue(store.quietLabel ?? "Off")
                 if let countdown = store.undoCountdown {
                     Button("Undo \(countdown)") { store.undoClear() }
@@ -717,6 +704,51 @@ struct AwakeMark<Ink: ShapeStyle>: View {
                 .foregroundStyle(ink, ink.opacity(steam.opacity))
         } else {
             Image(systemName: symbol).foregroundStyle(ink)
+        }
+    }
+}
+
+/// The footer's Quiet menu. Turning quiet off is the first thing to click
+/// while it is on.
+struct QuietMenuItems: View {
+    @Bindable var store: PanelStore
+
+    var body: some View {
+        if store.quiet != nil {
+            ForEach(store.quietStatus, id: \.self) { Text($0) }
+            if store.quietIsOurs { Button("Turn off quiet") { store.endQuiet() } }
+            Divider()
+        }
+        Button("1 hour") { store.quietFor(seconds: 60 * 60) }
+        Button("Until tomorrow") {
+            store.quietFor(seconds: PanelStore.secondsUntilTomorrowMorning(from: store.now))
+        }
+        focusEnds
+        Button("Until I turn it off") { store.quietFor(seconds: -1) }
+        Divider()
+        Toggle("Keep lights on", isOn: Binding(
+            get: { store.quietMode == "mute" },
+            set: { store.quietMode = $0 ? "mute" : "dark" }
+        ))
+    }
+
+    @ViewBuilder private var focusEnds: some View {
+        switch store.focusChoices {
+        case .unknown:
+            EmptyView()
+        case .named(let focuses):
+            Menu("Until a Focus ends") {
+                ForEach(focuses, id: \.id) { focus in
+                    Button("Until \(focus.name ?? "Focus") ends") { store.quietUntilFocusEnds(focus.id) }
+                }
+            }
+        case .namesOff, .namesBlocked:
+            if store.focusIsReadable() {
+                Button("Until Focus ends") { store.quietUntilFocusEnds("any") }
+            }
+            Button(store.focusChoices == .namesOff
+                ? "To choose a Focus by name, turn on Named Focus rules…"
+                : "To choose a Focus by name, give JR-Bar Full Disk Access…") { store.allowFocusNames() }
         }
     }
 }

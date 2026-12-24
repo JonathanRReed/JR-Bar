@@ -274,7 +274,7 @@ enum AppShortcutCatalog {
         AppShortcutAction(id: "action.shelfKeyboard", title: "Use Shelf with keyboard", command: .shelfKeyboard),
         AppShortcutAction(id: "action.quietHour", title: "Quiet for an hour",
                           command: .quiet(mode: nil, seconds: 3600)),
-        AppShortcutAction(id: "action.endQuiet", title: "End quiet", command: .endQuiet),
+        AppShortcutAction(id: "action.endQuiet", title: "Turn off quiet", command: .endQuiet),
         AppShortcutAction(id: "action.deepWork", title: "Deep work for 25 minutes",
                           command: .deepWork(seconds: DeepWork.defaultSeconds)),
         AppShortcutAction(id: "action.awakeHour", title: "Keep awake for an hour",

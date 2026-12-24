@@ -2097,7 +2097,27 @@ public struct CoreFocus: Codable, Hashable, Sendable {
 
     public var overrideRevision: String?
 
+    /// The Focus whose end ends the quiet set by hand. `id` is `any`, with
+    /// no name, for whichever Focus is on.
+    public struct UntilFocus: Codable, Hashable, Sendable {
+        public var id: String
+        public var name: String?
+        public var started: Bool
+
+        public init(id: String, name: String?, started: Bool) {
+            self.id = id
+            self.name = name
+            self.started = started
+        }
+    }
+    public var untilFocus: UntilFocus?
+
+    /// Quiet the person asked for by hand that lets nothing out: an ask then
+    /// waits in the panel and the menu bar count instead of opening the notch.
+    public var holdsAsks: Bool { source == "override" && outbound == "none" }
+
     enum CodingKeys: String, CodingKey {
+        case untilFocus = "until_focus"
         case mode, source, until, summary, outbound
         case bannerAllowed = "banner_allowed"
         case audibleAllowed = "audible_allowed"
@@ -2144,6 +2164,7 @@ extension CoreFocus {
         summary = c.optional(String.self, forKey: .summary)
         namedReadable = c.optional(Bool.self, forKey: .namedReadable)
         overrideRevision = c.optional(String.self, forKey: .overrideRevision)
+        untilFocus = c.optional(UntilFocus.self, forKey: .untilFocus)
     }
 }
 

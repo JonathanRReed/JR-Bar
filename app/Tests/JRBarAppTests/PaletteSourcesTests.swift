@@ -214,16 +214,16 @@ struct PaletteSourcesTests {
         #expect(items.map(\.id) == ["quiet.1h", "quiet.morning", "quiet.forever"])
         let hour = items[0]
         #expect(hour.title == "Quiet for 1 hour")
-        #expect(hour.subtitle == "Pause alerts")
-        #expect(hour.primary?.title == "Pause alerts for 1 hour")
+        #expect(hour.subtitle == "Quiet")
+        #expect(hour.primary?.title == "Quiet for 1 hour")
         #expect(hour.actions.count == PanelStore.quietModes.count)
         _ = hour.primary?.run()
-        _ = hour.actions.first { $0.id == "dark" }?.run()
-        #expect(log.calls == ["mute:3600", "dark:3600"])
+        _ = hour.actions.first { $0.id == "mute" }?.run()
+        #expect(log.calls == ["dark:3600", "mute:3600"])
         #expect(items[1].title.hasPrefix("Quiet Until"))
     }
 
-    @Test("End quiet appears only for a quiet this app set")
+    @Test("Turn off quiet appears only for a quiet this app set")
     func quietEnd() {
         let verbs = QuietPaletteVerbs(quiet: { _, _ in }, end: {})
         let ours = QuietPaletteRows.items(mode: "pause", quietLabel: "Paused 52m", quietIsOurs: true,
@@ -392,14 +392,14 @@ struct PaletteSourcesTests {
         #expect(row.id == "quiet.typed")
         #expect(row.title == "Quiet for 45 minutes")
         let ends = PanelStore.clockTime(now.addingTimeInterval(45 * 60))
-        #expect(row.subtitle == "Pause alerts until \(ends)")
-        #expect(row.primary?.title == "Pause alerts for 45 minutes")
+        #expect(row.subtitle == "Quiet until \(ends)")
+        #expect(row.primary?.title == "Quiet for 45 minutes")
         #expect(row.actions.count == PanelStore.quietModes.count)
         _ = row.primary?.run()
         let named = QuietPaletteRows.typedItems(query: "mute for 2h", mode: "dim", now: now, verbs: verbs)
-        #expect(named.first?.primary?.title == "Pause alerts for 2 hours", "a named mode leads")
+        #expect(named.first?.primary?.title == "Quiet, lights on for 2 hours", "a named mode leads")
         _ = named.first?.primary?.run()
-        #expect(log.calls == ["mute:2700", "mute:7200"])
+        #expect(log.calls == ["dark:2700", "mute:7200"])
         // A preset's length is that preset's row — its habit included.
         #expect(QuietPaletteRows.typedItems(query: "quiet 60", mode: "dim", now: now, verbs: verbs)
             .first?.id == "quiet.1h")

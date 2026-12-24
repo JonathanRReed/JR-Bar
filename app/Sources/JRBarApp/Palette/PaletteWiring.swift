@@ -134,14 +134,13 @@ enum PaletteWiring {
         return rows + commands
     }
 
-    /// The panel's quiet presets; picking a mode remembers it, as the
-    /// footer's Mode menu does. Nothing to offer before the daemon is
-    /// live — `quiet` would go nowhere.
+    /// The panel's quiet presets. Picking the other mode is for this once;
+    /// the footer's "Keep lights on" is what stays. Nothing to offer before
+    /// the daemon is live — `quiet` would go nowhere.
     static func quiet(panel: PanelStore) -> PaletteClosureSource {
         let verbs = QuietPaletteVerbs(
             quiet: { mode, seconds in
-                panel.quietMode = mode
-                panel.quietFor(seconds: seconds)
+                panel.requestQuiet(mode: mode, seconds: seconds)
             },
             end: { panel.endQuiet() })
         return PaletteClosureSource(build: {
