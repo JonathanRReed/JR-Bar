@@ -14,7 +14,7 @@ to filter) at its own call site. So the rule is enforced at the SOURCE:
 and a consumer cannot opt out of that by constructing one carelessly.
 
 Sub-agents matter in exactly one way -- they hold their parent's
-completion open -- so the mailbox still sees them, through
+completion open -- so the projection still carries them, in
 ``worker_rows``.
 """
 
@@ -24,11 +24,6 @@ from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 from typing import ClassVar
 
-from jrbar.agent_browser import (
-    AgentBrowserQuery,
-    build_agent_browser_documents,
-    project_agent_browser,
-)
 from jrbar.attention import (
     AttentionProjection,
     LifecycleMode,
@@ -38,31 +33,12 @@ from jrbar.attention import (
 from jrbar.capacity_types import SourceKey
 from jrbar.collector import aggregate_status
 from jrbar.colors import ColorSettings, program_for_projection
-from jrbar.local_triage import LocalTriageState
-from jrbar.mailbox import project_canonical_mailbox, project_mailbox
-from jrbar.mailbox_preferences import MailboxPreferenceProjection
 from jrbar.models import AgentMode, AgentStatus
-from jrbar.operator_state import (
-    CanonicalWorkTruth,
-    empty_operator_state,
-)
 from jrbar.presentation_policy import (
     GlanceOverrideReason,
     GlanceSemantic,
     ResolvedGlance,
     SemanticGlyph,
-)
-from jrbar.provider_facts import (
-    EventToken,
-    NextActor,
-    ObservationAuthority,
-    ProviderWatermark,
-    SourceFreshness,
-    SourceHealth,
-    WatermarkBasis,
-    WorkIdentifier,
-    WorkKey,
-    WorkLifecycle,
 )
 from jrbar.settings import AgentMonitorSettings
 from jrbar.status_bar import StatusBarController
@@ -70,9 +46,6 @@ from jrbar.status_bar import StatusBarController
 
 _NOW = datetime(2026, 8, 14, 12, 0, tzinfo=timezone.utc)
 
-#: The fixed instant the canonical work fixtures are stamped at (`_watermark`).
-#: The browser documents are built as of it, never as of the day the test runs.
-_EVENTS_EPOCH = 1_800_000_000.0
 
 #: The live fan-out that produced "Active: 34". One main agent can spawn
 #: 100+ Task workers; 200 have been observed on this machine.
@@ -236,107 +209,20 @@ def test_a_lone_main_agent_is_not_a_crowd__and_2_more() -> None:
         scale_hex_brightness(colors.agent_color("codex"), ceiling),
     }
 
-    # --- scenario: the_mailbox_still_counts_a_family_s_workers
-    """The one legitimate consumer must not lose them in the split."""
+    # --- scenario: the_split_still_carries_a_family_s_workers
+    """The split must not lose them: they hold their parent open."""
     statuses = [_main("main", AgentMode.WORKING)] + [
         _worker(index, AgentMode.WORKING) for index in range(_OBSERVED_FANOUT)
     ]
 
-    mailbox = project_mailbox(_project(statuses))
-    rows = [row for section in mailbox.sections for row in section.rows]
+    projection = _project(statuses)
 
-    assert len(rows) == 1
-    assert rows[0].worker_count == _OBSERVED_FANOUT
-    assert mailbox.active_count == 1
+    assert len(projection.visible_rows) == 1
+    assert len(projection.worker_rows) == _OBSERVED_FANOUT
 
 
 def _source(provider: str = "claude") -> SourceKey:
     return SourceKey(provider, "local", "local.01", "sessions")
-
-
-def _watermark(source: SourceKey, rank: int) -> ProviderWatermark:
-    return ProviderWatermark(
-        source_key=source,
-        basis=WatermarkBasis.OCCURRED_AT_TIE_BREAK,
-        occurred_at_epoch=1_800_000_000.0 + rank,
-        event_token=EventToken(f"event:{rank}"),
-        sequence=None,
-        tie_break_rank=rank,
-    )
-
-
-def _work(
-    work_id: str,
-    lifecycle: WorkLifecycle,
-    *,
-    rank: int,
-    parent_key: WorkKey | None = None,
-) -> CanonicalWorkTruth:
-    source = _source()
-    return CanonicalWorkTruth(
-        key=WorkKey(source, WorkIdentifier(work_id)),
-        lifecycle=lifecycle,
-        watermark=_watermark(source, rank),
-        observation_authority=ObservationAuthority.AUTHORITATIVE_PROVIDER,
-        source_health=SourceHealth.HEALTHY,
-        source_freshness=SourceFreshness.FRESH,
-        next_actor=NextActor.PROVIDER,
-        safe_label=f"Claude {work_id}",
-        parent_key=parent_key,
-        request_keys=(),
-        timing_uncertain=False,
-    )
-
-
-def _fanned_out_state():
-    main = _work("main", WorkLifecycle.ACTIVE, rank=1)
-    workers = tuple(
-        _work(f"w{index}", WorkLifecycle.ACTIVE, rank=index + 2, parent_key=main.key)
-        for index in range(_OBSERVED_FANOUT)
-    )
-    return replace(empty_operator_state(), generation=1, works=(main, *workers))
-
-
-def test_the_dropdown_header_counts_working_families_only() -> None:
-    # --- scenario: the_dropdown_header_counts_working_families_only
-    """"N active" must mean working, not retained.
-
-    Live: 27 retained families, of which 16 completed and 8 idle. The
-    header called all 27 "active".
-    """
-    state = replace(
-        _fanned_out_state(),
-        works=(
-            _work("main", WorkLifecycle.ACTIVE, rank=1),
-            _work("done-1", WorkLifecycle.COMPLETED, rank=2),
-            _work("done-2", WorkLifecycle.COMPLETED, rank=3),
-            _work("idle-1", WorkLifecycle.IDLE, rank=4),
-        ),
-    )
-    mailbox = project_canonical_mailbox(state)
-    documents = build_agent_browser_documents(
-        state,
-        mailbox,
-        MailboxPreferenceProjection(
-            projection=mailbox,
-            retained_preferences=(),
-            next_wake_epoch=None,
-            woke_work_keys=(),
-        ),
-        LocalTriageState(acknowledgements=()),
-        now_epoch=_EVENTS_EPOCH,
-    )
-
-    projection = project_agent_browser(
-        documents,
-        AgentBrowserQuery(text=""),
-        generation=1,
-        selected_work_key=None,
-    )
-
-    assert projection.total_count == 4
-    assert projection.active_count == 1
-    assert projection.active_count == mailbox.active_count
 
 
 def test_collector_refreshes_a_delegating_parents_presence__and_1_more() -> None:

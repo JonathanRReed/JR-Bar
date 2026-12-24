@@ -12657,7 +12657,6 @@ class FailureSignalProjectionContractTests(unittest.TestCase):
                 self.assertEqual({row["provider"] for row in plan["providers"]}, {"codex"}, label)
 
 
-
 class QuotaRunwayTests(unittest.TestCase):
     def setUp(self) -> None:
         isolate_controller(self)
@@ -12782,11 +12781,6 @@ class SnoozeScopeControllerTests(unittest.TestCase):
         self.assertEqual(projection.visible_rows, ())
         self.assertEqual(projection.light_rows, ())
         self.assertIs(self.controller.current_attention_projection, projection)
-        # The dropdown's mailbox path keeps the row -- its own
-        # preference pass owns dropdown/browser wake semantics.
-        mailbox = self.controller.current_mailbox_projection
-        row_ids = [row.agent_id for section in mailbox.sections for row in section.rows]
-        self.assertIn("codex:session:main", row_ids)
 
     def test_agent_browser_answer_payload_requires_exact_identity_and_reply_shape(self) -> None:
         from jrbar.agent_browser_payloads import AgentBrowserAnswerPayload
@@ -13270,30 +13264,7 @@ class AgentMailboxMenuTests(unittest.TestCase):
             collected_at=datetime.now(timezone.utc),
         )
 
-
-    def test_mailbox_projection_details(self) -> None:
-        """Provider name, color and accessible icon survive projection;
-        background refresh does not mark a completion seen; a fresh
-        stale completion stays ready while another session is active."""
-        # --- scenario: background_refresh_does_not_mark_completion_seen
-        self.setUp()  # fresh isolated controller per scenario
-        completed = self._status(
-            "claude",
-            "done",
-            AgentMode.COMPLETED,
-            event_name="Stop",
-        )
-        snapshot = self._snapshot((completed,))
-
-        self.controller.update_attention_projection(snapshot)
-        self.assertNotIn(completed.agent_id, self.controller.mailbox_seen_completion_ids)
-        self.assertEqual(
-            [section.kind.value for section in self.controller.current_mailbox_projection.sections if section.rows],
-            ["ready_for_review"],
-        )
-
-        # --- scenario: fresh_stale_completion_stays_ready_while_another_session_is_active
-        self.setUp()  # fresh isolated controller per scenario
+    def test_a_fresh_stale_completion_stays_while_another_session_is_active(self) -> None:
         active = self._status("codex", "active", AgentMode.WORKING)
         completed = self._status(
             "claude",
@@ -13307,21 +13278,17 @@ class AgentMailboxMenuTests(unittest.TestCase):
             collected_at=datetime.now(timezone.utc),
         )
 
-        self.controller.update_attention_projection(snapshot)
+        projection = self.controller.update_attention_projection(snapshot)
 
-        ready = next(
-            section
-            for section in self.controller.current_mailbox_projection.sections
-            if section.kind.value == "ready_for_review"
-        )
-        self.assertEqual(tuple(row.agent_id for row in ready.rows), (completed.agent_id,))
+        ready = [row.agent_id for row in projection.all_rows if row.lifecycle_mode.value == "completed_recently"]
+        self.assertEqual(ready, [completed.agent_id])
 
     def test_stale_completion_guards(self) -> None:
-        """Session-end stale completions never enter the mailbox; an older one
+        """Session-end stale completions never reach the attention rows; an older one
         cannot override a newer active identity; an expired one cannot
         enter; the menu signature tracks content but ignores private
         payloads."""
-        # --- scenario: session_end_stale_completion_never_enters_mailbox
+        # --- scenario: session_end_stale_completion_never_enters
         self.setUp()  # fresh isolated controller per scenario
         active = self._status("codex", "active", AgentMode.WORKING)
         closed = self._status(
@@ -13336,11 +13303,9 @@ class AgentMailboxMenuTests(unittest.TestCase):
             collected_at=datetime.now(timezone.utc),
         )
 
-        self.controller.update_attention_projection(snapshot)
+        projection = self.controller.update_attention_projection(snapshot)
 
-        visible_ids = {
-            row.agent_id for section in self.controller.current_mailbox_projection.sections for row in section.rows
-        }
+        visible_ids = {row.agent_id for row in projection.all_rows}
         self.assertNotIn(closed.agent_id, visible_ids)
 
         # --- scenario: older_stale_completion_cannot_override_newer_current_active_identity
@@ -13365,16 +13330,12 @@ class AgentMailboxMenuTests(unittest.TestCase):
             collected_at=now,
         )
 
-        self.controller.update_attention_projection(snapshot)
+        projection = self.controller.update_attention_projection(snapshot)
 
-        visible = [
-            (section.kind.value, row.agent_id)
-            for section in self.controller.current_mailbox_projection.sections
-            for row in section.rows
-        ]
-        self.assertEqual(visible, [("in_progress", active.agent_id)])
+        visible = [(row.lifecycle_mode.value, row.agent_id) for row in projection.all_rows]
+        self.assertEqual(visible, [("active", active.agent_id)])
 
-        # --- scenario: expired_stale_completion_cannot_enter_mailbox
+        # --- scenario: expired_stale_completion_cannot_enter
         self.setUp()  # fresh isolated controller per scenario
         now = datetime.now(timezone.utc)
         active = self._status("codex", "active", AgentMode.WORKING, updated_at=now)
@@ -13391,11 +13352,9 @@ class AgentMailboxMenuTests(unittest.TestCase):
             collected_at=now,
         )
 
-        self.controller.update_attention_projection(snapshot)
+        projection = self.controller.update_attention_projection(snapshot)
 
-        visible_ids = {
-            row.agent_id for section in self.controller.current_mailbox_projection.sections for row in section.rows
-        }
+        visible_ids = {row.agent_id for row in projection.all_rows}
         self.assertNotIn(expired.agent_id, visible_ids)
 
 
@@ -15317,7 +15276,6 @@ class CalendarObservationRuntimeTests(unittest.TestCase):
             self.controller._os_poll_worker.snapshot().dispatched_results,
             1,
         )
-
 
 
 class _PresentationTimerDouble:
@@ -17895,8 +17853,7 @@ class CanonicalAgentBrowserIntegrationTests(unittest.TestCase):
     def test_action_generation_fencing(self) -> None:
         """Actions revalidate generation and keep a failed save visible; the
         worker preference action inverts to family and rejects late
-        generations; a duplicate worker event is inert before family
-        projection."""
+        generations; a duplicate worker event is inert."""
         # --- scenario: worker_preference_action_inverts_to_family_and_rejects_late_generation
         self.setUp()  # fresh isolated controller per scenario
         snapshot = self._canonical_snapshot(1)
@@ -17943,7 +17900,7 @@ class CanonicalAgentBrowserIntegrationTests(unittest.TestCase):
             worker_key,
         )
 
-        # --- scenario: duplicate_worker_event_is_inert_before_family_projection
+        # --- scenario: duplicate_worker_event_is_inert
         self.setUp()  # fresh isolated controller per scenario
         source = SourceKey("codex", "hooks", "local:duplicate", "live_agent_events")
         watermark = ProviderWatermark(
@@ -17995,50 +17952,10 @@ class CanonicalAgentBrowserIntegrationTests(unittest.TestCase):
         first = monitor.snapshot()
         monitor.ingest_batch(batch, clock=clock)
         duplicate = monitor.snapshot()
-        projection = self.status_bar._canonical_agent_browser_projection(
-            duplicate,
-            self.controller,
-            family_key=parent_key,
-            selected_work_key=worker_key,
-        )
 
         self.assertEqual(duplicate.operator_state, first.operator_state)
         self.assertEqual(len(duplicate.operator_state.works), 2)
         self.assertEqual(duplicate.operator_events, ())
-        self.assertEqual(projection.scoped_count, 1)
-        self.assertEqual(tuple(row.work_key for row in projection.rows), (worker_key,))
-
-    def test_browser_controller_and_patching(self) -> None:
-        """Opening the browser reuses one controller with generation
-        validation; tracked canonical state patches the same native
-        item in place; patchable mailbox changes and runtime signature
-        drift never trigger a periodic full rebuild; the mailbox
-        boundary uses an exact deadline in common modes."""
-        # --- scenario: mailbox_boundary_uses_exact_deadline_in_common_modes
-        self.setUp()  # fresh isolated controller per scenario
-        timer = MagicMock()
-        run_loop = MagicMock()
-        with (
-            patch.object(self.status_bar, "NSTimer") as timers,
-            patch.object(self.status_bar, "NSRunLoop") as run_loops,
-            patch("jrbar.status_bar.time.time", return_value=100.0),
-        ):
-            timers.timerWithTimeInterval_target_selector_userInfo_repeats_.return_value = timer
-            run_loops.currentRunLoop.return_value = run_loop
-            self.controller.schedule_mailbox_boundary(101.25)
-
-        self.assertEqual(
-            self.controller.mailbox_boundary_schedule.deadline_epoch,
-            101.25,
-        )
-        self.assertEqual(
-            timers.timerWithTimeInterval_target_selector_userInfo_repeats_.call_args.args[0],
-            1.25,
-        )
-        run_loop.addTimer_forMode_.assert_called_once_with(
-            timer,
-            self.status_bar.NSRunLoopCommonModes,
-        )
 
 
 class Task10AccessibilityObservationTests(unittest.TestCase):

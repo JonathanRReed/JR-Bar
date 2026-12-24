@@ -589,10 +589,8 @@ def test_presentation_intents_resync_only_typed_announcer_and_stale_intent_is_no
     controller.sync_leds = MagicMock(wraps=controller.sync_leds)
     controller._hardware_write_worker = MagicMock()
     controller.local_triage_state = object()
-    controller.mailbox_seen_completion_ids = {"completion:one"}
     controller._notification_action_bindings = {"notification:one": object()}
     local_triage = controller.local_triage_state
-    completion_receipts = set(controller.mailbox_seen_completion_ids)
     notification_bindings = dict(controller._notification_action_bindings)
     canonical_requests = controller.current_operator_state.requests
 
@@ -608,7 +606,6 @@ def test_presentation_intents_resync_only_typed_announcer_and_stale_intent_is_no
 
     assert hidden.visibility is AnnouncerStackVisibility.HIDDEN
     assert controller.local_triage_state is local_triage
-    assert controller.mailbox_seen_completion_ids == completion_receipts
     assert controller._notification_action_bindings == notification_bindings
     assert controller.current_operator_state.requests == canonical_requests
     controller._apply_triage_action.assert_not_called()

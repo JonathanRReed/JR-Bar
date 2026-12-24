@@ -21,7 +21,6 @@ import pytest
 from jrbar.attention import LifecycleMode, project_attention, regate_actionable_attention
 from jrbar.collector import AgentMonitor, LiveAgentMonitor
 from jrbar.hook import process_hook_payload
-from jrbar.mailbox import MailboxSectionKind, project_canonical_mailbox
 from jrbar.operator_state import BootIdentifier, ClockSample, RequestPhase
 from jrbar.settings import AgentMonitorSettings
 
@@ -104,17 +103,10 @@ def _asking_session(tmp_path: Path, *, call_id: str | None = None) -> _Session:
 
 
 @pytest.mark.parametrize("age", AGES)
-def test_the_ask_is_still_an_ask_for_the_strip_the_panel_the_mailbox_and_the_icon(
-    age: float, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_the_ask_is_still_an_ask_for_the_strip_and_the_panel(age: float, tmp_path: Path) -> None:
     session = _asking_session(tmp_path)
     session.at(3.0 + age)
     session.neighbour_speaks()
-    # The mailbox ages rows against "now" from the reducer's own clock helper,
-    # which reads the real wall clock; pin it to this test's clock.
-    monkeypatch.setattr(
-        "jrbar.mailbox.projection_now_epoch", lambda state: START.timestamp() + session.offset
-    )
 
     snapshot = session.snapshot()
     (status,) = [s for s in snapshot.statuses if s.agent_id.endswith(SESSION)]
@@ -128,12 +120,6 @@ def test_the_ask_is_still_an_ask_for_the_strip_the_panel_the_mailbox_and_the_ico
     # The request is live in canonical state, not held.
     (request,) = snapshot.operator_state.requests
     assert request.phase is RequestPhase.LIVE_UNACKNOWLEDGED
-
-    # The mailbox keeps it under Needs You, however long it has been quiet.
-    mailbox = project_canonical_mailbox(snapshot.operator_state)
-    assert mailbox.needs_you_count == 1
-    needs_you = next(s for s in mailbox.sections if s.kind is MailboxSectionKind.NEEDS_YOU)
-    assert len(needs_you.rows) == 1
 
 
 def test_the_neighbour_does_not_borrow_the_ask(tmp_path: Path) -> None:
@@ -454,7 +440,6 @@ def test_permission_settlement_uses_hook_admission_and_exact_results(tmp_path, m
 def test_a_fresh_permission_prompt_restores_an_alert(tmp_path, monkeypatch, event):
     from jrbar.core_projection import aggregate_counts, ask_document
     from jrbar.core_runtime import _ask_event_identity, _diff_ask_episodes
-    from jrbar.mailbox import MailboxSectionKind, project_canonical_mailbox
 
     session = _Session(tmp_path)
     path = _result_file(tmp_path, monkeypatch, "claude")
@@ -472,9 +457,6 @@ def test_a_fresh_permission_prompt_restores_an_alert(tmp_path, monkeypatch, even
     assert not ask["answerable"]
     assert ask["quieted"] and ask["dismissible"]
     assert aggregate_counts([{"id": status.agent_id}], asks=[ask])["needs_you"] == 0
-    mailbox = project_canonical_mailbox(snapshot.operator_state)
-    assert mailbox.needs_you_count == 0
-    assert next(section for section in mailbox.sections if section.kind is MailboxSectionKind.NEEDS_YOU).rows
     identity = _ask_event_identity(status)
     assert _diff_ask_episodes({status.agent_id: (active, identity)}, {status.agent_id: (status, identity)}) == []
     session.at(3.15)

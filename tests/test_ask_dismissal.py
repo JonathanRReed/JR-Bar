@@ -29,7 +29,6 @@ from jrbar.ask_dismissals import (
 from jrbar.ask_lifetime import ask_dismissal_key
 from jrbar.capacity_types import SourceKey
 from jrbar.core_server import CommandError
-from jrbar.mailbox import project_canonical_mailbox
 from jrbar.models import AgentMode, AgentStatus
 from jrbar.operator_state import RequestPhase, apply_ask_dismissals
 from jrbar.provider_facts import WorkIdentifier, WorkKey
@@ -152,7 +151,6 @@ def test_the_monitor_holds_a_dismissed_ask_and_leaves_the_others(tmp_path: Path)
         s.is_hard_ask and s.agent_id.endswith(SESSION)
         for s in (*snapshot.statuses, *snapshot.stale_statuses)
     )
-    assert project_canonical_mailbox(snapshot.operator_state).needs_you_count == 0
     # Nothing was written to the agent's side.
     assert session.log.read_text() == log_before
 

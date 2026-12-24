@@ -4,9 +4,8 @@ An agent key is ``<provider>:<kind>:<id>``. A main session is ``session`` and a
 worker is ``agent``, but the id is the provider's own and may hold anything,
 ``:agent:`` included, so ``claude:session:abc:agent:def`` is a main session.
 ``AgentStatus.is_subagent`` has always read it that way; the liveness sweep
-and the mailbox's retained order tested the substring instead, so a main
-session with such an id was sent a worker's ``SubagentStop`` when its process
-died and lost its place in the mailbox on the next refresh.
+tested the substring instead, so a main session with such an id was sent a
+worker's ``SubagentStop`` when its process died.
 """
 
 from __future__ import annotations
@@ -17,11 +16,8 @@ import pytest
 
 from jrbar import models
 from jrbar import process_registry as pr
-from jrbar.attention import LifecycleMode
 from jrbar.liveness_sweep import synthetic_end_payloads
-from jrbar.mailbox import MailboxSectionKind, project_mailbox
 from tests.test_liveness_sweep import _status
-from tests.test_mailbox import _projection, _row, _section
 
 TRICKY_SESSION = "abc:agent:def"
 
@@ -74,19 +70,3 @@ def test_worker_id_is_the_id_after_the_kind_when_the_kind_is_agent(
     provider: str, agent_id: str, expected: str | None
 ) -> None:
     assert models.worker_id(provider, agent_id) == expected
-
-
-def test_a_main_sessions_place_in_the_mailbox_survives_an_agent_in_its_id() -> None:
-    main = _row(f"claude:session:{TRICKY_SESSION}", LifecycleMode.ACTIVE, provider="claude")
-    previous = {main.agent_id: 5}
-    projected = project_mailbox(_projection(main), previous_order=previous)
-    rows = _section(projected, MailboxSectionKind.IN_PROGRESS).rows
-    assert [row.stable_order for row in rows] == [5]
-    assert dict(projected.retained_order) == previous
-
-
-def test_a_workers_place_is_still_not_retained() -> None:
-    main = _row("claude:session:main", LifecycleMode.ACTIVE, provider="claude")
-    previous = {"claude:session:main": 1, "claude:agent:old-worker": 2, "remote:mac:claude:agent:old": 3}
-    projected = project_mailbox(_projection(main), previous_order=previous)
-    assert dict(projected.retained_order) == {"claude:session:main": 1}

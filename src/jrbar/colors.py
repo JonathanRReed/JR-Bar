@@ -4073,13 +4073,6 @@ PROVIDER_PALETTES: dict[str, dict[str, dict[str, str]]] = {
 }
 
 
-def _provider_label(provider: str) -> str:
-    for spec in PROVIDER_SPECS:
-        if spec.provider == provider:
-            return spec.label
-    return provider.title() or provider
-
-
 # The words the State Colors rows lead with. Kept here beside the model
 # rather than in the view, so a test can assert the row is named without
 # building an NSView.

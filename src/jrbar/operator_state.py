@@ -10,7 +10,6 @@ from __future__ import annotations
 
 import math
 import re
-import time
 from bisect import bisect_left
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import InitVar, dataclass, field, replace
@@ -82,38 +81,6 @@ _SESSION_END_EVENT: Final = "session_end"
 # teardown for the same turn. The teardown remains the ordering watermark.
 TEARDOWN_STOP_GRACE_SECONDS: Final = 1.0
 UNKNOWN_PROMPT_SEQUENCE: Final = -1
-
-
-def projection_now_epoch(state) -> float | None:
-    """Wall-clock now, floored at the newest thing actually observed.
-
-    Every age window in this app (silence and completed-recently) used ``state.last_clock.wall_epoch`` -- the
-    moment of the LAST OBSERVED EVENT -- as "now". While an agent is
-    chattering that reads like the real clock, but the instant
-    everything goes quiet it FREEZES: the silence window is measured
-    against a clock that stops advancing exactly when silence begins, so
-    nothing silent and nothing completed can ever age out. Reported live as "you ended, yet it still says
-    agents are active and it's showing the claude colors going across"
-    -- a finished turn held its completion sweep forever, because the
-    only clock that could have retired it was that finished turn's own
-    last event.
-
-    This is provider-independent on purpose: the freeze had nothing to
-    do with which agent went quiet, and every provider inherits the fix.
-
-    The observed floor is kept so a machine whose wall clock sits behind
-    the evidence (a restore after sleep, a clock stepped backwards) can
-    never make work look YOUNGER than the events proving it happened.
-    """
-    observed = state.last_clock.wall_epoch if state.last_clock else None
-    if observed is None:
-        # Never observed a clock at all: no basis to age anything, and
-        # the callers already read None as "leave it alone". The freeze
-        # this fixes is a clock that EXISTS and stops advancing, not a
-        # missing one.
-        return None
-    now = time.time()
-    return observed if observed > now else now
 
 
 # COMPLETED is a moment, not a state: "recently" has a clock in it.

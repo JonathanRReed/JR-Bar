@@ -51,11 +51,6 @@ from .activity_ledger_store import (
     load_activity_ledger,
     save_activity_ledger,
 )
-from .agent_browser import (
-    AgentBrowserQuery,
-    build_agent_browser_documents,
-    project_agent_browser,
-)
 from .agent_browser_payloads import (
     AgentBrowserActionPayload,
     AgentBrowserAnswerPayload,
@@ -195,7 +190,6 @@ from .capacity_limit_feedback import is_capacity_terminal
 from .clear_agents import (
     ClearAgentsPreview,
     ClearAgentsState,
-    completion_presentation_key,
 )
 from .clear_agents_store import (
     ClearAgentsRestoreHealth,
@@ -302,12 +296,6 @@ from .local_triage import (
     apply_local_triage_mutation,
     reconcile_local_triage,
 )
-from .mailbox import (
-    AgentMailboxProjection,
-    MailboxSectionKind,
-    project_canonical_mailbox,
-    project_mailbox,
-)
 from .mailbox_preference_store import (
     MailboxSnoozePreset,
     load_mailbox_preference_document,
@@ -317,12 +305,9 @@ from .mailbox_preference_store import (
 from .mailbox_preferences import (
     MailboxPreference,
     MailboxPreferenceMode,
-    MailboxPreferenceProjection,
     MailboxSnoozeScope,
-    apply_mailbox_preferences,
 )
 from .snooze_scope import filter_snoozed_statuses, status_snoozed
-from .exact_boundary_schedule import ExactBoundarySchedule
 from .models import (
     AgentMode,
     AgentStatus,
@@ -489,7 +474,6 @@ from .usage_refresh_workers import UsageRefreshWorkerOwner
 
 
 NSDefaultRunLoopMode = "default"
-NSRunLoopCommonModes = "common"
 NSStatusBar = None
 NSWorkspaceAccessibilityDisplayOptionsDidChangeNotification = "NSWorkspaceAccessibilityDisplayOptionsDidChangeNotification"
 NSWorkspaceDidWakeNotification = "NSWorkspaceDidWakeNotification"
@@ -1318,10 +1302,10 @@ def eligible_mailbox_completion_statuses(
     *,
     include_subagents: bool = False,
 ) -> tuple[AgentStatus, ...]:
-    """Fresh completion rows that the mailbox may show and clear.
+    """Fresh completion rows that may be shown and cleared.
 
-    Primary sessions remain the public default. The mailbox projection also
-    requests terminal workers so a collapsed family preserves their outcome.
+    Primary sessions remain the public default. The attention rows also
+    request terminal workers so a collapsed family preserves their outcome.
     """
     return select_clearable_completions(
         snapshot.statuses,
@@ -1678,8 +1662,6 @@ class StatusBarController(NSObject):
         self.mailbox_preferences_saver = self._save_mailbox_preferences
         self.operator_triage_saver = self._save_operator_triage
         self.navigation_candidates_by_work_key = {}
-        self.mailbox_boundary_schedule = ExactBoundarySchedule()
-        self.mailbox_boundary_timer = None
         # The "what did I miss" ledger. Loaded lazily on first use: __init__
         # runs on the AppKit launch path and must not block on disk, and a
         # ledger that cannot be read is only ever an empty section.
@@ -1740,9 +1722,6 @@ class StatusBarController(NSObject):
             self.answer_controller.requests_by_identity
         )
         self._announcer_stack_context = self.answer_controller.context
-        self.current_mailbox_projection: AgentMailboxProjection | None = None
-        self.mailbox_retained_order: dict[str, int] = {}
-        self.mailbox_seen_completion_ids: set[str] = set()
         self.clear_agents_state = ClearAgentsState()
         self.clear_agents_restore_health = ClearAgentsRestoreHealth.MISSING
         self.clear_agents_path = default_clear_agents_path()
@@ -2281,9 +2260,6 @@ class StatusBarController(NSObject):
         statuses = mailbox_attention_statuses(snapshot)
         # Snooze scope (2026-08-26): a snoozed session stops claiming the
         # lights too; a raised hand still breaks through (snooze_scope).
-        # The mailbox below keeps the FULL rows -- its preference pass
-        # owns dropdown wake semantics, and the Agent Browser keeps
-        # showing snoozed sessions on purpose.
         visible = filter_snoozed_statuses(
             statuses,
             getattr(self, "mailbox_preferences", ()),
@@ -2330,29 +2306,6 @@ class StatusBarController(NSObject):
                     for agent_id, mode in light_signature
                 ) or "none")
             )
-        mailbox_projection = (
-            projection
-            if visible is statuses
-            else project_attention(
-                SimpleNamespace(statuses=statuses, collected_at=snapshot.collected_at),
-                self.settings,
-            )
-        )
-        if live_request_keys is not None and mailbox_projection is not projection:
-            mailbox_projection = regate_actionable_attention(
-                mailbox_projection, live_request_keys
-            )
-        active_ids = {
-            row.agent_id
-            for row in mailbox_projection.visible_rows
-            if row.lifecycle_mode
-            not in {LifecycleMode.COMPLETED_RECENTLY, LifecycleMode.FAILED_VISIBLE}
-        }
-        if active_ids:
-            self.mailbox_seen_completion_ids.difference_update(active_ids)
-        mailbox = project_mailbox_for_target(mailbox_projection, self)
-        self.current_mailbox_projection = mailbox
-        self.mailbox_retained_order = dict(mailbox.retained_order)
         if not self.failure_signal_watermark_established:
             self.failure_signal_coordinator.establish_watermark(
                 projection,
@@ -6812,43 +6765,6 @@ class StatusBarController(NSObject):
         else:
             self.mailbox_preferences_dirty = False
 
-    def schedule_mailbox_boundary(self, deadline_epoch) -> None:
-        if deadline_epoch is None:
-            timer = self.mailbox_boundary_timer
-            if timer is not None:
-                timer.invalidate()
-            self.mailbox_boundary_timer = None
-            self.mailbox_boundary_schedule.clear()
-            return
-        if self.mailbox_boundary_schedule.deadline_epoch == deadline_epoch:
-            return
-        timer = self.mailbox_boundary_timer
-        if timer is not None:
-            timer.invalidate()
-        token = self.mailbox_boundary_schedule.replace(deadline_epoch)
-        timer = NSTimer.timerWithTimeInterval_target_selector_userInfo_repeats_(
-            max(0.05, deadline_epoch - time.time()),
-            self,
-            "mailboxBoundary:",
-            token,
-            False,
-        )
-        NSRunLoop.currentRunLoop().addTimer_forMode_(timer, NSRunLoopCommonModes)
-        self.mailbox_boundary_timer = timer
-
-    def mailboxBoundary_(self, timer) -> None:
-        token = timer.userInfo()
-        if not self.mailbox_boundary_schedule.callback_due(
-            token,
-            now_epoch=time.time(),
-        ):
-            return
-        self.mailbox_boundary_timer = None
-        snapshot = getattr(self, "last_snapshot", None)
-        if snapshot is None:
-            return
-        _canonical_agent_browser_projection(snapshot, self)
-
     def load_operator_local_state(self) -> None:
         state_dir = default_state_dir()
         document = load_mailbox_preference_document(
@@ -10852,123 +10768,6 @@ class StatusBarController(NSObject):
 # ready-made way to turn authorised lanes back into raw ones.
 
 
-def mailbox_projection_rows(
-    projection: AttentionProjection,
-    target,
-) -> tuple:
-    """Return only the authoritative projected rows eligible for the mailbox.
-
-    ``all_rows``, because the mailbox is the one surface entitled to
-    sub-agents: it rolls a family's workers up UNDER their parent and
-    folds a worker's ask into the parent's row. It still publishes one
-    row per family -- 30 workers under two mains is two rows.
-    """
-    state = getattr(target, "clear_agents_state", None)
-    acknowledged = (
-        state.acknowledged_keys if type(state) is ClearAgentsState else frozenset()
-    )
-    if not acknowledged:
-        return projection.all_rows
-    return tuple(
-        row
-        for row in projection.all_rows
-        if not (
-            row.lifecycle_mode == LifecycleMode.COMPLETED_RECENTLY
-            and (
-                key := completion_presentation_key(row.source_status)
-            ) is not None
-            and key in acknowledged
-        )
-    )
-
-
-def project_mailbox_for_target(
-    projection: AttentionProjection,
-    target,
-) -> AgentMailboxProjection:
-    mailbox_projection = dataclass_replace(
-        projection,
-        # worker_rows is cleared, not carried: the replacement rows are
-        # already the whole family, and AttentionProjection re-splits
-        # them. Leaving the old tuple in place would double every worker.
-        visible_rows=mailbox_projection_rows(projection, target),
-        worker_rows=(),
-    )
-    return project_mailbox(
-        mailbox_projection,
-        previous_order=getattr(target, "mailbox_retained_order", None),
-        seen_completion_ids=getattr(target, "mailbox_seen_completion_ids", set()),
-    )
-
-
-def _canonical_agent_browser_projection(
-    snapshot,
-    target,
-    *,
-    text: str = "",
-    shelf: MailboxSectionKind | None = None,
-    family_key=None,
-    selected_work_key=None,
-):
-    state = getattr(snapshot, "operator_state", None)
-    if state is None:
-        state = getattr(target, "current_operator_state", None)
-    if state is None:
-        return None
-    target.current_operator_state = state
-    # Opening the dropdown ran this entire pipeline -- canonical mailbox
-    # projection + preference application + agent-browser document build,
-    # over the WHOLE operator state -- three to four times per click, and
-    # the extra passes only overwrote each other's results. Memoize per
-    # (state, query): the state object is held strongly so its identity
-    # cannot be recycled underneath the cache, and every call still has
-    # its side effects applied by the pass that actually computed.
-    # The minute bucket keeps age-derived facts honest: keyed on the
-    # state object alone, a session that died QUIETLY never crossed the
-    # browser's one-hour stale boundary until some unrelated event
-    # produced a new state -- the shelf only aged when something else
-    # happened to move.
-    memo_key = (text, shelf, family_key, selected_work_key, int(time.time() // 60.0))
-    memo = getattr(target, "_mailbox_projection_memo", None)
-    if memo is not None and memo[0] is state and memo[1] == memo_key:
-        return memo[2]
-    previous_order = {
-        key: order
-        for key, order in getattr(target, "mailbox_retained_order", {}).items()
-        if type(key) is not str and type(order) is int and order >= 0
-    }
-    mailbox = project_canonical_mailbox(
-        state,
-        previous_order=previous_order,
-    )
-    preferences = apply_mailbox_preferences(
-        mailbox,
-        getattr(target, "mailbox_preferences", ()),
-        now=time.time(),
-    )
-    if type(preferences) is not MailboxPreferenceProjection:
-        return None
-    target.current_mailbox_projection = preferences.projection
-    target.mailbox_retained_order = dict(preferences.projection.retained_order)
-    scheduler = getattr(target, "schedule_mailbox_boundary", None)
-    if callable(scheduler):
-        scheduler(preferences.next_wake_epoch)
-    documents = build_agent_browser_documents(
-        state,
-        preferences.projection,
-        preferences,
-        getattr(target, "local_triage_state", LocalTriageState(())),
-    )
-    projected = project_agent_browser(
-        documents,
-        AgentBrowserQuery(text, shelf=shelf, family_key=family_key),
-        generation=state.generation,
-        selected_work_key=selected_work_key or family_key,
-    )
-    target._mailbox_projection_memo = (state, memo_key, projected)
-    return projected
-
-
 def _request_for_work(state, work_key):
     requests = {
         request.key: request
@@ -11363,7 +11162,7 @@ def unseen_completions(
 
 def recent_statuses(snapshot) -> list[AgentStatus]:
     """Main sessions only -- sub-agents render indented under their
-    parent (via the mailbox worker rollup), not as top-level rows."""
+    parent, not as top-level rows."""
     statuses = [status for status in snapshot.statuses if not status.is_subagent]
     # Freshly finished sessions stay visible (with their "new" tag)
     # even while other sessions keep working -- the collector demotes

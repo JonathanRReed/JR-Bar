@@ -192,7 +192,6 @@ def test_replayed_normalized_records_keep_their_own_time__and_2_more() -> None:
     ACTIVE -- 'it says an agent's running even though it's been done for
     10 minutes.'"""
     from jrbar.capacity_types import SourceKey
-    from jrbar.mailbox import project_canonical_mailbox
     from jrbar.operator_state import (
         ACTIVE_SILENCE_SECONDS,
         BootIdentifier,
@@ -260,13 +259,6 @@ def test_replayed_normalized_records_keep_their_own_time__and_2_more() -> None:
     assert all(
         row.lifecycle_mode.value != "active" for row in projection.visible_rows
     ), "the lights must not claim work from a silent session"
-
-    mailbox = project_canonical_mailbox(state)
-    assert mailbox.active_count == 0
-    in_progress = next(
-        section for section in mailbox.sections if section.kind.value == "in_progress"
-    )
-    assert not in_progress.rows
 
     # --- scenario: completed_settles_to_idle_after_the_recent_window
     """'The completed state doesn't go away after two minutes' -- a

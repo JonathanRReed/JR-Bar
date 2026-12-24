@@ -243,8 +243,6 @@ UNDECLARED: Final[Mapping[str, str]] = MappingProxyType(
         "last_agent_modes": "a fresh {} per read",
         "last_led_display_kind_by_device": "a fresh {} per read",
         "local_triage_state": "read with None and with a computed default",
-        "mailbox_retained_order": "read with None and with {}",
-        "mailbox_seen_completion_ids": "a fresh set() per read",
         "navigation_candidates_by_work_key": "a fresh {} per read",
         "working_since_by_agent": "a fresh {} per read",
     }
