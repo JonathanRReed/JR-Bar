@@ -659,6 +659,9 @@ final class SettingsStore {
     /// typing pauses for 80 ms (at once for the first letter), never in a
     /// view's body.
     private(set) var searchHits: [SettingsSearchEntry] = []
+    /// The hit Return opens: the first until the arrow keys move it.
+    private(set) var selectedHit: SettingsSearchEntry?
+    @ObservationIgnored private var firstHit: String?
     @ObservationIgnored private var searchWork: DispatchWorkItem?
     @ObservationIgnored private var searchIndexCache: (entries: [SettingsSearchEntry], index: [SettingsSearch.Indexed])?
     /// The row a search result was picked for — the page names it at the
@@ -752,13 +755,9 @@ final class SettingsStore {
             }
         }
         for (chapter, toy) in cards {
-            let title = switch toy.id {
-            case "menuBar": SettingsWords.hideMenuBarItems
-            case "dock": SettingsWords.dockPreviews
-            default: toy.name
-            }
+            let title = SettingsSearchEntry.featureTitle(toy.id, name: toy.name)
             entries.append(SettingsSearchEntry(chapter, toy.name, title, subtitle: toy.blurb,
-                                                keywords: [toy.name] + (toy.id == "agents" ? ["agent overview", "overview"] : []), card: toy.id))
+                                                keywords: [toy.name] + (SettingsSearch.featureKeywords[toy.id] ?? []), card: toy.id))
             entries += toy.searchRows.map {
                 SettingsSearchEntry(chapter, toy.name, $0.title, subtitle: $0.hint,
                                     keywords: $0.keywords, card: toy.id)
@@ -805,11 +804,40 @@ final class SettingsStore {
         searchWork = nil
         let hits = searchResults
         if hits != searchHits { searchHits = hits }
+        if let selectedHit, hits.first?.id == firstHit, hits.contains(selectedHit) { return }
+        firstHit = hits.first?.id
+        select(hits.first)
+    }
+
+    /// The arrow keys in the search field: the next hit, or the one before.
+    func moveSelectedHit(_ step: Int) {
+        guard let selectedHit, let index = searchHits.firstIndex(of: selectedHit),
+              searchHits.indices.contains(index + step) else { return }
+        select(searchHits[index + step])
+    }
+
+    func openSelectedHit() {
+        settleSearch()
+        if let selectedHit { reveal(selectedHit) }
+    }
+
+    /// Shows the page a hit is on. Only opening the hit opens its sheet or Studio.
+    private func select(_ entry: SettingsSearchEntry?) {
+        selectedHit = entry
+        guard let entry else { return }
+        page = entry.page
+        subpage = nil
+        selectedProvider = nil
+        searchHit = nil
+        highlightedCard = nil
+        pendingChapter = entry.chapter.page.visiblePage == entry.page ? entry.chapter : nil
+        revealRequest += 1
     }
 
     /// A result picked: its page, named at the top — and for a row in a
     /// toy or utility card, that card opened, scrolled to and lit.
     func reveal(_ entry: SettingsSearchEntry) {
+        if searchHits.contains(entry) { selectedHit = entry }
         if entry.chapter == .lighting || entry.title == "Open Studio…" {
             openFolds.formUnion(folds(holding: entry))
             if entry.chapter == .lighting, let onOpenStudioSearch { onOpenStudioSearch(entry) }

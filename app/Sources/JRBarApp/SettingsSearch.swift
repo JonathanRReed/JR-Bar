@@ -46,10 +46,36 @@ struct SettingsSearchEntry: Hashable, Identifiable, Sendable {
     var destination: String {
         if let providerID { return page.title + " › " + ProviderPalette.displayName(for: providerID) }
         if let advancedGroup { return "Advanced › " + advancedGroup.rawValue }
-        if chapter == .lighting { return SurfaceWords.studio }
-        return page.title
+        // The Screen Bar has rows named like the other lights' own.
+        let place = chapter == .lighting ? SurfaceWords.studio : page.title
+        if group == SurfaceWords.screenBar, title != group { return place + " › " + group }
+        if chapter == .lighting { return place }
+        // "Sound" is a row on two toys: name the one this hit opens.
+        if card != nil, !namesPlace { return Self.featureTitle(card, name: group) + " › " + title }
+        return place
     }
 
+    /// What a feature is called on its page.
+    static func featureTitle(_ card: String?, name: String) -> String {
+        switch card {
+        case "menuBar": SettingsWords.hideMenuBarItems
+        case "dock": SettingsWords.dockPreviews
+        case "seasonal": "Holidays"
+        default: name
+        }
+    }
+
+    /// A page, or a feature with a row of its own on one, not a setting inside it.
+    var namesPlace: Bool {
+        guard card != nil else { return group.isEmpty && title == chapter.title }
+        return providerID == nil && title == Self.featureTitle(card, name: group)
+    }
+
+    /// Pages and features by name come first, and a toy's own options last.
+    fileprivate func tier(titleHoldsQuery: Bool) -> Int {
+        if titleHoldsQuery && namesPlace { return 0 }
+        return chapter == .toys && card != nil && !namesPlace ? 2 : 1
+    }
 
     var id: String { "\(chapter.rawValue)/\(group)/\(title)/\(deviceID ?? card ?? "")" }
     var rowAnchor: String { SettingsStore.rowAnchor(anchorTitle ?? title) }
@@ -433,8 +459,6 @@ enum SettingsSearch {
         .agents: ["hooks", "claude", "codex", "providers", "transcripts", "install"],
         .usage: ["quota", "limits", "meters", "graphs", "cost", "tokens", "pace"],
         .devices: ["sidepulse", "strip", "dot", "screen bar", "notch", "calibration", "creator micro", "stream deck", "usb"],
-        .utilities: ["menu bar", "dock", "hide icons", "bartender", "ice", "switcher",
-                     "keep awake", "amphetamine"],
         .lighting: ["colors", "colours", "led", "brightness", "dim", "scene", "effects", "animation"],
         .toys: ["fold", "aquarium", "confetti", "buddy", "fun"],
         .notifications: ["banner", "focus", "do not disturb", "dnd", "quiet", "battery", "escalation",
@@ -448,10 +472,18 @@ enum SettingsSearch {
         .integrations: ["t3", "integration", "compatibility"],
     ]
 
+    /// The same for a feature's row on Notch & Tools or Alerts, by its id.
+    nonisolated static let featureKeywords: [String: [String]] = [
+        "menuBar": ["hide icons", "bartender", "ice", "hidden bar"],
+        "dock": ["switcher"],
+        "agents": ["agent overview", "overview"],
+    ]
+
     /// Every page itself, so a page name or one of its keywords lands
-    /// on the page.
+    /// on the page. "Utilities" is on no page: its features answer for
+    /// themselves, with `featureKeywords`.
     nonisolated static var pages: [SettingsSearchEntry] {
-        SettingsStore.Chapter.allCases.map {
+        SettingsStore.Chapter.allCases.filter { $0 != .utilities }.map {
             SettingsSearchEntry($0, "", $0.title, keywords: pageKeywords[$0] ?? [])
         }
     }
@@ -527,7 +559,8 @@ enum SettingsSearch {
         return total
     }
 
-    /// The best matches for `text`, best first; ties keep page order.
+    /// The best matches for `text`: pages and features by name, then
+    /// settings, then toy options. Best first in each; ties keep page order.
     nonisolated static func search(_ text: String, in entries: [SettingsSearchEntry], limit: Int = 30)
         -> [SettingsSearchEntry] {
         search(text, in: entries.map(Indexed.init), limit: limit)
@@ -540,9 +573,14 @@ enum SettingsSearch {
         let order = Dictionary(uniqueKeysWithValues: SettingsStore.Chapter.allCases.enumerated().map { ($1, $0) })
         var seen = Set<String>()
         return index
-            .compactMap { indexed in score(indexed, query: query).map { (indexed.entry, $0) } }
+            .compactMap { indexed -> (SettingsSearchEntry, score: Int, tier: Int)? in
+                guard let score = score(indexed, query: query) else { return nil }
+                let named = query.allSatisfy { word in indexed.title.contains { $0.hasPrefix(word) } }
+                return (indexed.entry, score, indexed.entry.tier(titleHoldsQuery: named))
+            }
             .sorted { lhs, rhs in
-                if lhs.1 != rhs.1 { return lhs.1 > rhs.1 }
+                if lhs.tier != rhs.tier { return lhs.tier < rhs.tier }
+                if lhs.score != rhs.score { return lhs.score > rhs.score }
                 return (order[lhs.0.chapter] ?? 0) < (order[rhs.0.chapter] ?? 0)
             }
             .map(\.0)
