@@ -47,7 +47,8 @@ def _payload(entry):
 
 
 def _lane(name, label, total, used, reset=None):
-    remaining = 0 if total == 0 else max(0, min(100, 100 * (1 - used / total)))
+    # No allowance is not a spent one: a free account has no reading here.
+    remaining = None if total == 0 else max(0, min(100, 100 * (1 - used / total)))
     return UsageLane("kilo", name, label, remaining, reset, "account", None, None, True, "kilo-api")
 
 

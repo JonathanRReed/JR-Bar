@@ -7,6 +7,7 @@ import math
 from dataclasses import dataclass
 
 from .provider_usage_platform import (
+    CODEX_PLACEHOLDER_REASON,
     ProviderSourceState,
     ProviderUsageSnapshot,
     UsageLane,
@@ -375,7 +376,10 @@ def detect_reset_events(
             )
             jumped = gain >= RESET_JUMP_POINTS
             early_weekly = (
-                before.state is ProviderSourceState.READY
+                # A row held over a placeholder is a true reading of the old
+                # week (without_codex_placeholder), not a failed read.
+                (before.state is ProviderSourceState.READY
+                 or before.reason_code == CODEX_PLACEHOLDER_REASON)
                 and _is_weekly_reset_lane(lane_after)
                 and after.observed_at < lane_before.reset_at
                 and (gain >= RESET_TIMING_POINTS or full_refill)
