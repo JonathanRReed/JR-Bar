@@ -95,7 +95,7 @@ enum SettingsSearch {
             "lighting/Auto-dim/Bright above": "Shown when Auto-dim follows the room.",
             "lighting/Auto-dim/Marks from room": "Shown when Auto-dim follows the room.",
             "lighting/Auto-dim/Right now": "Shown while Auto-dim is on.",
-            "notifications/Quiet hours/Dim to": "Used when While quiet is set to Dim.",
+            "notifications/Quiet hours/Dim to": "Used when quiet hours or Do Not Disturb dims the lights.",
             "lighting/Auto-dim/Learned from you": "Shown when Auto-dim follows the room.",
         ]
         for title in ["Display", "Brightness", "Auto-brightness", "Pin to", "Asks only", "Colour calibration",

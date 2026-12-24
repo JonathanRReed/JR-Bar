@@ -284,9 +284,7 @@ struct PowerGroup: View {
                 default: true)
             SettingPicker(
                 store, SettingsFormRows.withTheLidClosed.title, subtitle: closedLidNote, path: SettingsFormRows.withTheLidClosed.path,
-                options: [
-                    ("never", "Never"), ("agents", "While agents work"), ("always", "Always"),
-                ], default: "never", segmented: true)
+                options: SettingChoices.closedLid, default: "never", segmented: true)
 
         }
     }

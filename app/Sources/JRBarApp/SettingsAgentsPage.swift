@@ -222,19 +222,13 @@ struct SettingsUsageOptions: View {
     var body: some View {
         SettingGroup("Usage") {
             SettingsNavigationRow(SettingsFormRows.usageCenter.title) { store.onOpenUsageCenter?() }
-            SettingPicker(store, SettingsFormRows.leadWith.title, path: SettingsFormRows.leadWith.path, options: [
-                ("tokens", "Tokens"), ("cost", "Cost"),
-            ], default: "tokens", segmented: true)
-            SettingPicker(store, SettingsFormRows.runOutTime.title, path: SettingsFormRows.runOutTime.path, options: [
-                ("time_left", "Time left"), ("clock", "Clock time"),
-            ], default: "time_left", segmented: true)
+            SettingPicker(store, SettingsFormRows.leadWith.title, path: SettingsFormRows.leadWith.path, options: SettingChoices.leadWith, default: "tokens", segmented: true)
+            SettingPicker(store, SettingsFormRows.runOutTime.title, path: SettingsFormRows.runOutTime.path, options: SettingChoices.runOutTime, default: "time_left", segmented: true)
             Provided(store, "usage_graph_providers") {
                 MultiSelectMenu(store, SettingsFormRows.graphProviders.title, path: "usage_graph_providers",
                                 options: SettingsKey.providers.map { ($0, ProviderStyle.style(for: $0).name) })
             }
-            SettingIntPicker(store, SettingsFormRows.graphRange.title, path: SettingsFormRows.graphRange.path, options: [
-                (7, "7 days"), (30, "30 days"), (90, "90 days"), (365, "A year"),
-            ], default: 7)
+            SettingIntPicker(store, SettingsFormRows.graphRange.title, path: SettingsFormRows.graphRange.path, options: SettingChoices.graphDays, default: 7)
         }
     }
 }
