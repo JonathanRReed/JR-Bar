@@ -146,6 +146,7 @@ struct NotchIslandView: View {
                 ScrollView(.vertical) {
                     NotchCardView(model: toy.cardModel, style: .island,
                                   width: width)
+                        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { toy.cardContentChanged(to: $0) }
                 }
                     .allowsHitTesting(toy.islandExpanded)
                     .frame(width: width, height: height, alignment: .top)

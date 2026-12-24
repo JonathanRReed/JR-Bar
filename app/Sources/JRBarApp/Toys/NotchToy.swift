@@ -345,6 +345,7 @@ final class NotchToy: Toy {
         cardModel.onDropHover = { [weak self] in self?.shelfDragMoved() }
         cardModel.onPageChanged = { [weak self] page in
             if page != .shelf { self?.releaseShelfKeyboard() }
+            self?.remeasureOpenCard()
         }
         cardModel.onDropLanded = { [weak self] in self?.shelfDragLanded() }
         cardModel.onOpenSession = { [weak self] in
@@ -372,8 +373,8 @@ final class NotchToy: Toy {
         cardModel.mediaEnabled = { [weak self] in self?.settings.mediaEnabled ?? false }
         cardModel.calendarEnabled = { [weak self] in self?.settings.calendar ?? true }
         cardModel.remindersEnabled = { [weak self] in self?.settings.reminders ?? true }
-        cardModel.calendar.onRowAppeared = { [weak self] in self?.cardRowAppeared() }
-        cardModel.reminders.onRowAppeared = { [weak self] in self?.cardRowAppeared() }
+        cardModel.calendar.onRowAppeared = { [weak self] in self?.remeasureOpenCard() }
+        cardModel.reminders.onRowAppeared = { [weak self] in self?.remeasureOpenCard() }
         // The shelf's own rows: one tray serves both card surfaces, so
         // the settings ride the tray itself.
         cardModel.tray.newestFirst = { [weak self] in self?.settings.shelfNewestFirst ?? false }
@@ -1640,9 +1641,21 @@ final class NotchToy: Toy {
         reframe(currentFace, animated: animated)
     }
 
-    @ObservationIgnored private var expandedHeightHold: (page: NotchCardModel.Page, width: CGFloat, height: CGFloat)?
+    /// The open card's content height: as it was measured, and as the card
+    /// is sized now.
+    private struct ExpandedHeight {
+        var page: NotchCardModel.Page
+        var width, measured, height: CGFloat
+    }
+    @ObservationIgnored private var expandedHeightHold: ExpandedHeight?
+    @ObservationIgnored private var cardFitWork: DispatchWorkItem?
+    /// A test's own card height, for a toy with no window to measure in.
+    @ObservationIgnored var cardProbe: (() -> CGFloat)?
+    /// How long the card's content stands still before the card fits it, so
+    /// rows that come and go in passing never move its edge.
+    static let cardFitDelay: TimeInterval = 0.4
 
-    // Live rows scroll inside the open card instead of moving its edge.
+    // Live rows scroll inside the open card instead of moving its edge down.
     // A deliberate page turn or display-width change gets a new measurement.
     func expandedContentHeight(width: CGFloat, measure: () -> CGFloat) -> CGFloat {
         if let held = expandedHeightHold, held.page == cardModel.page, held.width == width {
@@ -1650,18 +1663,37 @@ final class NotchToy: Toy {
         }
         let height = measure()
         if islandExpanded {
-            expandedHeightHold = (cardModel.page, width, height)
+            expandedHeightHold = ExpandedHeight(page: cardModel.page, width: width, measured: height, height: height)
         }
         return height
     }
 
-    /// The calendar and the reminders load after the card's first open began,
-    /// so that open grows once to hold them. Without this the rows below
-    /// were pushed past the card's edge.
-    private func cardRowAppeared() {
+    /// The open card turned its page, or a row it was measured without has
+    /// loaded: it takes the height it needs now.
+    private func remeasureOpenCard() {
         guard islandExpanded else { return }
+        cardFitWork?.cancel()
         expandedHeightHold = nil
         reframe(.expanded, animated: island?.isVisible == true && !reduceMotion())
+    }
+
+    /// The open card's content, as drawn, is `height` tall now. The card
+    /// closes up under an ask that was answered or music that stopped, and
+    /// makes room again up to what it opened with. The Shelf's rows are the
+    /// person's own doing, so that page also grows.
+    func cardContentChanged(to height: CGFloat) {
+        cardFitWork?.cancel()
+        guard islandExpanded, height > 0 else { return }
+        let work = DispatchWorkItem { [weak self] in
+            MainActor.assumeIsolated {
+                guard let self, self.islandExpanded, var held = self.expandedHeightHold else { return }
+                held.height = held.page == .shelf ? height : min(height, held.measured)
+                self.expandedHeightHold = held
+                self.reframe(.expanded, animated: self.island?.isVisible == true && !self.reduceMotion())
+            }
+        }
+        cardFitWork = work
+        hoverTimer(Self.cardFitDelay, work)
     }
 
     /// The island's frame for a face: centred on the notch slot, top
@@ -1683,7 +1715,7 @@ final class NotchToy: Toy {
         case .expanded:
             let width = NotchIslandLayout.expandedWidth(slotWidth: slot?.width ?? 0)
             let content = expandedContentHeight(width: width) {
-                island?.expandedCardHeight(width: width) ?? 0
+                cardProbe?() ?? island?.expandedCardHeight(width: width) ?? 0
             }
             size = CGSize(width: width,
                           height: cardTopPad + content)

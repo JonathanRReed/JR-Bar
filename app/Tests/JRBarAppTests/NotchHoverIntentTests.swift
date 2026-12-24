@@ -1,5 +1,6 @@
 import AppKit
 import Foundation
+import SwiftUI
 import Testing
 import JRBarCore
 @testable import JRBarApp
@@ -111,6 +112,52 @@ struct NotchHoverIntentTests {
         toy.collapseIsland()
         toy.expand(held: false)
         #expect(toy.expandedContentHeight(width: 321, measure: measure) == 180)
+    }
+
+    @Test("the open card closes up under rows that left, and reopens no further than it began")
+    func openCardFollowsItsContent() {
+        let (toy, store, timers) = makeToy()
+        defer { withExtendedLifetime(store) {} }
+        toy.cardProbe = { 440 }
+        toy.expand(held: true)
+        func height() -> CGFloat { toy.expandedContentHeight(width: toy.expandedCardWidth) { 440 } }
+        #expect(height() == 440)
+        // An ask is answered; a row that blinks on the way never shows.
+        toy.cardContentChanged(to: 300)
+        #expect(height() == 440)
+        toy.cardContentChanged(to: 305)
+        timers.advance(by: 1)
+        #expect(height() == 305)
+        #expect(toy.desiredFrame?.height == toy.cardTopPad + 305, "the card itself closed up")
+        toy.cardContentChanged(to: 500)
+        timers.advance(by: 1)
+        #expect(height() == 440, "more rows scroll inside")
+        toy.cardProbe = { 420 }
+        toy.cardModel.show(.shelf)
+        #expect(toy.desiredFrame?.height == toy.cardTopPad + 420, "a page turn sizes the card at once")
+        toy.cardContentChanged(to: 500)
+        timers.advance(by: 1)
+        #expect(height() == 500, "the Shelf holds what the person put there")
+        toy.cardContentChanged(to: 200)
+        toy.collapseIsland()
+        timers.advance(by: 1)
+        toy.expand(held: true)
+        #expect(height() == 420, "the next open starts fresh")
+    }
+
+    @Test("the card on screen says how tall its rows are, and loses the empty space under them")
+    func drawnCardClosesUp() throws {
+        let (toy, store, timers) = makeToy(reduceMotion: true)
+        defer { withExtendedLifetime(store) {} }
+        toy.cardProbe = { 900 }
+        toy.expand(held: true)
+        #expect(toy.desiredFrame?.height == toy.cardTopPad + 900)
+        let host = NSHostingView(rootView: NotchIslandView(toy: toy))
+        host.frame = CGRect(x: 0, y: 0, width: 400, height: 960)
+        host.layoutSubtreeIfNeeded()
+        timers.advance(by: 1)
+        let content = try #require(toy.desiredFrame).height - toy.cardTopPad
+        #expect(content > 60 && content < 500, "\(content)")
     }
 
     @Test("an open card is measured again when the calendar or reminders first appear", arguments: [true, false])
