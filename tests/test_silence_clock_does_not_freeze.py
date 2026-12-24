@@ -34,6 +34,7 @@ from jrbar.operator_state import (
     ACTIVE_SILENCE_SECONDS,
     BootIdentifier,
     ClockSample,
+    active_silence_seconds_for,
     empty_operator_state,
     reduce_operator_state,
 )
@@ -131,12 +132,23 @@ def live_projection(state, seconds_after_last_event: float):
 def test_a_silent_active_work_stops_claiming_the_lights() -> None:
     for provider in ALL_PROVIDERS:
         state = state_that_went_quiet(provider, WorkLifecycle.ACTIVE)
-        # Hermes sends one event per turn, so this asks about it much later.
-        silent_for = (900.0 if provider == "hermes" else ACTIVE_SILENCE_SECONDS) + 60.0
+        silent_for = active_silence_seconds_for(provider) + 60.0
         projection = live_projection(state, silent_for)
         assert all(
             row.lifecycle_mode.value != "active" for row in projection.visible_rows
         ), f"{provider}: the lights still claim a session that went quiet"
+
+
+def test_a_hermes_turn_keeps_working_through_its_long_silence() -> None:
+    """Hermes sends one event when a turn starts and nothing until it ends."""
+    assert active_silence_seconds_for("hermes") == 900.0
+    assert {active_silence_seconds_for(provider) for provider in ALL_PROVIDERS if provider != "hermes"} == {
+        ACTIVE_SILENCE_SECONDS
+    }
+    state = state_that_went_quiet("hermes", WorkLifecycle.ACTIVE)
+    for silent_for in (ACTIVE_SILENCE_SECONDS + 60.0, 870.0):
+        rows = live_projection(state, silent_for).visible_rows
+        assert [row.lifecycle_mode.value for row in rows] == ["active"], silent_for
 
 
 def test_a_finished_turn_does_not_hold_its_completion_forever__and_2_more() -> None:

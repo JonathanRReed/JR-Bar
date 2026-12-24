@@ -69,6 +69,16 @@ PRESENCE_HORIZON_SECONDS: Final = 3_600.0
 # claude/codex); a WAITING ask is exempt -- waiting on the OWNER is
 # silence by design and must never expire into invisibility.
 ACTIVE_SILENCE_SECONDS: Final = 240.0
+# Hermes sends one hook when a turn starts and one when it ends, and has no
+# transcript to watch in between, so four quiet minutes are an ordinary long
+# answer there.
+ACTIVE_SILENCE_SECONDS_BY_PROVIDER: Final = {"hermes": 900.0}
+
+
+def active_silence_seconds_for(provider: str) -> float:
+    """How long this provider's working agent may say nothing and still work."""
+    return ACTIVE_SILENCE_SECONDS_BY_PROVIDER.get(provider, ACTIVE_SILENCE_SECONDS)
+
 
 _TERMINAL_WORK_LIFECYCLES: Final = frozenset(
     {WorkLifecycle.COMPLETED, WorkLifecycle.FAILED}
