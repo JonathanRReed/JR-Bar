@@ -1,5 +1,6 @@
 import Foundation
 import JRBarCore
+import JRBarUI
 
 /// What the Menu Bar page tells the person about hiding, right now, in
 /// one place: whether it works, and when it does not, why and what one
@@ -64,6 +65,8 @@ struct MenuBarHidingStatus: Equatable, Sendable {
         var rivals: [String] = []
         /// Items left of the icon right now, by position.
         var dividerHidden = 0
+        /// Apps off by macOS's switches; nil while the divider hides.
+        var switchedOff: Int?
         var positionHidingUnavailable = false
         var revealed = false
         var recovery: MenuBarWakeRecovery.Verdict = .idle
@@ -158,6 +161,18 @@ struct MenuBarHidingStatus: Equatable, Sendable {
             return MenuBarHidingStatus(
                 tone: .warning, headline: "Live activities are still visible",
                 detail: note, fix: nil, fixTitle: nil, offersShowEverything: true)
+        }
+        if let count = i.switchedOff {
+            guard count > 0 else {
+                return MenuBarHidingStatus(
+                    tone: .note, headline: "No apps are hidden",
+                    detail: "Pick the apps to hide under “\(SettingsWords.hideWithSwitches)”.",
+                    fix: nil, fixTitle: nil, offersShowEverything: false)
+            }
+            return MenuBarHidingStatus(
+                tone: .ok, headline: "Hiding \(count) \(count == 1 ? "app" : "apps")",
+                detail: "Open them from the \(SurfaceWords.hiddenItemsList). The bar does not move.",
+                fix: nil, fixTitle: nil, offersShowEverything: true)
         }
         // The divider (Ice's model): the icon is the boundary and position
         // is the setting, so these lines name where things sit.

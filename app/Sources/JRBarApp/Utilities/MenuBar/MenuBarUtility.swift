@@ -41,6 +41,9 @@ final class MenuBarUtility: Toy {
 
     /// The spacer lengths, the override covers and the reconcile cadence.
     let hider = MenuBarItemHider()
+    /// Hiding with macOS's own switches. Set by the app delegate; without
+    /// it, as in a test or a preview, the option is not offered.
+    @ObservationIgnored var switches: MenuBarSwitchHider? { didSet { wireSwitches() } }
     /// Hover / empty-space click / scroll.
     let reveal = MenuBarReveal()
     /// The glass bar of hidden-item tiles.
@@ -280,8 +283,9 @@ final class MenuBarUtility: Toy {
             guard let self else { return .utilityOff }
             return await self.openShortcutTarget(target, lease: lease)
         }
-        hider.onPlan = { [weak self] plan in
+        hider.onPlan = { [weak self] raw in
             guard let self else { return }
+            let plan = Self.arranged(raw, standing: self.switchesStand) { self.switches?.hides($0) == true }
             self.lastPlan = plan
             self.refreshBoundary()
             self.publishEarAvoidance(plan)
@@ -293,7 +297,7 @@ final class MenuBarUtility: Toy {
             // `pollDisplayProfile`'s apply.
             Task { @MainActor [weak self] in
                 guard let self else { return }
-                self.notePositions(in: plan)
+                if !self.switchesStand { self.notePositions(in: raw) }
                 self.noticeUpdates(in: self.lastPlan)
                 if plan.dividerDrawn, self.hider.dividerSeatNow() == .drawn,
                    !self.hider.wake.isOpen, self.hider.listingIsScanned() {
@@ -355,7 +359,7 @@ final class MenuBarUtility: Toy {
         // A standing "Show everything" folds the divider away: every item
         // drawn is the way out that always works.
         hider.forcedReveal = { [weak self] in
-            guard let self, self.activeOverlay == .showEverything else { return [] }
+            guard let self, self.switchesStand || self.activeOverlay == .showEverything else { return [] }
             return [.hidden, .alwaysHidden]
         }
         hider.onParkedLesson = { [weak self] in
@@ -414,7 +418,7 @@ final class MenuBarUtility: Toy {
         // model.
         reveal.onReveal = { [weak self] in
             guard let self else { return }
-            switch self.settings().revealStyle {
+            switch self.switchesStand ? .bar : self.settings().revealStyle {
             case .inline:
                 self.hider.reveal([.hidden])
                 self.openBarForRemainder()
@@ -587,6 +591,11 @@ final class MenuBarUtility: Toy {
     /// the cover lands where the item already sits — nothing is ever
     /// dragged anywhere.
     func setSection(_ section: MenuBarItemSection, for itemID: String) {
+        if switchesStand {
+            guard let app = listedItems.first(where: { $0.id == itemID })?.bundleID else { return }
+            switches?.setHidden(section != .shown, app: app)
+            return
+        }
         // The divider's sections are positions. Always hidden is an
         // override (a cover where the item sits) and so is clearing one;
         // anything else is a ⌘-drag only the person can make.
@@ -642,7 +651,8 @@ final class MenuBarUtility: Toy {
     /// not a pick and never shows in the pickers. Where an item sits left
     /// or right of the icon is position, and reads as shown here.
     func effectiveSection(for item: MenuBarItem) -> MenuBarItemSection {
-        curatedSettings().sections[item.id] ?? .shown
+        if switchesStand { return switches?.hides(item.bundleID) == true ? .hidden : .shown }
+        return curatedSettings().sections[item.id] ?? .shown
     }
 
     // MARK: Hide all / Show all — the overlay over your curation
@@ -1102,6 +1112,14 @@ final class MenuBarUtility: Toy {
         syncSpacing()
         scheduleOverlayExpiry()
         let enabled = settings().enabled && settings().provider == .jrbar
+        // Before the hider runs: whether the spacer is needed depends on it.
+        // Also with the utility off, to put right what a crash left.
+        let stood = switchesStand
+        switches?.apply(active: enabled)
+        if switchesStand != stood {
+            dividerRoom.reset()
+            engineVersion += 1
+        }
         if enabled, !running {
             start()
         } else if !enabled, running {
@@ -1245,6 +1263,7 @@ final class MenuBarUtility: Toy {
     /// Close the bar and release its observers and controls. The daemon
     /// expires any automatic leases that cannot be released during quit.
     func stop(forQuit: Bool = false) {
+        if forQuit { switches?.finish() }
         guard running else { return }
         bar.close()
         reveal.stop()
@@ -1416,6 +1435,10 @@ final class MenuBarUtility: Toy {
         if inputs.inventoryComplete { inputs.visibleLiveActivityApps = lastPlan.visibleLiveActivityApps }
         inputs.rivals = runningRivals.map(\.name)
         inputs.dividerHidden = dividerHiddenCount
+        if switchesStand {
+            inputs.switchedOff = switches?.outcome?.off.count ?? 0
+            return inputs
+        }
         inputs.positionHidingUnavailable = lastPlan.positionHidingUnavailable
         inputs.revealed = hider.revealed.contains(.hidden) || hider.revealed.contains(.alwaysHidden)
         inputs.recovery = hider.wake.verdict
@@ -1449,7 +1472,7 @@ final class MenuBarUtility: Toy {
 
     /// The card's "Right now" line.
     var engineLine: String {
-        engineHealth.line()
+        switchesStand ? "macOS’s own switches" : engineHealth.line()
     }
 
     /// Other menu-bar managers running while ours renders — their

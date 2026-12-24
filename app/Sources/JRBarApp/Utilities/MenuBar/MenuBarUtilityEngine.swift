@@ -43,6 +43,7 @@ extension MenuBarUtility {
     /// that does it, and a pick to bring one back opens the reveal first so
     /// it is drawn and can be dragged.
     func guideDrag(item: MenuBarItem, to section: MenuBarItemSection) {
+        if switchesStand { return setSection(section, for: item.id) }
         let parked = Self.parkedRemainder(plan: lastPlan, rows: MenuBarItemLister.menuBarRows())
             .contains { $0.id == item.id }
         if section == .shown, !hider.revealed.contains(.hidden) {
@@ -253,7 +254,8 @@ extension MenuBarUtility {
     /// the item; JR-Bar writes nothing and only holds still, then reads
     /// where the item landed (`noteDividerDrop`).
     func dividerDragPressed(at point: CGPoint) {
-        guard settings().enabled,
+        // With the switches a drag only reorders the bar.
+        guard settings().enabled, !switchesStand,
               dragBarRows().contains(where: { $0.insetBy(dx: 0, dy: -MenuBarDragRules.slack).contains(point) })
         else { return }
         // A ⌘-click on an app's menu title is no drag. With no listing to

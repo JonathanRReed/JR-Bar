@@ -215,6 +215,7 @@ extension MenuBarUtility {
 
     var canShowHiddenItems: Bool {
         guard running, !bar.isOpen else { return false }
+        if switchesStand { return !lastPlan.hidden.isEmpty }
         let revealed = hider.effectiveRevealedSections
         return (!revealed.contains(.hidden) && !lastPlan.hidden.isEmpty)
             || (!revealed.contains(.alwaysHidden) && !lastPlan.alwaysHidden.isEmpty)
@@ -248,7 +249,7 @@ extension MenuBarUtility {
             reveal.cancelReveal()
             hider.hide()
             bar.close()
-        } else if !hider.revealed.isEmpty {
+        } else if !hider.revealed.isEmpty, !switchesStand {
             // The run is out on a hover reveal with no surface up: the
             // click puts it back — this is "Hide Items Again".
             hider.hide()
@@ -262,7 +263,7 @@ extension MenuBarUtility {
             // `.bar` leaves it parked and answers with the Item Bar
             // alone (Bartender). One surface per style — an inline
             // reveal empties the run, so the panel would open blank.
-            switch settings().revealStyle {
+            switch switchesStand ? .bar : settings().revealStyle {
             case .inline:
                 hider.reveal([.hidden])
                 openBarForRemainder()
@@ -487,6 +488,8 @@ extension MenuBarUtility {
             }
             return
         }
+        // With the switches there is nothing to fold open on the bar.
+        guard !switchesStand else { return }
         let sections = Self.updateReveal(changed: changed,
                                          watch: Set(settings().curation.updateWatch))
         guard !sections.isEmpty else { return }

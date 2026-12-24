@@ -283,6 +283,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         // get a camera, so no test captures the screen or writes the cache.
         if isolatedPreview == nil {
             utilitiesStore.menuBar.glyphCamera = MenuBarGlyphCamera()
+            utilitiesStore.menuBar.switches = .live()
         } else {
             utilitiesStore.menuBar.spacingWrite = { _, _ in true }
         }
@@ -1121,6 +1122,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         isQuitting = true
         workspaceReporter?.stop()
         SingleInstanceLock.markQuitting(instanceLockFD)
+        // First, so a quit that is cut short still leaves every app's menu
+        // bar switch on.
+        utilitiesStore?.menuBar.switches?.finish()
         guard let supervisor else {
             Self.shutdownLog.notice("quit.immediate")
             return .terminateNow

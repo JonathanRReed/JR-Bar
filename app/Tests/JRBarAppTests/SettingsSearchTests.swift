@@ -279,6 +279,7 @@ import Testing
                     "no card declares the id \(card)")
             let sharedTitles = [
                 SettingsWords.hideItemsInPlace: "SettingsWords.hideItemsInPlace",
+                SettingsWords.hideWithSwitches: "SettingsWords.hideWithSwitches",
                 SettingsWords.hiddenItemBackground: "SettingsWords.hiddenItemBackground",
                 SettingsWords.reopenMenuBarApps: "SettingsWords.reopenMenuBarApps",
                 SettingsWords.hiddenItemsListPosition: "SettingsWords.hiddenItemsListPosition",

@@ -42,7 +42,8 @@ struct MenuBarUtilityControls: View {
         VStack(alignment: .leading, spacing: JRBarTokens.Space.lg) {
             SettingGroup("Your bar") {
                 hidingBanner
-                yourBar
+                if !utility.switchesStand { yourBar }
+                switchOption
             }
             SettingGroup("Hidden items") {
                 revealBasics
@@ -114,6 +115,24 @@ struct MenuBarUtilityControls: View {
         let status = MenuBarHidingStatus.assess(inputs)
         return MenuBarHidingBanner(status: status, summary: MenuBarCardCopy.status(inputs)) { utility.perform($0) }
             .help(inputs.noRoom ? status.detail : "")
+    }
+
+    /// Hiding with macOS's own switches: the option, and its list of apps.
+    private var switchOption: some View {
+        let switches = utility.switches
+        let items = utility.listedItems
+        return MenuBarSwitchSection(
+            content: utility.switchContent,
+            isOn: Binding(get: { utility.settings().curation.switches.enabled }, set: { switches?.setEnabled($0) }),
+            icon: { app in
+                let entry = switches?.outcome?.list?.entries[app]
+                let listed = items.first { $0.bundleID == app }
+                    ?? items.first { item in item.bundleID.map { entry?.covers($0) == true } ?? false }
+                return listed.flatMap { MenuBarAppIcons.icon(for: $0) }
+            },
+            onPick: { switches?.setHidden($1, app: $0) },
+            onAction: { utility.perform($0) })
+            .disabled(switches == nil)
     }
 
     private var yourBar: some View {
@@ -216,14 +235,18 @@ struct MenuBarUtilityControls: View {
         }
         .pickerStyle(.segmented)
         .padding(.vertical, SettingsMetrics.rowPadding)
+        // Apps switched off by macOS only ever open from the list.
+        .disabled(utility.switchesStand)
         Toggle(isOn: utility.bind(\.hideShownWhileRevealing)) {
             SettingLabel(title: "Only show hidden items when opened",
                 subtitle: "Show only hidden items while a reveal is open.")
         }
         Toggle(isOn: utility.bind(\.showForUpdates)) {
             SettingLabel(title: "Show items when they update",
-                subtitle: showForUpdatesNote)
+                subtitle: utility.switchesStand
+                    ? "Not available while macOS’s switches hide the apps." : showForUpdatesNote)
         }
+        .disabled(utility.switchesStand)
         LabeledContent {
             Button("Open " + SurfaceWords.hiddenItemsList) { utility.bar.toggle() }
                 .controlSize(.small)
