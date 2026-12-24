@@ -104,8 +104,13 @@ struct ScreenBarEarTests {
         #expect(view.bandRect.maxY == tray.minY)
         #expect(view.bandRect.height == ScreenBarGeometry.restingBandHeight)
         // The side with an ear reaches the ear's outer edge; the side
-        // without one stays in under the cutout's corner.
+        // without one the cutout's.
         #expect(backing.minX >= 157.5)
+        // It curls up both sides alike, and stays inside the black.
+        let light = try #require(view.lightPath).boundingBoxOfPath
+        #expect(abs(light.minX - tray.minX) < 0.01 && abs(light.maxX - tray.maxX) < 0.01)
+        #expect(abs(light.maxY - tray.minY - view.notchCornerRadius) < 0.01)
+        #expect(light.minY > backing.minY)
         #expect(backing.maxX == ear.maxX && backing.maxX == tray.maxX)
         #expect(backing.minY == tray.minY - ScreenBarGeometry.restingLipDepth)
         #expect(view.bandRect.maxX > 342.5 && view.bandRect.maxX < tray.maxX)
@@ -127,7 +132,7 @@ struct ScreenBarEarTests {
         let wide = view.bandRect.width
         view.wings = ScreenBarWings(left: nil, right: nil)
         view.relayout()
-        #expect(view.bandRect.width < wide - left.width - right.width)
+        #expect(abs(view.bandRect.width - (wide - left.width - right.width)) <= 1)
         #expect(view.bandRect.minX > left.maxX && view.bandRect.maxX < right.minX)
     }
 

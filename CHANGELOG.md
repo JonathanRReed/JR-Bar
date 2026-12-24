@@ -17,6 +17,9 @@ All notable changes to JR-Bar are documented here.
 - When an ask's sentence and its command do not both fit on the notch, the command or file path is what you see beside Approve.
 - The open notch card no longer goes missing for a second or two as it opens, with only the light bar showing in the middle of the screen. macOS took the card for covered by the bar's clear window and did not draw it.
 - The first time the notch card opens after JR-Bar starts, it is tall enough for your calendar and reminders. The buttons under them used to be cut off.
+- The light follows round corners and thins out up each side, under an open notch card and under the resting notch and its wings. It used to stop short in a straight line. The wings' corners are as round as the notch's.
+- An open notch card closes up when something on it goes away, such as an ask you answered. It used to keep the empty space until you closed it.
+- When the card closes, the light and the garland glide into place. They used to jump up a few points at the end. The garland's two ends now match, and its outer pieces hang right at the ends of the light.
 - The open notch card also shows in screenshots and screen recordings. Anyone you share your screen with now sees it too.
 - The holiday garland moves with the Screen Bar: its lamps brighten as the light passes, and the pieces sway. It holds still with Reduce Motion, in Low Power Mode and while the bar is steady.
 - On all 17 holidays the garland has small lights along its string and a larger piece in the middle. The Christmas, New Year, Pride and St. Patrick's Day pieces are redrawn, and the garland always reaches both ends of the Screen Bar.

@@ -419,24 +419,35 @@ final class ScreenBarView: NSView {
             } ?? body
         }
         let rect: NSRect
+        // How far a folding island's light is into its resting seat, and the
+        // light itself, curved up both sides of the notch, the wings or a
+        // grown island; nil draws the straight strip.
+        var settled: CGFloat = resting ? 1 : 0
+        var ribbon: (path: CGPath, glow: CGPath, frame: CGRect)?
         if resting {
-            let notch = ScreenBarGeometry.restingNotchRect(in: size, geometry: wingGeometry)
-            let bareInset = min(notchCornerRadius, max(0, (notch.width - 20) / 2))
-            // The light runs the tray's whole foot: out to the outer edge
-            // of an ear that is drawn, and in under the cutout's round
-            // corner on a side with none.
-            let reach = ScreenBarGeometry.restingLightSpan(under: notch, left: leftWingRect, right: rightWingRect)
-            let coupling = ScreenBarGeometry.restingBand(under: reach, scale: wingGeometry.backingScale,
-                leftInset: leftWingRect == nil ? bareInset : 0,
-                rightInset: rightWingRect == nil ? bareInset : 0)
+            let coupling = restingCoupling(in: size)
             rect = coupling.band
             housingRect = coupling.housing
             housingPaintPath = Self.housingPath(coupling.housing, radius: coupling.cornerRadius)
             housingLayer.path = housingPaintPath
             housingLayer.isHidden = false
+            ribbon = Self.ribbon(under: coupling.housing.minX...coupling.housing.maxX, seat: coupling)
         } else if wingGeometry.notchDepth > 0, let silhouette {
-            let coupling = ScreenBarGeometry.coupledBand(in: size, island: silhouette,
+            var coupling = ScreenBarGeometry.coupledBand(in: size, island: silhouette,
                 cornerRadius: couplingRadius)
+            if let islandFrame, islandBody != nil {
+                var span = (left: silhouette.minX, right: silhouette.maxX)
+                if wingGeometry.menuRowStemWidth > 0, !wingGeometry.followsCapsule {
+                    settled = ScreenBarGeometry.restingBlend(depth: islandFrame.height - wingGeometry.notchDepth)
+                    // The resting seat, carried down to where the foot is now:
+                    // the foot keeps its own sides.
+                    let rest = restingCoupling(in: size, under: silhouette)
+                    coupling = coupling.blended(toward: rest, by: settled)
+                    span.left += (rest.housing.minX - span.left) * settled
+                    span.right += (rest.housing.maxX - span.right) * settled
+                }
+                ribbon = Self.ribbon(under: span.left...max(span.left, span.right), seat: coupling)
+            }
             rect = coupling.band
             housingRect = coupling.housing
             housingPaintPath = menuSafePath(Self.housingPath(coupling.housing, radius: coupling.cornerRadius))
@@ -476,26 +487,32 @@ final class ScreenBarView: NSView {
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         lightLayer.frame = bounds
-        bandLayer.frame = rect
-        bandLayer.cornerRadius = ScreenBarGeometry.bandCapRadius(rect)
-        haloLayer.opacity = resting
-            ? Float(ScreenBarDesign.haloAlpha) : Float(ScreenBarDesign.haloAlpha) * 2.4
+        let paint = ribbon?.frame ?? rect
+        bandLayer.frame = paint
+        bandLayer.cornerRadius = ribbon == nil ? ScreenBarGeometry.bandCapRadius(rect) : 0
+        haloLayer.opacity = Float(ScreenBarDesign.haloAlpha * (2.4 - 1.4 * settled))
         // The halo is the band, widened and bled a little past every edge:
         // the mask fades it out over the extra height the way the Python
         // bloom layers carry the light past the housing. A point and a
         // half, no more: under the notch that bleed lands on app content —
         // 3.5 pt of it smeared a warm fringe below the housing, and 3 pt
         // past the tucked end caps hazed the housing's corners.
-        let haloBounds = rect.insetBy(dx: -1.5, dy: -1.5)
+        let haloBounds = paint.insetBy(dx: -1.5, dy: -1.5)
         let haloFrame = resting ? NotchPixelGrid.snapOut(haloBounds, scale: wingGeometry.backingScale) : haloBounds
         haloLayer.frame = haloFrame
-        playbackBand?.layout(in: rect, scale: NotchPixelGrid.sanitized(wingGeometry.backingScale))
+        playbackBand?.layout(in: paint, scale: NotchPixelGrid.sanitized(wingGeometry.backingScale))
         playbackHalo?.layout(in: haloFrame, scale: NotchPixelGrid.sanitized(wingGeometry.backingScale))
         haloMask.frame = CGRect(origin: .zero, size: haloFrame.size)
-        updateLightGeometryMasks(band: rect, halo: haloFrame)
+        // The fade past the lower edge keeps its depth however far the light
+        // climbs the corners.
+        let share = Double((rect.height + 3) / haloFrame.height)
+        haloMask.locations = [0, 0.3 * share, 0.5 * share, 1 - 0.3 * share, 1].map { NSNumber(value: $0) }
+        // Neither climbs onto a menu title.
+        let light = ribbon.map { (band: menuSafePath($0.path), halo: menuSafePath($0.glow)) }
+        updateLightGeometryMasks(band: paint, halo: haloFrame, ribbon: light)
         let radius = ScreenBarGeometry.bandCapRadius(rect)
         outlineLayer.frame = bounds
-        outlineLayer.path = CGPath(roundedRect: rect, cornerWidth: radius, cornerHeight: radius, transform: nil)
+        outlineLayer.path = light?.band ?? CGPath(roundedRect: rect, cornerWidth: radius, cornerHeight: radius, transform: nil)
         CATransaction.commit()
         if usesRestingLight != resting {
             usesRestingLight = resting
@@ -512,27 +529,48 @@ final class ScreenBarView: NSView {
         }
     }
 
-    /// Clip the strip to its backing. At rest only the glow can pass the edge.
-    private func updateLightGeometryMasks(band: CGRect, halo: CGRect) {
-        for (mask, frame) in [(bandGeometryMask, band), (haloGeometryMask, halo)] {
+    /// The light and its glow along the foot of what they sit under, which
+    /// spans `span` and has `seat`'s round corners. The glow ends where the
+    /// black under the light does.
+    private static func ribbon(under span: ClosedRange<CGFloat>, seat: ScreenBarCoupling) -> (path: CGPath, glow: CGPath, frame: CGRect) {
+        let band = seat.band, climb = seat.cornerRadius
+        let foot = CGRect(x: span.lowerBound, y: band.maxY, width: span.upperBound - span.lowerBound, height: climb)
+        return (ScreenBarGeometry.footRibbon(foot: foot, height: band.height, radius: climb),
+                ScreenBarGeometry.footRibbon(foot: foot, height: band.height + ScreenBarGeometry.coupledChin, radius: climb),
+                CGRect(x: foot.minX, y: band.minY, width: foot.width, height: band.height + climb))
+    }
+
+    /// The light's seat in the resting notch: the tray's whole foot, out to the
+    /// outer edge of an ear that is drawn.
+    /// `foot` stands in for the tray while an island still hangs below it.
+    private func restingCoupling(in size: CGSize, under foot: CGRect? = nil) -> ScreenBarCoupling {
+        let notch = ScreenBarGeometry.restingNotchRect(in: size, geometry: wingGeometry)
+        let reach = foot ?? ScreenBarGeometry.restingLightSpan(under: notch, left: leftWingRect, right: rightWingRect)
+        return ScreenBarGeometry.restingBand(under: reach, scale: wingGeometry.backingScale,
+                                             cornerRadius: min(notchCornerRadius, reach.width / 2))
+    }
+
+    /// The light's own outline, for tests: what of it is drawn.
+    var lightPath: CGPath? {
+        var transform = CGAffineTransform(translationX: bandLayer.frame.minX, y: bandLayer.frame.minY)
+        return bandGeometryMask.path?.copy(using: &transform)
+    }
+
+    /// Clip the light to its curve, or to its backing where it has none.
+    private func updateLightGeometryMasks(band: CGRect, halo: CGRect, ribbon: (band: CGPath, halo: CGPath)?) {
+        for (mask, frame, curve) in [(bandGeometryMask, band, ribbon?.band), (haloGeometryMask, halo, ribbon?.halo)] {
             mask.frame = CGRect(origin: .zero, size: frame.size)
-            let outwardGlow = mask === haloGeometryMask && isRestingNotch
-            if let housingPaintPath, !outwardGlow {
+            if let shape = curve ?? housingPaintPath {
                 var transform = CGAffineTransform(translationX: -frame.minX, y: -frame.minY)
-                mask.path = housingPaintPath.copy(using: &transform)
+                mask.path = shape.copy(using: &transform)
             } else {
                 mask.path = CGPath(rect: CGRect(origin: .zero, size: frame.size), transform: nil)
             }
         }
     }
 
-    private var trayCorners: ScreenBarTrayShape.Corners {
-        .init(left: leftWingRect == nil ? notchCornerRadius : ScreenBarGeometry.restingEarRadius,
-              right: rightWingRect == nil ? notchCornerRadius : ScreenBarGeometry.restingEarRadius)
-    }
-
     private func trayPath(_ tray: CGRect) -> CGPath {
-        ScreenBarTrayShape(corners: trayCorners).appKitPath(in: tray)
+        ScreenBarTrayShape(radius: notchCornerRadius).appKitPath(in: tray)
     }
 
     /// Positions the slot chips: a side draws only where the geometry
@@ -597,7 +635,7 @@ final class ScreenBarView: NSView {
         // Geometry already follows the island's integrated spring. Only
         // content changing inside unchanged bounds may animate separately.
         let geometryChanged = wingsModel.tray != tray
-            || wingsModel.corners != trayCorners
+            || wingsModel.notchCorner != notchCornerRadius
             || wingsModel.notchDepth != wingGeometry.notchDepth
             || wingsModel.viewHeight != size.height
             || wingsModel.left?.rect != left?.rect
@@ -609,7 +647,7 @@ final class ScreenBarView: NSView {
         let mutate = {
             if self.wingsModel.tray != tray { self.wingsModel.tray = tray }
             self.wingsModel.notchDepth = self.wingGeometry.notchDepth
-            self.wingsModel.corners = self.trayCorners
+            self.wingsModel.notchCorner = self.notchCornerRadius
             if self.wingsModel.viewHeight != size.height { self.wingsModel.viewHeight = size.height }
             if self.wingsModel.left?.rect != left?.rect || self.wingsModel.left?.slot != left?.slot {
                 self.wingsModel.left = left

@@ -87,6 +87,17 @@ public struct ScreenBarCoupling: Equatable, Sendable {
         self.housing = housing
         self.cornerRadius = cornerRadius
     }
+
+    /// This seat on its way to `other`: 0 is this one, 1 the other.
+    public func blended(toward other: Self, by amount: CGFloat) -> Self {
+        func mix(_ a: CGFloat, _ b: CGFloat) -> CGFloat { a + (b - a) * amount }
+        func mix(_ a: CGRect, _ b: CGRect) -> CGRect {
+            CGRect(x: mix(a.minX, b.minX), y: mix(a.minY, b.minY),
+                   width: mix(a.width, b.width), height: mix(a.height, b.height))
+        }
+        return Self(band: mix(band, other.band), housing: mix(housing, other.housing),
+                    cornerRadius: mix(cornerRadius, other.cornerRadius))
+    }
 }
 
 /// `screen_bar_notch_profile`: which MacBook's notch the tray's bottom
@@ -490,7 +501,9 @@ public enum ScreenBarGeometry {
 
     public static let restingLipDepth: CGFloat = 3
     public static let restingBandHeight: CGFloat = 2
-    public static let restingEarRadius: CGFloat = 3
+    /// How far in from the light's own ends the garland's string is tied: far
+    /// enough that the curve there has come back down to it.
+    public static let restingBandInset: CGFloat = 4
 
     /// The raw cutout in view coordinates, before the island adds seam bleed.
     public static func restingNotchRect(in size: CGSize, geometry: ScreenBarWingGeometry) -> CGRect {
@@ -554,20 +567,22 @@ public enum ScreenBarGeometry {
         return CGRect(x: minX, y: notch.minY, width: maxX - minX, height: notch.height)
     }
 
-    public static func restingBand(under notch: CGRect, scale: CGFloat,
-                                   leftInset: CGFloat, rightInset: CGFloat) -> ScreenBarCoupling {
+    /// The light under the resting notch, or under the wings when they are
+    /// drawn, and its black seat. The seat runs up behind the round corners
+    /// (`cornerRadius`), where the light follows them (`footRibbon`).
+    public static func restingBand(under notch: CGRect, scale: CGFloat, cornerRadius: CGFloat) -> ScreenBarCoupling {
         let scale = NotchPixelGrid.sanitized(scale)
-        let left = ((notch.minX + leftInset) * scale - 1e-4).rounded(.up) / scale
-        let right = ((notch.maxX - rightInset) * scale + 1e-4).rounded(.down) / scale
+        let left = (notch.minX * scale - 1e-4).rounded(.up) / scale
+        let right = (notch.maxX * scale + 1e-4).rounded(.down) / scale
         let floor = (notch.minY * scale - 1e-4).rounded(.up) / scale
         let bottom = floor - restingLipDepth
-        let inset: CGFloat = 2
+        let inset = min(restingBandInset, max(0, right - left) / 2)
         return ScreenBarCoupling(
             band: CGRect(x: left + inset, y: floor - restingBandHeight,
                          width: max(0, right - left - 2 * inset), height: restingBandHeight),
             housing: CGRect(x: left, y: bottom, width: max(0, right - left),
-                            height: restingLipDepth + 1 / scale),
-            cornerRadius: restingEarRadius)
+                            height: restingLipDepth + cornerRadius),
+            cornerRadius: cornerRadius)
     }
 
     /// Both notch ears keep one width, capped by the tighter measured flank.
@@ -882,6 +897,34 @@ public enum ScreenBarGeometry {
             housing: CGRect(x: island.minX, y: size.height - housingBottom,
                             width: max(0, island.width), height: housingBottom - housingTop),
             cornerRadius: radius)
+    }
+
+    /// The last points of a fold, over which the light under the island
+    /// moves into its resting seat. The resting light is thinner and sits higher,
+    /// so it and the garland under it used to jump as the card landed.
+    public static let settleDepth: CGFloat = 16
+
+    /// How far the light has moved into its resting seat while the island
+    /// still hangs `depth` below the notch: 1 at rest, 0 from `settleDepth`.
+    public static func restingBlend(depth: CGFloat) -> CGFloat {
+        let t = min(1, max(0, depth / settleDepth))
+        return 1 - t * t * (3 - 2 * t)
+    }
+
+    /// The light along the island's foot: `height` thick under the straight
+    /// edge, following the corners (`radius`) and thinning to nothing up each
+    /// side. `foot` is the island's bottom edge: its span, and its y in `minY`.
+    public static func footRibbon(foot: CGRect, height: CGFloat, radius: CGFloat) -> CGPath {
+        let r = max(0, min(radius, foot.width / 2))
+        let left = foot.minX, right = foot.maxX, top = foot.minY, bottom = foot.minY - height
+        let path = CGMutablePath()
+        path.move(to: CGPoint(x: left, y: top + r))
+        path.addArc(center: CGPoint(x: left + r, y: top + r), radius: r, startAngle: .pi, endAngle: -.pi / 2, clockwise: false)
+        path.addArc(center: CGPoint(x: right - r, y: top + r), radius: r, startAngle: -.pi / 2, endAngle: 0, clockwise: false)
+        path.addArc(center: CGPoint(x: right - r, y: bottom + r), radius: r, startAngle: 0, endAngle: -.pi / 2, clockwise: true)
+        path.addArc(center: CGPoint(x: left + r, y: bottom + r), radius: r, startAngle: -.pi / 2, endAngle: .pi, clockwise: true)
+        path.closeSubpath()
+        return path
     }
 
     /// How far each end of the coupled strip sits in from the housing's

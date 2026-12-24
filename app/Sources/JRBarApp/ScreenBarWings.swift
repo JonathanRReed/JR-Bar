@@ -601,12 +601,7 @@ final class ScreenBarWingsModel {
     /// behind the bezel joins them. nil on notch-less screens, where the chips
     /// carry their own capsules beside the band.
     var tray: CGRect?
-    var corners = ScreenBarTrayShape.Corners(left: NotchProfile.standardCornerRadius,
-                                              right: NotchProfile.standardCornerRadius)
-    var notchCorner: CGFloat {
-        get { max(corners.left, corners.right) }
-        set { corners = .init(left: newValue, right: newValue) }
-    }
+    var notchCorner: CGFloat = NotchProfile.standardCornerRadius
     var notchDepth: CGFloat = 0
     var viewHeight: CGFloat = 0
     /// The dismiss-pull: the ear rides the finger's horizontal travel,
@@ -624,16 +619,11 @@ final class ScreenBarWingsModel {
 /// text in open menu-bar space reads as clutter. The claim is only the
 /// ceiling on room; the ear's drawn bounds are what hit regions follow.
 struct ScreenBarTrayShape: Shape {
-    struct Corners: Equatable {
-        var left: CGFloat
-        var right: CGFloat
-    }
-
-    var corners: Corners
+    var radius: CGFloat
 
     func path(in rect: CGRect) -> Path {
-        UnevenRoundedRectangle(topLeadingRadius: 0, bottomLeadingRadius: corners.left,
-            bottomTrailingRadius: corners.right, topTrailingRadius: 0, style: .continuous).path(in: rect)
+        UnevenRoundedRectangle(topLeadingRadius: 0, bottomLeadingRadius: radius,
+            bottomTrailingRadius: radius, topTrailingRadius: 0, style: .continuous).path(in: rect)
     }
 
     func appKitPath(in rect: CGRect) -> CGPath {
@@ -678,7 +668,7 @@ struct ScreenBarWingsView: View {
         ZStack(alignment: .topLeading) {
             if let tray = model.tray {
                 // A continuous body joins the wings across the physical notch.
-                ScreenBarTrayShape(corners: model.corners)
+                ScreenBarTrayShape(radius: model.notchCorner)
                     .fill(.black)
                     .frame(width: tray.width, height: tray.height)
                     .position(x: tray.midX, y: model.viewHeight - tray.midY)

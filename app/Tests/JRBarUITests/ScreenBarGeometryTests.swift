@@ -669,7 +669,7 @@ extension ScreenBarGeometryTests {
                                                                      left: leftEar, right: rightEar)
                         let reach = ScreenBarGeometry.restingLightSpan(under: local, left: leftEar, right: rightEar)
                         let lip = ScreenBarGeometry.restingBand(under: reach, scale: scale,
-                            leftInset: leftEar == nil ? 3 : 0, rightInset: rightEar == nil ? 3 : 0)
+                                                                cornerRadius: 8)
                         #expect(tray.minY >= local.minY - 1e-6)
                         #expect(lip.band.maxY == tray.minY)
                         #expect(lip.housing.minY >= local.minY - 3 - 1e-6)

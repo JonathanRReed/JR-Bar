@@ -187,18 +187,77 @@ struct ScreenBarCoupledLayoutTests {
             view.updateLayout { view.islandFrame = shape }
             #expect(view.frame == canvas)
             let tray = try #require(view.trayRect)
-            #expect(view.bandRect.maxY == min(shape.minY, tray.minY))
+            // Near the notch the light is already on its way into its resting seat.
+            let away = height - 32 >= ScreenBarGeometry.settleDepth
+            if away { #expect(view.bandRect.maxY == min(shape.minY, tray.minY)) }
             let body = NotchSilhouetteGeometry.body(of: shape, notchWidth: 185, notchDepth: 32)
             if height == 32 {
                 // At rest the lip runs the tray's foot, ears included.
                 #expect(tray.width > 185)
                 #expect(view.housingRect?.width == tray.width)
-            } else {
+            } else if away {
                 #expect(view.housingRect?.width == max(body.width, tray.width))
             }
         }
         #expect(animations.count == heights.count)
         #expect(animations.allSatisfy { !$0 })
+    }
+
+    /// The bar over an island `height` tall and as wide as it is on its way to a 320 pt card.
+    private func bar(height: CGFloat, wide: CGFloat? = nil) -> ScreenBarView {
+        let view = ScreenBarView(frame: NSRect(x: 0, y: 0, width: 500, height: 400))
+        let width = wide ?? 185 + 135 * min(1, max(0, (height - 32) / 200))
+        view.updateLayout {
+            view.islandFrame = CGRect(x: 250 - width / 2, y: 400 - height, width: width, height: height)
+            view.configureWingLayout(geometry: geometry(), leftLimit: nil, rightLimit: nil)
+            view.wings = wings()
+        }
+        return view
+    }
+
+    @Test("the light glides into its resting seat; nothing jumps as a card lands")
+    func landingHasNoStep() throws {
+        let resting = bar(height: 32).bandRect
+        var last = resting
+        for height in stride(from: CGFloat(32.25), through: 90, by: 0.25) {
+            let band = bar(height: height).bandRect
+            // The edge itself moves a quarter point; the light may gain on it, never leap.
+            #expect(abs(band.minY - last.minY) < 0.75 && abs(band.maxY - last.maxY) < 0.75, "at \(height): \(last) to \(band)")
+            #expect(abs(band.minX - last.minX) < 2 && abs(band.maxX - last.maxX) < 2, "at \(height): \(last) to \(band)")
+            last = band
+        }
+        #expect(last.height == ScreenBarDesign.bandHeight, "well open, the light has its own seat")
+    }
+
+    @Test("the light under an open card follows both corners and stays on black")
+    func lightFollowsTheCard() throws {
+        let view = bar(height: 330, wide: 320)
+        let light = try #require(view.lightPath), housing = try #require(view.housingRect)
+        let card = NotchSilhouetteGeometry.body(of: try #require(view.islandFrame), notchWidth: 185, notchDepth: 32)
+        let radius = NotchSilhouetteGeometry.radius(size: CGSize(width: 320, height: 330), notchDepth: 32, restingRadius: view.notchCornerRadius)
+        let box = light.boundingBoxOfPath
+        #expect(abs(box.minX - card.minX) < 0.01 && abs(box.maxX - card.maxX) < 0.01, "side to side")
+        #expect(abs(box.maxY - (card.minY + radius)) < 0.01, "up to where the corner ends")
+        #expect(box.minY >= housing.minY + 1 - 0.01, "a point of black under it")
+        #expect(light.contains(CGPoint(x: card.midX, y: card.minY - 2)))
+        #expect(!light.contains(CGPoint(x: card.midX, y: card.minY + 1)), "never on the card's face")
+        // Half way round each corner it is lit just outside the card's edge.
+        for side in [CGFloat(-1), 1] {
+            let centre = CGPoint(x: side < 0 ? card.minX + radius : card.maxX - radius, y: card.minY + radius)
+            let out = radius + 1.4
+            #expect(light.contains(CGPoint(x: centre.x + side * out * sin(.pi / 4), y: centre.y - out * cos(.pi / 4))))
+        }
+    }
+
+    @Test("the curved light never climbs onto a menu title", arguments: [CGFloat(34), 38, 44, 60])
+    func lightStaysOffTheMenus(_ height: CGFloat) throws {
+        let view = bar(height: height, wide: 420)
+        var capsule = geometry()
+        capsule.followsCapsule = true
+        view.configureWingLayout(geometry: capsule, leftLimit: nil, rightLimit: nil)
+        let safe = CGMutablePath()
+        for rect in view.menuSafeRects(view.bounds) { safe.addRect(rect.insetBy(dx: -0.01, dy: -0.01)) }
+        #expect(try #require(view.lightPath).subtracting(safe).isEmpty)
     }
 
     @Test("changing wing claims during coupling never animates their geometry")
