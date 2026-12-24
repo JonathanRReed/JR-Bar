@@ -29,7 +29,7 @@ public enum AlertsProfile: String, CaseIterable, Sendable {
 
     public var title: String {
         switch self {
-        case .quiet: return "Quiet"
+        case .quiet: return "Minimal"
         case .balanced: return "Balanced"
         case .loud: return "Loud"
         }
@@ -41,9 +41,9 @@ public enum AlertsProfile: String, CaseIterable, Sendable {
         case .quiet:
             return "Only asks reach you. No finish banner, no quota alerts, and an ignored ask stays on the light."
         case .balanced:
-            return "A banner when a session finishes and when a quota runs low. An ignored ask reaches the menu bar."
+            return "A banner when an agent finishes and when a quota runs low. An ignored ask reaches the menu bar."
         case .loud:
-            return "Every banner, one for a session that has gone quiet, and an ignored ask chimes."
+            return "Every banner, one for an agent that has gone silent, and an ignored ask chimes."
         }
     }
 

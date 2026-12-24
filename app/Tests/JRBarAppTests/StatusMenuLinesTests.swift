@@ -237,9 +237,9 @@ struct StatusMenuLinesTests {
 
     @Test func lightsSayWhatPlays() {
         let explanation = LightExplanation(why: "waiting", kind: .waiting, motion: "Amber pulse",
-                                           reason: "Claude is waiting on you")
+                                           reason: "Claude needs you")
         #expect(StatusMenuLines.lights(live: true, explanation: explanation, offline: nil, refused: false)
-                == "Lights · Amber pulse: Claude is waiting on you")
+                == "Lights · Amber pulse: Claude needs you")
         #expect(StatusMenuLines.lights(live: false, explanation: nil, offline: .idleBreath, refused: true,
                                        notes: ["still under Reduce Motion"])
                 == "Lights · Playing the built-in idle breath · refused a program, holding the last safe one · still under Reduce Motion")

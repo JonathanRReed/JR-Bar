@@ -708,6 +708,27 @@ _PROVIDER_PARAMETER_METADATA: dict[str, tuple[EffectParameter, ...]] = {
             3.0,
         ),
     ),
+    colors_module.MOTION_WATER: (
+        _duration(minimum=1.2),
+        _number(
+            "fill_minutes",
+            30.0,
+            "Minutes of work without a stop that fill the strip.",
+            5.0,
+            120.0,
+            unit="minutes",
+        ),
+    ),
+    colors_module.MOTION_BLOCKS: (
+        _duration(minimum=1.8),
+        _integer("seed", 0, "Which pieces fall, and in what order.", 0, 5),
+    ),
+    colors_module.MOTION_CRADLE: (_duration(minimum=1.4),),
+    colors_module.MOTION_RAIN: (
+        _duration(minimum=1.2),
+        _integer("seed", 0, "Where the drops land.", 0, 23),
+    ),
+    colors_module.MOTION_CATERPILLAR: (_duration(minimum=1.2),),
     colors_module.MOTION_STEADY: (
         _number("luminance", 1.0, "Relative persistent luminance.", 0.05, 1.0),
     ),
@@ -746,6 +767,11 @@ _PROVIDER_ROLES = {
     colors_module.MOTION_GLINT: "identity",
     colors_module.MOTION_RIPPLE: "transition",
     colors_module.MOTION_PENDULUM: "mechanical",
+    colors_module.MOTION_WATER: "progress",
+    colors_module.MOTION_BLOCKS: "ambient",
+    colors_module.MOTION_CRADLE: "mechanical",
+    colors_module.MOTION_RAIN: "ambient",
+    colors_module.MOTION_CATERPILLAR: "directional_flow",
     colors_module.MOTION_STEADY: "persistent",
     colors_module.MOTION_BLINK: "attention",
 }

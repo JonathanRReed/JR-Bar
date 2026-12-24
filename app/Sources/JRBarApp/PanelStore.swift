@@ -30,10 +30,6 @@ struct SessionRow: Identifiable, Equatable {
     /// counted as working.
     let quiet: Bool
     let workers: Int
-    /// "10 workers", "1 worker"; nil with none.
-    var workersText: String? {
-        workers <= 0 ? nil : (workers == 1 ? "1 worker" : "\(workers) workers")
-    }
     /// How many of those workers wait on a request that stays quiet
     /// (`workers_waiting`; sub-agent asks off). 0 when the daemon says none
     /// or says nothing.
@@ -42,7 +38,7 @@ struct SessionRow: Identifiable, Equatable {
     /// on the parent row: information only, with no tint, no card and no
     /// verb, because nothing here is an ask.
     var workersWaitingText: String? {
-        workersWaiting <= 0 ? nil : (workersWaiting == 1 ? "1 worker waiting" : "\(workersWaiting) workers waiting")
+        workersWaiting <= 0 ? nil : (workersWaiting == 1 ? "1 sub-agent waiting" : "\(workersWaiting) sub-agents waiting")
     }
     /// "1 waiting", "3 waiting": the same fact for the panel row's second
     /// line, which has room for the model name, the workers badge and one
@@ -160,12 +156,12 @@ struct SessionRow: Identifiable, Equatable {
         var parts: [String] = [label]
         if let observedFacts { parts.append(observedFacts) }
         if isRemote {
-            parts.append(remoteMachine.map { "Runs on \($0). A remote session; answer it there" }
-                         ?? "A remote session. Answer it on the machine it runs on")
+            parts.append(remoteMachine.map { "Runs on \($0). A remote agent; answer it there" }
+                         ?? "A remote agent. Answer it on the machine it runs on")
         }
         if let cwd, !cwd.isEmpty { parts.append(cwd) }
         if let line = ask?.staleLine(now: now) {
-            parts.append("Ask \(line). It stays until it is answered, the session ends, or you dismiss it")
+            parts.append("Ask \(line). It stays until it is answered, the agent ends, or you dismiss it")
         }
         if isSnoozed(now: now), let until = snoozedUntil {
             parts.append("Snoozed until \(PanelStore.clockTime(Date(timeIntervalSince1970: until)))")
@@ -189,21 +185,21 @@ struct SessionRow: Identifiable, Equatable {
         if activity == .ended {
             parts.append("Went away without confirming it finished. The agent may have been closed or killed")
         }
-        if stale { parts.append("No signal in a while. The session may have ended without a goodbye") }
+        if stale { parts.append("No signal in a while. The agent may have ended without a goodbye") }
         if quiet, let age = PanelStore.elapsed(since: since, now: now) {
             parts.append("Still running, with no tool open. But the last signal was \(age) ago")
         }
         return parts.isEmpty ? nil : parts.joined(separator: "\n")
     }
 
-    /// "Quiet 12m" / "Quiet 3h" on a row the daemon calls quiet, else nil.
+    /// "Silent 12m" / "Silent 3h" on a row the daemon marks `quiet`, else nil.
     func quietText(now: Date) -> String? {
         guard quiet else { return nil }
-        return PanelStore.elapsed(since: since, now: now).map { "Quiet \($0)" }
+        return PanelStore.elapsed(since: since, now: now).map { "Silent \($0)" }
     }
 
-    /// The elapsed column's text: the plain age, prefixed "Quiet" on a
-    /// quiet row.
+    /// The elapsed column's text: the plain age, prefixed "Silent" on a
+    /// silent row.
     func elapsedText(now: Date) -> String? {
         quietText(now: now) ?? PanelStore.elapsed(since: since, now: now)
     }
@@ -348,10 +344,17 @@ final class PanelStore {
     var savingAccountName = false
     var editingProviders = false
     var earlierExpanded = false
+    /// The agents list is as tall as the screen allows, until the panel closes.
+    var agentsGrown = false
     var expandedAgentGroups: Set<String> = []
     private(set) var cachedPanelUsage: [CoreProviderUsage] = []
     private(set) var usageSnapshotReceivedAt: Double = Date().timeIntervalSince1970
-    var selectedID: String?
+    var selectedID: String? {
+        didSet { selectedAskID = visibleAskRows.first { $0.id == selectedID }?.ask?.id }
+    }
+    /// The ask the selection landed on. The keys answer this ask and no
+    /// other: one that replaces it on the same card has to be chosen again.
+    private(set) var selectedAskID: String?
     /// The selection came from ↑/↓/Tab, not the pointer: the selected row
     /// gets an extra accent stroke so a keyboard pick reads as a pick.
     var selectionByKeyboard = false
@@ -558,8 +561,12 @@ final class PanelStore {
         panelGeneration &+= 1
         isOpen = true
         animationsArmed = false
-        // Nothing is selected until an arrow key says so.
-        selectedID = nil
+        // The ask that has waited longest is chosen, so its keys work at
+        // once. One that arrives later never takes the selection.
+        selectedID = visibleAskRows.first { row in
+            guard let ask = row.ask, !row.isRemote, !ask.isQuieted else { return false }
+            return AskVerbs.any(ask) || AskVerbs.replies(ask)
+        }?.id
         selectionByKeyboard = false
         navigatingControls = false
         now = Date()
@@ -591,6 +598,7 @@ final class PanelStore {
         panelGeneration &+= 1
         isOpen = false
         animationsArmed = false
+        agentsGrown = false
         selectedID = nil
         selectionByKeyboard = false
         navigatingControls = false
@@ -604,7 +612,7 @@ final class PanelStore {
     /// Count the panel's groups and expanded members, rather than worker sessions twice.
     var layoutContent: PanelLayout.Content {
         let agents = currentPanelAgents + (earlierExpanded ? earlierPanelAgents : [])
-        let members = agents.filter { expandedAgentGroups.contains($0.id) }.reduce(0) { $0 + $1.displayMembers.count }
+        let members = agents.filter { expandedAgentGroups.contains($0.id) }.reduce(0) { $0 + $1.members.count }
         let providers = editingProviders ? panelEditProviders.count : panelUsage.count
         return PanelLayout.Content(asks: askCardCount, sessions: agents.count + members, hasWhyRow: false,
                                    usageProviders: providers, hasHiddenFooter: hiddenCount > 0 || !earlierPanelAgents.isEmpty,
@@ -646,15 +654,14 @@ final class PanelStore {
         }
     }
 
-    /// The one offline notice, when the background service is stopped and not
+    /// The panel's one card while the background service is stopped and not
     /// merely coming up. Every offline state offers the restart.
     var offlineNotice: MonitorWords.OfflineNotice? {
         let hasState = core.state != nil
         let startup = core.supervisedStartup
         guard !core.isLive, MonitorWords.isOffline(core.connection, supervisor: supervisorState,
                                                    hasState: hasState, startup: startup) else { return nil }
-        return MonitorWords.offlineNotice(core.connection, supervisor: supervisorState,
-                                          hasState: hasState, startup: startup)
+        return MonitorWords.panelNotice(supervisor: supervisorState)
     }
 
     var coreCrashDetail: String {
@@ -705,7 +712,7 @@ final class PanelStore {
         }
         switch core.connection {
         case .connected where core.state != nil:
-            if let stale = staleUpdateText { return "\(MonitorWords.connected), quiet: \(stale)" }
+            if let stale = staleUpdateText { return "\(MonitorWords.connected), silent: \(stale)" }
             return MonitorWords.connected
         case .connected: return MonitorWords.waiting
         case .connecting:
@@ -740,10 +747,10 @@ final class PanelStore {
         return "last update \(text) ago"
     }
 
-    /// "Monitor is quiet — last update 3m ago": the one-line disclosure
+    /// "Background service is silent: last update 3m ago": the one-line disclosure
     /// that takes the header's count slot and the empty state's detail
     /// while the frame on screen is old.
-    var staleDetail: String? { staleUpdateText.map { "Background service is quiet: \($0)" } }
+    var staleDetail: String? { staleUpdateText.map { "Background service is silent: \($0)" } }
 
     var aggregate: AgentAggregateState {
         if core.isLive, let state = core.state { return AgentAggregateState.from(state: state, now: providerClock()) }
@@ -764,39 +771,27 @@ final class PanelStore {
         let aggregate = state.aggregate
         var parts: [String] = []
         if aggregate.active > 0 { parts.append("\(aggregate.active) working") }
-        if aggregate.needsYou > 0 { parts.append("\(aggregate.needsYou) asking") }
+        if aggregate.needsYou > 0 { parts.append(NeedsYou.count(aggregate.needsYou)) }
         if aggregate.ready > 0 { parts.append("\(aggregate.ready) done") }
         if aggregate.failed > 0 { parts.append("\(aggregate.failed) failed") }
         if parts.isEmpty {
             let total = state.mainSessions.count
-            return total == 0 ? "No agents running" : (total == 1 ? "1 agent, quiet" : "\(total) agents, quiet")
+            return total == 0 ? "No agents running" : (total == 1 ? "1 agent, idle" : "\(total) agents, idle")
         }
-        return Self.countLine(parts: parts, headerWord: SurfaceWords.agents, total: state.mainSessions.count)
+        return parts.joined(separator: " · ")
+    }
+
+    /// The line under the panel's title. While the service is stopped, or is
+    /// coming up with nothing saved to count, the card below says it alone.
+    var titleDetail: String? {
+        if core.isLive { return headerCounts }
+        let nothingSaved = fallbackDetail == AgentMonitorFeed.noStateDetail
+        return offlineNotice != nil || core.stateRejected != nil || nothingSaved ? nil : headerCounts
     }
 
     /// What the header and the status item's tooltip say while the background service's
     /// newest update could not be read.
     nonisolated static let stateRejectedDetail = "Can't read the background service's last update"
-
-    /// The count parts beside the header word, the word said once: a lone
-    /// "2 working" under "Working" reads "2 sessions" when those are all
-    /// the sessions listed, and "2 of 3 sessions" beside an idle or ended
-    /// one, since the word already says what they are doing. The number
-    /// never reads as the whole list when it is not.
-    nonisolated static func countLine(parts: [String], headerWord: String, total: Int) -> String {
-        guard parts.count == 1, let part = parts.first, let space = part.firstIndex(of: " "),
-              let count = Int(part[..<space]) else { return parts.joined(separator: " · ") }
-        // "2 need you" is the plural of the header's "Needs you".
-        func word(_ text: some StringProtocol) -> String {
-            text.lowercased().replacingOccurrences(of: "needs you", with: "need you")
-        }
-        guard word(part[part.index(after: space)...]) == word(headerWord) else { return part }
-        // More than the list holds (two asks on one session) is not a
-        // count of sessions: the daemon's own words stand.
-        if count > total { return part }
-        if count < total { return "\(count) of \(total) sessions" }
-        return count == 1 ? "1 session" : "\(count) sessions"
-    }
 
     // MARK: Derived: sessions
 
@@ -1043,7 +1038,7 @@ final class PanelStore {
             clickable = rows.first { $0.activity == .working && !$0.isRemote }
         }
         if let pick {
-            let word = pick.ask?.isQuieted == false ? "Needs you" : pick.activity.word
+            let word = pick.ask?.isQuieted == false ? NeedsYou.word : pick.activity.word
             return ScreenBarFocus(style: pick.style, label: pick.label, word: word,
                                   clickSession: clickable?.id, focusSession: pick.id,
                                   explanation: lightExplanation?.reason)
@@ -1116,7 +1111,7 @@ final class PanelStore {
                              finalSeconds: Double) -> ScreenBarWingSlot {
         let ask = pick.ask?.isQuieted == true ? nil : pick.ask
         let activity: SessionActivity = pick.ask?.isQuieted == true && pick.activity == .waiting ? .idle : pick.activity
-        var text = ask != nil ? "Needs you" : activity.word
+        var text = ask != nil ? NeedsYou.word : activity.word
         if ask != nil, askCount > 1 { text += " ·\(askCount)" }
         let opened = ask.flatMap { $0.openedAt ?? pick.since?.timeIntervalSince1970 }
         if let opened, let waited = askWaitWords(opened: opened, now: now) { text += " · \(waited)" }
@@ -1770,7 +1765,7 @@ final class PanelStore {
         return result
     }
 
-    /// "feed quiet 15m" for the topmost live row of a provider whose hook
+    /// "feed silent 15m" for the topmost live row of a provider whose hook
     /// feed stopped arriving; nil on every other row, so the marker is
     /// once per provider, on the row that proves the silence matters.
     func quietFeedText(for row: SessionRow) -> String? {
@@ -1781,7 +1776,7 @@ final class PanelStore {
               })?.id == row.id
         else { return nil }
         let elapsed = Self.elapsed(since: now.addingTimeInterval(-age), now: now) ?? "\(Int(age))s"
-        return "feed quiet \(elapsed)"
+        return "feed silent \(elapsed)"
     }
 
     /// The two windows a usage row draws: the leading window — the
@@ -2294,7 +2289,7 @@ final class PanelStore {
                 if reply.ok {
                     retainOfferOnFailure = false
                     let count = reply.result?["restored"]?.arrayValue?.count ?? offer.cleared
-                    self.show(toast: count == 1 ? "Restored 1 session" : "Restored \(count) sessions", kind: .confirmation)
+                    self.show(toast: count == 1 ? "Restored 1 agent" : "Restored \(count) agents", kind: .confirmation)
                 } else {
                     if let code = reply.error?.code, code == "expired" || code == "not_found" {
                         retainOfferOnFailure = false
@@ -2327,46 +2322,39 @@ final class PanelStore {
     enum AskChordTarget: Equatable {
         /// Nothing to answer here: the key is left to whoever else wants it.
         case none
-        /// More than one ask could take the verdict and none is selected.
+        /// An ask could take the verdict, and none is selected.
         case ambiguous
         case ask(id: String)
     }
 
-    /// The ask ⌘↩ / ⌘D answer. The selected card wins. With none selected,
-    /// a lone local ask that can take the verdict is the default, which
-    /// keeps the one-keystroke flow for a single ask. With several, the
-    /// person must move to one first: the shortcuts never answer a card
-    /// the person is not looking at. Typing in a reply field keeps its own
-    /// keys. `askRows` are only the asks the list is showing, so a query
-    /// that filtered a card out cannot let a chord answer it unseen.
-    nonisolated static func chordTarget(_ chord: AskChord, typingInField: Bool, selectedID: String?,
+    /// The ask ⌘↩ / ⌘D answer: the selected one (`selectedAskID`) and no
+    /// other. An ask that arrives between looking and pressing is never the
+    /// target, even when it is the only one left or sits on the same card.
+    /// Typing in a reply field keeps its own keys. `askRows` are only the
+    /// asks the list is showing, so a query that filtered a card out cannot
+    /// let a chord answer it unseen.
+    nonisolated static func chordTarget(_ chord: AskChord, typingInField: Bool, selectedAsk: String?,
                                         askRows: [SessionRow], now: Date = Date(),
                                         navigatingControls: Bool = false) -> AskChordTarget {
         if typingInField || navigatingControls { return .none }
-        if let selectedID, askRows.contains(where: { $0.id == selectedID }) { return .ask(id: selectedID) }
-        var candidates: [String] = []
-        for row in askRows where !row.isRemote {
-            guard let ask = row.ask else { continue }
-            let takesVerdict: Bool
-            switch chord {
-            case .approve: takesVerdict = AskVerbs.approves(ask)
-            case .deny: takesVerdict = AskVerbs.denies(ask, at: now)
-            case .option(let index): takesVerdict = optionLabel(ask, index: index, now: now) != nil
+        if let selectedAsk, let row = askRows.first(where: { $0.ask?.id == selectedAsk }) { return .ask(id: row.id) }
+        let couldAnswer = askRows.contains { row in
+            guard !row.isRemote, let ask = row.ask else { return false }
+            return switch chord {
+            case .approve: AskVerbs.approves(ask)
+            case .deny: AskVerbs.denies(ask, at: now)
+            case .option(let index): optionLabel(ask, index: index, now: now) != nil
             }
-            if takesVerdict { candidates.append(row.id) }
         }
-        if candidates.count > 1 { return .ambiguous }
-        guard let only = candidates.first else { return .none }
-        return .ask(id: only)
+        return couldAnswer ? .ambiguous : .none
     }
 
     /// The one card that carries a chord's glyph: the ask the chord answers, and
-    /// no other. With several asks open and none selected the chord answers
-    /// none of them, so no card advertises it; selecting a card (↑ ↓) makes it
-    /// the owner, and its selection is the indication.
-    nonisolated static func chordOwner(_ chord: AskChord, selectedID: String?, askRows: [SessionRow],
+    /// no other. With none selected the chord answers nothing, so no card
+    /// advertises it; choosing a card (↑ ↓) makes it the owner.
+    nonisolated static func chordOwner(_ chord: AskChord, selectedAsk: String?, askRows: [SessionRow],
                                        now: Date = Date(), navigatingControls: Bool = false) -> String? {
-        if case .ask(let id) = chordTarget(chord, typingInField: false, selectedID: selectedID, askRows: askRows,
+        if case .ask(let id) = chordTarget(chord, typingInField: false, selectedAsk: selectedAsk, askRows: askRows,
                                            now: now, navigatingControls: navigatingControls) {
             return id
         }
@@ -2374,7 +2362,7 @@ final class PanelStore {
     }
 
     func chordOwner(_ chord: AskChord) -> String? {
-        Self.chordOwner(chord, selectedID: selectedID, askRows: visibleAskRows,
+        Self.chordOwner(chord, selectedAsk: selectedAskID, askRows: visibleAskRows,
                         navigatingControls: navigatingControls)
     }
 
@@ -2406,7 +2394,7 @@ final class PanelStore {
     }
 
     /// ⌘1…⌘9 on the panel: the N-th option button of the selected held
-    /// question (the lone one, when none is selected). `option` counts
+    /// question. `option` counts
     /// from zero. A card with no such button leaves the key alone.
     @discardableResult
     func chooseSelectedAsk(option: Int, typingInField: Bool = false, armed: Bool = true) -> Bool {
@@ -2415,7 +2403,7 @@ final class PanelStore {
 
     private func answerFromKeyboard(_ chord: AskChord, typingInField: Bool, armed: Bool) -> Bool {
         let askRows = visibleAskRows
-        let target = Self.chordTarget(chord, typingInField: typingInField, selectedID: selectedID,
+        let target = Self.chordTarget(chord, typingInField: typingInField, selectedAsk: selectedAskID,
                                       askRows: askRows, navigatingControls: navigatingControls)
         if case .option(let index) = chord, case .ask(let id) = target {
             // The selected card may be an ask with no option at that number.
@@ -2447,9 +2435,13 @@ final class PanelStore {
     var readerToast: String? { toastWaitsForReader ? toast : nil }
 
     /// The ask heading's cue for choosing which card the keys answer.
-    var askKeyCue: String? { visibleAskRows.count > 1 ? "↑ ↓ to choose" : nil }
+    var askKeyCue: String? {
+        let asks = visibleAskRows
+        let chosen = asks.contains { $0.ask?.id == selectedAskID }
+        return asks.count > 1 || (!asks.isEmpty && !chosen) ? "↑ ↓ to choose" : nil
+    }
 
-    static let chordAmbiguousLine = "More than one ask is open. Move to one with ↑ ↓ first."
+    static let chordAmbiguousLine = "Choose an ask with ↑ ↓ first."
 
     /// `snooze {session, seconds}` — the daemon resolves the session's
     /// family work key, so one snooze covers every session in the family.
@@ -2740,6 +2732,13 @@ final class PanelStore {
         guard !ids.isEmpty else { return }
         navigatingControls = false
         selectionByKeyboard = true
+        // The chosen ask was answered: go to the next one waiting.
+        let asks = visibleAskRows
+        if let selectedAskID, !asks.contains(where: { $0.ask?.id == selectedAskID }),
+           let next = asks.first(where: { $0.id == selectedID }) ?? asks.first {
+            selectedID = next.id
+            return
+        }
         let current = ids.firstIndex { $0 == selectedID } ?? (delta > 0 ? -1 : ids.count)
         let next = min(ids.count - 1, max(0, current + delta))
         selectedID = ids[next]

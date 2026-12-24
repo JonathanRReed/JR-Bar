@@ -1,6 +1,7 @@
 import SwiftUI
 
 /// Only pass proven members. The caller owns expansion and the elapsed clock.
+/// The chevron shows the members; the rest of the row opens the agent.
 public struct AgentGroupRow<Members: View>: View {
     @Environment(\.jrbarInk) private var neutralInk
     public let provider: String
@@ -12,9 +13,9 @@ public struct AgentGroupRow<Members: View>: View {
     /// The dot's spoken word when the state alone is ambiguous ("Idle").
     public let stateLabel: String?
     public let memberMarks: [String]
-    public let workerCount: Int
-    public let askingCount: Int
     public let unlinked: Bool
+    private let expandable: Bool
+    private let onOpen: () -> Void
     @Binding private var expanded: Bool
     @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
     @Environment(\.jrbarReduceMotion) private var motionOverride
@@ -27,8 +28,8 @@ public struct AgentGroupRow<Members: View>: View {
     public init(provider: String, name: String, project: String? = nil, subtitle: String? = nil,
                 elapsed: String? = nil, state: StateDot.State = .working, stateLabel: String? = nil,
                 memberMarks: [String] = [],
-                workerCount: Int, askingCount: Int = 0, unlinked: Bool = false, expanded: Binding<Bool>,
-                @ViewBuilder members: () -> Members) {
+                unlinked: Bool = false, expandable: Bool = true, expanded: Binding<Bool>,
+                onOpen: @escaping () -> Void = {}, @ViewBuilder members: () -> Members) {
         self.provider = provider
         self.name = name
         self.project = project
@@ -37,9 +38,9 @@ public struct AgentGroupRow<Members: View>: View {
         self.state = state
         self.stateLabel = stateLabel
         self.memberMarks = memberMarks
-        self.workerCount = max(0, workerCount)
-        self.askingCount = max(0, askingCount)
         self.unlinked = unlinked
+        self.expandable = expandable && !unlinked
+        self.onOpen = onOpen
         self._expanded = expanded
         self.members = members()
     }
@@ -54,18 +55,8 @@ public struct AgentGroupRow<Members: View>: View {
 
     public var body: some View {
         VStack(spacing: 0) {
-            if unlinked { header } else {
-                Button {
-                    if reduceMotion { expanded.toggle() }
-                    else { withAnimation(JRBarTokens.Motion.panelEntrance.animation) { expanded.toggle() } }
-                } label: { header }
-                .buttonStyle(.plain)
-                .focusable()
-                .focusEffectDisabled()
-                .focused($focused)
-                .accessibilityValue(expanded ? "Expanded" : "Collapsed")
-            }
-            if expanded && !unlinked {
+            header
+            if expanded && expandable {
                 members.transition(.opacity.animation(JRBarTokens.Motion.panelEntrance.animation(reduceMotion: reduceMotion)))
             }
         }
@@ -74,29 +65,63 @@ public struct AgentGroupRow<Members: View>: View {
     }
 
     private var taskSubtitle: String? {
-        if unlinked { return "No parent found · no share of the strip" }
-        let attention = askingCount > 0 ? (askingCount == 1 ? "1 needs you" : "\(askingCount) need you") : nil
-        let parts = [subtitle, attention].compactMap { $0 }
-        return parts.isEmpty ? nil : parts.joined(separator: " · ")
+        unlinked ? "No parent found · no share of the strip" : subtitle
+    }
+
+    @ViewBuilder private var leading: some View {
+        let glyph = Image(systemName: unlinked ? "info.circle" : "chevron.right")
+            .font(JRBarTokens.TypeStyle.caption.font)
+            .foregroundStyle(neutralInk.tertiary)
+            .rotationEffect(.degrees(expandable && expanded ? 90 : 0))
+            .animation(reduceMotion ? nil : JRBarTokens.Motion.panelEntrance.animation, value: expanded)
+            .frame(width: 14).padding(.leading, 6).padding(.trailing, 8)
+            .frame(height: 40).contentShape(Rectangle())
+        if expandable {
+            Button {
+                if reduceMotion { expanded.toggle() }
+                else { withAnimation(JRBarTokens.Motion.panelEntrance.animation) { expanded.toggle() } }
+            } label: { glyph }
+            .buttonStyle(.plain)
+            .focusable()
+            .focusEffectDisabled()
+            .focused($focused)
+            .help(expanded ? "Hide sub-agents" : "Show sub-agents")
+            .accessibilityLabel("Sub-agents of \(name)")
+            .accessibilityValue(expanded ? "Expanded" : "Collapsed")
+        } else {
+            glyph.opacity(unlinked ? 1 : 0).accessibilityHidden(true)
+        }
     }
 
     private var header: some View {
+        HStack(spacing: 0) {
+            leading
+            Button(action: onOpen) { agentLabel.contentShape(Rectangle()) }.buttonStyle(.plain)
+        }
+        .padding(.trailing, JRBarTokens.Space.md)
+        .frame(minHeight: 40)
+        .background(hovering ? neutralInk.hover : .clear, in: RoundedRectangle(cornerRadius: JRBarTokens.Radius.control))
+        .overlay { if focused || proofFocused { RoundedRectangle(cornerRadius: JRBarTokens.Radius.control).strokeBorder(JRBarTokens.Ink.accent, lineWidth: 2) } }
+        .onHover { hovering = $0 }
+    }
+
+    private var agentLabel: some View {
         HStack(spacing: 8) {
-            Image(systemName: unlinked ? "info.circle" : "chevron.right")
-                .font(JRBarTokens.TypeStyle.caption.font)
-                .foregroundStyle(neutralInk.tertiary)
-                .rotationEffect(.degrees(!unlinked && expanded ? 90 : 0))
-                .animation(reduceMotion ? nil : JRBarTokens.Motion.panelEntrance.animation, value: expanded)
-                .frame(width: 14)
             ProviderLogoTile(provider: provider, dim: unlinked)
             VStack(alignment: .leading, spacing: 1) {
-                HStack(spacing: 6) {
-                    Text(unlinked ? name : "\(name) · \(workerCount) \(workerCount == 1 ? "worker" : "workers")")
-                        .font(JRBarTokens.TypeStyle.headline.font).lineLimit(1).layoutPriority(1)
-                    if let context = unlinked ? ProviderPalette.displayName(for: provider) : project {
-                        Text(context).font(JRBarTokens.TypeStyle.body.font)
-                            .foregroundStyle(neutralInk.secondary).lineLimit(1).truncationMode(.tail)
+                let title = Text(name).font(JRBarTokens.TypeStyle.headline.font).lineLimit(1)
+                if let context = unlinked ? ProviderPalette.displayName(for: provider) : project {
+                    // A long name takes the whole line.
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: 6) {
+                            title
+                            Text(context).font(JRBarTokens.TypeStyle.body.font)
+                                .foregroundStyle(neutralInk.secondary).lineLimit(1)
+                        }
+                        title
                     }
+                } else {
+                    title
                 }
                 if let task = taskSubtitle {
                     Text(task).font(JRBarTokens.TypeStyle.caption.font)
@@ -106,12 +131,7 @@ public struct AgentGroupRow<Members: View>: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             if !unlinked { trailing }
         }
-        .padding(.vertical, 6).padding(.leading, 6).padding(.trailing, 8)
-        .frame(minHeight: 40)
-        .background(hovering ? neutralInk.hover : .clear, in: RoundedRectangle(cornerRadius: JRBarTokens.Radius.control))
-        .overlay { if focused || proofFocused { RoundedRectangle(cornerRadius: JRBarTokens.Radius.control).strokeBorder(JRBarTokens.Ink.accent, lineWidth: 2) } }
-        .contentShape(Rectangle())
-        .onHover { hovering = $0 }
+        .padding(.vertical, 6)
     }
 
     private var trailing: some View {
@@ -182,7 +202,7 @@ public struct AgentMemberRow: View {
         }
         .font(JRBarTokens.TypeStyle.callout.font)
         .foregroundStyle(neutralInk.label)
-        .padding(.trailing, 8)
+        .padding(.trailing, JRBarTokens.Space.md)
         .frame(minHeight: 28)
         .overlay(alignment: .leading) {
             GeometryReader { geometry in

@@ -1195,7 +1195,8 @@ extension SettingsStore {
 
 
 /// The one offline notice: the headline, the cause and the restart, the same
-/// words on the panel, in Settings, Usage Center, Setup and every window.
+/// words in Settings, Usage Center, Setup and every window. The panel's
+/// narrow card says it shorter (`MonitorWords.panelNotice`).
 struct ServiceStoppedBanner: View {
     var notice: MonitorWords.OfflineNotice = MonitorWords.offlineNotice()
     /// The panel's narrow column puts the button under the words.
@@ -1207,7 +1208,11 @@ struct ServiceStoppedBanner: View {
         Group {
             if let restart {
                 StatusBanner(notice.title, detail: notice.detail, actionBelow: stacked) {
-                    Button(notice.actionTitle, action: restart)
+                    if stacked {
+                        Button(notice.actionTitle, action: restart).buttonStyle(.borderedProminent)
+                    } else {
+                        Button(notice.actionTitle, action: restart)
+                    }
                 }
             } else {
                 StatusBanner(notice.title, detail: notice.detail)

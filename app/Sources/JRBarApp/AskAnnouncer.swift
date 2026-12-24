@@ -41,9 +41,9 @@ final class AskAnnouncer {
         let provider = ask.session.flatMap { $0.split(separator: ":").first }
             .map { SessionLabel.providerName(String($0)) } ?? "An agent"
         let summary = (ask.summary ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !summary.isEmpty else { return "\(provider) needs you" }
+        guard !summary.isEmpty else { return NeedsYou.sentence(provider) }
         let clipped = summary.count > 120 ? String(summary.prefix(120)) + "…" : summary
-        return "\(provider) needs you: \(clipped)"
+        return "\(NeedsYou.sentence(provider)): \(clipped)"
     }
 
     private func remember(_ id: String) {

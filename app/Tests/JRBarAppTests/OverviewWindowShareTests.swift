@@ -1,5 +1,5 @@
 import Foundation
-import JRBarCore
+@testable import JRBarCore
 import Testing
 @testable import JRBarApp
 
@@ -23,6 +23,20 @@ struct OverviewWindowShareTests {
         #expect(null.windowTokens == nil)
         let mistyped = try JSONDecoder().decode(SessionUsage.self, from: Data(#"{"window_tokens": "lots", "turns": 2}"#.utf8))
         #expect(mistyped.windowTokens == nil && mistyped.turns == 2)
+    }
+
+    @Test @MainActor func theDetailsShowOnlyWhatIsKnown() {
+        let session = CoreSession(id: "claude:a", provider: "claude", label: "Sample task", cwd: "/tmp/sample/atlas", mode: "working")
+        #expect(OverviewSessionInspector.facts(session, usage: nil).map(\.name) == ["Project"])
+        var reading = SessionUsage(provider: "claude", model: "claude-opus-4-5", estimatedCostUSD: 1.24,
+                                   contextTokens: 124_000, contextWindow: 200_000, contextWindowSource: "inferred")
+        reading.tokens = SessionUsageTokens(input: 1000, output: 200)
+        var started = session
+        started.terminal = CoreTerminal(app: "Ghostty")
+        let facts = OverviewSessionInspector.facts(started, usage: reading, share: ("Window share", "≈ 34%"))
+        #expect(facts.map(\.name) == ["Project", "Model", "Started from", "Tokens", "Cost", "Context"])
+        #expect(facts.filter { $0.value.contains("≈") }.map(\.name) == ["Cost", "Context"], "an estimate is marked")
+        #expect(facts[3].source?.contains("≈ 34%") == true)
     }
 
     @Test func theShareHidesWithoutWindowTokens() {

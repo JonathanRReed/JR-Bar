@@ -10,6 +10,7 @@ import subprocess
 import sys
 import time
 from dataclasses import asdict
+from datetime import date
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -155,6 +156,10 @@ def graph_document(settings, *, days, metric, provider_ids, t3_policy, interacti
     )
 
 
+def report_document(settings, first, last, by) -> dict:
+    return _run({"job": "report", "from": first.isoformat(), "to": last.isoformat(), "by": by}, settings)
+
+
 def _work(request: dict) -> dict:
     if request["job"] == "history":
         from .core_usage_history import RANGE_DAYS, default_codex_model, scan_provider_pass, usage_history_document
@@ -170,6 +175,11 @@ def _work(request: dict) -> dict:
         )
         document["reading_files"] = result.reading_files
         return document
+
+    if request["job"] == "report":
+        from .usage_report import read_usage_report
+
+        return read_usage_report(date.fromisoformat(request["from"]), date.fromisoformat(request["to"]), request["by"])
 
     from .t3_compat import T3ReadOnlyPolicy
     from .usage_graph_worker import usage_graph_document

@@ -207,6 +207,7 @@ def _body(agent, settings, count, *, compact=False):
         led_count=count, cycle_ms=cycle, params=params,
         dot_travel=settings.render_dot_travel,
         ceiling=settings.fade_range("working")[1], strict=True, compact=compact, head=head,
+        working_minutes=settings.working_minutes(agent.provider),
     )
 
 

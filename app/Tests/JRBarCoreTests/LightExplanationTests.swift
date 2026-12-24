@@ -29,8 +29,8 @@ struct LightExplanationTests {
         let state = Self.state(sessions: [Self.codex, Self.claude], asks: [CoreAsk(session: "codex:1", kind: "permission", openedAt: Self.now.timeIntervalSince1970 - 45, summary: "Run: rm -rf build")])
         let explanation = try #require(LightExplainer.explain(lights: Self.lights(why: "needs_you"), state: state, settings: nil, now: Self.now))
         #expect(explanation.motion == "Amber pulse")
-        #expect(explanation.reason == "Codex sidepulse-core is waiting on you (permission, 45s)")
-        #expect(explanation.headline == "Amber pulse: Codex sidepulse-core is waiting on you (permission, 45s)")
+        #expect(explanation.reason == "Codex sidepulse-core needs you (permission, 45s)")
+        #expect(explanation.headline == "Amber pulse: Codex sidepulse-core needs you (permission, 45s)")
         #expect(explanation.session == "codex:1")
     }
 

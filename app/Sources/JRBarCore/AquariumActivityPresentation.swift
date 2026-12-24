@@ -12,7 +12,7 @@ public enum AquariumActivityPresentation {
             let idle = states.filter { $0 == .idling }.count
             if idle > 0 || (states.isEmpty && residents == 0) { parts.append("\(idle) idle") }
             let waiting = states.filter { $0 == .surfacing }.count
-            if waiting > 0 { parts.append(waiting == 1 ? "1 needs you" : "\(waiting) need you") }
+            if waiting > 0 { parts.append(NeedsYou.count(waiting)) }
             let settled = states.filter { $0 == .sinking }.count
             if settled > 0 { parts.append("\(settled) settled") }
             let leaving = states.filter { $0 == .leaving }.count

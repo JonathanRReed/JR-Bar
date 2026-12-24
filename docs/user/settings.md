@@ -25,7 +25,7 @@ kept](outcomes.md) explains what it records and how to delete it.
 The menu bar offers Mark, Mark and numbers, and Session dots. The mark
 shows words for asks, failures and quota alerts. Quota percentages show
 how much is used. The panel keeps Needs you, Agents and Usage in that order.
-Open Usage Center for Summary and provider history. Open Agents with ⌘O
+Open Usage Center for Summary, Projects and provider history. Open Agents with ⌘O
 to see sessions in List or Map.
 
 Render with hands the selected utility to another installed app. JR-Bar
@@ -160,3 +160,23 @@ Open Studio from **Settings › Lights › Open Studio…**. Knight Rider, Scann
 Pendulum have a **Background glow** slider. At 0%, the space behind the
 moving head is dark. Raise it to keep a dim background. Assign the effect
 to save the change. Pendulum's **Swing width** controls the head's width.
+
+## Water and the other playful motions
+
+Studio also has Water, Falling Blocks, Newton's Cradle, Rain and Caterpillar.
+Nothing uses them until you choose them for an agent.
+
+Water shows how long that agent has worked without a stop. It starts as a
+puddle and is full after 30 minutes, or after the time you set with **Fill
+minutes**. It goes back to a puddle when the agent stops or asks you
+something, because the count starts again.
+
+Move the lid and the water sloshes, then settles in about five seconds. JR-Bar
+reads the Mac's lid angle sensor for this, and only while Water is showing for
+one agent working alone. It needs no permission. It sloshes at most once every
+12 seconds and 30 times an hour, to spare the strip. It does not slosh in Low
+Power Mode, with Reduce Motion on, or on a Mac without a lid.
+
+When a Water agent finishes while you are away, the water tops up in the done
+colour, lies calm and goes out. When a Falling Blocks agent finishes, the last
+piece lands and the row lights up.

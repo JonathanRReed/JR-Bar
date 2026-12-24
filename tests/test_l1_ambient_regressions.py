@@ -126,7 +126,7 @@ def test_automatic_reassert_jump_matches_base_and_breath_keeps_both_halves():
     assert _steady_state_variant(halves) == halves
     breath = ColorSettings.defaults().with_blend_mode("round_robin").with_agent_animation("codex", "breathe")
     _state, program = program_for_snapshot(statuses(1), colors=breath)
-    assert len(_steady_state_variant(program, single_track=True).splitlines()) == 3
+    assert _steady_state_variant(program, single_track=True) == program, "every line of a breath is the breath"
 
 
 @pytest.mark.parametrize("cue", ("completion", "all_clear", "reset_celebration"))

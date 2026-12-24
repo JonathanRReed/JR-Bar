@@ -19,7 +19,7 @@ public enum OverviewPreset: String, Codable, CaseIterable, Sendable {
 
     public var label: String {
         switch self {
-        case .needsMe: return "Needs me"
+        case .needsMe: return NeedsYou.word
         case .failed: return "Failed"
         case .working: return "Working"
         case .unreviewed: return "Unreviewed"
@@ -141,7 +141,7 @@ extension CoreSession {
     /// column shows this. Kept here (not in a graph file) because the
     /// table is the only surface that reads it.
     var activityCaption: String {
-        if let ask { return ask.summary ?? "Waiting on you" }
+        if let ask { return ask.summary ?? NeedsYou.word }
         if let message, !message.isEmpty { return message }
         if let tool { return tool }
         return SessionActivity.reduce(self).word

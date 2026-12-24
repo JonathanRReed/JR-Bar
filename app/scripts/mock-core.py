@@ -100,7 +100,7 @@ MOCK_OPEN_COMMANDS = frozenset({
     "ping", "list_commands", "replay_events", "doctor", "hooks_doctor", "list_history", "list_roster",
     "list_providers", "list_effects", "list_assignments", "list_lid_presets", "list_finish_looks",
     "list_scene_packs", "list_cues", "what_plays", "list_light_log", "usage_history", "usage_graph",
-    "usage_hooks_status", "session_energy", "dashboard_feed", "session_timeline", "compare_sessions", "session_usage", "firmware_status",
+    "usage_report", "usage_hooks_status", "session_energy", "dashboard_feed", "session_timeline", "compare_sessions", "session_usage", "firmware_status",
     "outcomes_report",
     "quiet", "quiet_lease", "scene_lease", "snooze", "confetti", "hold_awake", "release_awake", "refresh_usage", "set_brightness",
 })
@@ -416,6 +416,21 @@ PROVIDER_ANIMATIONS += [
     ]),
     ("pendulum", "Pendulum", "A weight on a string: the light hangs at each end and rushes, dimmer, through the middle. Shared strips ride it as a narrow travelling flare.", "mechanical", "medium", [
         _duration(1.2), _num("glow", 1.6, "How wide the swinging light's glow is, in LEDs.", 1.0, 3.0),
+    ]),
+    ("water", "Water", "Water that rises the longer the agent works without a stop, with a bright crest on its surface. It sloshes when you move the lid, read from the Mac's lid angle sensor, and tops up when the agent finishes.", "progress", "medium", [
+        _duration(1.2), _num("fill_minutes", 30.0, "Minutes of work without a stop that fill the strip.", 5.0, 120.0, unit="minutes"),
+    ]),
+    ("blocks", "Falling Blocks", "Pieces fall and lock until the row is full; it clicks, clears, and starts again. When the agent finishes, the last piece lands.", "ambient", "medium", [
+        _duration(1.8), _int("seed", 0, "Which pieces fall, and in what order.", 0, 5),
+    ]),
+    ("cradle", "Newton's Cradle", "Newton's cradle: a ball swings out and falls back, and the knock comes out of the other side.", "mechanical", "medium", [
+        _duration(1.4),
+    ]),
+    ("rain", "Rain", "Rain on a window: a drop lands, its ring slides outward and fades, and the next lands somewhere else.", "ambient", "medium", [
+        _duration(1.2), _int("seed", 0, "Where the drops land.", 0, 23),
+    ]),
+    ("caterpillar", "Caterpillar", "A caterpillar crossing the strip: it reaches forward, then gathers itself up.", "directional_flow", "medium", [
+        _duration(1.2),
     ]),
 ]
 
@@ -985,6 +1000,25 @@ def usage_history(provider: str, range_name: str, now: float, *, partial: bool =
 
 
 _HEATMAP_COLORS = ["#E5E7EB", "#DDD6FE", "#C4B5FD", "#A78BFA", "#7C3AED"]
+
+
+def mock_usage_report(first: str, last: str) -> dict:
+    """The daemon's `usage_report` by project, with invented projects."""
+    def row(tokens: int, cost: float, agents: int, unpriced: int = 0) -> dict:
+        return {"tokens": tokens, "tokens_in": tokens // 10, "tokens_out": tokens // 100,
+                "cache_read": tokens - tokens // 10 - tokens // 100, "cost_usd": cost,
+                "estimated_tokens": 0, "unpriced_tokens": unpriced, "agents": agents}
+
+    rows = [("parser", row(90_000_000, 60.0, 14)), ("work/website", row(30_000_000, 30.0, 5)),
+            ("field-notes", row(50_000, 0.0, 1, unpriced=50_000)), (None, row(9_000_000, 10.0, 2))]
+    return {
+        "version": 1, "from": first, "to": last, "timezone": "UTC", "by": "project",
+        "prices_as_of": "2026-12-23", "price_table_version": "mock",
+        "rows": [{"name": name, **counts, "cost_share_pct": counts["cost_usd"]} for name, counts in rows],
+        "total": {key: sum(counts[key] for _, counts in rows) for key in rows[0][1]},
+        "estimated_models": [], "unpriced_models": ["fixture-model"],
+        "reading_files": 0, "unread_files": 0, "unread_providers": [],
+    }
 
 
 def mock_usage_graph(provider_ids: list, range_name: str, metric: str, now: float) -> dict:
@@ -3439,6 +3473,9 @@ class World:
                 "usage": {"providers": []},
                 "history": {"days": [], "hours": [0] * 24, "streak": {"current": 0, "best": 0}},
             }
+        elif name == "usage_report":
+            today = time.strftime("%Y-%m-%d")
+            result = mock_usage_report(str(args.get("from") or today), str(args.get("to") or today))
         elif name == "usage_graph":
             # The shared-axis chart the Overview's Usage pane shows —
             # same document shape as the daemon's scan, built from the
@@ -3477,6 +3514,8 @@ class World:
                 result = self.effect_catalog()
         elif name == "list_lid_presets":
             result = mock_lid_presets(self.document)
+        elif name == "lid_moved":
+            result = {"sloshed": False}
         elif name == "play_lid_preset":
             kinds = {entry["kind"]: entry for entry in mock_lid_presets(self.document)["kinds"]}
             kind = kinds.get(str(args.get("kind", "")))
@@ -4213,7 +4252,7 @@ def main() -> int:
                 conn, _ = server.accept()
             # socket.timeout is TimeoutError only from Python 3.10; the
             # system python3 is 3.9, where it would end the loop.
-            except (TimeoutError, socket.timeout):
+            except (TimeoutError, socket.timeout):  # noqa: UP041 - two classes on Python 3.9
                 continue
             except OSError:
                 break

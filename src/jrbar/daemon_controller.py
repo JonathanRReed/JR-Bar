@@ -29,7 +29,7 @@ from . import (
 )
 
 from . import colors as colors_module
-from . import device_sleep, firmware_hold
+from . import device_sleep, firmware_hold, light_physics
 from . import signals as signals_module
 from .accessibility_display import (
     AccessibilityDisplayPreferences,
@@ -261,6 +261,7 @@ from .lid_sleep import (
     read_lid_closed,
     sleep_helper_installed,
 )
+from .water_light import WaterLight
 from .local_triage import (
     LocalTriageMutationKind,
     LocalTriageState,
@@ -1515,7 +1516,10 @@ class StatusBarController(NSObject):
         # between per-site defaults can no longer happen.
         self.all_clear_until = 0.0
         self.completion_sweep_color = None
+        self.completion_sweep_minutes = 0
+        self.completion_sweep_provider = None
         self.completion_sweep_until = 0.0
+        self.water_light = WaterLight()
         self.display_claim_errors_logged = None
         self.escalation_webhooked = False
         self.hooks_update_in_flight = False
@@ -2978,6 +2982,7 @@ class StatusBarController(NSObject):
         self.working_since_by_agent = {
             agent_id: tracked.get(agent_id, now) for agent_id in current
         }
+        self.water_light.note_working(statuses, self.working_since_by_agent, now)
         self.working_since = (
             min(self.working_since_by_agent.values())
             if self.working_since_by_agent
@@ -3613,6 +3618,10 @@ class StatusBarController(NSObject):
             return released_events
         visual_status = unattended[0]
         self.completion_sweep_color = completion_color(visual_status)
+        self.completion_sweep_provider = visual_status.provider
+        self.completion_sweep_minutes = self.water_light.minutes(visual_status.provider, time.monotonic())
+        if self.own_finish(led_count=8) is not None:
+            hold = max(hold, light_physics.FINISH_SECONDS)
         self.completion_sweep_until = time.monotonic() + hold
         # The Exhale: when the LAST working session just finished and
         # nothing needs you, the bar takes one slow warm breath after
@@ -3853,7 +3862,61 @@ class StatusBarController(NSObject):
                 # imperceptible and hold the program stable for minutes.
                 factor = round(factor / 0.05) * 0.05
                 colors = colors.with_cycle_speed(colors.cycle_speed_seconds * factor)
+        water = self.water_light
+        if colors_module.MOTION_WATER in colors.provider_animation.values():
+            now = time.monotonic()
+            colors = dataclass_replace(
+                colors, render_working_minutes=water.working_minutes(now),
+                render_push=water.push(now), render_push_at=water.pushed_at,
+            )
         return colors
+
+    def own_finish(self, *, led_count: int) -> str | None:
+        """How the finished agent's own motion ends: Water tops up and lies
+        calm, the last block lands. None for the motions that have no ending
+        of their own and under Reduce Motion; the signal style plays then."""
+        provider, color = self.completion_sweep_provider, self.completion_sweep_color
+        preferences = getattr(self, "_accessibility_display_preferences", None)
+        if not provider or not color or bool(getattr(preferences, "reduce_motion", False)):
+            return None
+        colors = self.settings.colors
+        return light_physics.finish_program(
+            colors.agent_animation(provider),
+            color,
+            led_count=led_count,
+            minutes=self.completion_sweep_minutes,
+            fill_minutes=colors.agent_animation_parameters(provider).get("fill_minutes"),
+        )
+
+    def completion_program(self, brightness: float, led_count: int = 8) -> str:
+        """An unwatched finish: the agent's own ending, or the signal style."""
+        style = self.budgeted_signal_style(signals_module.SIGNAL_COMPLETION)
+        own = self.own_finish(led_count=led_count)
+        if own is not None:
+            return apply_brightness(own, brightness * style.normalized().intensity)
+        return style_to_program(
+            style,
+            brightness,
+            color=self.completion_sweep_color,
+            led_count=led_count,
+        )
+
+    def water_on_show(self) -> bool:
+        """Whether one agent is working alone and its motion is Water: the
+        only time a push of the lid can be seen."""
+        projection = getattr(self, "current_attention_projection", None)
+        engaged = [
+            row
+            for row in getattr(projection, "light_rows", ())
+            if row.lifecycle_mode in {LifecycleMode.ACTIVE, LifecycleMode.WAITING}
+        ]
+        preferences = getattr(self, "_accessibility_display_preferences", None)
+        return (
+            len(engaged) == 1
+            and engaged[0].lifecycle_mode is LifecycleMode.ACTIVE
+            and self.settings.colors.agent_animation(engaged[0].provider) == colors_module.MOTION_WATER
+            and not getattr(preferences, "reduce_motion", False)
+        )
 
     @staticmethod
     def webhook_interrupt_kind(payload_dict: object) -> str | None:
@@ -4755,6 +4818,14 @@ class StatusBarController(NSObject):
         self.performSelector_withObject_afterDelay_("toolTintWake:", None, float(delay))
 
     def toolTintWake_(self, _sender) -> None:
+        self.schedule_event_refresh()
+
+    def schedule_water_calm(self) -> None:
+        """Comes back when a slosh has settled, to put calm water back."""
+        NSObject.cancelPreviousPerformRequestsWithTarget_selector_object_(self, "waterCalm:", None)
+        self.performSelector_withObject_afterDelay_("waterCalm:", None, light_physics.SLOSH_SECONDS + 0.05)
+
+    def waterCalm_(self, _sender) -> None:
         self.schedule_event_refresh()
 
     def replay_debug_logs(self) -> None:
@@ -6487,13 +6558,7 @@ class StatusBarController(NSObject):
                 )
             )
         elif display == LED_DISPLAY_COMPLETION:
-            _set_virtual(
-                style_to_program(
-                    self.budgeted_signal_style(signals_module.SIGNAL_COMPLETION),
-                    brightness,
-                    color=getattr(self, "completion_sweep_color", None),
-                )
-            )
+            _set_virtual(self.completion_program(brightness))
         elif display == LED_DISPLAY_PEEK:
             _set_virtual(self.peek_program(brightness))
         elif display == LED_DISPLAY_ALL_CLEAR:
@@ -8460,10 +8525,7 @@ class StatusBarController(NSObject):
                 lambda device, _snapshot: f"{device.name} Needs you (takeover)",
             ),
             LED_DISPLAY_COMPLETION: (
-                lambda brightness, led_count: styled(
-                    signals_module.SIGNAL_COMPLETION,
-                    color=getattr(self, "completion_sweep_color", None),
-                )(brightness, led_count),
+                lambda brightness, led_count: self.completion_program(brightness, led_count),
                 LedDisplayState.DONE,
                 lambda device, _snapshot: f"{device.name} Completion sweep",
             ),

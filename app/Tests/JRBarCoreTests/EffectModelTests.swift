@@ -34,7 +34,7 @@ struct EffectModelTests {
     @Test("list_effects decodes the registry, the pack and the cadences")
     func decodesCatalog() throws {
         let catalog = try Self.catalog()
-        #expect(catalog.effects.count == 34)
+        #expect(catalog.effects.count == 39)
         #expect(catalog.packs.map(\.id) == ["nightlab"])
         #expect(catalog.cadences.map(\.id) == ["calm", "deliberate", "double"])
         #expect(catalog.generation >= 1)
@@ -103,7 +103,7 @@ struct EffectModelTests {
         let chase = try #require(catalog.effect("chase"))
         let duration = try #require(chase.parameter(named: "duration_seconds"))
         guard case .slider(let range, let step) = duration.control else { Issue.record("duration is a slider"); return }
-        #expect(range == 0.3...10)
+        #expect(range == 1.0...10)
         #expect(step == 0.1)
         #expect(duration.normalize(.number(99)) == .number(10))
         #expect(duration.normalize(.string("x")) == .number(2.2))

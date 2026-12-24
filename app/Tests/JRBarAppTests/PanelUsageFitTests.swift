@@ -6,8 +6,8 @@ import SwiftUI
 import Testing
 @testable import JRBarApp
 
-/// The panel's usage rows give way by rule at both panel widths: a reset
-/// caption goes short, then "used" moves from the numbers into the labels.
+/// The panel's usage rows give way by rule at both panel widths: "used" moves
+/// from the numbers into the labels, then a reset caption drops "resets".
 /// No real reading may reach the overflow form, cut a caption or outgrow the
 /// row's reserved height.
 @Suite("Panel usage rows fit", .serialized, .renderProofAppearance)
@@ -117,12 +117,13 @@ struct PanelUsageFitTests {
         #expect(shown.size.width == width, "\(value.label) at \(Int(width)): the row is \(shown.size.width) wide")
         #expect(shown.size.height <= PanelComposition.usageHeight(value.provider),
                 "\(value.label) at \(Int(width)): \(shown.size.height) is taller than its reservation")
-        // Reset captions in one row keep one wording: named in a named form.
-        if let form, ["named", "labelled", "bare"].contains(form) {
-            for (id, reading) in shown.readings where reading.captionIsReset {
-                #expect(shown.captions[id]?.text ?? "" == reading.footnote,
-                        "\(value.label) at \(Int(width)): \(id) went short in a named row")
-            }
+        // Reset captions read the same in every row: at the panel's own width
+        // each one keeps its whole wording.
+        let short = form?.hasSuffix(" compact") == true
+        if width == PanelComposition.width { #expect(!short, "\(value.label): the reset caption went short") }
+        for (id, reading) in shown.readings where reading.captionIsReset {
+            #expect(shown.captions[id]?.text == reading.panelForms(compact: short).first,
+                    "\(value.label) at \(Int(width)): \(id) has a wording of its own")
         }
     }
 
@@ -163,16 +164,12 @@ struct PanelUsageFitTests {
         }
     }
 
-    /// Before this rule a 320 pt panel drew "Resets in 40mResets Tue 9:13 AM"
-    /// and cut the second bar at the edge. Now the row keeps both whole.
-    @Test func theOwnersTwoWindowRowGoesShortAtTheNarrowWidth() {
+    @Test func theOwnersTwoWindowRowSaysTimeThenDay() {
         let owner = Self.makeCase(provider: "claude", names: ["5h", "7d"], states: [.resetsSoon, .resetsThisWeek], used: 81)
-        let narrow = evidence(owner, width: 320)
-        #expect(narrow.form[owner.provider.identity] == "labelled compact")
-        #expect(narrow.captions.values.map { $0.text.replacingOccurrences(of: "\u{202F}", with: " ") }.sorted() == ["Wed 2:13 PM", "in 40m"].sorted())
-        let wide = evidence(owner, width: 372)
+        let wide = evidence(owner, width: PanelComposition.width)
         #expect(wide.form[owner.provider.identity] == "named")
-        #expect(wide.captions.values.map { $0.text.replacingOccurrences(of: "\u{202F}", with: " ") }.sorted() == ["Resets Wed 2:13 PM", "Resets in 40m"].sorted())
+        #expect(wide.captions.values.map { $0.text.replacingOccurrences(of: "\u{202F}", with: " ") }.sorted()
+                == ["resets 2:53 PM", "resets Wed"])
     }
 
     /// One rule for every reset caption: the panel, the Usage Center table and

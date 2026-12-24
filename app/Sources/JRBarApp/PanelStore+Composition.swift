@@ -11,22 +11,22 @@ struct PanelAgent: Identifiable {
     let workerCount: Int
     var askingCount: Int = 0
     var id: String { row.id }
-    var displayMembers: [SessionRow] { (row.ask == nil ? [row] : []) + members }
 
-    /// The workers the panel shows: the listed ones and the ones asking
-    /// in their own cards. The title counts these, so "0 workers" never
-    /// sits above three finished ones.
-    var listedWorkers: Int { max(members.count + askingCount, workerCount) }
-
-    /// "1 working", "2 failed": the group's subtitle, said only when the
-    /// title's count is not the whole story.
-    var workerSummary: String? {
-        var parts: [String] = []
-        if workerCount > 0, workerCount != listedWorkers { parts.append("\(workerCount) working") }
+    /// "3 sub-agents · 2 working · 1 failed". The ones asking are counted
+    /// here too, though each has a card of its own.
+    var subAgentLine: String {
+        let count = max(members.count + askingCount, workerCount)
+        let working = max(0, workerCount - askingCount - row.workersWaiting)
         let failed = members.filter { $0.activity == .failed }.count
+        var parts = [count == 1 ? "1 sub-agent" : "\(count) sub-agents"]
+        if askingCount > 0 { parts.append(NeedsYou.count(askingCount)) }
+        if working > 0 { parts.append("\(working) working") }
         if failed > 0 { parts.append("\(failed) failed") }
-        return parts.isEmpty ? nil : parts.joined(separator: " · ")
+        return parts.joined(separator: " · ")
     }
+
+    /// Logos worth showing beside the group: only a provider the parent is not.
+    var otherProviders: [String] { Set(members.map(\.style.id)).subtracting([row.style.id]).sorted() }
 
     func isEarlier(at now: Date) -> Bool {
         ([row] + members).allSatisfy {
@@ -88,8 +88,7 @@ extension PanelStore {
             earlierExpanded = expanded
             return true
         }
-        guard let agent = panelAgents.first(where: { $0.id == selectedID }), !agent.unlinked,
-              agent.workerCount > 0 || !agent.members.isEmpty else { return false }
+        guard let agent = panelAgents.first(where: { $0.id == selectedID }), !agent.members.isEmpty else { return false }
         if expanded { expandedAgentGroups.insert(agent.id) }
         else { expandedAgentGroups.remove(agent.id) }
         return true
@@ -137,7 +136,7 @@ extension PanelStore {
             // An asking root is already visible. Its non-asking workers remain expandable.
             if !asks.contains(root.id) || !members.isEmpty {
                 result.append(PanelAgent(row: row(root), members: members, unlinked: false, workerCount: max(0, root.workers),
-                                          askingCount: proven.filter { askingRows[$0.id]?.ask?.isQuieted == false }.count))
+                                          askingCount: proven.filter { $0.id != root.id && askingRows[$0.id]?.ask?.isQuieted == false }.count))
             }
         }
         for session in sessions where !claimed.contains(session.id) && !asks.contains(session.id) {
@@ -157,6 +156,12 @@ extension PanelStore {
 
     var currentPanelAgents: [PanelAgent] { panelAgents.filter { !$0.isEarlier(at: now) } }
     var earlierPanelAgents: [PanelAgent] { panelAgents.filter { $0.isEarlier(at: now) } }
+    /// An empty agents list is said once, by the header. It has a line of its
+    /// own only for a search with no match or the way to connect a provider.
+    var showsEmptyAgentsLine: Bool {
+        isLive && currentPanelAgents.isEmpty && (!earlierExpanded || earlierPanelAgents.isEmpty)
+            && (!trimmedFindQuery.isEmpty || !hooksConnected)
+    }
     var panelHasRunningAgents: Bool {
         guard isLive else { return false }
         return !askRows.isEmpty || core.sessions.contains {
@@ -242,7 +247,7 @@ extension PanelStore {
 extension SessionRow {
     /// What VoiceOver says for the row's dot. Stale, idle and ended rows
     /// share a grey dot, so the word tells them apart.
-    var dotLabel: String { stale ? "Stale" : (quiet ? "Quiet" : activity.word) }
+    var dotLabel: String { stale ? "Stale" : (quiet ? "Silent" : activity.word) }
 
     /// The one quiet line under a row's title. A warning a stuck or muted
     /// row needs (stale, snoozed, its hook feed quiet, ended) comes first;
@@ -260,7 +265,7 @@ extension SessionRow {
         return cwdTail
     }
 
-    /// `feedQuiet` is the panel's "feed quiet 15m" for this row, if any.
+    /// `feedQuiet` is the panel's "feed silent 15m" for this row, if any.
     func caption(now: Date, feedQuiet: String? = nil) -> Caption? {
         func annotated(_ text: String) -> String {
             observedFacts.map { text + " · " + $0 } ?? text

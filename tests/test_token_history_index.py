@@ -238,7 +238,7 @@ def test_off_starts_no_history_work(tmp_path, monkeypatch):
     monkeypatch.setattr(token_history_index, "_INDEXES", {})
     owner = SimpleNamespace(settings=SimpleNamespace(token_history_enabled=False))
     core_runtime._usage_history_warm_later(owner)
-    for command in (core_runtime._cmd_usage_history, core_runtime._cmd_usage_graph):
+    for command in (core_runtime._cmd_usage_history, core_runtime._cmd_usage_graph, core_runtime._cmd_usage_report):
         with pytest.raises(CommandError) as caught:
             command(owner, {})
         assert caught.value.code == "disabled"

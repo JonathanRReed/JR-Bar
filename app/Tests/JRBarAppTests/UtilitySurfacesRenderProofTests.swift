@@ -297,7 +297,7 @@ private enum Fixtures {
         if armed {
             model.armedID = "w1"
             model.armedAccent = waiting.accent
-            model.armedNote = "Claude is waiting on you here — ⌘W again to close"
+            model.armedNote = "Claude needs you here: ⌘W again to close"
         }
         if hints {
             model.hints = DockSwitcherList.verbHints(appMode: false, drilled: false)

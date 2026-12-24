@@ -213,28 +213,28 @@ a Claude prompt in `bypassPermissions` outside T3: Claude raises that hook only
 for what the mode refuses to approve, so a person is being asked. Missing or
 unreadable evidence always means the ask alerts.
 
-### Quiet agents
+### Silent agents
 
-Additive, 2026-12-23. `quiet: true` marks a main session or worker that is
+Additive, 2026-12-23. The key is `quiet: true`, and people read "Silent". It marks a main session or worker that is
 listed as working, has sent nothing for ten minutes and has no tool call
 open. Only the daemon decides it, and a client shows it without a rule of
 its own. `mode` stays the agent's last word and `updated_at` is its last
-signal. A quiet agent is still listed. It leaves `aggregate.active`, the
+signal. A silent agent is still listed. It leaves `aggregate.active`, the
 root's `workers`, the light's `why_detail` and the forecast's `working`
 count. It causes no event, alert, sound or light.
 
-An agent inside a tool call is not quiet, however long the call takes, and
+An agent inside a tool call is not silent, however long the call takes, and
 neither is a Claude session whose turn ended with a background job running:
-its `mode` is `long_task_progress`, and only `working` can go quiet. That
+its `mode` is `long_task_progress`, and only `working` can go silent. That
 state lasts until the session's next event. After six hours without one,
 Claude's own session file saying idle ends it.
-A root is not quiet while one of its workers is heard from. A root whose
-only working members are quiet is quiet too. Stale rows, rows with an ask
+A root is not silent while one of its workers is heard from. A root whose
+only working members are silent is silent too. Stale rows, rows with an ask
 and another Mac's rows never carry the key.
 
 Where the daemon cannot be sure that no tool is open, it waits an hour:
 
-| Provider | Quiet after | Why |
+| Provider | Silent after | Why |
 |---|---|---|
 | Claude, Codex | 10 minutes | Every tool call is named at its start and its finish. |
 | Claude, Codex with a call whose finish may be lost, or after a restart that lost the turn | 1 hour | The call may still be running. |
@@ -357,7 +357,7 @@ Open commands: `ping`, `list_commands`, `replay_events`, `doctor`,
 `hooks_doctor`, `list_history`, `list_roster`, `list_providers`,
 `list_effects`, `list_assignments`, `list_lid_presets`, `list_finish_looks`,
 `list_scene_packs`, `list_cues`, `what_plays`, `list_light_log`,
-`usage_history`, `usage_graph`, `usage_hooks_status`, `session_energy`,
+`usage_history`, `usage_graph`, `usage_report`, `usage_hooks_status`, `session_energy`,
 `session_timeline`, `compare_sessions`, `session_usage`, `dashboard_feed`, `outcomes_report`,
 `firmware_status`,
 `quiet`, `quiet_lease`, `scene_lease`, `snooze`, `confetti`, `hold_awake`, `release_awake`, `refresh_usage`, `set_brightness`,
@@ -702,7 +702,7 @@ Vocabulary:
   or null ([Failure signals](#failure-signals)). Three keys appear only when
   they hold: `quota_working` is `false` on a root whose working state only
   summarises its workers ([Agent groups](#agent-groups)), `quiet` is `true`
-  on an agent that has gone silent ([Quiet agents](#quiet-agents)), and
+  on an agent that has gone silent ([Silent agents](#silent-agents)), and
   `source_integration` is `t3code` when the session's validated work
   identity names that adapter.
 - Additive, 2026-12-03. Each session has `started_at` (number or null),
@@ -1751,6 +1751,10 @@ volatile fields: `lights` follows the same `doc_significant_equal` rule as
   elapsed time.
   `override` still names the glance override (`focus`, `provider_pin`, …)
   when one applies.
+- `lid_motion` (top level, additive, 2026-12-23) is `true` while one agent
+  works alone, its motion is Water and a surface shows it, and absent
+  otherwise. The app reads the Mac's lid angle sensor for the lights only
+  while it is true, and answers a moved lid with `lid_moved`.
 - `auto_dim` (top level, beside `linked`): the decision behind the
   `auto_dim` word, `{mode, source, factor, available, reading}`. `mode` is
   the setting (`off`, `schedule`, `display`, `ambient`); `source` which
@@ -2172,11 +2176,11 @@ today keeps working exactly as configured:
 - `completion_notification_enabled`, `quota_alerts_enabled` (both on for a
   new install and for a file that never wrote them; a stored value, off
   included, is kept) and `escalation_tier`: the three switches the app's
-  Alerts profile (Quiet, Balanced, Loud) sets together. None is sealed
+  Alert style (Minimal, Balanced, Loud) sets together. None is sealed
   and none sends anything off the Mac.
 - `silent_session_banner_enabled` (default off): the app posts one local
-  banner when a main session goes [quiet](#quiet-agents). The daemon says
-  which session is quiet and stores the choice; the banner is the app's.
+  banner when a main session goes [silent](#silent-agents). The daemon says
+  which session is silent and stores the choice; the banner is the app's.
 - `virtual_status_device_wraps_menu_bar`: extends the Screen Bar's glow
   past the notch toward the menu bar's edges -- the app reads it, no
   control yet.
@@ -2302,7 +2306,7 @@ rule; the separately selected answer action keeps its existing contract.
 ```
 Commands are parsed on the socket thread and run on the AppKit main thread
 (`performSelectorOnMainThread`), one at a time, in order per client --
-except the slow-lane reads `usage_graph`, `usage_history`,
+except the slow-lane reads `usage_graph`, `usage_history`, `usage_report`,
 `session_timeline`, `list_history`, `compare_sessions`, `session_usage`,
 `doctor`, `firmware_status` and `firmware_update` (they read a device's
 `STATUS.TXT`, which a stalled SD reader can hold for seconds), and the click
@@ -2310,7 +2314,7 @@ except the slow-lane reads `usage_graph`, `usage_history`,
 by `id` when it is done, so a reply to a later command can arrive first and
 a scan never holds up an `answer_ask`. The four `outcomes_*` commands also use
 the read lane. There are four lanes, each with one
-worker. The scan lane carries `usage_graph` and `usage_history`, in order
+worker. The scan lane carries `usage_graph`, `usage_history` and `usage_report`, in order
 among themselves, so two scans never overlap. The read lane carries
 `session_timeline`, `list_history`, `compare_sessions`, `session_usage`,
 `doctor`, `firmware_status` and `firmware_update`, in order among themselves
@@ -2471,12 +2475,14 @@ profile's session and other accounts. Forget does not delete browser data.
 | `outcomes_decide` | id, state (`kept`/`not_kept`/`skipped`/`unreviewed`) | Privileged. Records what the person said about one session. Reply `{ok: true}`. |
 | `usage_history` | provider, range (`7d`, `30d`, `90d`, `365d`), observe? (bool, default false) | Daily and hourly token/cost rows for one provider from the local transcript scan (`usage_stats.scan_usage`, the same one the Python Usage window ran): `{provider, range, days[{date, tokens_in, tokens_out, cache_read, cost_usd}], hours[{hour, at, …}] (last 7×24), pricing{input_per_mtok, output_per_mtok, cache_read_per_mtok, as_of, approximate, currency, model, source, estimated, priced_as?} or null, account, state, history_source, records, estimated, estimated_records, unpriced_records, unpriced_models[], models[{model, tokens, cost_usd, records, priced, estimated, priced_as?}], reading_files, partial}`. `partial` is true while the rows are a first answer (`pending`) or `reading_files` is above 0, which is when the app keeps its "still reading transcripts" note and asks again; it is false for a finished scan, including a `stale` one that is only being refreshed. Clients retain `stale` separately from scan progress and label completed cached rows as the previous reading while refreshing. A stale empty reading does not confirm that no local records exist. Older replies without `stale` default to false; a nonboolean value is malformed. `reading_files` is how many transcripts the scan has not finished reading (0 once every transcript in the window is read to its last complete line). A transcript of any size is streamed, never skipped: the scan reads in bounded passes of about 2 s, each stopping at a clean line boundary and saving where it stopped, so a cold start over many gigabytes shows what has been read so far (`stale: true`, `reading_files > 0`) and a `usage_history_ready` event follows each pass until `reading_files` is 0. A line over 16 MiB (`usage_stats.USAGE_RECORD_MAX_BYTES`) is skipped as one unparseable record; a transcript over 8 GiB (`USAGE_FILE_SANITY_BYTES`) is skipped whole. Both are counted in the scan's coverage, which is why the Usage Center says partial only while reading or after such a skip. `tokens_in` counts input plus cache writes. `models` splits the range's tokens and dollars by the model each record ran on, most tokens first (the exact name the transcript gives, so `claude-opus-5` and `claude-opus-5-6` are two rows) — it sums to the `days` rows it was cut from. `pricing` is the dominant model's quote from the Python price tables (`usage_stats.MODEL_PRICING`, `GPT_MODEL_PRICING`, `GEMINI_MODEL_PRICING`; cache reads 0.1× input, Anthropic cache writes 1.25×, OpenAI 1.25× from GPT-5.6 on, older OpenAI and Google models 1×, by the model's maker whichever agent ran it): `source` is `table` (the exact model has its own row, a dated suffix included), `family` (it has none, so the nearest row stands in: `estimated: true`, and `priced_as` names that row), `override` (the person's own rate), `codex_default` (a Codex record that names no model, the literal `codex` from rollouts without a `turn_context` row, is priced at the `model` in `~/.codex/config.toml`; records after a `turn_context` carry that turn's model, `gpt-5.6-sol`, `gpt-6-astra`, and are priced as it) or `reference` (a model the table does not know, priced at the provider's mid-range reference model, `sonnet` / `gpt-5.6`, with `estimated: true` rather than $0). The document's `estimated` says whether any counted record was priced that way. `unpriced_records`/`unpriced_models` are the other failure: counted records whose model has no quote at all (a provider with no price table and no reference rate) — their tokens are in the rows, the $0 they contribute is a real absence rather than a price, and they are never blended into `estimated`. Supported providers scan their configured local history: Claude and Codex transcripts, the Pi, Grok and OpenClaw session files, and OpenCode's `opencode.db`. `history_source` (additive, 2026-12-06) is `local` for those and `none` for a provider that keeps no token history on this Mac (Cursor, Devin, Antigravity, Factory, the OpenAI API, Kimi, Kilo, Kiro, Hermes). A `none` document still answers empty rows, with a reference quote when available, and the client says there is no local history rather than showing a quiet week. An older reply without the field is read as `local`. The history does not depend on a provider's usage switch: it reads only files on this Mac and sends nothing, so local totals stay when usage is off. Every dollar figure is approximate. The scan runs on its own thread. A normal request starts or joins it and immediately returns what memory holds: `pending: true` with empty rows when there is nothing yet, or the last document with `stale: true`. The socket scan lane never waits for that background scan. Claude and Codex use the shared `token-history.sqlite3` index described below. Only changed transcripts are parsed; range opens read stored buckets. A `usage_history_ready` event follows when an owed scan lands. With `observe: true`, the request reports current memory without starting or retrying work. A running scan returns its pending or stale reading and owes a completion event; a completed failure returns `unavailable`; an unrequested range returns `unavailable` with no invented scan. Observation can be repeated by multiple clients without consuming the outcome. A nonboolean `observe` is `invalid_args`. `scanned_at` is the epoch of the scan behind the rows (null while pending). A completed failed scan returns `unavailable` with "Local history could not be refreshed. Try again." and emits `usage_history_failed` when it owed a completion, instead of `usage_history_ready`. The client retains its prior rows. An active retry can return the previous reading with `stale: true`, or `pending: true` when no reading exists. A document younger than 60 s answers as is only when no scan failure is recorded. When token history is enabled, the daemon warms local history providers 8 s after it is ready. After that it reads new usage when a request asks for it, and otherwise at most every 15 minutes, only for providers whose transcripts changed. While no transcript changes, nothing is scanned and the reading stays current. It looks at every selected provider again every 6 hours to recover missed file events. When file watching is unavailable, it scans every 15 minutes. An indexed total is stale after 30 minutes without a scan or an unchanged watched folder. Turning token history off cancels that maintenance. The daemon uses a short-lived local usage index worker for transcript maintenance and graph projection. Set `JRBAR_USAGE_INDEX_IN_PROCESS=1` in the daemon environment to use the earlier in-process path. |
 | `usage_graph` | days? (`7`/`30`/`90`/`365`), metric? (`tokens`/`cost`/`sessions`/`percent`), providers? (nonempty list of registry ids) | The shared-axis multi-provider usage chart — the same local-transcript scan `usage_history` runs, assembled by `usage_graph_worker.usage_graph_document` into `{graph, summary}`. `graph` is `{days, period_label, metric, labels[] (strided "MM/DD", empty slots draw no tick), series[{provider_id, values[], source_instance_id?, identity?, label?, has_priced_usage?}], scale_max, heatmap, providers[], partial_provider_ids[], cost_semantics?, cost_coverage?}` — `values` and `labels` are index-aligned one slot per calendar day, and a series value `< 0` is a gap day (before the provider had samples): the client must break the line there, not bridge it. In `sessions` mode a provider whose sessions are counted only from its hook log (it has no transcript reader) gets gap days for every day before the first event that log still retains, because the log is compacted to its newest events: those days are unknown, not zero. Percent mode emits one series per (provider, source instance): two rows can share `provider_id`, so chart identity must carry `source_instance_id` (`label` is the daemon's display name, `provider · instance` for a non-default instance) — keying on `provider_id` alone merges them into a fabricated single line. `providers` echoes the resolved request so a picker can tell unchecked from checked-but-empty. `reading_files` (graph, additive) counts transcripts the bounded scan pass did not finish; while it is above 0 the sums are what was read so far, the summary says `Still reading N files`, and the reply is not remembered, so the next ask continues from the saved offsets. A visible Usage pane continues positive `reading_files` replies at a paced interval, with one request at a time. Until it reaches zero, the client labels totals as read so far and does not stamp the document as a completed refresh. Hidden or closed panes do not continue; failures retain the document and require retry. Stable partial source coverage with zero `reading_files` does not trigger this continuation. `heatmap` is the JSON-projected day grid `{days[] (ISO), providers{id: {provider_id, cells[{day, tokens, sessions, intensity 0–4, color, accessibility_label}], totals{tokens, sessions}, data_status}}, aggregate, timezone}` — the same GitHub-style calendar the old Settings window drew. Percent history keeps remaining percentages on the wire. The app displays their complement as quota used and leaves negative values as gaps. It relabels the percent summary as quota used. `summary` is otherwise the scan's own sentence ("Last 30 days: Claude 12.3M · 45 sessions") including its `Partial local history:`, `Still reading N files` and `API-equivalent estimate` disclosures — the client shows it verbatim rather than recomputing. In cost mode, optional `cost_coverage` contains nonnegative `observed_records`, `priced_records`, `unpriced_records`, `unpriced_sessions` and unpriced `token_categories` (`input`, `cached_input`, `cache_creation`, `output`). Counts cover deduplicated positive-token records in the selected range and providers; priced plus unpriced equals observed. A mixed-model session counts once among sessions with unpriced usage. This is price coverage, separate from incomplete source history. Cost series optionally include `has_priced_usage`: false means positive-token usage has no price estimate, so the client labels the subtotal `Unpriced`. True includes known zero-cost usage. Negative cost values mark days with unpriced usage and no known subtotal; empty days remain zero. All three args are per-request overrides: absent means the stored `usage_graph_*` settings, and nothing the pane picks is written back. Invalid overrides return `invalid_args`. If the local graph could not be read, the reply is `unavailable`. Keep the previous graph if one exists and show that the person can retry. Cold transcript scans can be slow. The command uses the daemon's serial scan lane, separate from short reads and person-triggered actions. Clients use a longer request timeout and show scanning progress. |
+| `usage_report` | from?, to? (`YYYY-MM-DD`, both days included; default the last 30 days), by? (`project`/`model`/`provider`/`day`, default `project`) | Open. Tokens and estimated cost for the chosen days, over every provider with a token history on this Mac. The Usage Center's Projects table and `jrbar report` show it. See "Usage report". |
 | `list_effects` | | `{effects[], packs[], cadences[], generation}`: every effect in the runtime registry (builtins, the provider animations and installed packs) with typed `parameters[]`, a `preview {program, led_count}` rendered at the defaults, the blink `cadence` when one applies; `packs[]` is `{id, name, version, effects[ids], license?, path?}` from the pack store; `cadences[]` the three safe blink cadences. `generation` is derived from the catalog's own content -- every effect id and version, every installed pack's id, version and effect list, plus the assignment cache's save counter -- so it changes when the registry, the installed packs or the assignments change, and does not otherwise (`core_effects.catalog_generation`). It is stable across daemon restarts and never 0. |
 | `render_effect` | effect_id, parameters, led_count, color? | `{effect_id, program, led_count, parameters, cadence}`: the LEDS program the daemon would play for those parameters (unknown parameters dropped, bounds enforced), through the presentation safety compiler. Builtins use their registered shapes, provider animations the live solo renderer (`duration_seconds` sets the cycle), pack effects their `motion`/`color`/`cadence` data or a primitive for their meaning. |
 | `list_assignments` | | `{assignments[{effect_id, scope, target_id, parameters}], active_scene, generation}` from the effect assignment store; `parameters` come from the daemon's sidecar (`effect-assignment-parameters.json`). `generation` is derived from the assignments and the active scene (`core_effects.assignments_generation`). |
 | `set_assignment` | effect_id, scope, target_id?, parameters? | Validates through `effect_studio.plan_assignment` (global takes no target, `asking`/`failure` keep `alert`, scenes and semantic families are checked), saves the assignment document and the parameters sidecar, refreshes. Semantic targets outside the four the event router can deliver (`asking`, `failure`, `completion`, `notification`) are refused `unroutable_semantic` — `working`, `idle`, `recovery`, `environment`, `transition` and `quota` are persistent states, not deliverable effects. A `provider_animation`-catalog effect assigned at `provider` scope also writes `colors.provider_animation[target]`, the persistent motion the live renderers read, and the reply gains `motion_warning` when that settings write fails. Replies the assignment document plus `assignment`. |
 | `clear_assignment` | scope, target_id? | Removes that assignment (and its parameters sidecar entry, and -- when the removed row was a provider-scope motion -- that provider's `colors.provider_animation` and `colors.provider_animation_parameters` entries, so it plays what it plays when nobody chose: OpenCode's own Pendulum, anyone else Automatic); the document plus `removed`. |
 | `list_lid_presets` | | Effect Studio › Moments › Lid (2026-09-24): `{kinds[{kind, label, path, current, shipped, shipped_program, presets[{name, duration_seconds, shape, program, dot_program, setting}]}]}` for the four lid transitions (`open`, `closed`, `open_active`, `closed_active`). `program`/`dot_program` are the look drawn for the Pro's eight LEDs and the Dot's two, as thumbnails -- the Iris looks (`shape` `iris_open`, `iris_close`, `iris_open_active`, `iris_close_active`) are drawn per device, the active ones in the working agent's colour. A thumbnail starts dark, so the Iris close's `program`/`dot_program` open with a 200 ms ease up to cyan; `setting.program`, and what the strip plays, close on whatever was lit. `current` names the look the transition plays (null for a custom program; `shipped` says it is still the look it came with). To pick one, `set_setting` the transition's `path` to its `setting` object. |
+| `lid_moved` | push (-1…1) | The app saw the lid move while `lights.lid_motion` is true: rocks the Water effect once, harder for a faster move, positive for opening. `{sloshed}` is false when Water is not showing alone, the push is under 0.2, or the ration is spent: one slosh in 12 seconds and 30 in an hour, each two writes to the strip. |
 | `play_lid_preset` | kind, name | Plays that lid look on the connected strip and Dot exactly as a lid change would (`play_lid_animation`, each device drawn for its LED count), then hands the light back. `{kind, name, seconds}`; `invalid_args` for an unknown look. Hardware: the app asks for its preview consent first. |
 | `list_finish_looks` | | The done celebration's looks: `{current, enabled, looks[{style, label, program, dot_program}]}` -- `bloom` (the shipped twinkle-then-bloom), `land`, `ripple` -- drawn in the done colour. `current` is `colors.done_celebration_style`. |
 | `preview_provider_motion` | provider, led_count? (2…8) | Preview the provider's chosen motion at its own tempo, or the Relay for Automatic, independently of the global Mix. Calm holds the live display while these picker previews still animate. `{provider, led_count, motion, program}`. The Lighting page's provider swatches play it. |
@@ -3452,6 +3458,15 @@ plays `pendulum` at 2.2 s (Effect Studio's Pendulum default) when it has no moti
 Automatic for it is stored as `"auto"`, the one provider-animation value
 that is ever written as a word.
 
+It also takes `water`, `blocks`, `cradle`, `rain` and `caterpillar`
+(2026-12-23). Water's level is the whole minutes that provider's agent has
+worked without a stop, full at `fill_minutes` (5 to 120, 30 unless chosen),
+and it moves at most once a minute; a preview shows it after 12 minutes. An
+unwatched finish of a Water or Falling Blocks agent plays that motion's own
+ending in the done colour in place of the completion signal's style, on the
+same terms (`completion_sweep_enabled`, Quiet, Focus). Under Reduce Motion
+both keep the signal's style and nothing sloshes.
+
 ## Firmware updates
 
 A person updates a SidePulse's firmware from Settings › Devices & Lighting (a
@@ -3837,6 +3852,75 @@ A provider with Track off or usage consent off schedules no collection
 job and reads no local quota or credential source. Turning it on starts a
 fresh collection. Disabled ambient cues do not run their observers or
 planners. Turning phone alerts off cancels queued and active deliveries.
+
+### Usage report
+
+`usage_report` answers what the work cost, by project, model, provider or day.
+It is computed on request, in the usage index worker, from the same index rows
+as `usage_history`, and nothing is stored.
+
+```json
+{"version":1,"from":"2026-12-01","to":"2026-12-07","timezone":"CET","by":"project",
+ "prices_as_of":"2026-12-23","price_table_version":"jrbar-rates-v6",
+ "rows":[
+  {"name":"work/app","tokens":900,"tokens_in":300,"tokens_out":100,"cache_read":500,
+   "cost_usd":0.75,"cost_share_pct":75.0,"estimated_tokens":0,"unpriced_tokens":0,"agents":2},
+  {"name":null,"tokens":300,"tokens_in":200,"tokens_out":100,"cache_read":0,
+   "cost_usd":0.25,"cost_share_pct":25.0,"estimated_tokens":300,"unpriced_tokens":0,"agents":1}],
+ "total":{"tokens":1200,"tokens_in":500,"tokens_out":200,"cache_read":500,
+  "cost_usd":1.0,"estimated_tokens":300,"unpriced_tokens":0,"agents":3},
+ "estimated_models":[{"model":"example-7","priced_as":"example-6"}],"unpriced_models":[],
+ "reading_files":0,"unread_files":0,"unread_providers":[]}
+```
+
+- `name` is the project, model, provider id or day. A null project is "Unknown
+  project". Rows run from the highest cost down with the unknown project last;
+  days run in order, and a day without usage has no row.
+- The rows add up to `total` exactly, in tokens and in dollars, and `total` is
+  the same for every `by`. Each combination of day, project, provider and model
+  is priced once and rounded to a millionth of a dollar before it is added up.
+- `cost_usd` is a list-price estimate, not a bill. `prices_as_of` dates the
+  price table. `estimated_tokens` were priced at a stand-in rate, which
+  `estimated_models` names. `unpriced_tokens` have no price and add no dollars.
+- `cost_share_pct` is the row's part of the total cost, null when that is zero.
+- `agents` counts the sessions behind a row. A sub-agent with its own transcript
+  counts as one. Over days, models or providers one session can be in several rows.
+- `reading_files` above 0 means the index is still being read, or is in use by
+  another scan: the rows are what was read so far, and the client asks again.
+  `unread_files` could not be read, and `unread_providers` names each provider
+  whose whole history could not.
+
+**The project.** The token index stores one folder for each session: the main
+repository of the folder the session started in, or that folder itself outside
+git. A linked worktree or a subfolder therefore counts under its repository. A
+session that moves to another folder stays under the one it started in, whole.
+When a worktree is already gone, its path still names its owner:
+`<repo>/.claude/worktrees/<name>` and `<repo>/.worktrees/<name>` belong to
+`<repo>`. T3 Code's `.t3/worktrees/<repo name>/<name>` belongs to the one other
+project with that name, and is a project of its own when there is none or more
+than one. A temporary, unreadable or missing folder is unknown, and so is a
+session whose transcript records no folder: every OpenCode, Pi, Grok and
+OpenClaw one, and those kept from a transcript that was deleted before the
+index stored folders.
+
+JR-Bar never opens a folder in Desktop, Documents, Downloads, Library or on
+another volume to find its repository, because macOS would ask the person. A
+session started in a subfolder there counts under that subfolder.
+
+**The name.** The folder's last part. When two projects share it, enough of the
+path in front is added to tell them apart (`work/app`, `clients/app`), compared
+over every project in the index, so a name does not change with the dates. The
+home folder is `Home folder`, and `~` replaces it in a longer name. The reply
+never holds a full path.
+
+**Privacy.** The stored folder stays in `token-history.sqlite3`, which only the
+owner can read. A project name leaves the index in this reply only, to a program
+on this Mac that asked. Nothing in this report is part of `state`, an event, the
+log, the dashboard feed, the hub, a peer or a synced Mac.
+
+**Errors.** `invalid_args` for a wrong date, an unknown `by`, a `to` before
+`from`, or a `from` more than 366 days back. `disabled` while token history is
+off. `unavailable` when the index cannot be read.
 
 ### Outcomes
 

@@ -195,8 +195,8 @@ struct NotificationsAdvanced: View {
     @Bindable var store: SettingsStore
 
     var body: some View {
-        SettingGroup("Silent sessions", note: "A session is quiet after ten minutes with nothing sent and no tool running. A long build never counts.") {
-            SettingToggle(store, SettingsFormRows.bannerWhenASessionGoesQuiet.title, subtitle: "One banner for each quiet stretch, a local notification only. Off unless you turn it on; the Loud profile does.",
+        SettingGroup("Silent sessions", note: "An agent is silent after ten minutes with nothing sent and no tool running. A long build never counts.") {
+            SettingToggle(store, SettingsFormRows.bannerWhenASessionGoesQuiet.title, subtitle: "One banner for each silence, a local notification only. Off unless you turn it on; the Loud profile does.",
                           path: SettingsFormRows.bannerWhenASessionGoesQuiet.path)
         }
 
@@ -249,7 +249,7 @@ struct NotificationsAdvanced: View {
     }
 }
 
-/// Settings › Alerts & Sounds › Alerts: Quiet, Balanced or Loud in one pick.
+/// Settings › Alerts & Sounds › Alerts: Minimal, Balanced or Loud in one pick.
 /// The picker reads "Custom" while the switches below it differ from every
 /// profile; choosing a profile writes only `AlertsProfile.keys`.
 struct AlertsProfileRow: View {

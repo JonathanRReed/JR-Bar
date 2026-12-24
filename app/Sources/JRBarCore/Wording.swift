@@ -266,6 +266,17 @@ public enum UsageTime {
         }
     }
 
+    /// The one reset wording a list of rows shares: "resets 7:02 AM" inside the
+    /// next day, "resets Tue" or "resets Oct 11" after it, "reset 37m ago" once
+    /// it has passed.
+    public static func resetWhen(_ epoch: Double, now: Double, locale: Locale = .autoupdatingCurrent,
+                                 timeZone: TimeZone = .current) -> String {
+        let remaining = epoch - now
+        if remaining <= 0 { return remaining > -30 ? "reset now" : "reset \(ago(-remaining))" }
+        let day = remaining < 86_400 ? nil : resetDay(epoch, now: now, locale: locale, timeZone: timeZone)
+        return "resets \(day ?? clock(epoch, locale: locale, timeZone: timeZone))"
+    }
+
     /// The day alone of a reset after today: "Wed", or "Oct 11" a week or more
     /// out. The shortest reset wording a narrow cell can still show.
     public static func resetDay(_ epoch: Double?, now: Double, locale: Locale = .autoupdatingCurrent,

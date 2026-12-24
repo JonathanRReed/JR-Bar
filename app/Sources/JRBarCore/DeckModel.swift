@@ -180,7 +180,7 @@ public enum DeckSlotState: String, Codable, Hashable, Sendable, CaseIterable {
 
     public var displayName: String {
         switch self {
-        case .inputRequired: return "Needs you"
+        case .inputRequired: return NeedsYou.word
         case .failure: return "Error"
         case .active: return "Working"
         case .completed: return "Completed"

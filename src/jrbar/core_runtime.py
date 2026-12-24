@@ -2266,13 +2266,29 @@ def _cmd_preview_provider_motion(self, args):
         led_count = max(2, min(8, int(args.get("led_count") or 8)))
     except (TypeError, ValueError) as error:
         raise CommandError("invalid_args", "led_count must be a number") from error
-    colors = self.agent_render_colors()
+    # A preview shows Water part full, not this provider's own puddle.
+    colors = replace(self.agent_render_colors(), render_working_minutes=None, render_push=0.0)
     return {
         "provider": provider,
         "led_count": led_count,
         "motion": colors.agent_animation(provider),
         "program": solo_working_program(provider, colors, led_count=led_count),
     }
+
+
+@command("lid_moved")
+def _cmd_lid_moved(self, args):
+    """The app saw the lid move while Water is showing (``lights.lid_motion``):
+    rock the water once. Rationed, so a restless lid never wears the strip."""
+    try:
+        push = float(args.get("push"))
+    except (TypeError, ValueError) as error:
+        raise CommandError("invalid_args", "push must be a number from -1 to 1") from error
+    moved = self.water_on_show() and self.water_light.nudge(push, time.monotonic())
+    if moved:
+        self.schedule_water_calm()
+        self.schedule_event_refresh()
+    return {"sloshed": moved}
 
 
 @command("clear_assignment")
@@ -2733,6 +2749,31 @@ def _cmd_usage_graph(self, args):
         raise CommandError("invalid_args", str(error)) from error
     except UsageIndexUnavailable:
         raise CommandError("unavailable", "The local usage graph could not be read. Try again.") from None
+
+
+@command("usage_report", main_thread=False)
+def _cmd_usage_report(self, args):
+    """Tokens and estimated cost by project, model, provider or day."""
+    from datetime import date
+
+    from .core_usage_history import FAILURE_MESSAGE, UsageHistoryScanError
+    from .usage_index_worker import UsageIndexUnavailable, in_process, report_document
+    from .usage_report import GROUPS, read_usage_report, report_days
+
+    if not self.settings.token_history_enabled:
+        raise CommandError("disabled", "Token history is off.")
+    by = args.get("by", "project")
+    if by not in GROUPS:
+        raise CommandError("invalid_args", "by must be one of " + ", ".join(GROUPS))
+    try:
+        first, last = report_days(args.get("from"), args.get("to"), date.today())
+        if in_process():
+            return read_usage_report(first, last, by)
+        return report_document(self.settings, first, last, by)
+    except ValueError as error:
+        raise CommandError("invalid_args", str(error)) from None
+    except (UsageHistoryScanError, UsageIndexUnavailable):
+        raise CommandError("unavailable", FAILURE_MESSAGE) from None
 
 
 @command("refresh_usage")
@@ -10225,6 +10266,8 @@ def build_headless_controller_class() -> type:
             )
             from .write_health import health_document
 
+            if self.water_on_show() and any(facts.why == "working" for facts in surfaces.values()):
+                document["lid_motion"] = True
             document["generation"] = self._core_lights_generation + 1
             document["device_write_health"] = {
                 device.device_id: health_document(str(device.target.parent))

@@ -131,7 +131,7 @@ struct AquariumControlsView: View {
                 .fixedSize()
             } label: {
                 SettingLabel(title: "Fish at once",
-                    subtitle: "Past this, raised fish rest first, then quiet sessions. An ask or a failure always shows.")
+                    subtitle: "Past this, raised fish rest first, then silent agents. An ask or a failure always shows.")
             }
             Toggle(isOn: bind(\.keepResidents)) {
                 SettingLabel(title: "Raised fish stay",

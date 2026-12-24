@@ -40,7 +40,7 @@ REQUIRED_COMMANDS = {
     # app-proposed extensions (app/README.md): Effect Studio and Usage Center
     "list_effects", "render_effect", "list_assignments", "set_assignment", "clear_assignment",
     "import_effect_pack", "export_effect_pack", "remove_effect_pack", "usage_history",
-    "usage_graph",
+    "usage_graph", "usage_report",
     # History/remote/Scene-pack extensions the app's stores already call.
     "mark_history_seen", "dismiss_session", "serve_token",
     "list_scene_packs", "import_scene_pack", "preview_scene_pack",
@@ -5677,7 +5677,8 @@ def test_linked_screen_bar_carries_delivered_morning_palette(headless, source_ga
     assert bar["anchor"] == 1000.25
     assert bar["program"].count("#000000") == 5
     if source_gains == (1.0, 1.0, 1.0):
-        assert "#10121F #07090E #09090E #000000" in bar["program"]
+        # The two dimmest keep the hue of the colour they are a shade of.
+        assert "#10121F #06080E #06070E #000000" in bar["program"]
     controller._core_brightness_code = lambda device: 0
     dark = controller._core_build_lights()["surfaces"]["screen_bar"]
     assert dark["program"].startswith("brightness 0\n")

@@ -24,9 +24,9 @@ struct PanelSessionRowTests {
     @Test("a row is quiet when the daemon says so, and says for how long")
     func quietIsTheDaemonsWord() {
         let silent = Self.row(minutesAgo: 88, event: "PostToolUse", quiet: true)
-        #expect(silent.elapsedText(now: Self.now) == "Quiet 1h 28m")
+        #expect(silent.elapsedText(now: Self.now) == "Silent 1h 28m")
         #expect(silent.help(now: Self.now)?.contains("the last signal was 1h 28m ago") == true)
-        #expect(silent.dotLabel == "Quiet")
+        #expect(silent.dotLabel == "Silent")
         #expect(silent.activity == .idle)
         #expect(silent.canWatchForDone, "its finish can still be asked for")
         // A long build says nothing for an hour and is not a stuck agent.
@@ -42,8 +42,8 @@ struct PanelSessionRowTests {
         let until = Self.now.timeIntervalSince1970 + 3_600
         let snoozed = try #require(Self.row(mode: "waiting", snoozedUntil: until).caption(now: Self.now))
         #expect(snoozed.warning && snoozed.text.hasPrefix("Snoozed until "))
-        let quiet = try #require(Self.row(tool: "Bash").caption(now: Self.now, feedQuiet: "feed quiet 15m"))
-        #expect(quiet == .init(text: "Feed quiet 15m", warning: true))
+        let quiet = try #require(Self.row(tool: "Bash").caption(now: Self.now, feedQuiet: "feed silent 15m"))
+        #expect(quiet == .init(text: "Feed silent 15m", warning: true))
         let ended = try #require(Self.row(mode: "ended").caption(now: Self.now))
         #expect(ended.warning)
         #expect(Self.row(mode: "idle", stale: true).dotLabel == "Stale")

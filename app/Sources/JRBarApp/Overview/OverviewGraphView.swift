@@ -59,15 +59,15 @@ struct OverviewGraphView: View {
         } else if store.graphScope == .active {
             OverviewEmptyState(symbol: "point.3.connected.trianglepath.dotted", title: "Nothing running",
                                text: store.search.isEmpty
-                                   ? "Sessions appear here while they work, wait on you or fail, and for an hour after they finish."
-                                   : "No live session matches the search.",
+                                   ? "Agents appear here while they work, need you or fail, and for an hour after they finish."
+                                   : "No live agent matches the search.",
                                actionTitle: store.roster.isEmpty ? nil : "Show everything on record",
                                action: { store.graphScope = .everything })
         } else {
             OverviewEmptyState(symbol: "tray", title: store.roster.isEmpty ? "Nothing on record" : "Nothing matches",
                                text: store.roster.isEmpty
-                                   ? "The background service has no sessions on record yet."
-                                   : "No session matches the search.")
+                                   ? "The background service has no agents on record yet."
+                                   : "No agent matches the search.")
         }
     }
 }
@@ -91,12 +91,12 @@ private struct GraphHeader: View {
                     ForEach(OverviewStore.GraphScope.allCases) { Text($0.rawValue).tag($0) } // jrbar-token-exception: GraphScope raw values are display titles
                 }
                 .pickerStyle(.segmented).labelsHidden().fixedSize()
-                .help("Active: live sessions and the last hour's finishes · Everything: every session on record")
+                .help("Active: live agents and the last hour's finishes · Everything: every agent on record")
                 Picker("Layout", selection: $store.graphPresentation) {
                     ForEach(OverviewGraphLayout.Presentation.allCases) { Text($0.displayTitle).tag($0) }
                 }
                 .pickerStyle(.menu).labelsHidden().fixedSize()
-                .help("List groups sessions by project. Map shows provider and worker links.")
+                .help("List groups agents by project. Map shows provider and sub-agent links.")
                 Spacer(minLength: 0)
             }
             HStack(spacing: 8) {
@@ -123,7 +123,7 @@ private struct GraphHeader: View {
                         GraphStateChip(activity: activity, count: count, words: words)
                     }
                     .buttonStyle(.plain)
-                    .help("Select the next \(Self.word(activity)) session")
+                    .help("Select the next \(Self.word(activity)) agent")
                 }
             }
         }
@@ -386,7 +386,7 @@ struct OverviewGraphCanvas: View {
     /// "3 sessions · 1 waiting": how many a hub feeds, and the loudest
     /// thing among them.
     static func hubCaption(_ states: [SessionActivity]) -> String {
-        let count = states.count == 1 ? "1 session" : "\(states.count) sessions"
+        let count = states.count == 1 ? "1 agent" : "\(states.count) agents"
         for (activity, word) in [(SessionActivity.waiting, "waiting"), (.failed, "failed"), (.working, "working")] {
             let matching = states.filter { $0 == activity }.count
             if matching > 0 { return "\(count) · \(matching) \(word)" }
@@ -515,7 +515,7 @@ struct OverviewGraphCanvas: View {
             .disabled(entry.map { !store.canOpen($0) } ?? true)
         Button("Show in Roster") { store.showInRoster(id) }
         if let entry, entry.session.workers > 0 {
-            Button("Show \(entry.session.workers) Workers in Roster") {
+            Button("Show \(entry.session.workers) Sub-agents in Roster") {
                 store.showInRoster(id)
                 store.workerFilter = id
             }
@@ -656,7 +656,7 @@ private struct GraphHoverCard: View {
             }
             if let provenance = node.provenance { row("square.stack", provenance) }
             if let ask = session.ask {
-                Text(ask.summary ?? ask.preview ?? "Waiting on you")
+                Text(ask.summary ?? ask.preview ?? NeedsYou.word)
                     .foregroundStyle(Tone.neutral.textColor)
                     .jrbarType(.caption)
                     .lineLimit(3)
@@ -673,7 +673,7 @@ private struct GraphHoverCard: View {
                 row("chart.bar", spend)
             }
             if session.workers > 0 {
-                row("person.2", session.workers == 1 ? "1 worker" : "\(session.workers) workers")
+                row("person.2", session.workers == 1 ? "1 sub-agent" : "\(session.workers) sub-agents")
             }
             Text(store.canOpen(entry) ? "Click to inspect · double-click to open" : "On the peer Mac · click to inspect")
                 .foregroundStyle(JRBarTokens.Ink.tertiary).jrbarType(.caption)
@@ -735,7 +735,7 @@ private struct GraphHubCard: View {
     private static let order: [SessionActivity] = [.waiting, .failed, .working, .done, .idle, .ended]
 
     private var reach: String {
-        let many = sessions.count == 1 ? "1 session" : "\(sessions.count) sessions"
+        let many = sessions.count == 1 ? "1 agent" : "\(sessions.count) agents"
         let across = projects == 1 ? "1 project" : "\(projects) projects"
         return many + " in " + across
     }

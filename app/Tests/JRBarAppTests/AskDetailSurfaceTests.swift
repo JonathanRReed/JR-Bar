@@ -7,8 +7,8 @@ import Testing
 @testable import JRBarCore
 
 /// An ask the person can expand: the command, an edit's size or a plan.
-/// It is shut until a click, the window grows by one fixed well when it
-/// opens, and opening it never answers anything.
+/// A command too long for one line starts open where Approve is offered;
+/// the rest are shut until a click. Reading never answers anything.
 @Suite("Ask detail surfaces", .serialized, .renderProofAppearance)
 @MainActor
 struct AskDetailSurfaceTests {
@@ -69,23 +69,41 @@ struct AskDetailSurfaceTests {
         #expect(expansion.expanded.count <= AskExpansion.keyLimit)
     }
 
-    @Test("the panel gets taller by one well for each ask the person opened")
+    @Test("a long command is open beside Approve until the person folds it; a short one and a plan stay shut")
+    func longCommandStartsOpen() {
+        let expansion = AskExpansion()
+        #expect(expansion.isShowing(Self.command, includingPreview: true))
+        expansion.toggle(Self.command, includingPreview: true)
+        #expect(!expansion.isShowing(Self.command, includingPreview: true))
+        #expect(!expansion.isShowing(Self.plan, includingPreview: true))
+        #expect(!expansion.isShowing(Self.edit, includingPreview: true))
+        var short = Self.command
+        short.detail = CoreAskDetail(command: "npm test")
+        #expect(!expansion.isShowing(short, includingPreview: true))
+        // Answered from here: there is no Approve left to read it for.
+        var answered = Self.command
+        answered.request = "r-answered"
+        answered.decision?.decided = true
+        #expect(!expansion.isShowing(answered, includingPreview: true))
+    }
+
+    @Test("the panel gets taller for each open ask, by no more than one well")
     func panelGrows() {
         defer {
             AskExpansion.shared.collapse(Self.command)
             AskExpansion.shared.collapse(Self.plan)
         }
         let store = WindowsRenderProofTests.panelStore(Self.state([Self.command, Self.plan]))
-        let shut = store.layout
-        #expect(store.layoutContent.expandedAsks == 0)
-        AskExpansion.shared.toggle(Self.plan)
+        let oneOpen = store.layout.totalHeight
         #expect(store.layoutContent.expandedAsks == 1)
-        #expect(store.layout.totalHeight == shut.totalHeight + PanelLayout.askDetailHeight)
-        AskExpansion.shared.toggle(Self.command)
-        #expect(store.layoutContent.expandedAsks == 2)
-        AskExpansion.shared.toggle(Self.command)
         AskExpansion.shared.toggle(Self.plan)
-        #expect(store.layout.totalHeight == shut.totalHeight)
+        #expect(store.layoutContent.expandedAsks == 2)
+        #expect(store.layout.totalHeight == oneOpen + PanelLayout.askDetailHeight)
+        AskExpansion.shared.toggle(Self.plan)
+        AskExpansion.shared.toggle(Self.command, includingPreview: true)
+        #expect(store.layoutContent.expandedAsks == 0)
+        #expect(store.layout.totalHeight < oneOpen)
+        #expect(store.layout.totalHeight >= oneOpen - PanelLayout.askDetailHeight)
     }
 
     @Test("expanding and reading never send a word to the daemon")
@@ -150,10 +168,11 @@ struct AskDetailRenderProofTests {
     func panelShutAndOpen() throws {
         let asks = [Surface.command, Surface.edit, Surface.plan]
         let store = WindowsRenderProofTests.panelStore(Surface.state(asks))
+        defer { for ask in asks { AskExpansion.shared.collapse(ask) } }
+        AskExpansion.shared.toggle(Surface.command, includingPreview: true)
         try WindowsRenderProofTests.write("ask-detail-panel-shut", size: WindowsRenderProofTests.panelSize(store),
                                           plate: .glass) { WindowsRenderProofTests.panel(store) }
-        defer { for ask in asks { AskExpansion.shared.collapse(ask) } }
-        AskExpansion.shared.toggle(Surface.command)
+        AskExpansion.shared.toggle(Surface.command, includingPreview: true)
         try WindowsRenderProofTests.write("ask-detail-panel-command", size: WindowsRenderProofTests.panelSize(store),
                                           plate: .glass) { WindowsRenderProofTests.panel(store) }
         AskExpansion.shared.toggle(Surface.edit)

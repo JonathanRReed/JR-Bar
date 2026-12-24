@@ -138,6 +138,7 @@ final class PaletteModel {
 
     func refilter(keepSelection: Bool) {
         let previous = selectedID
+        let previousAskID = selected?.askID
         let previousActionID = actionsOpen ? selectedAction?.id : nil
         let trimmedQuery = Self.trimmed(query)
         let typed = trimmedQuery.isEmpty ? [] : typedRows(trimmedQuery)
@@ -156,8 +157,12 @@ final class PaletteModel {
         }
         sections = arranged
         rows = arranged.flatMap(\.items)
-        if keepSelection, let previous, rows.contains(where: { $0.id == previous }) {
+        if keepSelection, let previous, rows.contains(where: { $0.id == previous && $0.askID == previousAskID }) {
             selectedID = previous
+        } else if keepSelection {
+            // The row went away under the person's fingers. ⌘↩ approves an
+            // ask, so the highlight never falls on one by itself.
+            selectedID = rows.first { !$0.urgent }?.id
         } else {
             selectedID = rows.first?.id
         }

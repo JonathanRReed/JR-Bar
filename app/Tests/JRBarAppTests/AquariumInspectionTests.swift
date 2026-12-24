@@ -48,7 +48,7 @@ struct AquariumInspectionTests {
         var worker = fish("worker", state: .swimming, since: now)
         worker.isFry = true
         #expect(AquariumInspection.title(for: worker, connected: true)
-                == "Shared label · codex · Worker · Working")
+                == "Shared label · codex · Sub-agent · Working")
         var resident = fish("resident", state: .idling, since: now)
         resident.isResident = true
         #expect(AquariumInspection.title(for: resident, connected: false)

@@ -11,6 +11,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     private var statusItem: StatusItemController?
     var firstIconLatency: AppLatency.FirstIcon?
     private var screenBar: ScreenBarController?
+    private var lidLight: LidLight?
     private var interaction: ScreenBarInteraction?
     private var alcove: AlcoveFollower?
     private var feed: LEDFeed?
@@ -539,6 +540,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             notch?.bandHandlesHover = live
             interaction?.setParked(!live)
             self?.rearmAskAgeTick()
+            self?.syncLidLight()
         }
         interaction.onWingDismiss = { [weak screenBar] side in screenBar?.dismissWing(side) }
         interaction.onWingRestore = { [weak screenBar] in screenBar?.restoreWings() }
@@ -1735,6 +1737,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     private var coreRefresh = AppCoreRefresh()
     private var lastRefreshMedia: AlcoveMedia?
 
+    /// Reads the lid for the Water effect only while somebody can see it.
+    private func syncLidLight() {
+        let wanted = LidAngleSensor.isPresent && LidLight.wanted(
+            lights: core?.lights, live: core?.isLive == true, bandInView: screenBar?.isLiveOnScreen == true,
+            lowPower: ProcessInfo.processInfo.isLowPowerModeEnabled)
+        if wanted, lidLight == nil {
+            lidLight = LidLight { [weak self] in self?.core?.lidMoved(push: $0) }
+        }
+        lidLight?.setReading(wanted)
+    }
+
     private func coreDidChange() {
         guard let core, let statusItem else { return }
         settingsStore?.syncMenuBarIconStyleIfConnected()
@@ -1757,6 +1770,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         refreshPackagedHooksIfNeeded(core: core)
         statusItem.setCore(connection: core.connection, hasState: core.state != nil, isLive: core.isLive,
                            supervisor: store?.supervisorState, startup: core.supervisedStartup)
+        syncLidLight()
         let live = core.isLive
         if rosterChanged, live { askAnnouncer.note(core.asks) }
         if wasLive, !live { events?.reset() }
@@ -2010,7 +2024,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     /// peer's session gets "… · on studio-mac" so the tooltip never
     /// implies a local window exists for it.
     static func sessionTooltipLine(for row: SessionRow, now: Date) -> String {
-        var word = row.ask?.isQuieted == true ? "probably answered" : row.quiet ? "quiet" : row.activity.word.lowercased()
+        var word = row.ask?.isQuieted == true ? "probably answered" : row.quiet ? "silent" : row.activity.word.lowercased()
         // Whole minutes only: the line is refreshed once a minute, and a
         // count of seconds would be stale before anyone hovered to read it.
         if let since = row.since, now.timeIntervalSince(since) >= 60,
@@ -2394,7 +2408,7 @@ extension AppDelegate {
         }
         router.revealAsk = { [weak self] in
             guard let core = self?.core, core.isLive else { return MonitorWords.sentence }
-            guard !core.asks.isEmpty else { return "No agent is waiting on you." }
+            guard !core.asks.isEmpty else { return "No agent needs you." }
             // The notch card or the panel, whichever the asks arrive on;
             // both list the longest-waiting ask first, with Approve and Deny.
             self?.presentAskSurface()

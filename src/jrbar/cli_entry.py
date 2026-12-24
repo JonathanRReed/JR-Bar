@@ -40,6 +40,10 @@ def jrbar_main(argv: list[str] | None = None) -> int:
         from .usage_cli import main as usage_main
 
         return usage_main(args[1:])
+    if args[:1] == ["report"]:
+        from .usage_report_cli import main as report_main
+
+        return report_main(args[1:])
     if args[:1] == ["usage-hooks"]:
         from .usage_hooks_cli import main as usage_hooks_main
 

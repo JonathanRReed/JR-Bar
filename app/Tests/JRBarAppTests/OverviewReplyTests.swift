@@ -113,7 +113,7 @@ struct OverviewReplyTests {
         #expect(!outcome.ok)
         #expect(outcome.line == AskAnswerDesk.unconfirmedLine)
         #expect(ReplyPromptForm.failureText(for: outcome)
-            == "Not confirmed. Your reply may have landed. Check the session before answering again.")
+            == "Not confirmed. Your reply may have landed. Check the agent before answering again.")
         #expect(sends == 1)
         #expect(!desk.isPending(Self.session))
     }

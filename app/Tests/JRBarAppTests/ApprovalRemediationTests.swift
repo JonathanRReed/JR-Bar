@@ -62,7 +62,7 @@ struct ApprovalRemediationTests {
         #expect(store.chordOwner(.approve) == nil)
         #expect(store.chordOwner(.deny) == nil)
         let targetWhileTabbing = PanelStore.chordTarget(
-            .approve, typingInField: false, selectedID: picked,
+            .approve, typingInField: false, selectedAsk: store.selectedAskID,
             askRows: store.visibleAskRows, navigatingControls: true)
         #expect(targetWhileTabbing == .none)
         let approveHandled = store.approveSelectedAsk()
