@@ -647,7 +647,7 @@ def _cycle(agents, settings, count, warnings):
 
 def _multi_color(agents, settings, count, mode, warnings):
     from .colors import _peak_for_state
-    from .motion_shapes import shade
+    from .motion_shapes import ROLL_LEAD_MS, shade
 
     values = mix_parameters(settings, mode, warnings)
     duration = max(300, round(values["duration_seconds"] * 1000))
@@ -659,7 +659,7 @@ def _multi_color(agents, settings, count, mode, warnings):
         profile = [colors[(index // width) % len(colors)] for index in range(count)]
         if len(set(profile)) < len(colors):
             raise CannotFit("the stripe width leaves no LED for every provider colour")
-        return _checked([" ".join(profile) + " 300ms cosine", f"roll-right {format_time(duration)} linear"], count)
+        return _checked([" ".join(profile) + f" {ROLL_LEAD_MS}ms cosine", f"roll-right {format_time(duration)} linear"], count)
     if mode == "relay":
         if count <= 2:
             raise CannotFit("a scanner beam needs at least 4 LEDs")

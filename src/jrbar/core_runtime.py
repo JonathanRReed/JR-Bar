@@ -10076,6 +10076,12 @@ def build_headless_controller_class() -> type:
                 if not isinstance(program, str) or not program:
                     continue
                 anchor = self._core_hardware_anchor.get(device.device_id)
+                # The writer holds the new program a moment before this thread
+                # hears when it started. Sent with the old start, the Screen
+                # Bar jumped twice. (A Dot plays from the strip's start.)
+                started = mono_to_epoch(getattr(controller, "last_applied_monotonic", None))
+                if leds != 2 and anchor is not None and started is not None and started > anchor + 0.02:
+                    anchor = started
                 preview = self._core_previews.get("hardware" if leds != 2 else "dot") or self._core_previews.get(device.device_id)
                 previewing = preview is not None and device.device_id in preview.device_ids
                 if previewing:

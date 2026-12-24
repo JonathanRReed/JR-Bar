@@ -3317,6 +3317,23 @@ def _calibration_devices(controller, *, stored_gains=(1.0, 0.38, 1.0), with_dot=
     return devices
 
 
+def test_a_new_strip_program_never_goes_out_with_the_last_ones_start(headless) -> None:
+    """The writer's thread holds the new program before the main thread hears
+    of the write. A lights frame built in between plays from the new start."""
+    import time as _time
+
+    controller = headless
+    controller.applicationDidFinishLaunching_(None)
+    pro, _dot = _calibration_devices(controller)
+    controller._core_hardware_anchor[pro.device_id] = _time.time() - 60.0
+    strip = controller.agent_led_controllers_by_device[pro.device_id]
+    strip.last_program = strip.last_nominal_program = "#804020 1s pulse\nrepeat"
+    for ago, expected in ((60.0, 60.0), (2.0, 2.0)):
+        strip.last_applied_monotonic = _time.monotonic() - ago
+        anchor = controller._core_build_lights()["surfaces"]["hardware"]["anchor"]
+        assert _time.time() - anchor == pytest.approx(expected, abs=0.5)
+
+
 @pytest.mark.parametrize("failure", ["io", "refused"])
 def test_failed_calibration_apply_keeps_the_previous_profile_and_preview(headless, monkeypatch, tmp_path, failure):
     from jrbar import daemon_controller as legacy
