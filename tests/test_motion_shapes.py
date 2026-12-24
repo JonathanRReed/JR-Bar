@@ -464,6 +464,16 @@ def test_a_tinted_dot_keeps_the_agents_colour_on_one_led() -> None:
     assert tool not in "\n".join(plain) and plain[1].startswith(f"1:{COLOR} ")
 
 
+def test_a_tinted_head_is_the_brightest_light_on_the_strip() -> None:
+    """The tool's colour takes the head at full strength, and the tail behind
+    it keeps the provider's colour."""
+    tool = "#FFD60A"
+    plain = shapes.travelling_wave(COLOR, led_count=8, lap_ms=2200)[0].split()
+    tinted = shapes.travelling_wave(COLOR, led_count=8, lap_ms=2200, head=tool)[0].split()
+    assert plain[0] == COLOR and tinted[0] == tool
+    assert tinted[1:] == plain[1:]
+
+
 def test_every_slider_end_changes_the_light() -> None:
     """A single-crest Marquee takes its palette rotation (the tail behind
     the head turns), and Tide's range and floor act all the way to the top
@@ -479,6 +489,14 @@ def test_every_slider_end_changes_the_light() -> None:
     assert draw("tide", fill_range=0.8) != draw("tide")
     assert draw("tide", fill_floor=0.7) != draw("tide", fill_floor=0.8)
     assert draw("tide", fill_floor=0.8) != draw("tide", fill_floor=0.8, fill_range=0.5)
+
+    def on_the_dot(**params) -> list[str]:
+        return shapes.render_motion(
+            "tide", COLOR, FLOOR, led_count=2, cycle_ms=2200, params=params, alone=True
+        )
+
+    assert on_the_dot(fill_range=0.4) != on_the_dot()
+    assert on_the_dot(fill_floor=0.6) != on_the_dot()
 
 
 def test_the_relay_on_a_dot_travels_the_way_its_travel_row_says() -> None:
