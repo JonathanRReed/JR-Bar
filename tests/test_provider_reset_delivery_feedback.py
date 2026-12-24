@@ -43,7 +43,7 @@ def test_quiet_visuals_do_not_block_notification_fallback__and_1_more() -> None:
         quiet_active=lambda: False,
         settings=SimpleNamespace(virtual_status_device_enabled=False),
         has_connected_physical_device=lambda: True,
-        schedule_event_refresh=lambda: None,
+        schedule_event_refresh=lambda *, urgent: None,
     )
     event = ResetEvent("codex:weekly:event", "codex", "weekly", "Weekly reset", 1000, "acct", 900)
 
@@ -85,7 +85,7 @@ def test_a_client_that_posts_nothing_is_not_recorded_as_posted__and_1_more() -> 
             quiet_active=lambda: False,
             settings=SimpleNamespace(virtual_status_device_enabled=True),
             has_connected_physical_device=lambda: True,
-            schedule_event_refresh=lambda: None,
+            schedule_event_refresh=lambda *, urgent: None,
             _notification_client_for_use=lambda: client,
         )
         event = ResetEvent("codex:weekly:event", "codex", "weekly", "Weekly reset", 1000, "acct", 900)

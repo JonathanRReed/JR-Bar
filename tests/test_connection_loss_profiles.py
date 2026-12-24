@@ -50,8 +50,8 @@ class Controller:
     def __init__(self):
         self.refreshes = 0
 
-    def schedule_event_refresh(self):
-        self.refreshes += 1
+    def schedule_event_refresh(self, *, urgent):
+        self.refreshes += urgent
 
 
 def apply(controller, before, after):

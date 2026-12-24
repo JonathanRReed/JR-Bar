@@ -60,12 +60,12 @@ def desk(headless, monkeypatch):  # noqa: F811
     clock = [5000.0]
     monkeypatch.setattr(core_runtime.time, "monotonic", lambda: clock[0])
     headless.settings = replace(
-        headless.settings, colors=headless.settings.colors.with_agent_animation("claude", "water"))
+        headless.settings, colors=headless.settings.colors.with_agent_animation("claude", "water").with_blend_mode("cycle"))
     headless.current_attention_projection = SimpleNamespace(light_rows=(row,))
     headless._accessibility_display_preferences = SimpleNamespace(reduce_motion=False)
     calls: list[str] = []
     monkeypatch.setattr(headless, "schedule_water_calm", lambda: calls.append("calm"), raising=False)
-    monkeypatch.setattr(headless, "schedule_event_refresh", lambda: calls.append("refresh"), raising=False)
+    monkeypatch.setattr(headless, "schedule_event_refresh", lambda *, urgent: calls.append("refresh"), raising=False)
     return SimpleNamespace(controller=headless, row=row, clock=clock, calls=calls)
 
 

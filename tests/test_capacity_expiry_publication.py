@@ -15,7 +15,7 @@ from jrbar.dot_role import DotBeaconFacts, beacon_program
 from jrbar.models import AgentMode, AgentStatus
 from jrbar.presentation_policy import ResolvedGlance
 from jrbar.provider_facts import ProviderTerminalCause
-from jrbar.refresh_admission import RefreshAdmission, admit_refresh
+from jrbar.refresh_admission import RefreshAdmission, admit_refresh, repaint
 
 ROOT = Path(__file__).resolve().parents[1] / "src/jrbar"
 
@@ -58,7 +58,7 @@ def test_four_second_expiry_admits_unchanged_state_and_publishes_normal_lighting
     observe = method("_status_bar_production.py", "_observe_refresh_state", production_scope)
     dynamic = method("_status_bar_production.py", "_dynamic_display_requires_refresh", production_scope)
     production_refresh = method("_status_bar_production.py", "refresh_", production_scope)
-    expiry_scope = {"ResolvedGlance": ResolvedGlance}
+    expiry_scope = {"ResolvedGlance": ResolvedGlance, "repaint": repaint}
     retire = method("daemon_controller.py", "_retire_elapsed_ui_deadlines", expiry_scope)
     expiry = method("daemon_controller.py", "_finite_ui_deadline_fired", expiry_scope)
 
@@ -135,7 +135,7 @@ def test_four_second_expiry_admits_unchanged_state_and_publishes_normal_lighting
         def quiet_active(self):
             return False
 
-        def schedule_event_refresh(self):
+        def schedule_event_refresh(self, *, urgent):
             pass
 
     core_scope = {

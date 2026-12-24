@@ -22,7 +22,7 @@ def controller(enabled=True, quiet=False):
                         quota_blink_until=0, may_interrupt=lambda _: True,
                         quiet_active=lambda: quiet,
                         _core_publish_event=lambda kind, **fields: events.append((kind, fields)),
-                        schedule_event_refresh=lambda: None,
+                        schedule_event_refresh=lambda *, urgent: None,
                         provider_usage_state=SimpleNamespace(snapshots=()))
     return c, events
 
