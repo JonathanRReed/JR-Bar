@@ -1694,17 +1694,6 @@ class AgentMonitorSettings:
     def with_reminder_alerts_enabled(self, enabled: bool) -> AgentMonitorSettings:
         return replace(self, reminder_alerts_enabled=bool(enabled))
 
-    def with_capacity_history_retention_days(self, days: int) -> AgentMonitorSettings:
-        """Only the three retentions the store will actually accept.
-
-        `HistoryRetentionPolicy` raises on anything else, and a settings
-        value that makes the store refuse to construct turns capacity
-        history off without ever saying so.
-        """
-        value = int(days)
-        if value not in (7, 30, 90):
-            raise ValueError("unsupported capacity history retention")
-        return replace(self, capacity_history_retention_days=value)
 
     def with_studio_program(self, program: str) -> AgentMonitorSettings:
         return replace(self, studio_program=str(program))
