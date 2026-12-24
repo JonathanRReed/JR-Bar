@@ -34,4 +34,29 @@ struct MenuBarShortSpacerCoverTests {
         #expect(!bar.bar.isDrawn("Shottr") && !bar.bar.isDrawn("Ollama"))
         await bar.end()
     }
+
+    /// Seen on 2026-12-24 too: the pointer crossed the empty stretch, the
+    /// icons came out for a second, and Shottr stayed behind.
+    @Test("an icon that comes back late after a short look is covered within seconds", arguments: [0.5, 2.0, 20.0, 200.0])
+    func coveredAfterAShortLook(delay: TimeInterval) async {
+        let bar = StartedBar()
+        bar.bar.restRight = 1_121
+        bar.bar.left = [.init(id: "Shottr", owner: "Shottr", width: 24), .init(id: "Ollama", owner: "Ollama", width: 34)]
+        bar.bar.pills = [("one", 49)]
+        await bar.start()
+        bar.bar.pills = [("one", 49), ("two", 44)]
+        await bar.run(30)
+        bar.bar.pills = [("one", 49)]
+        await bar.run(60)
+        bar.click()
+        await bar.run(1)
+        #expect(bar.inSight("Shottr"))
+        bar.bar.notBackYet = true
+        bar.click()
+        await bar.run(delay)
+        bar.bar.notBackYet = false
+        await bar.run(6)
+        #expect(!bar.inSight("Shottr") && !bar.inSight("Ollama"))
+        await bar.end()
+    }
 }
