@@ -16,7 +16,7 @@ struct SettingsFeatureRow: View {
 
     var body: some View {
         let name = title ?? toy.name
-        SettingsRow(name) {
+        SettingsRow(name, subtitle: toy.blurb) {
             if toy.id == "menuBar", toy.status.showsChip, store.isLive {
                 Text(toy.status.text)
                     .foregroundStyle(Self.chipTint(toy.status))

@@ -242,7 +242,7 @@ struct SeasonalSettingsSection: View {
         VStack(alignment: .leading, spacing: JRBarTokens.Space.lg) {
             if showsHeading { SettingsFeatureHeading(
                 title: "Holidays", symbol: "sparkles",
-                purpose: "Dress the notch, tank and buddy for holidays.", status: status, compact: true
+                purpose: SettingsWords.holidays, status: status, compact: true
             ) {
                 Toggle(
                     "Holidays",
@@ -252,7 +252,7 @@ struct SeasonalSettingsSection: View {
                 ).labelsHidden().toggleStyle(.switch)
             }
             }
-            FeatureCostText(line: settings.enabled ? toys.seasonal.sourceLine : UtilityCost.off)
+            if settings.enabled { FeatureNote(line: toys.seasonal.sourceLine) }
             SettingGroup("Preview") {
                 LabeledContent {
                     Picker("Preview holiday", selection: $previewHoliday) {

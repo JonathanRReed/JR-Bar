@@ -190,7 +190,7 @@ final class NotchBuddyToy: Toy {
 
     let id = "notch-buddy"
     let name = "Notch Buddy"
-    let blurb = "See agent activity in a small companion."
+    let blurb = "A small character that lives by the notch."
     let symbol = "face.smiling"
 
     /// On means showing: enabled and not tucked away. Flipping it back

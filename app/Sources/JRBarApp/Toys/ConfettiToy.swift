@@ -191,7 +191,7 @@ final class ConfettiToy: Toy {
 
     let id = "confetti"
     let name = "Confetti"
-    let blurb = "Celebrate quota resets and finished runs."
+    let blurb = "Confetti when a quota resets or an agent finishes."
     let symbol = "party.popper"
 
     var isOn: Bool {

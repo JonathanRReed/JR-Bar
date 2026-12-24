@@ -456,7 +456,7 @@ final class NotchToy: Toy {
 
     let id = "notch"
     let name = "Notch"
-    let blurb = "Agent status, asks, timers and controls in the notch."
+    let blurb = "Shows music, agents and timers around the notch."
     let symbol = "capsule.fill"
 
     var settings: NotchSettings { store?.state.notch ?? NotchSettings() }

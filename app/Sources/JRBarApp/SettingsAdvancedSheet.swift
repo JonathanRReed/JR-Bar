@@ -14,6 +14,7 @@ struct GeneralAdvanced: View {
             }
         }
         AdvancedPage(store: store)
+        FeatureCostGroup(store: store)
         DiagnosticsCopyGroup(store: store)
         SettingsTransferGroup(store: store)
         ResetGroup(store: store)

@@ -302,7 +302,7 @@ final class AquariumToy: Toy {
     let id = "aquarium"
     let name = "Aquarium"
     let switchLabel = "Aquarium"
-    let blurb = "Watch your agent sessions swim."
+    let blurb = "A tank where each agent is a fish."
     let symbol = "fish.fill"
 
     var isOn: Bool {

@@ -29,6 +29,7 @@ struct SettingsFeatureHeading<Control: View>: View {
             VStack(alignment: .leading, spacing: JRBarTokens.Space.xs) {
                 Text(title).jrbarType(.heading)
                     .accessibilityAddTraits(.isHeader)
+                Text(purpose).foregroundStyle(JRBarTokens.Ink.secondary).jrbarType(.callout)
                 if !compact || !["On", "Off"].contains(status) {
                     Text(status).foregroundStyle(JRBarTokens.Ink.secondary).jrbarType(.callout)
                         .accessibilityLabel("\(title): \(status)")
@@ -144,7 +145,8 @@ struct SettingsFeatureOptionSection<Content: View>: View {
     }
 }
 
-struct FeatureCostText: View {
+/// A line under a feature's heading: what it may ask for, or where its facts come from.
+struct FeatureNote: View {
     let line: String
 
     var body: some View {
