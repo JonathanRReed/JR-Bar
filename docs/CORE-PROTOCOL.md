@@ -382,7 +382,7 @@ path is privileged, in particular the consent, egress and program-bearing
 ones: `serve_enabled`, `serve_answer_enabled`, the serve and access tokens,
 `escalation_webhook_url`, `webhook_events`, `ntfy_*`, `cloud_ingest_*`, `remote_peers`,
 `usage_hooks`, `usage_event_hook_path`, `cliproxy_hub`,
-`provider_extra_homes`, `claude_plan_limits_*`, `claude_statusline_source`,
+`provider_extra_homes`, `claude_statusline_source`,
 `closed_lid_*`, `global_action_shortcuts`, anything that names a path, and a
 setting added after this was written. A `reset_settings` whose `paths` include
 any privileged path is privileged.
@@ -437,8 +437,7 @@ capability are **sealed**.
   `serve_answer_enabled`, `dashboard_feed_privacy` (additive, 2026-12-03),
   `escalation_webhook_url`, `webhook_events`,
   `ntfy_enabled`, `ntfy_topic`, `ntfy_only_when_away`, `cloud_ingest_enabled`, `remote_peers`, `usage_hooks`,
-  `usage_event_hook_path`, `claude_plan_limits_enabled`,
-  `claude_plan_limits_consent_version`, `claude_statusline_source`,
+  `usage_event_hook_path`, `claude_statusline_source`,
   `provider_status_feeds_enabled`, `provider_update_checks_enabled`,
   `cliproxy_hub`, `provider_extra_homes`, `closed_lid_awake_policy`,
   `closed_lid_grace_minutes`, `focus_named_rules_enabled`, `global_action_shortcuts` and
@@ -1082,8 +1081,11 @@ Vocabulary:
   such as Claude's Fable window is `7d Fable`; a lane with no short form
   keeps its label); `id` is the lane id (`five-hour`, `weekly`,
   `fable-only`, …). `used_pct` is `100 - remaining_percent` from the
-  provider usage lanes; `resets_at` is the lane's reset epoch whenever the
-  lane knows it; `bindable` is false for a lane the provider's own catalog
+  provider usage lanes. Codex sends 0% used with a reset one whole window
+  away for a window nobody has started; that is a placeholder, so the lane
+  is `null` until Codex states a number, or keeps the last reading with
+  the provider `stale` (`reading_evidence_missing`). `resets_at` is the
+  lane's reset epoch whenever the lane knows it; `bindable` is false for a lane the provider's own catalog
   does not know — evidence only, never an applicable constraint;
   `fidelity` is `stale` when the source is stale, else
   `official`; `state` is the `ProviderSourceState` value. `source`
@@ -1975,8 +1977,10 @@ Keys the app catalogued first and the daemon serves since 2026-09-10:
   `mark_numbers`. The daemon migrates a saved `meters` once and records
   that in its settings file so a later choice of `meters` sticks.
 - `quota_alert_thresholds`: a list of percentages (`[90.0, 95.0]` by
-  default) the crossing detector feeds `quota_threshold` activity rows
-  from. `set_setting` takes a list of numbers; it comes back normalised
+  default). When a fresh reading passes one, the daemon writes a
+  `quota_crossed` History row and event: `label` ends with the lane id,
+  `detail` is the percentage, and one read that passes several names only
+  the highest. `set_setting` takes a list of numbers; it comes back normalised
   (0 < x <= 100, sorted, deduplicated, at most four), and an empty or
   unusable list means the defaults.
 - `cloud_ingest_token_path`: the daemon's bearer-token file for cloud

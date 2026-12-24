@@ -49,6 +49,7 @@ def test_provider_usage_runs_through_background_service_and_main_thread_apply__a
     assert "request" in request_calls
     assert "performSelectorOnMainThread_withObject_waitUntilDone_" not in request_calls
     assert "detect_reset_events" in apply_calls
+    assert "record_quota_thresholds" in apply_calls
     assert "begin_reset_delivery" in apply_calls
     assert "_deliver_pending_reset_events" in apply_calls
     assert "apply_provider_usage_settings_snapshot" in apply_calls
