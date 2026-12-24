@@ -95,7 +95,9 @@ class FirmwareRelease:
 
 #: The newest firmware published for each model when this table was last
 #: reviewed (upstream firmware/README.md at 6d55225, 2026-09-30). The hashes
-#: were taken from the downloaded packages on 2026-10-07.
+#: were taken from the downloaded packages on 2026-10-07. Pro 1.1.18 and Dot
+#: 1.1.17 are published but not offered: no device here has run them. Their
+#: hashes are in docs/archive/UPSTREAM-REFRESH-2026-12-23.md.
 RELEASES: Final[tuple[FirmwareRelease, ...]] = (
     FirmwareRelease(
         model="pro",

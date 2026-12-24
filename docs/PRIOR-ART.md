@@ -1152,6 +1152,34 @@ research report, not yet a doc here. Taken so far:
   (`install.install_note`), and the CLI, Settings and Setup show it. The
   idea was taken; the wording and code are JR-Bar's own.
 
+### Upstream refresh, 2026-12-23
+
+Reviewed `inteliwear/sidepulse` `main` at
+[`7e2eff91`](https://github.com/inteliwear/sidepulse/commit/7e2eff91587ea7e4ca1af8f1e5dfcdfb9afc6228)
+(MIT, (c) 2026 Peter Kuhar). Every item's verdict is in
+[the dated note](archive/UPSTREAM-REFRESH-2026-12-23.md). Taken, each written here
+from what the source or report says, with no code copied:
+
+- Commit [`132117d`](https://github.com/inteliwear/sidepulse/commit/132117d),
+  "Match SidePulse Dot firmware updates to rev2 and rev5 hardware". The seven
+  builds that prove a Dot is revision 2 are facts from that commit
+  (`device_firmware.REV2_DOT_BUILDS`).
+- Issue #118, a write just before sleep and the first one after waking
+  (`device_sleep`).
+- Issue #120, the firmware restarts a program written again with the same bytes
+  (`led_status`).
+- Commit [`64c9274`](https://github.com/inteliwear/sidepulse/commit/64c9274):
+  Codex's question tools send no other hook, and the asynchronous one's result
+  is not the answer (`provider_adapters._codex_question_rule`).
+- Commits [`4b5ad13`](https://github.com/inteliwear/sidepulse/commit/4b5ad13) and
+  [`f2116ab`](https://github.com/inteliwear/sidepulse/commit/f2116ab), issue #112
+  and pull request #101: Codex's memory jobs and message predictions
+  (`codex_internal`). JR-Bar goes by the folder and the missing transcript.
+- Pull request #110: one agent waiting must not end the keep-awake hold for the
+  others (`sync_keep_awake`).
+- Pull request #111: Antigravity's stop reasons also come in capitals
+  (`provider_adapters._antigravity_event_rule`).
+
 ### The Aquarium's reef, 2026-11-14
 
 The reef's shape (generators that eat different facts, prices that grow
