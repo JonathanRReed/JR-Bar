@@ -12,7 +12,7 @@ from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 
 from . import colors as colors_module
-from .motion_shapes import PENDULUM_LONGEST_SECONDS
+from .motion_shapes import CAROUSEL_HUE, GRADIENT_HUES, PENDULUM_LONGEST_SECONDS, SECOND_TONE_HUE
 
 PACK_EFFECT_METADATA_KEYS = frozenset(
     {
@@ -501,7 +501,7 @@ _PROVIDER_PARAMETER_METADATA: dict[str, tuple[EffectParameter, ...]] = {
         _duration(minimum=0.5),
         _number(
             "secondary_hue_offset_degrees",
-            40.0,
+            SECOND_TONE_HUE,
             "How far round the colour wheel the second tone sits, when no palette is set.",
             -150.0,
             150.0,
@@ -530,8 +530,8 @@ _PROVIDER_PARAMETER_METADATA: dict[str, tuple[EffectParameter, ...]] = {
         _choice("direction", "forward", "Direction of gradient travel.", _DIRECTIONS),
         _number(
             "hue_span_degrees",
-            48.0,
-            "Derived palette span when no explicit endpoints are supplied.",
+            GRADIENT_HUES,
+            "How far round the colour wheel the shades reach, when no palette is set.",
             0.0,
             120.0,
             unit="degrees",
@@ -659,7 +659,7 @@ _PROVIDER_PARAMETER_METADATA: dict[str, tuple[EffectParameter, ...]] = {
         _duration(minimum=0.5),
         _number(
             "bed",
-            0.62,
+            0.75,
             "Relative luminance the strip holds while the glint passes.",
             0.3,
             0.9,
@@ -671,7 +671,7 @@ _PROVIDER_PARAMETER_METADATA: dict[str, tuple[EffectParameter, ...]] = {
         _choice("direction", "forward", "Direction of palette rotation.", _DIRECTIONS),
         _number(
             "palette_rotation_degrees",
-            0.0,
+            CAROUSEL_HUE,
             "Turns every other band's hue by this much; 0 keeps one colour.",
             0.0,
             180.0,
