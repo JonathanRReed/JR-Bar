@@ -2,25 +2,18 @@
 
 The durable provider documents contain settings for several consumers.  These
 views make each consumer's input explicit: collection code receives no menu or
-sync choices, presentation code receives no peer credentials, and sync code
-receives no presentation state.
+sync choices, and presentation code receives no peer credentials.
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import ClassVar
 
 from .provider_instances import (
     OPEN_SESSION_ACTION_CHOICES,
     REMOTE_SHARING_CHOICES,
 )
 from .provider_usage_settings import ProviderUsageSettings, required_usage_consent_version
-from .provider_usage_sync_settings import ProviderSyncPeer, ProviderSyncSettings
-
-MAX_FEATURE_ID_LENGTH = 128
-# Bound receipt text independently of the number of providers and accounts.
-MAX_FEATURE_IDS = (512 * 1024) // MAX_FEATURE_ID_LENGTH
 
 
 def _require_string(value: object, name: str) -> str:
@@ -446,69 +439,6 @@ class ProviderInstancePolicyProjection:
             raise ValueError("invalid provider instance policy projection")
 
 
-@dataclass(frozen=True, slots=True)
-class ProviderSyncSettingsProjection:
-    """Immutable provider settings boundary for remote synchronization."""
-
-    enabled: bool
-    device_id: str | None
-    categories: tuple[str, ...]
-    peers: tuple[ProviderSyncPeer, ...]
-
-    def __post_init__(self) -> None:
-        if (
-            type(self.enabled) is not bool
-            or (self.device_id is not None and not isinstance(self.device_id, str))
-            or type(self.categories) is not tuple
-            or type(self.peers) is not tuple
-            or not all(isinstance(category, str) for category in self.categories)
-            or not all(type(peer) is ProviderSyncPeer for peer in self.peers)
-        ):
-            raise ValueError("invalid provider sync settings projection")
-
-
-@dataclass(frozen=True, slots=True)
-class ProviderSettingsChangeReceipt:
-    """Bounded, immutable record of one provider-feature settings revision."""
-
-    revision: int
-    changed_feature_ids: frozenset[str]
-    MAX_FEATURE_IDS: ClassVar[int] = MAX_FEATURE_IDS
-
-    def __post_init__(self) -> None:
-        if (
-            type(self.revision) is not int
-            or self.revision < 0
-            or type(self.changed_feature_ids) is not frozenset
-            or len(self.changed_feature_ids) > self.MAX_FEATURE_IDS
-            or not all(
-                isinstance(feature_id, str)
-                and bool(feature_id)
-                and len(feature_id) <= MAX_FEATURE_ID_LENGTH
-                for feature_id in self.changed_feature_ids
-            )
-        ):
-            raise ValueError("invalid provider settings change receipt")
-
-@dataclass(frozen=True, slots=True)
-class ProviderFeatureSettingsProjection:
-    """All three typed views plus the revision receipt that produced them."""
-
-    collection: ProviderCollectionSettings
-    presentation: ProviderPresentationSettings
-    sync: ProviderSyncSettingsProjection
-    receipt: ProviderSettingsChangeReceipt
-
-    def __post_init__(self) -> None:
-        if (
-            type(self.collection) is not ProviderCollectionSettings
-            or type(self.presentation) is not ProviderPresentationSettings
-            or type(self.sync) is not ProviderSyncSettingsProjection
-            or type(self.receipt) is not ProviderSettingsChangeReceipt
-        ):
-            raise ValueError("invalid provider feature settings projection")
-
-
 def project_collection_settings(settings: ProviderUsageSettings) -> ProviderCollectionSettings:
     if type(settings) is not ProviderUsageSettings:
         raise TypeError("expected ProviderUsageSettings")
@@ -610,182 +540,9 @@ def project_instance_policies(settings: ProviderUsageSettings) -> ProviderInstan
     )
 
 
-def project_sync_settings(settings: ProviderSyncSettings) -> ProviderSyncSettingsProjection:
-    if type(settings) is not ProviderSyncSettings:
-        raise TypeError("expected ProviderSyncSettings")
-    return ProviderSyncSettingsProjection(
-        enabled=settings.enabled,
-        device_id=settings.device_id,
-        categories=settings.categories,
-        peers=settings.peers,
-    )
-
-
-def _feature_ids(
-    collection: ProviderCollectionSettings,
-    presentation: ProviderPresentationSettings,
-    sync: ProviderSyncSettingsProjection,
-) -> frozenset[str]:
-    def prefix(domain: str, provider_id: str, source_instance_id: str) -> str:
-        instance = "" if source_instance_id == "default" else f".{source_instance_id}"
-        return f"{domain}.{provider_id}{instance}"
-
-    identifiers = {
-        f"{prefix('collection', item.provider_id, item.source_instance_id)}.enabled"
-        for item in collection.providers
-    }
-    identifiers.update(
-        f"{prefix('collection', item.provider_id, item.source_instance_id)}.browser_sources"
-        for item in collection.providers
-    )
-    identifiers.update(
-        f"{prefix('collection', item.provider_id, item.source_instance_id)}.options"
-        for item in collection.providers
-    )
-    identifiers.update(
-        f"{prefix('presentation', item.provider_id, item.source_instance_id)}.{field}"
-        for item in presentation.providers
-        for field in (
-            "menu_visible", "reset_celebrations", "reset_overlay",
-            "reset_hardware", "reset_notification", "reset_sound",
-            "threshold_remaining",
-        )
-    )
-    identifiers.update(
-        f"presentation.menu.{field}"
-        for field in (
-            "show_totals",
-            "show_cost",
-            "show_detail_lanes",
-            "show_menu_bar_percent",
-            "privacy_mode",
-        )
-    )
-    identifiers.update({"sync.enabled", "sync.device_id", "sync.categories", "sync.peers"})
-    if len(identifiers) > MAX_FEATURE_IDS:
-        raise ValueError("provider feature id vocabulary exceeds its bound")
-    return frozenset(identifiers)
-
-
-def _changed_feature_ids(
-    current: ProviderFeatureSettingsProjection,
-    previous: ProviderFeatureSettingsProjection | None,
-) -> frozenset[str]:
-    def prefix(domain: str, provider_id: str, source_instance_id: str) -> str:
-        instance = "" if source_instance_id == "default" else f".{source_instance_id}"
-        return f"{domain}.{provider_id}{instance}"
-
-    if previous is None:
-        return _feature_ids(current.collection, current.presentation, current.sync)
-    changed: set[str] = set()
-    if current.collection != previous.collection:
-        before_by_provider = {item.identity: item for item in previous.collection.providers}
-        for after in current.collection.providers:
-            before = before_by_provider.get(after.identity)
-            feature_prefix = prefix(
-                "collection",
-                after.provider_id,
-                after.source_instance_id,
-            )
-            if before is None:
-                changed.update(
-                    {
-                        f"{feature_prefix}.enabled",
-                        f"{feature_prefix}.browser_sources",
-                        f"{feature_prefix}.options",
-                    }
-                )
-                continue
-            if before.enabled != after.enabled:
-                changed.add(f"{feature_prefix}.enabled")
-            if before.browser_sources != after.browser_sources:
-                changed.add(f"{feature_prefix}.browser_sources")
-            if before.options != after.options:
-                changed.add(f"{feature_prefix}.options")
-    if current.presentation != previous.presentation:
-        before_by_provider = {item.identity: item for item in previous.presentation.providers}
-        for after in current.presentation.providers:
-            before = before_by_provider.get(after.identity)
-            feature_prefix = prefix(
-                "presentation",
-                after.provider_id,
-                after.source_instance_id,
-            )
-            if before is None:
-                changed.update(
-                    f"{feature_prefix}.{field}"
-                    for field in (
-                        "menu_visible", "reset_celebrations", "reset_overlay",
-                        "reset_hardware", "reset_notification", "reset_sound",
-                        "threshold_remaining",
-                    )
-                )
-                continue
-            for field in (
-                "menu_visible", "reset_celebrations", "reset_overlay",
-                "reset_hardware", "reset_notification", "reset_sound",
-                "threshold_remaining",
-            ):
-                if getattr(before, field) != getattr(after, field):
-                    changed.add(f"{feature_prefix}.{field}")
-        for field in (
-            "show_totals",
-            "show_cost",
-            "show_detail_lanes",
-            "show_menu_bar_percent",
-            "privacy_mode",
-        ):
-            if getattr(current.presentation.menu, field) != getattr(previous.presentation.menu, field):
-                changed.add(f"presentation.menu.{field}")
-    if current.sync != previous.sync:
-        for field in ("enabled", "device_id", "categories", "peers"):
-            if getattr(current.sync, field) != getattr(previous.sync, field):
-                changed.add(f"sync.{field}")
-    if len(changed) > MAX_FEATURE_IDS:
-        raise ValueError("provider settings change exceeds its bound")
-    return frozenset(changed)
-
-
-def project_provider_feature_settings(
-    usage_settings: ProviderUsageSettings,
-    sync_settings: ProviderSyncSettings,
-    *,
-    previous: ProviderFeatureSettingsProjection | None = None,
-    revision: int | None = None,
-) -> ProviderFeatureSettingsProjection:
-    """Project durable documents and issue a monotonic change receipt."""
-
-    collection = project_collection_settings(usage_settings)
-    presentation = project_presentation_settings(usage_settings)
-    sync = project_sync_settings(sync_settings)
-    if previous is not None and type(previous) is not ProviderFeatureSettingsProjection:
-        raise TypeError("expected ProviderFeatureSettingsProjection as previous")
-    expected_revision = 0 if previous is None else previous.receipt.revision + 1
-    if revision is None:
-        revision = expected_revision
-    if type(revision) is not int or revision < 0:
-        raise ValueError("revision must be a non-negative integer")
-    if previous is not None and revision <= previous.receipt.revision:
-        raise ValueError("revision must be monotonic")
-    provisional = ProviderFeatureSettingsProjection(
-        collection,
-        presentation,
-        sync,
-        ProviderSettingsChangeReceipt(revision, frozenset()),
-    )
-    receipt = ProviderSettingsChangeReceipt(
-        revision,
-        _changed_feature_ids(provisional, previous),
-    )
-    return ProviderFeatureSettingsProjection(collection, presentation, sync, receipt)
-
-
 __all__ = [
-    "MAX_FEATURE_IDS",
-    "MAX_FEATURE_ID_LENGTH",
     "ProviderCollectionFeature",
     "ProviderCollectionSettings",
-    "ProviderFeatureSettingsProjection",
     "ProviderInstancePolicyProjection",
     "ProviderInstanceRetentionPolicy",
     "ProviderInstanceRetentionProjection",
@@ -798,11 +555,7 @@ __all__ = [
     "ProviderMenuPresentation",
     "ProviderPresentationFeature",
     "ProviderPresentationSettings",
-    "ProviderSettingsChangeReceipt",
-    "ProviderSyncSettingsProjection",
     "project_collection_settings",
     "project_instance_policies",
     "project_presentation_settings",
-    "project_provider_feature_settings",
-    "project_sync_settings",
 ]
