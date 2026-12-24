@@ -221,7 +221,6 @@ UNDECLARED: Final[Mapping[str, str]] = MappingProxyType(
         # or computed default, or with defaults that disagree.
         "_activity_quota_percents": "a fresh {} per read",
         "_ambient_effect_dispatch_started_at_by_surface": "a fresh {} per read",
-        "_ambient_source_health": "a fresh {} per read",
         "_ambient_turn_starts": "a fresh {} per read",
         "_attended_prompt_epoch": "read with None and with {}",
         "_capacity_detail_inputs": "a fresh {} per read",

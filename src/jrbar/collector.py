@@ -16,7 +16,7 @@ import sys
 import threading
 import time
 import weakref
-from bisect import bisect_left, bisect_right
+from bisect import bisect_left
 from collections import Counter
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field, replace
@@ -36,6 +36,7 @@ from .completion_visibility import (
     COMPLETED_VISIBLE_SECONDS as _COMPLETED_VISIBLE_SECONDS,
 )
 from .delegation import _reconcile_delegating_parents, status_counts_active
+from .family_roster import FamilyRoster, RosterInputs, roster_differences
 from .freshness import bounded_age_seconds, is_recent
 from .latest_state_timing import (
     clock_continuity_from_payload,
@@ -247,6 +248,9 @@ MAX_PENDING_OPERATOR_EVENTS = 2_000
 MAX_EXTERNAL_STATUS_SOURCES = 16
 #: How long after a settled ask T3 is read every second, in case it asks a person.
 T3_ASK_WATCH_SECONDS = 6.0
+# The live roster is recomputed only where something changed. This often, the
+# next snapshot also rebuilds all of it and uses that.
+ROSTER_CHECK_SECONDS = 15.0
 MAX_EXTERNAL_STATUSES_PER_SOURCE = 1_024
 MAX_EXTERNAL_STATUSES_TOTAL = 4_096
 _EXTERNAL_SOURCE_ID = re.compile(r"[a-z][a-z0-9._-]{0,63}\Z")
@@ -744,45 +748,9 @@ class _CanonicalProjection:
         self.finished: list[tuple[datetime, CanonicalWorkTruth]] = []
         self.renamed: set[WorkKey] = set()
         self.children: dict[WorkKey, set[WorkKey]] = {}
-        self.sources: Counter[SourceKey] = Counter()
+        self.sources: set[SourceKey] = set()
         self.memo: dict[WorkKey, tuple[CanonicalWorkTruth, CanonicalStatusOverlay | None, AgentStatus]] = {}
         self.memo_lock = threading.Lock()
-
-    def _remove(self, work: CanonicalWorkTruth) -> None:
-        source = work.key.source_key
-        self.sources[source] -= 1
-        if self.sources[source] == 0:
-            del self.sources[source]
-        self.renamed.discard(work.key)
-        if work.parent_key is not None:
-            siblings = self.children[work.parent_key]
-            siblings.discard(work.key)
-            if not siblings:
-                del self.children[work.parent_key]
-        if work.key in self.unfiltered:
-            del self.unfiltered[work.key]
-        else:
-            stamp = _canonical_datetime(work.observed_at_epoch)
-            pos = bisect_left(self.finished, stamp, key=lambda entry: entry[0])
-            while self.finished[pos][1] is not work:
-                pos += 1
-            self.finished.pop(pos)
-
-    def _add(self, work: CanonicalWorkTruth, *, sorting: bool = False) -> None:
-        self.sources[work.key.source_key] += 1
-        if canonical_provider_id(work.key.source_key.provider_id) in RENAMED_ROW_PROVIDERS:
-            self.renamed.add(work.key)
-        if work.parent_key is not None:
-            self.children.setdefault(work.parent_key, set()).add(work.key)
-        if work.lifecycle is WorkLifecycle.COMPLETED and not work.request_keys:
-            entry = (_canonical_datetime(work.observed_at_epoch), work)
-            if sorting:
-                self.finished.append(entry)
-            else:
-                pos = bisect_right(self.finished, entry[0], key=lambda row: row[0])
-                self.finished.insert(pos, entry)
-        else:
-            self.unfiltered[work.key] = work
 
     def _rebuild(self, works: tuple[CanonicalWorkTruth, ...]) -> None:
         self.unfiltered.clear()
@@ -791,29 +759,17 @@ class _CanonicalProjection:
         self.children.clear()
         self.sources.clear()
         for work in works:
-            self._add(work, sorting=True)
+            self.sources.add(work.key.source_key)
+            if canonical_provider_id(work.key.source_key.provider_id) in RENAMED_ROW_PROVIDERS:
+                self.renamed.add(work.key)
+            if work.parent_key is not None:
+                self.children.setdefault(work.parent_key, set()).add(work.key)
+            if work.lifecycle is WorkLifecycle.COMPLETED and not work.request_keys:
+                self.finished.append((_canonical_datetime(work.observed_at_epoch), work))
+            else:
+                self.unfiltered[work.key] = work
         self.finished.sort(key=lambda row: row[0])
         self.indexed = works
-
-    def advance(self, previous: CanonicalOperatorState, current: CanonicalOperatorState,
-                changed: frozenset[WorkKey]) -> None:
-        # The first reader builds the index. A large restore or a change in
-        # source health can replace many rows at once.
-        if self.indexed is not previous.works:
-            return
-        if len(changed) > 32:
-            self._rebuild(current.works)
-            return
-        for key in changed:
-            old = previous.works_by_key.get(key)
-            new = current.works_by_key.get(key)
-            if old is new:
-                continue
-            if old is not None:
-                self._remove(old)
-            if new is not None:
-                self._add(new)
-        self.indexed = current.works
 
     def select(
         self,
@@ -967,6 +923,47 @@ def _snapshot_from_operator_state(
         )
         for work in state.works
     )
+    rows = _roster_rows(
+        projected,
+        supplemental_statuses,
+        requests_by_key=requests_by_key,
+        dismissed_asks=dismissed_asks,
+        collected_at=collected_at,
+        stale_after_seconds=stale_after_seconds,
+        tool_running_timeout_seconds=tool_running_timeout_seconds,
+        completed_visible_seconds=completed_visible_seconds,
+        idle_visible_seconds=idle_visible_seconds,
+        post_tool_working_visible_seconds=post_tool_working_visible_seconds,
+        canonical_projected_uses_age_windows=canonical_projected_uses_age_windows,
+        session_is_live=session_is_live,
+        retain_liveness_candidates=retain_liveness_candidates,
+    )
+    return _snapshot_from_rows(
+        rows, state, events=events, sources=sources, collected_at=collected_at, restore_health=restore_health,
+    )
+
+
+def _roster_rows(
+    projected: tuple[AgentStatus, ...],
+    supplemental_statuses: tuple[AgentStatus, ...],
+    *,
+    requests_by_key: Mapping[RequestKey, CanonicalRequestTruth],
+    dismissed_asks: frozenset[tuple[str, int]],
+    collected_at: datetime,
+    stale_after_seconds: float,
+    tool_running_timeout_seconds: float,
+    completed_visible_seconds: float,
+    idle_visible_seconds: float,
+    post_tool_working_visible_seconds: float,
+    canonical_projected_uses_age_windows: bool = False,
+    session_is_live: Callable[[AgentStatus], bool] | None = None,
+    retain_liveness_candidates: bool = False,
+    name_rows: Callable[..., dict[str, str]] | None = None,
+) -> tuple[AgentStatus, ...]:
+    """The present rows of any set of sessions no other session can change.
+
+    ``FamilyRoster`` runs this on one family at a time. A rule added here that
+    reads the clock needs its limit in ``LiveAgentMonitor._family_roster``."""
     projected_by_agent_id = {status.agent_id: status for status in projected}
     merged = _merged_status_candidates(
         (
@@ -999,7 +996,8 @@ def _snapshot_from_operator_state(
                 )
             ),
             *(replace(status, event_name="LineageObserved") for status in supplemental_statuses if status.parent_links or status.session_title or status.t3_thread_id),
-        )
+        ),
+        now=collected_at.timestamp(), name_rows=name_rows,
     )
     merged = _reconcile_delegating_parents(merged, collected_at)
     if dismissed_asks:
@@ -1007,25 +1005,20 @@ def _snapshot_from_operator_state(
             _status_without_dismissed_ask(status, requests_by_key, dismissed_asks)
             for status in merged
         )
-    live_request_keys = frozenset(
-        request.key
-        for request in state.requests
-        if request.phase
-        in {RequestPhase.LIVE_UNACKNOWLEDGED, RequestPhase.LIVE_ACKNOWLEDGED}
-    )
     if not canonical_projected_uses_age_windows and post_tool_working_visible_seconds >= 0:
         # A finished tool is not a sign the turn is over: the model may think for minutes.
         post_tool_working_visible_seconds = max(post_tool_working_visible_seconds, WORKING_SILENCE_SECONDS)
     # Hour-silent rows are history, not presence.
     presence_horizon = max(PRESENCE_HORIZON_SECONDS, float(stale_after_seconds or 0.0))
-    fresh: list[AgentStatus] = []
-    stale: list[AgentStatus] = []
+    rows: list[AgentStatus] = []
     for status in merged:
         # An ask nobody has answered is not history, however long ago it
         # was heard: it stays present until it is settled or its session
         # ends (``ask_lifetime``).
         asking = status_is_unanswered_ask(status) and (
-            status.request_key is None or status.request_key in live_request_keys
+            status.request_key is None
+            or ((request := requests_by_key.get(status.request_key)) is not None
+                and request.phase in {RequestPhase.LIVE_UNACKNOWLEDGED, RequestPhase.LIVE_ACKNOWLEDGED})
         )
         working_shaped = status.mode in {
             AgentMode.WORKING, AgentMode.TOOL_RUNNING, AgentMode.LONG_TASK_PROGRESS,
@@ -1074,16 +1067,27 @@ def _snapshot_from_operator_state(
         )
         if process_vouched:
             is_stale = False
-        current = _replace_stale(effective, is_stale)
-        if is_stale:
-            stale.append(current)
-        else:
-            fresh.append(current)
+        rows.append(_replace_stale(effective, is_stale))
+    return tuple(rows)
 
+
+def _snapshot_from_rows(
+    rows: tuple[AgentStatus, ...],
+    state: CanonicalOperatorState,
+    *,
+    events: tuple[CanonicalOperatorEvent, ...],
+    sources: tuple[SourceSpec, ...],
+    collected_at: datetime,
+    restore_health: RestoreHealth,
+    demote: Callable[[AgentStatus], AgentStatus] | None = None,
+) -> MonitorSnapshot:
+    """Order the rows and set the quiet ones aside while anything runs."""
+    fresh = [status for status in rows if not status.stale]
+    stale = [status for status in rows if status.stale]
     if any(status_counts_active(status) for status in fresh):
         inactive = [status for status in fresh if not status_counts_active(status)]
         fresh = [status for status in fresh if status_counts_active(status)]
-        stale.extend(_replace_stale(status, True) for status in inactive)
+        stale.extend((demote or partial(_replace_stale, stale=True))(status) for status in inactive)
 
     fresh.sort(key=lambda status: (status.priority, -status.updated_at.timestamp()))
     stale.sort(key=lambda status: (status.priority, -status.updated_at.timestamp()))
@@ -1925,7 +1929,8 @@ class AgentMonitor(LiveSessionMemory):
                     progress.keys = ()
                     progress.incomplete = True
                 return ()
-            records = self._read_replay_tail(path, parser, tail, progress)
+            extended = self._extend_replay_tail(path, parser, tail, progress)
+            records = self._read_replay_tail(path, parser, tail, progress) if extended is None else extended
         else:
             parsed = parser(path, tail=tail) if incremental else parser(path)
             records = tuple(_transcript_metadata(record) for record in parsed)
@@ -1933,10 +1938,8 @@ class AgentMonitor(LiveSessionMemory):
             tail.release()
         previous_record_bytes = cached.record_bytes if cached is not None else None
         retained_bytes, record_bytes = _transcript_cached_bytes(records, previous_record_bytes or {})
-        retained_bytes += sys.getsizeof(record_bytes) + sum(
-            sys.getsizeof(identity) + sys.getsizeof(entry) + sys.getsizeof(entry[1])
-            for identity, entry in record_bytes.items()
-        )
+        # An identity, a pair and a size for each record.
+        retained_bytes += sys.getsizeof(record_bytes) + 128 * len(record_bytes)
         if tail is not None:
             retained_bytes += _transcript_object_bytes({**vars(tail), "rows": None}, {}) + sys.getsizeof(tail.rows)
             for position, row in tail.rows.items():
@@ -1964,7 +1967,7 @@ class AgentMonitor(LiveSessionMemory):
             del self._transcript_records_cache[oldest_key]
         return records
 
-    def _read_replay_tail(self, path, parser, tail, progress) -> tuple[HookEvent, ...]:
+    def _transcript_first_seen(self, progress):
         now = _canonical_datetime(self._clock_sampler().wall_epoch)
 
         def first_seen(digest, matched):
@@ -1979,8 +1982,48 @@ class AgentMonitor(LiveSessionMemory):
                 del stamps[next(iter(stamps))]
             return matched, stamp
 
+        return first_seen
+
+    def _extend_replay_tail(self, path, parser, tail, progress) -> tuple[HookEvent, ...] | None:
+        """Take only the lines appended since the last read, or None when the
+        whole tail has to be read."""
+        if parser is iter_claude_transcript_file:
+            step, identify = _claude_transcript_step(path, tail), _claude_transcript_row_identity
+            context, max_lines = _transcript_mtime_fallback(path), CLAUDE_TRANSCRIPT_MAX_LINES
+        elif parser is iter_codex_transcript_file:
+            step, identify = _codex_transcript_step(path, tail), _codex_transcript_row_identity
+            context, max_lines = (_transcript_mtime_fallback(path), None, None), CODEX_TRANSCRIPT_MAX_LINES
+        else:
+            return None
+        if step is None or progress.incomplete or progress.rows.keys() != tail.rows.keys():
+            return None
         tail.replay_rows = progress.rows
-        tail.first_seen = first_seen
+        tail.first_seen = self._transcript_first_seen(progress)
+        try:
+            extended = tail.extend(max_lines, identify, step, context)
+        finally:
+            tail.first_seen = None
+        if not extended:
+            tail.replay_rows = None
+            return None
+        for item, (key, _) in zip(tail.rows.values(), tail.replay_rows.values(), strict=True):
+            if item.token is None:
+                event = item.result[1]
+                item.token = key + (_transcript_event_fingerprint(event) if event and item.has_id else b"") + bytes(4)
+        records = [item.result[1] for item in tail.rows.values() if item.result[1] is not None]
+        keys = [item.token for item in tail.rows.values() if item.result[1] is not None]
+        if parser is iter_claude_transcript_file:
+            cwd = next((item.result[2] for item in reversed(tail.rows.values()) if item.result[2]), None)
+            heartbeat = _claude_file_heartbeat(path, records[-1] if records else None, cwd, tail.stamp[2] / 1e9)
+            if heartbeat is not None:
+                records.append(heartbeat)
+                keys.append(hashlib.blake2b(tail.data, digest_size=16).digest() + bytes(4))
+        self._note_replay_tail(path, tail, progress, keys)
+        return tuple(records)
+
+    def _read_replay_tail(self, path, parser, tail, progress) -> tuple[HookEvent, ...]:
+        tail.replay_rows = progress.rows
+        tail.first_seen = self._transcript_first_seen(progress)
         keys = []
         records = []
         previous = None
@@ -2006,6 +2049,10 @@ class AgentMonitor(LiveSessionMemory):
         finally:
             tail.first_seen = None
             tail.header_data = None
+        self._note_replay_tail(path, tail, progress, keys)
+        return tuple(records)
+
+    def _note_replay_tail(self, path, tail, progress, keys) -> None:
         captured = tail.stamp
         changed = file_signature(path) != captured
         with self._transcript_progress_lock:
@@ -2015,7 +2062,6 @@ class AgentMonitor(LiveSessionMemory):
             progress.rows = tail.replay_rows
             progress.window = tail.window()
             tail.replay_rows = None
-        return tuple(records)
 
     def _bound_record_caches(self) -> None:
         retained = sum(entry.retained_bytes for cache in (self._log_records_cache, self._transcript_records_cache)
@@ -2116,6 +2162,14 @@ class LiveAgentMonitor(LiveSessionMemory):
         self._permission_admissions: dict[tuple[WorkKey, EventToken], _PermissionAdmission] = {}
         self.operator_state = empty_operator_state()
         self._canonical_projection = _CanonicalProjection()
+        self._rosters: dict[bool, FamilyRoster] = {}
+        self._roster_lock = threading.Lock()
+        self._roster_checked_at: float | None = None
+        #: Whether rows were shown since the last full rebuild.
+        self.roster_unchecked = False
+        #: Full rebuilds compared with the roster, those that differed, and in
+        #: which fields: names and counts, no content.
+        self.roster_checks: Counter[str] = Counter()
         self._pending_operator_events: tuple[CanonicalOperatorEvent, ...] = ()
         self._startup_events: dict[SemanticEventKey, CanonicalOperatorEvent] | None = None
         self._unusable_hooks: dict[str, int] = {}
@@ -2159,6 +2213,8 @@ class LiveAgentMonitor(LiveSessionMemory):
 
         atexit.register(_exit_flush)
         self.load_latest_state()
+        # Rows kept only for their links, each beside the row it was made from.
+        self._lineage_copies: dict[int, tuple[AgentStatus, AgentStatus]] = {}
         self._external_statuses_by_source: dict[str, tuple[AgentStatus, ...]] = {}
 
     def transcript_requests(self) -> tuple[tuple[CanonicalRequestTruth, frozenset[str]], ...]:
@@ -2412,7 +2468,6 @@ class LiveAgentMonitor(LiveSessionMemory):
                 _replay=_replay,
                 _startup_replay=_startup_replay,
             )
-            self._canonical_projection.advance(self.operator_state, reduced.state, reduced.changed_works)
             self.operator_state = reduced.state
             self._acknowledged_applied = acknowledged
             startup_events = self._startup_events
@@ -2437,11 +2492,11 @@ class LiveAgentMonitor(LiveSessionMemory):
                 )[:MAX_PENDING_OPERATOR_EVENTS]
             else:
                 startup_events.update((event.key, event) for event in reduced.events)
-            self._status_overlays_by_work_key = {
-                key: overlay
-                for key, overlay in self._status_overlays_by_work_key.items()
-                if key in reduced.state.works_by_key
-            }
+            # Only a work that left, or one this batch named and the reducer
+            # refused, can leave an overlay behind.
+            for key in (*reduced.changed_works, *(fact.key for fact in batch.work_facts)):
+                if key not in reduced.state.works_by_key:
+                    self._status_overlays_by_work_key.pop(key, None)
             self._latest_state_dirty = True
             if reduced.events:
                 # A session started or ended, an ask opened or resolved:
@@ -2793,6 +2848,10 @@ class LiveAgentMonitor(LiveSessionMemory):
             if source_id == "t3code" and not normalized:
                 normalized = tuple(replace(status, event_name="LineageObserved", stale=True)
                                    for status in previous if status.t3_thread_id)
+            # The roster knows a changed row by its identity.
+            known = {status.agent_id: status for status in previous}
+            normalized = tuple(kept if (kept := known.get(status.agent_id)) == status else status
+                               for status in normalized)
             previous_count = len(previous)
             current_total = sum(
                 len(rows) for rows in self._external_statuses_by_source.values()
@@ -2840,10 +2899,19 @@ class LiveAgentMonitor(LiveSessionMemory):
             status.agent_id for status in external if not status.stale
         )
         protected_agent_ids.update(_canonical_agent_id(work) for work in state.works)
+        copies, self._lineage_copies = self._lineage_copies, {}
+
+        def lineage_only(status: AgentStatus) -> AgentStatus:
+            kept = copies.get(id(status))
+            if kept is None or kept[0] is not status:
+                kept = status, replace(status, event_name="LineageObserved")
+            self._lineage_copies[id(status)] = kept
+            return kept[1]
+
         return (
             *compatibility,
             *(
-                replace(status, event_name="LineageObserved")
+                lineage_only(status)
                 if status.stale and status.t3_thread_id and status.agent_id in protected_agent_ids else status
                 for status in external
                 if status.parent_links or status.t3_thread_id or not (status.stale and status.agent_id in protected_agent_ids)
@@ -2858,19 +2926,102 @@ class LiveAgentMonitor(LiveSessionMemory):
             self._latest_state_dirty = True
             self.revision += 1
 
-    def _snapshot_inputs_locked(self, state: CanonicalOperatorState, now: datetime):
-        overlays = MappingProxyType({
-            **self._status_overlays_by_work_key, **current_captions(self._caption_overlays, state.works_by_key),
-        })
-        supplemental = self._supplemental_statuses_locked(state)
-        works, supplemental = self._canonical_projection.select(
-            state, overlays, supplemental, now,
-            max(PRESENCE_HORIZON_SECONDS, float(self.stale_after_seconds or 0.0)),
-        )
-        return supplemental, partial(self._canonical_projection.project, works, overlays)
+    def _row_overlays_locked(self, state: CanonicalOperatorState) -> dict[WorkKey, CanonicalStatusOverlay]:
+        """What each row wears besides its work: the saved overlays, and over them this second's captions."""
+        return {**self._status_overlays_by_work_key, **current_captions(self._caption_overlays, state.works_by_key)}
 
-    def snapshot(self) -> MonitorSnapshot:
-        now = _canonical_datetime(self._clock_sampler().wall_epoch)
+    def _family_roster(self, retain_liveness_candidates: bool) -> FamilyRoster:
+        roster = self._rosters.get(retain_liveness_candidates)
+        if roster is not None:
+            return roster
+        horizon = max(PRESENCE_HORIZON_SECONDS, float(self.stale_after_seconds or 0.0))
+        windows = {
+            "stale_after_seconds": self.stale_after_seconds,
+            "tool_running_timeout_seconds": self.tool_running_timeout_seconds,
+            "completed_visible_seconds": self.completed_visible_seconds,
+            "idle_visible_seconds": self.idle_visible_seconds,
+            "post_tool_working_visible_seconds": self.post_tool_working_visible_seconds,
+        }
+
+        def compute(projected, supplemental, inputs, *, session_is_live, name_rows):
+            return _roster_rows(
+                projected, supplemental, requests_by_key=inputs.requests, dismissed_asks=inputs.dismissed,
+                collected_at=inputs.now, session_is_live=session_is_live, name_rows=name_rows,
+                retain_liveness_candidates=retain_liveness_candidates, **windows,
+            )
+
+        roster = self._rosters[retain_liveness_candidates] = FamilyRoster(
+            select=lambda *family: _CanonicalProjection().select(*family, horizon),
+            project=self._canonical_projection.project,
+            compute=compute,
+            windows=(horizon, WORKING_SILENCE_SECONDS, *windows.values()),
+            session_is_live=lambda status: self.session_is_live(status),
+        )
+        return roster
+
+    def _roster_check_due(self, monotonic: float) -> bool:
+        last = self._roster_checked_at
+        return last is None or not 0 <= monotonic - last < ROSTER_CHECK_SECONDS
+
+    def _roster_snapshot(
+        self, state: CanonicalOperatorState, overlays: Mapping, supplemental: tuple[AgentStatus, ...],
+        now: datetime, *, events: tuple[CanonicalOperatorEvent, ...] = (), health: RestoreHealth,
+        retain_liveness_candidates: bool = False, check: bool = False,
+    ) -> MonitorSnapshot:
+        """Recompute the families something touched. ``check`` also rebuilds
+        every row the long way, counts what differs, and uses the rebuild."""
+        dismissed = self._dismissed_ask_keys()
+        held = apply_ask_dismissals(state, dismissed)
+        with self._roster_lock:
+            roster = self._family_roster(retain_liveness_candidates)
+            inputs = RosterInputs(held.works_by_key, held.requests_by_key, overlays, supplemental, dismissed, now)
+            rows = roster.rows(inputs)
+            if check:
+                reference = self._full_rows(inputs, held, retain_liveness_candidates)
+                differences = roster_differences(reference, rows)
+                self.roster_checks.update(differences)
+                self.roster_checks["checks"] += 1
+                self.roster_checks["checks_that_differed"] += bool(differences)
+                for other in self._rosters.values():
+                    other.clear()
+                roster.clear(adopt=reference)
+                rows = reference
+                if not retain_liveness_candidates:
+                    self._roster_checked_at = self._clock_sampler().monotonic_seconds
+            if not retain_liveness_candidates:
+                self.roster_unchecked = not check
+            return _snapshot_from_rows(
+                rows, held, events=events, sources=self.sources, collected_at=now, restore_health=health,
+                demote=roster.demoted,
+            )
+
+    def roster_check_counts(self) -> dict[str, object]:
+        """For ``jrbar doctor``: field names and counts, never a row's content."""
+        with self._roster_lock:
+            counts = dict(self.roster_checks)
+        return {"checks": counts.pop("checks", 0), "differed": counts.pop("checks_that_differed", 0),
+                "fields": counts}
+
+    def _full_rows(self, inputs: RosterInputs, state: CanonicalOperatorState,
+                   retain_liveness_candidates: bool) -> tuple[AgentStatus, ...]:
+        """The reference: every row from every session."""
+        horizon = max(PRESENCE_HORIZON_SECONDS, float(self.stale_after_seconds or 0.0))
+        works, supplemental = _CanonicalProjection().select(state, inputs.overlays, inputs.supplemental, inputs.now, horizon)
+        return _roster_rows(
+            self._canonical_projection.project(works, inputs.overlays, inputs.requests), supplemental,
+            requests_by_key=inputs.requests, dismissed_asks=inputs.dismissed, collected_at=inputs.now,
+            stale_after_seconds=self.stale_after_seconds,
+            tool_running_timeout_seconds=self.tool_running_timeout_seconds,
+            completed_visible_seconds=self.completed_visible_seconds,
+            idle_visible_seconds=self.idle_visible_seconds,
+            post_tool_working_visible_seconds=self.post_tool_working_visible_seconds,
+            session_is_live=self.session_is_live,
+            retain_liveness_candidates=retain_liveness_candidates,
+        )
+
+    def snapshot(self, *, check: bool | None = None) -> MonitorSnapshot:
+        clock = self._clock_sampler()
+        now = _canonical_datetime(clock.wall_epoch)
         with self.lock:
             self._expire_restored_asks_locked(now)
             self._reapply_acknowledgements_locked()
@@ -2899,23 +3050,11 @@ class LiveAgentMonitor(LiveSessionMemory):
             unusable_hooks = tuple(sorted(self._unusable_hooks.items()))
             quiet_after = self._tool_calls.thresholds()
             health = self.restore_health
-            supplemental, project_works = self._snapshot_inputs_locked(state, now)
-        snapshot = _snapshot_from_operator_state(
-            state,
-            events=events,
-            sources=self.sources,
-            collected_at=now,
-            restore_health=health,
-            supplemental_statuses=supplemental,
-            stale_after_seconds=self.stale_after_seconds,
-            tool_running_timeout_seconds=self.tool_running_timeout_seconds,
-            completed_visible_seconds=self.completed_visible_seconds,
-            idle_visible_seconds=self.idle_visible_seconds,
-            post_tool_working_visible_seconds=self.post_tool_working_visible_seconds,
-            canonical_projected_uses_age_windows=False,
-            session_is_live=self.session_is_live,
-            dismissed_asks=self._dismissed_ask_keys(),
-            project_works=project_works,
+            overlays = self._row_overlays_locked(state)
+            supplemental = self._supplemental_statuses_locked(state)
+        snapshot = self._roster_snapshot(
+            state, overlays, supplemental, now, events=events, health=health,
+            check=self._roster_check_due(clock.monotonic_seconds) if check is None else check,
         )
         import logging
 
@@ -2972,11 +3111,10 @@ class LiveAgentMonitor(LiveSessionMemory):
         )
         self.operator_state = state
         self.revision += 1
-        self._status_overlays_by_work_key = (
-            _presentation_overlays_from_document(document)
-            if type(document) is dict and document.get("version") in {2, 3}
-            else {}
-        )
+        self._status_overlays_by_work_key = {
+            key: overlay for key, overlay in _presentation_overlays_from_document(document).items()
+            if key in state.works_by_key
+        } if type(document) is dict and document.get("version") in {2, 3} else {}
         if (
             type(document) is dict
             and "statuses" in document
@@ -3013,24 +3151,11 @@ class LiveAgentMonitor(LiveSessionMemory):
             self._reapply_acknowledgements_locked()
             state = self.operator_state
             health = self.restore_health
-            supplemental, project_works = self._snapshot_inputs_locked(state, now)
-        snapshot = _snapshot_from_operator_state(
-            state,
-            events=(),
-            sources=self.sources,
-            collected_at=now,
-            restore_health=health,
-            supplemental_statuses=supplemental,
-            stale_after_seconds=self.stale_after_seconds,
-            tool_running_timeout_seconds=self.tool_running_timeout_seconds,
-            completed_visible_seconds=self.completed_visible_seconds,
-            idle_visible_seconds=self.idle_visible_seconds,
-            post_tool_working_visible_seconds=self.post_tool_working_visible_seconds,
-            canonical_projected_uses_age_windows=False,
-            session_is_live=self.session_is_live,
-            dismissed_asks=self._dismissed_ask_keys(),
+            overlays = self._row_overlays_locked(state)
+            supplemental = self._supplemental_statuses_locked(state)
+        snapshot = self._roster_snapshot(
+            state, overlays, supplemental, now, health=health,
             retain_liveness_candidates=retain_liveness_candidates,
-            project_works=project_works,
         )
         return {
             status.agent_id: status
@@ -4143,19 +4268,15 @@ def file_signature(path: Path) -> tuple[int, int, int, int, int] | None:
     return transcript_stamp(stat)
 
 
-def iter_codex_transcript_file(path: Path, *, tail: TranscriptTail | None = None) -> Iterable[HookEvent]:
+def _codex_transcript_step(path: Path, tail: TranscriptTail | None):
+    """Parse one row under ``(stamp, cwd, turn)`` into the next context and an event."""
     session_id = codex_session_id_from_path(path)
     if session_id is None:
-        return
+        return None
 
-    cwd = None
-    turn_id = None
-    previous_stamp = _transcript_mtime_fallback(path)
-    lines = tail.lines(CODEX_TRANSCRIPT_MAX_LINES) if tail else read_recent_lines(path, CODEX_TRANSCRIPT_MAX_LINES)
-    for item in transcript_rows(lines, tail, _codex_transcript_row_identity):
-        context = (previous_stamp, cwd, turn_id)
+    def step(item, context):
         def parse(row):
-            stamp, next_cwd, next_turn = context
+            stamp, cwd, turn_id = context
             if not isinstance(row, dict):
                 return context, None
             stamp = parse_transcript_timestamp(row, fallback=item.first_seen or stamp)
@@ -4163,16 +4284,28 @@ def iter_codex_transcript_file(path: Path, *, tail: TranscriptTail | None = None
             event = None
             if isinstance(payload, dict):
                 if row.get("type") == "turn_context":
-                    next_cwd = _string_or_none(payload.get("cwd")) or next_cwd
-                    next_turn = _string_or_none(payload.get("turn_id")) or next_turn
+                    cwd = _string_or_none(payload.get("cwd")) or cwd
+                    turn_id = _string_or_none(payload.get("turn_id")) or turn_id
                 else:
-                    event = codex_transcript_event(payload, session_id=session_id, turn_id=next_turn,
-                                                   cwd=next_cwd, timestamp=stamp, path=path)
+                    event = codex_transcript_event(payload, session_id=session_id, turn_id=turn_id,
+                                                   cwd=cwd, timestamp=stamp, path=path)
             if event is not None and tail is not None:
                 event = _transcript_metadata(event)
-            return (stamp, next_cwd, next_turn), event
+            return (stamp, cwd, turn_id), event
 
-        (previous_stamp, cwd, turn_id), event = item.memo(context, parse)
+        return item.memo(context, parse)
+
+    return step
+
+
+def iter_codex_transcript_file(path: Path, *, tail: TranscriptTail | None = None) -> Iterable[HookEvent]:
+    step = _codex_transcript_step(path, tail)
+    if step is None:
+        return
+    context = (_transcript_mtime_fallback(path), None, None)
+    lines = tail.lines(CODEX_TRANSCRIPT_MAX_LINES) if tail else read_recent_lines(path, CODEX_TRANSCRIPT_MAX_LINES)
+    for item in transcript_rows(lines, tail, _codex_transcript_row_identity):
+        context, event = step(item, context)
         if event is not None:
             yield event
 
@@ -4433,63 +4566,73 @@ def codex_usage_limit_terminal(payload: Mapping[str, Any]) -> bool:
     )
 
 
-def iter_claude_transcript_file(path: Path, *, tail: TranscriptTail | None = None) -> Iterable[HookEvent]:
+def _claude_transcript_step(path: Path, tail: TranscriptTail | None):
+    """Parse one row under the stamp before it into its stamp, event and cwd."""
     session_id = claude_session_id_from_path(path)
     if session_id is None:
-        return
+        return None
 
-    last_event_at = None
-    last_event_name = None
-    last_cwd = None
-    emitted_event = False
-    previous_stamp = _transcript_mtime_fallback(path)
-    lines = tail.lines(CLAUDE_TRANSCRIPT_MAX_LINES) if tail else read_recent_lines(path, CLAUDE_TRANSCRIPT_MAX_LINES)
-    for item in transcript_rows(lines, tail, _claude_transcript_row_identity):
+    def step(item, context):
         def parse(row):
             if not isinstance(row, dict):
-                return previous_stamp, None, None
-            stamp = parse_transcript_timestamp(row, fallback=item.first_seen or previous_stamp)
+                return context, None, None
+            stamp = parse_transcript_timestamp(row, fallback=item.first_seen or context)
             event = claude_transcript_event(row, session_id=session_id, timestamp=stamp, path=path)
             if event is not None and tail is not None:
                 event = _transcript_metadata(event)
-            return stamp, _string_or_none(row.get("cwd")), event
+            return stamp, event, _string_or_none(row.get("cwd"))
 
-        previous_stamp, row_cwd, event = item.memo(previous_stamp, parse)
-        last_cwd = row_cwd or last_cwd
+        return item.memo(context, parse)
+
+    return step
+
+
+def iter_claude_transcript_file(path: Path, *, tail: TranscriptTail | None = None) -> Iterable[HookEvent]:
+    step = _claude_transcript_step(path, tail)
+    if step is None:
+        return
+    stamp = _transcript_mtime_fallback(path)
+    last_event = last_cwd = None
+    lines = tail.lines(CLAUDE_TRANSCRIPT_MAX_LINES) if tail else read_recent_lines(path, CLAUDE_TRANSCRIPT_MAX_LINES)
+    for item in transcript_rows(lines, tail, _claude_transcript_row_identity):
+        stamp, event, cwd = step(item, stamp)
+        last_cwd = cwd or last_cwd
         if event is not None:
-            emitted_event = True
-            last_event_at = event.logged_at
-            last_event_name = event.event_name
-            last_cwd = event.cwd or last_cwd
+            last_event = event
             yield event
 
-    if not emitted_event or last_event_at is None:
-        return
-    if not claude_mtime_can_extend_event(last_event_name):
-        return
-
     if tail is not None and tail.first_seen is not None and tail.stamp is not None:
-        mtime = datetime.fromtimestamp(tail.stamp[2] / 1e9, timezone.utc)
+        mtime = tail.stamp[2] / 1e9
     else:
-        mtime = datetime.fromtimestamp(safe_mtime(path), timezone.utc)
-    if (mtime - last_event_at).total_seconds() <= CLAUDE_TRANSCRIPT_MTIME_HEARTBEAT_SKEW_SECONDS:
-        return
+        mtime = safe_mtime(path)
+    heartbeat = _claude_file_heartbeat(path, last_event, last_cwd, mtime)
+    if heartbeat is not None:
+        yield heartbeat
 
-    yield HookEvent(
+
+def _claude_file_heartbeat(path: Path, last_event: HookEvent | None, cwd: str | None,
+                           mtime_epoch: float) -> HookEvent | None:
+    """Activity from a file that changed after its last embedded event."""
+    if last_event is None or not claude_mtime_can_extend_event(last_event.event_name):
+        return None
+    mtime = datetime.fromtimestamp(mtime_epoch, timezone.utc)
+    if (mtime - last_event.logged_at).total_seconds() <= CLAUDE_TRANSCRIPT_MTIME_HEARTBEAT_SKEW_SECONDS:
+        return None
+    return HookEvent(
         provider="claude",
         logged_at=mtime,
         event_name="Notification",
         raw={
             "hook_event_name": "Notification",
-            "session_id": session_id,
-            "cwd": last_cwd,
+            "session_id": last_event.session_id,
+            "cwd": cwd,
             "notification_type": "transcript_mtime",
             "message": "Claude transcript file changed after the last embedded event.",
             "transcript_path": str(path),
             "source": CLAUDE_TRANSCRIPT_PROVIDER,
         },
-        session_id=session_id,
-        cwd=last_cwd,
+        session_id=last_event.session_id,
+        cwd=cwd,
         message="Claude transcript file changed after the last embedded event.",
     )
 
@@ -5069,6 +5212,9 @@ def _status_merge_key(status: AgentStatus) -> tuple[int, datetime, bool, bool, s
 
 def _merged_status_candidates(
     statuses: Iterable[AgentStatus],
+    *,
+    now: float | None = None,
+    name_rows: Callable[..., dict[str, str]] | None = None,
 ) -> tuple[AgentStatus, ...]:
     merged: dict[str, AgentStatus] = {}
     links_by_id: dict[str, set] = {}
@@ -5129,7 +5275,7 @@ def _merged_status_candidates(
     # Facts retain their provider title separately so future refreshes never
     # mistake a generated worker label for a task.
     from .core_projection import session_names
-    names = session_names(result)
+    names = (name_rows or session_names)(result, now=now)
     return tuple(replace(status, display_name=names[status.agent_id]) for status in result)
 
 

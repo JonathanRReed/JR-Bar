@@ -60,9 +60,11 @@ _origin_cache: dict[tuple[str, str], AgentOrigin] = {}
 
 
 def clear_origin_cache(session_id: str | None = None) -> None:
-    """Forget one session's origin, or all of them."""
+    """Forget one session's origin, or everything remembered."""
+    global _known_ancestry
     if session_id is None:
         _origin_cache.clear()
+        _known_ancestry = 0, ()
         return
     for key in [key for key in _origin_cache if key[1] == str(session_id)]:
         del _origin_cache[key]
@@ -109,7 +111,7 @@ def _detect_agent_origin_uncached(
     if env_origin is not None:
         return env_origin
 
-    processes = process_ancestry(parent_pid or os.getppid())
+    processes = process_ancestry(parent_pid) if parent_pid else _own_ancestry()
     process_origin = origin_from_processes(normalized_provider, processes)
     if process_origin is not None:
         return process_origin
@@ -222,6 +224,21 @@ def surface_origin(provider: str, surface: str, source: str) -> AgentOrigin:
         label=label,
         source=source,
     )
+
+
+_known_ancestry: tuple[int, tuple[ProcessInfo, ...]] = (0, ())
+
+
+def _own_ancestry() -> tuple[ProcessInfo, ...]:
+    """This process's ancestors, which stay the same while its parent does.
+
+    The daemon asks for every new session, and each walk starts one ps per
+    ancestor. A walk that found nothing is tried again."""
+    global _known_ancestry
+    parent = os.getppid()
+    if _known_ancestry[0] != parent or not _known_ancestry[1]:
+        _known_ancestry = parent, process_ancestry(parent)
+    return _known_ancestry[1]
 
 
 def process_ancestry(pid: int, *, limit: int = 10) -> tuple[ProcessInfo, ...]:

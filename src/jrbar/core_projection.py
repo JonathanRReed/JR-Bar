@@ -11,9 +11,11 @@ from __future__ import annotations
 
 import math
 import re
+from collections import Counter
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from datetime import datetime
+from functools import lru_cache, partial
 from typing import Any, Final
 
 from .activity_model import session_axes
@@ -387,16 +389,36 @@ def session_label(
     project: str | None = None, started_at: float | None = None,
 ) -> str:
     """The session name for every output: own task, group worker, or context."""
+    label, untitled = _session_label(
+        provider, session_id, agent_id, display_name, cwd, extras.cwd if extras else None,
+        extras.name if extras else None, is_worker, parent_label, worker_ordinal, title, project,
+    )
+    if untitled and started_at is not None:
+        # Outside the cache: the clock text also depends on the Mac's time zone.
+        try:
+            label += datetime.fromtimestamp(started_at).strftime(" · %H:%M:%S")
+        except (ValueError, OSError, OverflowError):
+            pass
+    return label
+
+
+@lru_cache(maxsize=4096)
+def _session_label(
+    provider: str, session_id: str | None, agent_id: str, display_name: str | None, cwd: str | None,
+    extras_cwd: str | None, extras_name: str | None, is_worker: bool, parent_label: str | None,
+    worker_ordinal: int, title: str | None, project: str | None,
+) -> tuple[str, bool]:
+    """The name, and whether it is only "<provider> session" and its project."""
     from .project_names import project_name
 
     provider_label = PROVIDER_LABELS.get(provider, provider.title() if provider else "Agent")
-    project = project or project_name((extras.cwd if extras else None) or cwd)
+    project = project or project_name(extras_cwd or cwd)
     if project and project.strip().lower() == "unknown project":
         project = None
     owns_title = not is_worker or session_id == agent_id.rsplit(":", 1)[-1]
     own = human_session_title(title, provider)
-    if own is None and owns_title and extras is not None:
-        own = human_session_title(extras.name, provider)
+    if own is None and owns_title:
+        own = human_session_title(extras_name, provider)
     if own is None:
         candidate = human_session_title(strip_session_short_id(display_name or "", session_id), provider)
         contexts = {project, parent_label, session_id, agent_id.rsplit(":", 1)[-1],
@@ -411,22 +433,30 @@ def session_label(
         if candidate not in contexts and candidate and not generated:
             own = candidate
     if own:
-        return own
+        return own, False
     if is_worker and human_session_title(parent_label, provider):
-        return f"{parent_label} worker {max(1, worker_ordinal)}"
+        return f"{parent_label} worker {max(1, worker_ordinal)}", False
     label = f"{provider_label} session"
     if project:
         label += f" in {project}"
-    if started_at is not None:
-        try:
-            label += datetime.fromtimestamp(started_at).strftime(" · %H:%M:%S")
-        except (ValueError, OSError, OverflowError):
-            pass
-    return label
+    return label, True
 
 
 def session_names(statuses, *, extras_by_id=None, group_resolution=None, now=None) -> dict[str, str]:
     """Resolve names once for a complete roster, including ended group heads."""
+    return _distinct_names(*session_name_parts(
+        statuses, extras_by_id=extras_by_id, group_resolution=group_resolution, now=now))
+
+
+def _distinct_names(names, dated) -> dict[str, str]:
+    counts = Counter(names.values())
+    return {key: dated[key]() if counts[name] > 1 and key in dated else name for key, name in names.items()}
+
+
+def session_name_parts(statuses, *, extras_by_id=None, group_resolution=None, now=None):
+    """Each row's name, and for a generated one the name with its start time.
+
+    The second is used only when another row of the roster has the same name."""
     from .agent_groups import resolve_agent_groups
 
     statuses = tuple(statuses)
@@ -449,9 +479,7 @@ def session_names(statuses, *, extras_by_id=None, group_resolution=None, now=Non
             worker_ordinal=ordinals.get(key, 1),
             title=getattr(status, "session_title", None), project=getattr(status, "project", None),
         )
-    counts = {}
-    for name in names.values():
-        counts[name] = counts.get(name, 0) + 1
+    dated = {}
     for status in statuses:
         key = str(getattr(status, "agent_id", ""))
         provider = str(getattr(status, "provider", "unknown"))
@@ -459,13 +487,14 @@ def session_names(statuses, *, extras_by_id=None, group_resolution=None, now=Non
         began = getattr(status, "started_at", None) or (extras.started_at if extras else None)
         fallback_prefix = PROVIDER_LABELS.get(provider, provider.title()) + " session"
         generated = names[key] == fallback_prefix or names[key].startswith((fallback_prefix + " in ", fallback_prefix + " · "))
-        if counts[names[key]] > 1 and began is not None and generated:
-            names[key] = session_label(
+        if began is not None and generated:
+            dated[key] = partial(
+                session_label,
                 provider=provider, session_id=getattr(status, "session_id", None), agent_id=key,
                 display_name=None, cwd=getattr(status, "cwd", None), extras=extras,
                 project=getattr(status, "project", None), started_at=began,
             )
-    return names
+    return names, dated
 
 
 def usage_window_name(lane_id: str | None, label: str | None, model: str | None = None) -> str:
@@ -1678,6 +1707,11 @@ def device_document(device: DeviceFacts) -> dict[str, Any]:
     return document
 
 
+# What ``session_name_parts`` reads of a row. Whether the row is a worker
+# shows in the grouping, which is compared as well.
+_NAMED_FROM = ("provider", "session_id", "display_name", "cwd", "session_title", "project", "started_at")
+
+
 class StateProjectionMemo:
     """Reuse stable slices while their typed input facts are unchanged."""
 
@@ -1686,6 +1720,28 @@ class StateProjectionMemo:
         self._device_rows = ()
         self._focus_key = None
         self._focus = {}
+        #: The rows of the last frame, each beside what it was made from.
+        self.sessions: dict[str, tuple[tuple, dict[str, Any]]] = {}
+        self._names_key = None
+        self._names = {}, {}
+        self._targets_key = None
+        self._targets = {}
+        self.checks: Counter[str] = Counter()
+
+    def check(self, rows, fresh) -> None:
+        """Count what differs from ``fresh``, rows made without this memo, and
+        forget everything remembered about sessions."""
+        found = {row["id"]: row for row in rows}
+        differing = Counter(name for row in fresh for name in row.keys() | found[row["id"]].keys()
+                            if row.get(name) != found[row["id"]].get(name))
+        self.checks.update({**differing, "checks": 1, "checks_that_differed": int(bool(differing))})
+        self.sessions, self._names_key, self._targets_key = {}, None, None
+
+    def check_counts(self) -> dict[str, object]:
+        """For ``jrbar doctor``: field names and counts, never a row's content."""
+        counts = dict(self.checks)
+        return {"checks": counts.pop("checks", 0), "differed": counts.pop("checks_that_differed", 0),
+                "fields": counts}
 
     def devices(self, devices) -> list[dict[str, Any]]:
         facts = tuple(devices)
@@ -1705,6 +1761,27 @@ class StateProjectionMemo:
             self._focus = focus_document(projection, **override)
             self._focus_key = facts
         return dict(self._focus)
+
+
+    def names(self, statuses, extras_by_id, resolution) -> tuple[dict[str, str], dict[str, Any]]:
+        facts = {
+            status.agent_id: (*(getattr(status, name, None) for name in _NAMED_FROM), extras_by_id.get(status.agent_id))
+            for status in statuses
+        }, resolution
+        if facts != self._names_key:
+            self._names = session_name_parts(statuses, extras_by_id=extras_by_id, group_resolution=resolution)
+            self._names_key = facts
+        return self._names
+
+    def open_targets(self, statuses, resolution, *, now) -> dict[str, Any]:
+        from .session_navigation import t3_open_targets
+
+        facts = {status.agent_id: (getattr(status, "t3_thread_id", None), getattr(status, "t3_open_url", None))
+                 for status in statuses}, resolution
+        if facts != self._targets_key:
+            self._targets = t3_open_targets(statuses, now=now, resolution=resolution)
+            self._targets_key = facts
+        return self._targets
 
 
 def _agent_group_resolution(snapshot, *, now):
@@ -1811,6 +1888,7 @@ def project_session_rows(
     now: float | None = None,
     ask_stale_after_seconds: float = ASK_MAY_BE_STALE_SECONDS,
     group_resolution: object = None,
+    memo: StateProjectionMemo | None = None,
 ) -> tuple[list[dict[str, Any]], frozenset[str]]:
     """Every session the snapshot knows, projected — before panel visibility.
 
@@ -1857,29 +1935,46 @@ def project_session_rows(
     labels_by_id: dict[str, str] = {}
     ordered = sorted(statuses, key=lambda status: bool(getattr(status, "is_subagent", False)))
     documents_by_id: dict[str, dict[str, Any]] = {}
+    from .failure_policy import failure_signal_until
+
     acknowledged_at_by_id = acknowledged_epoch_by_session(acknowledged_keys or ())
     claude = getattr(operator_state, "claude_observations", None)
     claude_sessions = dict(claude.sessions) if claude is not None else {}
+    last_rows = {}
+    if memo is not None:
+        last_rows, memo.sessions = memo.sessions, {}
     for status in ordered:
         agent_id = str(getattr(status, "agent_id", ""))
         parent = getattr(status, "parent_agent_id", None) if getattr(status, "is_subagent", False) else None
-        document = session_document(
-            status,
-            operator_state=operator_state,
-            ask_ids=ask_ids,
-            extras=extras_by_id.get(agent_id),
-            workers=workers_by_parent.get(agent_id, 0),
-            workers_waiting=(
-                None if quiet_worker_ids is None else waiting_by_parent.get(agent_id, 0)
-            ),
-            parent_label=labels_by_id.get(str(parent)) if parent else None,
-            snoozed_until=(snoozed_until_by_id or {}).get(agent_id),
-            answer_contracts=answer_contracts,
-            has_answer_handler=has_answer_handler,
-            acknowledged=agent_id in acknowledged_at_by_id,
-            now=now,
-            ask_stale_after_seconds=ask_stale_after_seconds,
-        )
+        facts = {
+            "extras": extras_by_id.get(agent_id),
+            "workers": workers_by_parent.get(agent_id, 0),
+            "workers_waiting": None if quiet_worker_ids is None else waiting_by_parent.get(agent_id, 0),
+            "parent_label": labels_by_id.get(str(parent)) if parent else None,
+            "snoozed_until": (snoozed_until_by_id or {}).get(agent_id),
+            "acknowledged": agent_id in acknowledged_at_by_id,
+        }
+        # An ask and a failure signal read the clock, so those rows are always
+        # projected. Of the session's work only its next actor is read.
+        steady = memo is not None and agent_id not in ask_ids and failure_signal_until(status) is None
+        inputs = status, getattr(_work_for_status(operator_state, status), "next_actor", None), facts
+        last = last_rows.get(agent_id) if steady else None
+        if last is not None and last[0] == inputs:
+            document = last[1]
+        else:
+            document = session_document(
+                status,
+                operator_state=operator_state,
+                ask_ids=ask_ids,
+                answer_contracts=answer_contracts,
+                has_answer_handler=has_answer_handler,
+                now=now,
+                ask_stale_after_seconds=ask_stale_after_seconds,
+                **facts,
+            )
+        if steady:
+            memo.sessions[agent_id] = inputs, document
+            document = dict(document)
         if document["provider"] == "claude" and document["kind"] == "main" and not document["remote"]:
             activity = claude_sessions.get(getattr(status, "session_id", None))
             if activity is not None and (facts := activity.document()):
@@ -1891,10 +1986,14 @@ def project_session_rows(
     if now is not None:
         _mark_quiet_agents(rows, getattr(snapshot, "quiet_after", {}), now=now)
     _apply_agent_group_rows(rows, statuses, resolution, ask_ids, quiet_worker_ids)
-    names = session_names(statuses, extras_by_id=extras_by_id, group_resolution=resolution, now=now)
-    from .session_navigation import t3_open_targets
+    if memo is not None:
+        names = _distinct_names(*memo.names(statuses, extras_by_id, resolution))
+        open_targets = memo.open_targets(statuses, resolution, now=now)
+    else:
+        from .session_navigation import t3_open_targets
 
-    open_targets = t3_open_targets(statuses, now=now, resolution=resolution)
+        names = session_names(statuses, extras_by_id=extras_by_id, group_resolution=resolution, now=now)
+        open_targets = t3_open_targets(statuses, now=now, resolution=resolution)
     for row in rows:
         row["label"] = names[row["id"]]
         target = open_targets.get(row["id"])
@@ -1939,6 +2038,7 @@ def build_state_document(
     quiet_worker_ids: frozenset[str] | None = None,
     ask_stale_after_seconds: float = ASK_MAY_BE_STALE_SECONDS,
     projection_memo: StateProjectionMemo | None = None,
+    check_memo: bool = False,
 ) -> dict[str, Any]:
     """The full ``state`` frame. ``snapshot`` is a MonitorSnapshot-shaped
     object; ``deck`` is ``core_deck.build_deck_document``'s ``state.deck``;
@@ -1950,11 +2050,14 @@ def build_state_document(
     ``sessions`` holds only what the panel should be looking at: live
     sessions, plus finished ones nobody has acknowledged yet. Everything
     older is in ``list_history``, and ``hidden_count`` says how many main
-    sessions that is (see ``completion_visibility``)."""
+    sessions that is (see ``completion_visibility``).
+
+    ``check_memo`` makes every row again without ``projection_memo``, counts
+    what differs, and uses the new rows."""
     unusable_hooks = dict(getattr(snapshot, "unusable_hooks", ()))
     group_resolution = _agent_group_resolution(snapshot, now=now)
-    projected, ask_ids = project_session_rows(
-        snapshot,
+    project = partial(
+        project_session_rows, snapshot,
         ask_statuses=ask_statuses,
         operator_state=operator_state,
         extras_by_id=extras_by_id,
@@ -1967,6 +2070,11 @@ def build_state_document(
         ask_stale_after_seconds=ask_stale_after_seconds,
         group_resolution=group_resolution,
     )
+    projected, ask_ids = project(memo=projection_memo)
+    if check_memo and projection_memo is not None:
+        fresh, _ = project()
+        projection_memo.check(projected, fresh)
+        projected = fresh
     extras_by_id = extras_by_id or {}
     # An ask is the loudest thing the panel can show, so visibility never
     # gets to evict the row that carries one: a session with a live ask

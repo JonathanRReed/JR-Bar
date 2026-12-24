@@ -54,7 +54,52 @@ def resolve_agent_groups(
     A link with parent=None marks a known worker whose binding is unproved.
     It blocks same-provider and Devin fallback. Missing/expired links never
     turn a known worker into an independent main agent.
+
+    One refresh asks this for the same rows many times over, and an event
+    rarely changes the answer. ``_asked`` is what the answer depends on.
     """
+    statuses, links = tuple(statuses), tuple(links)
+    if not all(type(status) is AgentStatus for status in statuses):
+        return _resolve_agent_groups(statuses, links, now, max_age_seconds)
+    in_time = tuple(_in_time(link, now, max_age_seconds)
+                    for link in (*links, *(link for status in statuses for link in status.parent_links)))
+    asked = _asked(statuses), links, in_time
+    kept = _resolved.pop(asked, None)
+    if kept is None:
+        # The rows are kept with their answer, so no other object can take their ids.
+        kept = statuses, _resolve_agent_groups(statuses, links, now, max_age_seconds)
+    _resolved[asked] = kept
+    for oldest in list(_resolved)[:-_MAX_RESOLVED]:
+        _resolved.pop(oldest, None)
+    return kept[1]
+
+
+def _asked(statuses: tuple[AgentStatus, ...]) -> tuple:
+    """A main agent without links is only its id, provider and work, in any
+    order. Of a worker, a linked row or a Devin row anything may matter, so
+    those are compared as the objects they are: a status never changes in place."""
+    rows = {status.agent_id: status for status in statuses}
+    if any(rows[status.agent_id] is not status for status in statuses):
+        return tuple(map(id, statuses))
+    plain, others = set(), []
+    for status in rows.values():
+        if status.provider == "devin" or status.is_subagent:
+            others.append(id(status))
+        else:
+            plain.add((status.agent_id, status.provider, status.work_key))
+    return frozenset(plain), tuple(others)
+
+
+_MAX_RESOLVED = 8
+_resolved: dict[tuple, tuple[tuple[AgentStatus, ...], AgentGroupResolution]] = {}
+
+
+def _in_time(link: ParentLink, now: float, max_age_seconds: float) -> bool:
+    return (math.isfinite(link.observed_at) and link.observed_at <= now + LINEAGE_CLOCK_SKEW_SECONDS
+            and now - link.observed_at <= max_age_seconds)
+
+
+def _resolve_agent_groups(statuses, links, now: float, max_age_seconds: float) -> AgentGroupResolution:
     rows: dict[str, AgentStatus] = {}
     ambiguous = set()
     for status in statuses:
@@ -65,7 +110,7 @@ def resolve_agent_groups(
             ambiguous.add(status.agent_id)
         rows[status.agent_id] = status
     by_child: dict[str, list[ParentLink]] = defaultdict(list)
-    for link in (*tuple(links), *(link for row in rows.values() for link in getattr(row, "parent_links", ()))):
+    for link in (*links, *(link for row in rows.values() for link in getattr(row, "parent_links", ()))):
         if link.child in rows:
             by_child[link.child].append(link)
     own_links = set()
@@ -100,8 +145,7 @@ def resolve_agent_groups(
         if child in ambiguous or len(targets) != 1:
             rejected[child] = (harness, "ambiguous_binding")
         elif any(not math.isfinite(link.observed_at)
-                 or (child not in own_links and (link.observed_at > now + LINEAGE_CLOCK_SKEW_SECONDS
-                     or now - link.observed_at > max_age_seconds))
+                 or (child not in own_links and not _in_time(link, now, max_age_seconds))
                  for link in evidence):
             rejected[child] = (harness, "stale_evidence")
         elif None in targets or next(iter(targets)) not in rows:

@@ -5558,6 +5558,8 @@ def build_headless_controller_class() -> type:
             self._core_answer_ask_lock = threading.Lock()
             self._core_documents: dict[str, dict[str, Any]] = {}
             self._core_projection_memo = StateProjectionMemo()
+            # Which of the monitor's full rebuilds the panel rows were last checked with.
+            self._core_rows_checked_with = None
             self._core_state_generation = 0
             self._core_lights_generation = 0
             # Set for the duration of the legacy refresh: publishes requested
@@ -6507,6 +6509,9 @@ def build_headless_controller_class() -> type:
                 snapshot is None
                 or snapshot.statuses
                 or snapshot.stale_statuses
+                # Rows not yet checked against a full rebuild get their check,
+                # even when they say there is nothing to show.
+                or getattr(getattr(self, "monitor", None), "roster_unchecked", False)
                 or self._lid_observation_has_power_demand()
                 or self.closed_lid_awake.active()
                 or self._core_time_driven_state_live()
@@ -9724,6 +9729,11 @@ def build_headless_controller_class() -> type:
             )
             devices_loading = self._core_devices_loading()
             devices_error = self._core_inventory_error if self.leds_enabled and self._physical_device_demand() else None
+            full_rebuild = getattr(self.monitor, "roster_checks", {}).get("checks")
+            check_memo = full_rebuild != self._core_rows_checked_with
+            self._core_rows_checked_with = full_rebuild
+            if check_memo:
+                self._ambient_fleet_inputs = None  # the next refresh plans the lights' bands afresh too
             document = build_state_document(
                 now=wall_now,
                 generation=self._core_state_generation,
@@ -9768,6 +9778,7 @@ def build_headless_controller_class() -> type:
                 quiet_worker_ids=_quiet_worker_ids(self, all_statuses),
                 ask_stale_after_seconds=stale_after_seconds_for(self.settings),
                 projection_memo=self._core_projection_memo,
+                check_memo=check_memo,
             )
             if devices_loading:
                 document["devices_loading"] = True
@@ -10420,7 +10431,9 @@ def build_headless_controller_class() -> type:
             CPU consumed between doctor calls: ``null`` on the first call,
             which has nothing to divide by. ``frames`` counts state/lights
             documents actually broadcast, per-minute over a rolling 60 s
-            window of publish stamps.
+            window of publish stamps. ``roster_checks`` counts the full
+            rebuilds the changed-only roster was compared with, and
+            ``panel_checks`` the same for the panel's rows.
             """
             import resource
 
@@ -10463,6 +10476,8 @@ def build_headless_controller_class() -> type:
                     "state_per_minute": len(self._core_state_frame_times),
                     "lights_per_minute": len(self._core_lights_frame_times),
                 },
+                "roster_checks": self.monitor.roster_check_counts(),
+                "panel_checks": self._core_projection_memo.check_counts(),
             }
 
     # Attribute reads on this NSObject subclass walk four classes and the

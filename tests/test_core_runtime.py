@@ -4788,12 +4788,31 @@ def test_core_shutdown_closes_history_watch_before_teardown(headless, tmp_path) 
     assert len(callbacks) == 1
 
 
+def test_the_panel_rows_are_checked_at_each_full_rebuild_of_the_roster(headless) -> None:
+    controller = headless
+    controller.applicationDidFinishLaunching_(None)
+    counts = controller._core_projection_memo.check_counts
+    before = counts()["checks"]
+    controller.monitor.snapshot(check=True)
+    for _ in range(3):
+        controller._core_build_state()
+    assert counts()["checks"] == before + 1
+    controller.monitor.snapshot(check=False)
+    controller._core_build_state()
+    controller.monitor.snapshot(check=True)
+    controller._core_build_state()
+    checks = controller._core_performance_document()["panel_checks"]
+    assert (checks["checks"], checks["differed"]) == (before + 2, 0)
+
+
 def test_the_daemon_doctor_has_no_alcove_line(headless) -> None:
     """Alcove following and its Screen Recording permission are the app's, so
     the daemon's doctor does not list a line for them."""
     controller = headless
     controller.applicationDidFinishLaunching_(None)
-    checks = {check["name"]: check["detail"] for check in controller._core_doctor_document()["checks"]}
+    document = controller._core_doctor_document()
+    checks = {check["name"]: check["detail"] for check in document["checks"]}
+    assert document["performance"]["roster_checks"]["differed"] == 0
     assert "alcove_follow_state" not in checks
     assert "long individual callbacks" in checks["run loop watchdog"]
 

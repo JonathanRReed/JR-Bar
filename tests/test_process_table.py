@@ -35,6 +35,50 @@ def test_process_table_keeps_paths_terminals_and_precise_start_times():
     assert table[42].tty == "/dev/ttys009"
 
 
+def test_a_known_process_keeps_its_paths_until_it_becomes_another_program():
+    facts = {"ppid": 1, "start_sec": 123, "comm": b"zsh", "name": b"zsh", "flags": 0, "ttydev": 9, "status": 2}
+    paths = []
+
+    class Library:
+        def proc_listallpids(self, buffer, size):
+            if buffer is not None:
+                buffer[0] = 42
+            return 1
+
+        def proc_pidinfo(self, pid, flavor, arg, pointer, size):
+            info = ctypes.cast(pointer, ctypes.POINTER(pt.BsdInfo)).contents
+            info.pid = pid
+            for name, value in facts.items():
+                setattr(info, name, value)
+            return size
+
+        def proc_pidpath(self, pid, buffer, size):
+            paths.append(pid)
+            buffer.value = b"/bin/" + facts["comm"]
+            return len(buffer.value)
+
+    def read(known):
+        return pt.read_process_table(library=Library(), terminals={9: "/dev/ttys009"},
+                                     launch_reader=lambda _: None, known=known)
+
+    first = read({})
+    assert len(paths) == 1
+    # Its parent quit and it lost its terminal: same program, no new path read.
+    facts.update(ppid=7, ttydev=0)
+    second = read(first)
+    assert len(paths) == 1 and second == read({})
+    assert (second[42].ppid, second[42].tty, second[42].command) == (7, None, "/bin/zsh")
+    # exec keeps the pid and the start time; a new process has another start.
+    for change in ({"comm": b"node"}, {"name": b"agent"}, {"flags": 0x4000}, {"start_sec": 124}):
+        before = len(paths)
+        facts.update(change)
+        again = read(second)
+        assert len(paths) == before + 1 and again == read({})
+        second = again
+    facts["status"] = 5
+    assert read(second) == {}
+
+
 @pytest.mark.skipif(sys.platform != "darwin", reason="Darwin libproc")
 def test_native_table_identifies_this_process_without_starting_a_child(monkeypatch):
     import subprocess

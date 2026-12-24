@@ -123,7 +123,9 @@ class AttentionProjection:
             if root is None or not members or asking_ids.intersection(group.members):
                 continue
             driver = min(members, key=lambda row: (_LIFECYCLE_PRIORITY[row.lifecycle_mode], row.agent_id))
-            grouped.append(replace(root, lifecycle_mode=driver.lifecycle_mode, is_subagent=False))
+            if root.is_subagent or root.lifecycle_mode is not driver.lifecycle_mode:
+                root = replace(root, lifecycle_mode=driver.lifecycle_mode, is_subagent=False)
+            grouped.append(root)
         return tuple(grouped)
 
     @property
@@ -190,7 +192,7 @@ def quiet_worker_request_keys(
     A request already marked ``quieted`` is included whatever the setting.
     """
     quieted = frozenset(request.key for request in state.requests if request.quieted)
-    if subagent_asks_alert:
+    if subagent_asks_alert or not state.requests:
         return quieted
     from .agent_groups import resolve_agent_groups
 
@@ -205,20 +207,15 @@ def quiet_worker_request_keys(
             parts = status.agent_id.split(":", 2)
             if len(parts) == 3 and parts[0] == status.provider:
                 grouped_ids.add((status.provider, parts[2]))
-    known_works = {work.key for work in state.works}
-    worker_works = frozenset(
-        work.key for work in state.works
-        if (work.key.source_key.provider_id, work.key.work_id.value) in grouped_ids
-        or (work.parent_key in known_works
-            and (work.key.source_key.provider_id, work.key.work_id.value) not in observed_ids)
-    )
-    if not worker_works:
-        return quieted
-    return quieted | frozenset(
-        request.key
-        for request in state.requests
-        if request.key.work_key in worker_works
-    )
+    works = state.works_by_key
+
+    def is_worker(key: WorkKey) -> bool:
+        if key not in works:
+            return False
+        name = (key.source_key.provider_id, key.work_id.value)
+        return name in grouped_ids or (works[key].parent_key in works and name not in observed_ids)
+
+    return quieted | frozenset(request.key for request in state.requests if is_worker(request.key.work_key))
 
 
 def quiet_waiting_worker_ids(
@@ -290,13 +287,7 @@ def project_attention(
         for status in plausible_statuses
     )
     rows = _promote_delegating_parents(rows, resolution)
-    rows = tuple(replace(
-        row, unlinked_worker=row.agent_id in resolution.unlinked_workers,
-        actionable=row.actionable or (row.agent_id in resolution.unlinked_workers and row.source_status.is_hard_ask
-                                      and not row.source_status.ask_quieted),
-        lifecycle_mode=LifecycleMode.WAITING if (row.agent_id in resolution.unlinked_workers
-            and row.source_status.is_hard_ask and not row.source_status.ask_quieted) else row.lifecycle_mode,
-    ) for row in rows)
+    rows = tuple(_unlinked_row(row) if row.agent_id in resolution.unlinked_workers else row for row in rows)
     actionable = tuple(
         sorted(
             (row for row in rows if row.actionable),
@@ -306,8 +297,10 @@ def project_attention(
     signals: list[TransientSignal] = []
     emitted = set(consumed)
     for status in plausible_statuses:
+        if not _is_failure_event(status) or not signals_failure(status, now=collected_at):
+            continue
         event_key = stable_event_key(status)
-        if not _is_failure_event(status) or not signals_failure(status, now=collected_at) or event_key in emitted:
+        if event_key in emitted:
             continue
         signals.append(
             TransientSignal(
@@ -338,6 +331,13 @@ def project_attention(
         ),
         click_target_agent_id=actionable[0].agent_id if actionable else None,
     )
+
+
+def _unlinked_row(row: ProjectedAgentRow) -> ProjectedAgentRow:
+    """A worker with no known parent; its ask reaches the person itself."""
+    if row.source_status.is_hard_ask and not row.source_status.ask_quieted:
+        return replace(row, unlinked_worker=True, actionable=True, lifecycle_mode=LifecycleMode.WAITING)
+    return replace(row, unlinked_worker=True)
 
 
 def _representative_row(

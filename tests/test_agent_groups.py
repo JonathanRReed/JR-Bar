@@ -461,3 +461,29 @@ def test_closed_native_t3_binding_without_a_parent_stays_unlinked():
     result = resolve_agent_groups(rows, links, now=NOW)
     assert not result.groups
     assert result.unlinked_workers == set(keys.values())
+
+
+def test_a_remembered_grouping_is_the_one_a_new_look_gives():
+    """The same rows at different times, in other orders, with links that expire."""
+    import random
+
+    from jrbar import agent_groups
+
+    steps = random.Random(7)
+    keys = [f"claude:{kind}:{index}" for kind in ("session", "agent") for index in range(5)]
+    rows, now, answers = {}, NOW, set()
+    for _ in range(3000):
+        key = steps.choice(keys)
+        links = [ParentLink(key, steps.choice([*keys, None]), "t3", now - steps.choice([-9, -5, 0, 86_399, 86_400, 86_401]))
+                 for _ in range(steps.choice([0, 0, 1, 1, 2]))]
+        if steps.random() < 0.4:
+            rows[key] = status(key, links=links)
+        now += steps.choice([-3, 0, 0, 0, 1, 5, 6])
+        asked = steps.sample(list(rows.values()), len(rows)) if steps.random() < 0.3 else list(rows.values())
+        outside = links if steps.random() < 0.2 else ()
+        remembered = resolve_agent_groups(asked, outside, now=now)
+        assert remembered == agent_groups._resolve_agent_groups(
+            tuple(asked), tuple(outside), now, agent_groups.LINEAGE_MAX_AGE_SECONDS)
+        answers.add(remembered.rejected)
+    assert len(answers) > 100
+    assert len(agent_groups._resolved) <= agent_groups._MAX_RESOLVED

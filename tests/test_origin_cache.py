@@ -11,7 +11,8 @@ from __future__ import annotations
 
 from unittest.mock import patch
 
-from jrbar.origin import clear_origin_cache, detect_agent_origin
+from jrbar import origin
+from jrbar.origin import ProcessInfo, clear_origin_cache, detect_agent_origin
 
 
 def setup_function() -> None:
@@ -48,3 +49,23 @@ def test_the_cache_is_bounded__and_1_more() -> None:
         clear_origin_cache("s1")
         detect_agent_origin("claude", env={}, session_id="s1")
         assert walk.call_count == 2
+
+
+def test_new_sessions_share_one_walk_until_the_parent_changes(monkeypatch) -> None:
+    monkeypatch.setattr(origin.os, "getppid", lambda: parent)
+    asked = []
+
+    def info(pid):
+        asked.append(pid)
+        return ProcessInfo(pid, 1, names[pid], names[pid]) if pid in names else None
+
+    monkeypatch.setattr(origin, "process_info", info)
+    names, parent = {}, 40
+    assert detect_agent_origin("claude", env={}, session_id="s0").kind == "claude_unknown"
+    names = {40: "/bin/claude", 50: "/Applications/Cursor.app/cursor"}
+    for session in ("s1", "s2", "s3"):
+        assert detect_agent_origin("claude", env={}, session_id=session).kind == "claude_cli"
+    assert asked == [40, 40]  # an empty walk is not remembered
+    parent = 50
+    assert detect_agent_origin("claude", env={}, session_id="s4").kind == "claude_cursor"
+    assert asked == [40, 40, 50]

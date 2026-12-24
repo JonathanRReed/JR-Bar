@@ -29,7 +29,7 @@ import sys
 import threading
 import time
 from collections.abc import Iterable, Mapping
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
 
@@ -169,6 +169,9 @@ class ProcessEntry:
     # Resolved executable identity, separate from the exec-time launch path.
     executable: str | None = None
     start_is_exact: bool = False
+    # What the kernel calls the program, and whether it was started by exec.
+    # While these and the start time hold, so do the two paths above.
+    image: tuple[bytes, bytes, int] | None = field(default=None, compare=False)
 
     @property
     def basename(self) -> str:
@@ -290,7 +293,7 @@ def _list_processes_uncached(runner) -> dict[int, ProcessEntry]:
         from .process_table import read_process_table
 
         try:
-            return read_process_table()
+            return read_process_table(known=_table_cache[1] if _table_cache is not None else {})
         except OSError:
             return {}
     # comm= is the executable path (no arguments), placed last so that a

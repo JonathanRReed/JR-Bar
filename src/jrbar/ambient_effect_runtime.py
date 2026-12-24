@@ -12,6 +12,7 @@ import hashlib
 import time
 from collections.abc import Mapping
 from dataclasses import dataclass, replace
+from functools import lru_cache
 from pathlib import Path
 
 from .accessibility_display import AccessibilityDisplayPreferences
@@ -113,6 +114,7 @@ from .operator_state import (
     TIMING_RECOVERY_CONFIRMATIONS,
     CanonicalOperatorEvent,
     CanonicalOperatorState,
+    CanonicalWorkTruth,
     InterruptionClass,
     RequestPhase,
     TransitionKind,
@@ -1115,6 +1117,7 @@ def _accessibility_preferences(controller: object) -> AccessibilityDisplayPrefer
     )
 
 
+@lru_cache(maxsize=4096)
 def _opaque_work_identity(work_key: WorkKey, prefix: str) -> str:
     payload = repr(work_key_to_payload(work_key)).encode("utf-8")
     return f"{prefix}.{hashlib.sha256(payload).hexdigest()[:32]}"
@@ -1126,27 +1129,17 @@ def _opaque_event_identity(event: CanonicalOperatorEvent) -> str:
     return f"event.{event.kind.value}.{digest}"
 
 
-def _work_for_key(state: CanonicalOperatorState, key: WorkKey):
-    return next((work for work in state.works if work.key == key), None)
-
-
-def _root_work_key(state: CanonicalOperatorState, key: WorkKey, *, by_key=None) -> WorkKey:
-    if by_key is None:
-        by_key = {work.key: work for work in state.works}
-    current = key
+def _root_work_key(works: Mapping[WorkKey, CanonicalWorkTruth], key: WorkKey) -> WorkKey:
     visited: set[WorkKey] = set()
-    while current not in visited:
-        visited.add(current)
-        work = by_key.get(current)
-        if work is None or work.parent_key is None:
-            break
-        current = work.parent_key
-    return current
+    while key not in visited and (work := works.get(key)) is not None and work.parent_key is not None:
+        visited.add(key)
+        key = work.parent_key
+    return key
 
 
 def _group_root_keys(controller: object, state: CanonicalOperatorState) -> dict[WorkKey, WorkKey | None]:
-    by_key = {work.key: work for work in state.works}
-    roots = {work.key: _root_work_key(state, work.key, by_key=by_key) for work in state.works}
+    works = state.works_by_key
+    roots = {key: _root_work_key(works, key) for key in works}
     snapshot = getattr(controller, "last_snapshot", None)
     resolution = getattr(snapshot, "agent_group_resolution", None)
     if resolution is None:
@@ -1169,6 +1162,18 @@ def _fleet_plan(
     controller: object,
     state: CanonicalOperatorState,
 ) -> FleetPlan:
+    snapshot = getattr(controller, "last_snapshot", None)
+    resolution = getattr(snapshot, "agent_group_resolution", None)
+    # Everything the roots and the members are made from.
+    inputs = (
+        [(work.key, work.parent_key, work.lifecycle) for work in state.works], resolution,
+        {} if resolution is None else
+        {status.agent_id: status.work_key for status in (*snapshot.statuses, *snapshot.stale_statuses)},
+    )
+    previous = getattr(controller, "_ambient_fleet_plan", None)
+    # Planning the same members again over their own plan gives that plan.
+    if type(previous) is FleetPlan and inputs == getattr(controller, "_ambient_fleet_inputs", None):
+        return previous
     roots = _group_root_keys(controller, state)
     members = tuple(
         FleetMember(
@@ -1179,12 +1184,12 @@ def _fleet_plan(
         )
         for work in state.works
     )
-    previous = getattr(controller, "_ambient_fleet_plan", None)
     plan = plan_fleet_bands(
         members,
         previous_layout=previous if type(previous) is FleetPlan else None,
     )
     setattr(controller, "_ambient_fleet_plan", plan)
+    setattr(controller, "_ambient_fleet_inputs", inputs)
     return plan
 
 
@@ -1432,8 +1437,8 @@ def _handoff_endpoint(
     subject = event.subject_key
     if type(subject) is not WorkKey:
         return None
-    root = _root_work_key(state, subject)
-    work = _work_for_key(state, subject)
+    root = _root_work_key(state.works_by_key, subject)
+    work = state.works_by_key.get(subject)
     return HandoffEndpoint(
         event_identity=_opaque_event_identity(event),
         agent_identity=_opaque_work_identity(subject, "agent"),
@@ -1492,7 +1497,7 @@ def _observe_handoff(
 def _observe_recovery(
     controller: object,
     event: CanonicalOperatorEvent,
-    previous_health: dict[object, SourceHealth],
+    previous_works: tuple[CanonicalWorkTruth, ...],
     *,
     reduce_motion: bool,
 ) -> None:
@@ -1501,7 +1506,7 @@ def _observe_recovery(
     if event.kind is not TransitionKind.SOURCE_RECOVERED:
         return
     source = event.key.provider_watermark.source_key
-    prior = previous_health.get(source)
+    prior = _source_health(previous_works, source)
     if prior is None or prior is SourceHealth.HEALTHY:
         return
     evidence = ConfirmedRecoveryEvidence(
@@ -1540,16 +1545,10 @@ def _observe_recovery(
         )
 
 
-def _source_health_by_key(
-    state: CanonicalOperatorState,
-) -> dict[object, SourceHealth]:
-    health: dict[object, SourceHealth] = {}
-    for work in state.works:
-        source = work.key.source_key
-        current = health.get(source)
-        if current is None or current is SourceHealth.HEALTHY:
-            health[source] = work.source_health
-    return health
+def _source_health(works: tuple[CanonicalWorkTruth, ...], source: object) -> SourceHealth | None:
+    """The first health of this source's works that is not healthy, if any is not."""
+    found = [work.source_health for work in works if work.key.source_key == source]
+    return next((health for health in found if health is not SourceHealth.HEALTHY), found[0] if found else None)
 
 
 # The Screen Bar is the app's surface, so the daemon cannot see whether it is
@@ -1681,6 +1680,15 @@ def _observe_courtesy_signature(
     )
 
 
+_SEMANTIC_BY_LIFECYCLE = {
+    WorkLifecycle.ACTIVE: SemanticEventKind.WORK,
+    WorkLifecycle.WAITING: SemanticEventKind.ASK,
+    WorkLifecycle.COMPLETED: SemanticEventKind.COMPLETION,
+    WorkLifecycle.FAILED: SemanticEventKind.FAILURE,
+    WorkLifecycle.IDLE: SemanticEventKind.IDLE,
+}
+
+
 def _active_semantics(
     state: CanonicalOperatorState,
     events: tuple[CanonicalOperatorEvent, ...],
@@ -1697,7 +1705,8 @@ def _active_semantics(
     ):
         semantics.add(SemanticEventKind.ASK)
     for work in state.works:
-        if is_capacity_terminal(work):
+        semantic = _SEMANTIC_BY_LIFECYCLE.get(work.lifecycle)
+        if semantic is None or semantic in semantics or is_capacity_terminal(work):
             continue
         if (
             workers_quiet
@@ -1706,15 +1715,7 @@ def _active_semantics(
         ):
             # A waiting sub-agent is not a reason for the Dot to ask.
             continue
-        semantic = {
-            WorkLifecycle.ACTIVE: SemanticEventKind.WORK,
-            WorkLifecycle.WAITING: SemanticEventKind.ASK,
-            WorkLifecycle.COMPLETED: SemanticEventKind.COMPLETION,
-            WorkLifecycle.FAILED: SemanticEventKind.FAILURE,
-            WorkLifecycle.IDLE: SemanticEventKind.IDLE,
-        }.get(work.lifecycle)
-        if semantic is not None:
-            semantics.add(semantic)
+        semantics.add(semantic)
     for event in events:
         if is_capacity_terminal(event):
             continue
@@ -1892,7 +1893,7 @@ def _observe_operator_events(
         if type(event) is CanonicalOperatorEvent and not is_capacity_terminal(event)
     )
     preferences = _accessibility_preferences(controller)
-    previous_health = dict(getattr(controller, "_ambient_source_health", {}))
+    previous_works = getattr(controller, "_ambient_previous_works", ())
     fleet = _fleet_plan(controller, state)
     workers_alert = bool(
         getattr(
@@ -1934,7 +1935,7 @@ def _observe_operator_events(
         _observe_recovery(
             controller,
             event,
-            previous_health,
+            previous_works,
             reduce_motion=preferences.reduce_motion,
         )
         _observe_courtesy_signature(
@@ -1963,7 +1964,7 @@ def _observe_operator_events(
         reduce_motion=preferences.reduce_motion,
     )
     _compile_runtime_dispatch(controller)
-    setattr(controller, "_ambient_source_health", _source_health_by_key(state))
+    setattr(controller, "_ambient_previous_works", state.works)
 
 
 def install_ambient_effect_runtime(controller: type) -> AmbientEffectRuntimeReceipt:

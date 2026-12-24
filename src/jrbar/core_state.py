@@ -221,6 +221,7 @@ class CoreStateStore:
     def __init__(self) -> None:
         self._snapshot = CoreSnapshot(1, 0, ())
         self._revisions: dict[CoreDomain, object] = {}
+        self._compared: dict[CoreDomain, object] = {}
 
     @property
     def snapshot(self) -> CoreSnapshot:
@@ -232,8 +233,13 @@ class CoreStateStore:
         *,
         urgent_domains: frozenset[CoreDomain] = frozenset(),
         revisions: Mapping[CoreDomain, object] | None = None,
+        immutable: frozenset[CoreDomain] = frozenset(),
     ) -> StateDelta:
-        """A revision may stand in for hashing if the producer owns every change."""
+        """A revision may stand in for hashing if the producer owns every change.
+
+        Values in ``immutable`` domains are kept and compared instead, which
+        costs nothing where they are the same objects. Nothing in them may
+        ever change in place."""
         if not (
             isinstance(values, Mapping)
             and all(type(domain) is CoreDomain for domain in values)
@@ -246,7 +252,12 @@ class CoreStateStore:
         fingerprints = []
         for domain in sorted(values, key=lambda item: item.value):
             digest = None
-            if domain in revisions and domain in self._revisions and self._revisions[domain] == revisions[domain]:
+            if domain in immutable:
+                if domain not in self._compared or self._compared[domain] != values[domain]:
+                    digest = f"{previous.generation + 1:064x}"
+                else:
+                    digest = previous.fingerprint(domain)
+            elif domain in revisions and domain in self._revisions and self._revisions[domain] == revisions[domain]:
                 digest = previous.fingerprint(domain)
             if digest is None:
                 digest = stable_digest(values[domain])
@@ -263,6 +274,7 @@ class CoreStateStore:
         generation = previous.generation + 1 if changed else previous.generation
         self._snapshot = CoreSnapshot(1, generation, tuple(fingerprints))
         self._revisions = {domain: revision for domain, revision in revisions.items() if domain in values}
+        self._compared = {domain: values[domain] for domain in immutable if domain in values}
         return StateDelta(
             1,
             previous.generation,

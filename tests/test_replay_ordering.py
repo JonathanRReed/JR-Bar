@@ -244,10 +244,10 @@ def test_startup_replayed_completions_stay_out_of_the_live_merge(tmp_path, monke
     merged = []
     original = collector._merged_status_candidates
 
-    def observe(statuses):
+    def observe(statuses, **options):
         inputs = tuple(statuses)
         merged.extend(row.agent_id for row in inputs)
-        return original(inputs)
+        return original(inputs, **options)
 
     monkeypatch.setattr(collector, "_merged_status_candidates", observe)
     snapshot = monitor.snapshot()

@@ -268,6 +268,14 @@ def cheap_flush_in_tests():
 
 
 @pytest.fixture(autouse=True)
+def forget_process_ancestry():
+    """One test's stand-in ancestors never name another test's sessions."""
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr("jrbar.origin._known_ancestry", (0, ()))
+        yield
+
+
+@pytest.fixture(autouse=True)
 def led_count_refresh_runs_inline():
     """An expired STATUS.TXT count is re-read on a worker thread in the
     daemon. The suite runs that job inline, so a test sees the re-read the

@@ -14,6 +14,7 @@ from jrbar.collector import (
     CLAUDE_TRANSCRIPT_PROVIDER,
     AgentMonitor,
     LiveAgentMonitor,
+    _CanonicalProjection,
     _default_clock_sample,
     iter_claude_transcript_file,
 )
@@ -81,20 +82,23 @@ def day():
 
 def test_finished_workers_do_not_bring_the_whole_day_into_the_roster(day):
     monitor, now = day.monitor, datetime.fromtimestamp(day.sample.wall_epoch, timezone.utc)
-    supplemental, project = monitor._snapshot_inputs_locked(monitor.operator_state, now)
-    assert len(monitor.operator_state.works) == 63
+    state = monitor.operator_state
+    works, supplemental = _CanonicalProjection().select(
+        state, monitor._status_overlays_by_work_key, monitor._supplemental_statuses_locked(state), now, 3600.0)
+    assert len(state.works) == 63
     # A worker's name counts every worker under its head, finished ones too.
-    assert {row.agent_id.split(":", 2)[2] for row in project({})} == {
-        "live", "finished", "running", "old-5", "one-5", "two-5"}
+    assert {work.key.work_id.value for work in works} == {"live", "finished", "running", "old-5", "one-5", "two-5"}
     assert "claude:agent:t3-old-5" in {row.agent_id for row in supplemental}
     assert len(supplemental) < 8
 
 
 def test_the_short_roster_shows_the_same_rows_as_the_whole_one(day, monkeypatch):
-    short = day.monitor.snapshot()
-    projection = day.monitor._canonical_projection
-    monkeypatch.setattr(projection, "select", lambda state, overlays, supplemental, *_: (state.works, supplemental))
-    whole = day.monitor.snapshot()
+    day.monitor.snapshot()
+    short = day.monitor.snapshot(check=False)
+    monkeypatch.setattr(_CanonicalProjection, "select",
+                        lambda _self, state, overlays, supplemental, *_: (state.works, supplemental))
+    whole = day.monitor.snapshot(check=True)
+    assert day.monitor.roster_check_counts() == {"checks": 2, "differed": 0, "fields": {}}
     assert short.statuses and short.statuses == whole.statuses
     assert short.stale_statuses == whole.stale_statuses
 

@@ -5,7 +5,9 @@ import ctypes
 import errno
 import os
 import stat
+from dataclasses import replace
 from functools import lru_cache
+from types import MappingProxyType
 
 
 class BsdInfo(ctypes.Structure):
@@ -89,6 +91,10 @@ def _terminals() -> dict[int, str]:
     return result
 
 
+def _image(info: BsdInfo) -> tuple[bytes, bytes, int]:
+    return info.comm, info.name, info.flags & 0x4000  # PROC_FLAG_EXEC
+
+
 def read_process_entry(pid: int, *, library=None, terminals=None, launch_reader=launch_path):
     """Read one process without enumerating or holding up other hooks."""
     from .process_registry import ProcessEntry
@@ -115,11 +121,13 @@ def read_process_entry(pid: int, *, library=None, terminals=None, launch_reader=
     return ProcessEntry(
         pid, info.ppid, started, command,
         terminals.get(info.ttydev) if terminals is not None else None,
-        executable, start_is_exact=True,
+        executable, start_is_exact=True, image=_image(info),
     )
 
 
-def read_process_table(*, library=None, terminals=None, launch_reader=launch_path) -> dict:
+def read_process_table(*, library=None, terminals=None, launch_reader=launch_path, known=MappingProxyType({})) -> dict:
+    """Every process. The paths of one still running the same program as in
+    ``known``, an earlier table, are taken from there: they are most of the cost."""
     lib = _library() if library is None else library
     # The process count may grow between calls. Retry a full buffer rather
     # than silently publishing a truncated table as proof of process death.
@@ -140,6 +148,12 @@ def read_process_table(*, library=None, terminals=None, launch_reader=launch_pat
     table = {}
     for pid in pids[:count]:
         if pid <= 0:
+            continue
+        entry = known.get(pid)
+        info = identity(pid, library=lib) if entry is not None and entry.executable else None
+        if (info is not None and entry.image == _image(info) and info.pid == pid and info.status != 5
+                and entry.started_at_epoch == info.start_sec + info.start_usec / 1_000_000):
+            table[pid] = replace(entry, ppid=info.ppid, tty=ttys.get(info.ttydev))
             continue
         entry = read_process_entry(pid, library=lib, terminals=ttys, launch_reader=launch_reader)
         if entry is not None:
