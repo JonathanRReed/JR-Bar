@@ -2475,11 +2475,11 @@ class LiveAgentMonitor(LiveSessionMemory):
                 )[:MAX_PENDING_OPERATOR_EVENTS]
             else:
                 startup_events.update((event.key, event) for event in reduced.events)
-            self._status_overlays_by_work_key = {
-                key: overlay
-                for key, overlay in self._status_overlays_by_work_key.items()
-                if key in reduced.state.works_by_key
-            }
+            # Only a work that left, or one this batch named and the reducer
+            # refused, can leave an overlay behind.
+            for key in (*reduced.changed_works, *(fact.key for fact in batch.work_facts)):
+                if key not in reduced.state.works_by_key:
+                    self._status_overlays_by_work_key.pop(key, None)
             self._latest_state_dirty = True
             if reduced.events:
                 # A session started or ended, an ask opened or resolved:
@@ -3066,11 +3066,10 @@ class LiveAgentMonitor(LiveSessionMemory):
         )
         self.operator_state = state
         self.revision += 1
-        self._status_overlays_by_work_key = (
-            _presentation_overlays_from_document(document)
-            if type(document) is dict and document.get("version") in {2, 3}
-            else {}
-        )
+        self._status_overlays_by_work_key = {
+            key: overlay for key, overlay in _presentation_overlays_from_document(document).items()
+            if key in state.works_by_key
+        } if type(document) is dict and document.get("version") in {2, 3} else {}
         if (
             type(document) is dict
             and "statuses" in document

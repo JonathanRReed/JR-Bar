@@ -658,7 +658,7 @@ class _OrderEdits[K]:
 
     def __init__(self, base: _OrderRows[K]) -> None:
         self.base = base
-        self.index: Mapping[K, RetainedOrderMark] = base.index
+        self.index: MappingProxyType[K, RetainedOrderMark] | dict[K, RetainedOrderMark] = base.index
         self.changed: set[K] = set()
 
     def get(self, key: K) -> RetainedOrderMark | None:
@@ -672,7 +672,8 @@ class _OrderEdits[K]:
 
     def _edit(self, key: K) -> dict[K, RetainedOrderMark]:
         if not self.changed:
-            self.index = dict(self.index)
+            # ``dict(view)`` would hash every key again.
+            self.index = self.index.copy()
         self.changed.add(key)
         assert isinstance(self.index, dict)
         return self.index
@@ -1883,7 +1884,7 @@ def reduce_operator_state(
     def edit_works(key: WorkKey) -> dict[WorkKey, CanonicalWorkTruth]:
         nonlocal works
         if works is previous_works:
-            works = dict(previous_works)
+            works = previous_works.copy()
         assert isinstance(works, dict)
         edited.add(key)
         return works
@@ -2221,7 +2222,7 @@ def reduce_operator_state(
                 for request_key in tuple(requests):
                     if request_key.work_key == fact.key:
                         if requests is previous_requests:
-                            requests = dict(previous_requests)
+                            requests = previous_requests.copy()
                         del requests[request_key]
             if fact.starts_turn:
                 for request_key, open_request in requests.items():
@@ -2361,7 +2362,7 @@ def reduce_operator_state(
                 replay_observed_at=replay_observed,
             )
             if requests is previous_requests:
-                requests = dict(previous_requests)
+                requests = previous_requests.copy()
             requests[fact.key] = request
             if transition is not None:
                 request_events[fact.key] = _event(
@@ -2546,7 +2547,7 @@ def reduce_operator_state(
             or eligible != request.eligible_elapsed_seconds
         ):
             if requests is previous_requests:
-                requests = dict(previous_requests)
+                requests = previous_requests.copy()
             requests[key] = replace(
                 request,
                 phase=phase,

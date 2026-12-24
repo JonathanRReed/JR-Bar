@@ -68,6 +68,8 @@ def test_a_short_pass_reduces_to_what_a_whole_pass_does(tmp_path, monkeypatch, s
     world = World(seed, monkeypatch, tmp_path / "latest.json" if restarts else None)
     for step in range(1000):
         world.step()
+        # What a session last said leaves with the session.
+        assert world.monitor._status_overlays_by_work_key.keys() <= world.monitor.operator_state.works_by_key.keys()
         if step % 5 == 0:
             world.monitor.snapshot()
     assert passes["short"] > 100 and passes["whole"] > 50, passes
