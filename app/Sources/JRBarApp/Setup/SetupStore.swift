@@ -619,8 +619,9 @@ final class SetupStore {
         }
 
         if let login = settings?.loginItemState {
+            let off = "Off. \(SettingsPageNames.path(SettingsPageNames.general)) turns it on any time."
             rows.append(SummaryRow(symbol: "power", text: SettingsFormRows.keepRunning.title,
-                                   detail: login.subtitle, ok: login.isEnabled))
+                                   detail: login.isRequested ? login.subtitle : off, ok: login.isEnabled))
         }
 
         if status(of: .notifications) == .granted {

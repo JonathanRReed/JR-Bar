@@ -361,7 +361,6 @@ struct SetupKeepRunningRow: View {
             answer.controlSize(.small).disabled(settings.launchAtLoginBusy)
         }
         .padding(.vertical, 7)
-        .onAppear { settings.refreshLaunchAtLogin() }
     }
 
     @ViewBuilder private var answer: some View {
