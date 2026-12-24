@@ -2617,7 +2617,8 @@ def _usage_history_warm_later(self) -> None:
     from .history_warm_schedule import HistoryWarmSchedule
 
     service = _usage_history_service(self)
-    schedule = HistoryWarmSchedule()
+    # This clock runs while the Mac sleeps, so waking up brings a pass.
+    schedule = HistoryWarmSchedule(clock=lambda: time.clock_gettime(time.CLOCK_MONOTONIC))
     self._core_usage_warm_schedule = schedule
 
     def warm() -> None:
@@ -2628,7 +2629,7 @@ def _usage_history_warm_later(self) -> None:
             return
         from .core_usage_history import HISTORY_PROVIDERS
         from .provider_homes import primary_codex_home
-        from .token_history_index import history_roots
+        from .token_history_index import history_roots, note_checked
 
         try:
             while self.settings.token_history_enabled and not service.stopping.is_set():
@@ -2643,9 +2644,12 @@ def _usage_history_warm_later(self) -> None:
                 )
                 if "codex" in roots:
                     roots["codex"] += (primary_codex_home() / "config.toml",)
-                local = time.localtime()
-                hour = (local.tm_year, local.tm_yday, local.tm_hour, local.tm_gmtoff, local.tm_zone)
-                schedule.tick(roots, hour=hour, warm=service.warm)
+                settled = service.settled()
+                quiet = schedule.tick(roots, warm=service.warm, settled=settled)
+                note_checked({**settled, **dict.fromkeys(quiet, time.time())})
+                # A first read or a rebuild carries on now, not next time.
+                if unfinished := service.unfinished():
+                    service.warm(unfinished, force=True)
                 if service.stopping.wait(60.0):
                     return
         except Exception as error:

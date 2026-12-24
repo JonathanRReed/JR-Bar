@@ -41,7 +41,7 @@ def replay_rig(monkeypatch):
         if record.value == "ask":
             edge.append("ask")
 
-    controller.monitor = SimpleNamespace(ingest_record=ingest, current_statuses_by_key=lambda: {})
+    controller.monitor = SimpleNamespace(ingest_record=ingest)
     monkeypatch.setattr(production.time, "thread_time", lambda: clock[0])
     monkeypatch.setattr(controller, "_event_refresh_edge", lambda: tuple(edge))
     monkeypatch.setattr(controller, "schedule_event_refresh", lambda *, urgent: refreshes.append(urgent))
@@ -234,8 +234,7 @@ def test_replay_rechecks_a_file_that_grew_after_discovery(tmp_path):
     assert [row.message for row in new] == ["earlier", "later"]
 
 
-@pytest.mark.parametrize("failure", ["snapshot", "queue-refresh"])
-def test_failed_chunk_leaves_last_watermark_and_later_scans_run(replay_rig, monkeypatch, failure):
+def test_failed_chunk_leaves_last_watermark_and_later_scans_run(replay_rig, monkeypatch):
     controller, queued, ingested, _, _ = replay_rig
     requests = []
     log = []
@@ -257,10 +256,7 @@ def test_failed_chunk_leaves_last_watermark_and_later_scans_run(replay_rig, monk
         raise RuntimeError("transient reducer failure")
 
     with monkeypatch.context() as transient:
-        if failure == "snapshot":
-            transient.setattr(controller.monitor, "current_statuses_by_key", fail)
-        else:
-            transient.setattr(controller, "schedule_event_refresh", fail)
+        transient.setattr(controller, "schedule_event_refresh", fail)
         with pytest.raises(RuntimeError, match="transient reducer failure"):
             queued.popleft()()
 

@@ -12,7 +12,7 @@ import math
 import re
 import time
 from bisect import bisect_left
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import InitVar, dataclass, field, replace
 from enum import Enum
 from functools import total_ordering
@@ -1445,6 +1445,15 @@ def _determine_continuity(
     )
 
 
+def _floor_covers(floor: RetainedOrderMark | None, work: CanonicalWorkTruth) -> bool:
+    return (
+        floor is not None
+        and floor.observed_at_epoch >= work.observed_at_epoch
+        and floor.authority >= work.observation_authority
+        and compare_watermarks(work.watermark, floor.watermark) is not WatermarkOrder.NEWER
+    )
+
+
 def _source_authority(
     works: Mapping[WorkKey, CanonicalWorkTruth],
     source: SourceKey,
@@ -1674,22 +1683,34 @@ def _new_request_truth(
     )
 
 
-def _parent_cycles(works: Mapping[WorkKey, CanonicalWorkTruth]) -> set[WorkKey]:
-    if not any(work.parent_key is not None for work in works.values()):
-        return set()
+def _parent_cycles(works: Mapping[WorkKey, CanonicalWorkTruth], origins: Iterable[WorkKey]) -> set[WorkKey]:
+    """The works in a parent loop that can be reached from ``origins``."""
     cycle_members: set[WorkKey] = set()
-    for origin in sorted(works, key=_work_sort_key):
+    walked: set[WorkKey] = set()
+    for origin in origins:
         positions: dict[WorkKey, int] = {}
         path: list[WorkKey] = []
         current: WorkKey | None = origin
-        while current is not None and current in works:
+        while current is not None and current not in walked and current in works:
             if current in positions:
                 cycle_members.update(path[positions[current] :])
                 break
             positions[current] = len(path)
             path.append(current)
             current = works[current].parent_key
+        walked.update(path)
     return cycle_members
+
+
+def without_parent_cycles(state: CanonicalOperatorState) -> CanonicalOperatorState:
+    """Clear loops from a restored state: the reducer expects none in the
+    state it is given, and looks only where a parent changed."""
+    cycles = _parent_cycles(state.works_by_key, state.works_by_key)
+    if not cycles:
+        return state
+    return replace(state, works=tuple(
+        replace(work, parent_key=None) if work.key in cycles else work for work in state.works
+    ))
 
 
 def _diagnostic_tuple(items: dict[str, int]) -> tuple[ReducerDiagnostic, ...]:
@@ -1780,8 +1801,15 @@ def reduce_operator_state(
     work_marks = _OrderEdits(previous._tables.work_marks)
     request_marks = _OrderEdits(previous._tables.request_marks)
     floors = _OrderEdits(previous._tables.floors)
+    named_works = {fact.key for fact in batch.work_facts}
     for work in previous.works:
-        if work.key not in work_marks:
+        # A mark past its retention, already counted in the source's floor,
+        # would be retired again below. Only a fact about that work reads it.
+        if work.key not in work_marks and (
+            work.key in named_works
+            or clock.wall_epoch - work.observed_at_epoch <= ORDER_MARK_RETENTION_SECONDS
+            or not _floor_covers(floors.get(work.key.source_key), work)
+        ):
             work_marks[work.key] = RetainedOrderMark(work.watermark, work.observation_authority, work.observed_at_epoch)
     for request in previous.requests:
         if request.key not in request_marks:
@@ -1822,6 +1850,8 @@ def reduce_operator_state(
     if replay_needs_coverage:
         retained_authorities = [mark.authority for mark in chain(work_marks.index.values(), request_marks.index.values())
                                 if mark.watermark.source_key == batch.source_key]
+        retained_authorities.extend(work.observation_authority for work in previous.works
+                                    if work.key not in work_marks and work.key.source_key == batch.source_key)
         if retained_authorities:
             current_source_authority = max(*retained_authorities, current_source_authority or retained_authorities[0])
         floor = floors.get(batch.source_key)
@@ -2414,13 +2444,20 @@ def reduce_operator_state(
     # the fact loops. Retain their accepted order before any truth eviction.
     for work in works.values():
         mark = work_marks.get(work.key)
+        if mark is None and work is previous_works.get(work.key):
+            continue
         if mark is None or compare_watermarks(work.watermark, mark.watermark) is WatermarkOrder.NEWER:
             work_marks[work.key] = RetainedOrderMark(work.watermark, work.observation_authority, work.observed_at_epoch)
     for request in requests.values():
         mark = request_marks.get(request.key)
         if mark is None or compare_watermarks(request.watermark, mark.watermark) is WatermarkOrder.NEWER:
             request_marks[request.key] = RetainedOrderMark(request.watermark, request._observation_authority, request.observed_at_epoch)
-    cycles = _parent_cycles(works)
+    # Parents come only from facts, so only a named work can close a loop.
+    cycles = _parent_cycles(works, (
+        key for key in named_works
+        if key in works and works[key].parent_key is not None
+        and (key not in previous_works or previous_works[key].parent_key != works[key].parent_key)
+    ))
     if cycles:
         diagnostics["parent_cycle_removed"] = len(cycles)
         for key in cycles:

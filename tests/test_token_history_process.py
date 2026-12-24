@@ -84,7 +84,7 @@ def test_timezone_change_writes_nothing_and_short_scans_do_not_mark_stale(tmp_pa
             index.writer.commit()
             with index.scan_lock:
                 assert index._cached_totals(roots, 0).history_stale is False
-            monkeypatch.setattr(index, 'checked_at', {'claude': time.time() - 121})
+            monkeypatch.setattr(index, 'checked_at', {'claude': time.time() - history.READING_LAG_SECONDS - 1})
             assert index._cached_totals(roots, 0).history_stale is True
     finally:
         if original is None:

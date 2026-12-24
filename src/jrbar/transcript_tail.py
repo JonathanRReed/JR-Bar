@@ -72,6 +72,7 @@ class TranscriptTail:
     first_seen: Callable[[bytes, bytes | None], tuple[bytes, datetime]] | None = None
     current_row: tuple[bytes, bool] | None = None
     header_digest: bytes | None = None
+    released_window: tuple[int, bytes, bytes | None] | None = None
 
     def update(
         self, path: Path, *, previous_stamp=None, previous_window=None, header_bytes: int = 0,
@@ -120,10 +121,17 @@ class TranscriptTail:
                 self.stable &= after.st_size > size and after.st_mtime_ns >= stat.st_mtime_ns
             self.reused_prefix = append or self.stamp == previous_stamp
             self.data = data[-self.maximum_bytes:]
+            self.released_window = None
             self.size = size
 
     def window(self) -> tuple[int, bytes, bytes | None]:
-        return len(self.data), _digest(self.data), self.header_digest
+        return self.released_window or (len(self.data), _digest(self.data), self.header_digest)
+
+    def release(self) -> None:
+        """Keep the digest that verifies the next append, not the bytes: the
+        parsed rows hold what is needed, and the file holds the rest."""
+        self.released_window = self.window()
+        self.data = b""
 
     def lines(self, max_lines: int, *, legacy: bool = False) -> list[str]:
         # Match both existing readers' chunk boundaries and byte caps exactly.

@@ -39,7 +39,10 @@ T3_SQLITE_TIMEOUT_SECONDS = 0.75
 T3_SQLITE_MAX_VALUE_BYTES = 128 * 1024
 T3_MAX_QUERY_STEPS = 2_000_000
 T3_QUERY_PROGRESS_INTERVAL = 1_000
-T3_QUERY_TIMEOUT_SECONDS = 0.5
+#: Work, not waiting: on a busy Mac 0.2 s of reading can take a second to be
+#: scheduled, and a first read that gives up is started over, never finished.
+T3_QUERY_CPU_SECONDS = 1.0
+T3_QUERY_TIMEOUT_SECONDS = 3.0
 T3_POLL_INTERVAL_SECONDS = 2.0
 T3_ACTIVE_COALESCE_SECONDS = 4.0
 T3_IDLE_POLL_INTERVAL_SECONDS = 12.0
@@ -654,6 +657,7 @@ def _open_read_only(
 
 def _bound_query_budget(connection: sqlite3.Connection) -> None:
     deadline = time.monotonic() + T3_QUERY_TIMEOUT_SECONDS
+    cpu_deadline = time.thread_time() + T3_QUERY_CPU_SECONDS
     progress_calls = 0
 
     def query_budget_exhausted() -> int:
@@ -661,6 +665,7 @@ def _bound_query_budget(connection: sqlite3.Connection) -> None:
         progress_calls += 1
         return int(
             progress_calls * T3_QUERY_PROGRESS_INTERVAL > T3_MAX_QUERY_STEPS
+            or time.thread_time() >= cpu_deadline
             or time.monotonic() >= deadline
         )
 
@@ -1127,8 +1132,10 @@ def _read_v2_snapshot(
         if {"child_thread_id", "status"}.issubset(subagent_columns):
             parent_column = "thread_id" if "thread_id" in subagent_columns else "NULL"
             for parent, child in connection.execute(
+                # Found in T3's own index on status, not by reading every row.
                 f"SELECT {parent_column}, child_thread_id FROM orchestration_v2_projection_subagents "
-                "WHERE status IN ('running', 'starting', 'active', 'pending')"
+                "WHERE rowid IN (SELECT rowid FROM orchestration_v2_projection_subagents "
+                "WHERE status IN ('running', 'starting', 'active', 'pending'))"
             ):
                 live.update(key for key in (parent, child) if key is not None)
         projects = {row[0]: tuple(row[1:]) for row in connection.execute(

@@ -86,6 +86,7 @@ from .operator_state import (
     semantic_event_key_from_payload,
     semantic_event_key_to_payload,
     stop_completes_recent_teardown,
+    without_parent_cycles,
 )
 from .origin import is_cloud_ingested, origin_label_from_payload
 from .private_io import (
@@ -175,7 +176,10 @@ TRANSCRIPT_RECORDS_CACHE_MAX_ENTRIES = (
     CODEX_TRANSCRIPT_MAX_FILES + CLAUDE_TRANSCRIPT_MAX_FILES
 ) * 4
 TRANSCRIPT_FILE_LIST_CACHE_MAX_ENTRIES = 16
-TRANSCRIPT_RECORDS_CACHE_MAX_BYTES = 8 * 1024 * 1024
+# An estimate that charges a shared string to every record: 500 plain rows
+# count as 1.5 MB. Room for sixteen busy sessions; at 8 MB five filled it and
+# every append parsed its whole transcript again.
+TRANSCRIPT_RECORDS_CACHE_MAX_BYTES = 24 * 1024 * 1024
 TRANSCRIPT_REPLAY_ROW_LIMIT = 4096
 # latest.json is the restore snapshot and a slow feed: socket clients get
 # every change as it lands, but serve.py's /status.json, doctor and the
@@ -713,6 +717,11 @@ def agent_status_from_canonical_work(
     )
 
 
+#: Their rows can take another ID from a second row's evidence, so all of
+#: them stay in the roster.
+RENAMED_ROW_PROVIDERS = frozenset({"grok", "hermes", "openclaw"})
+
+
 class _CanonicalProjection:
     """Presence index and memo for the live monitor's canonical rows."""
 
@@ -720,7 +729,8 @@ class _CanonicalProjection:
         self.indexed: tuple[CanonicalWorkTruth, ...] = ()
         self.unfiltered: dict[WorkKey, CanonicalWorkTruth] = {}
         self.finished: list[tuple[datetime, CanonicalWorkTruth]] = []
-        self.complex: set[WorkKey] = set()
+        self.renamed: set[WorkKey] = set()
+        self.children: dict[WorkKey, set[WorkKey]] = {}
         self.sources: Counter[SourceKey] = Counter()
         self.memo: dict[WorkKey, tuple[CanonicalWorkTruth, CanonicalStatusOverlay | None, AgentStatus]] = {}
         self.memo_lock = threading.Lock()
@@ -730,7 +740,12 @@ class _CanonicalProjection:
         self.sources[source] -= 1
         if self.sources[source] == 0:
             del self.sources[source]
-        self.complex.discard(work.key)
+        self.renamed.discard(work.key)
+        if work.parent_key is not None:
+            siblings = self.children[work.parent_key]
+            siblings.discard(work.key)
+            if not siblings:
+                del self.children[work.parent_key]
         if work.key in self.unfiltered:
             del self.unfiltered[work.key]
         else:
@@ -742,10 +757,10 @@ class _CanonicalProjection:
 
     def _add(self, work: CanonicalWorkTruth, *, sorting: bool = False) -> None:
         self.sources[work.key.source_key] += 1
-        if work.parent_key is not None or canonical_provider_id(work.key.source_key.provider_id) in {
-            "grok", "hermes", "openclaw",
-        }:
-            self.complex.add(work.key)
+        if canonical_provider_id(work.key.source_key.provider_id) in RENAMED_ROW_PROVIDERS:
+            self.renamed.add(work.key)
+        if work.parent_key is not None:
+            self.children.setdefault(work.parent_key, set()).add(work.key)
         if work.lifecycle is WorkLifecycle.COMPLETED and not work.request_keys:
             entry = (_canonical_datetime(work.observed_at_epoch), work)
             if sorting:
@@ -759,7 +774,8 @@ class _CanonicalProjection:
     def _rebuild(self, works: tuple[CanonicalWorkTruth, ...]) -> None:
         self.unfiltered.clear()
         self.finished.clear()
-        self.complex.clear()
+        self.renamed.clear()
+        self.children.clear()
         self.sources.clear()
         for work in works:
             self._add(work, sorting=True)
@@ -796,19 +812,9 @@ class _CanonicalProjection:
     ) -> tuple[tuple[CanonicalWorkTruth, ...], tuple[AgentStatus, ...]]:
         if state.works is not self.indexed:
             self._rebuild(state.works)
-        sources = {canonical_provider_id(source.provider_id): source for source in self.sources}
-        if (
-            self.complex
-            or len(sources) != len(self.sources)
-            or any(overlay.status.parent_links or overlay.status.started_at for overlay in overlays.values())
-            or any(
-                status.is_subagent or status.started_at or status.provider in {"grok", "hermes", "openclaw"}
-                for status in supplemental
-            )
-        ):
-            # A hidden row can settle a merge, name a worker, or vouch for
-            # a live parent. Keep the complete roster for those inputs.
-            return state.works, supplemental
+        sources: dict[str, list[SourceKey]] = {}
+        for source in self.sources:
+            sources.setdefault(canonical_provider_id(source.provider_id), []).append(source)
 
         def expired_completion(status: AgentStatus) -> bool:
             return (
@@ -822,37 +828,75 @@ class _CanonicalProjection:
         )
         selected = dict(self.unfiltered)
         selected.update((work.key, work) for _, work in self.finished[first_recent:])
+        selected.update((key, state.works_by_key[key]) for key in self.renamed)
+        parents: dict[str, set[str]] = {}
+        children: dict[str, set[str]] = {}
+
+        def relate(child: str, parent: str | None) -> None:
+            if parent is not None and parent != child:
+                parents.setdefault(child, set()).add(parent)
+                children.setdefault(parent, set()).add(child)
+
+        def read_links(status: AgentStatus) -> None:
+            for link in status.parent_links:
+                relate(link.child, link.parent)
+                relate(link.child, status.agent_id)
+
         # Overlay modes and timestamps can make an old row visible again.
         for key, overlay in overlays.items():
-            if expired_completion(overlay.status):
-                continue
+            status = overlay.status
+            read_links(status)
             work = state.works_by_key.get(key)
-            if work is not None:
+            if work is not None and not expired_completion(status):
                 selected[key] = work
-        if not supplemental:
-            return tuple(selected.values()), supplemental
-
-        visible_ids = {_canonical_agent_id(work) for work in selected.values()}
         # Keep every observation for a potentially visible ID, including an
         # old canonical completion that blocks an even older working row.
         # When all observations for an independent ID are expired
         # completions, none can add a row or metadata to the live roster.
-        supplemental_ids = {
-            status.agent_id for status in supplemental if not expired_completion(status)
-        }
-        for agent_id in supplemental_ids - visible_ids:
-            parts = agent_id.split(":", 2)
-            if len(parts) != 3 or parts[1] != "session" or (source := sources.get(parts[0])) is None:
-                continue
+        kept: set[str] = set()
+        for status in supplemental:
+            read_links(status)
+            relate(status.agent_id, status.parent_agent_id)
+            if status.provider in RENAMED_ROW_PROVIDERS or not expired_completion(status):
+                kept.add(status.agent_id)
+
+        def find(agent_id: str) -> list[CanonicalWorkTruth]:
+            provider, _, identity = agent_id.partition(":")
             try:
-                key = WorkKey(source, WorkIdentifier(parts[2]))
+                work_id = WorkIdentifier(identity.partition(":")[2])
             except ValueError:
+                return []
+            keys = (WorkKey(source, work_id) for source in sources.get(provider, ()))
+            return [state.works_by_key[key] for key in keys if key in state.works_by_key]
+
+        def keep(agent_id: str) -> Iterable[str]:
+            """Take every row of this agent and name what it runs under."""
+            yield from parents.get(agent_id, ())
+            for work in find(agent_id):
+                selected[work.key] = work
+                if (parent := work.parent_key) is not None:
+                    provider = canonical_provider_id(parent.source_key.provider_id)
+                    yield f"{provider}:session:{parent.work_id.value}"
+                    yield f"{provider}:agent:{parent.work_id.value}"
+
+        # Walk up from each kept worker and take that whole family: its name
+        # counts every worker under the same head, finished ones included.
+        kept.update([_canonical_agent_id(work) for work in selected.values()])
+        family = [parent for agent_id in kept for parent in keep(agent_id)]
+        walked: set[str] = set()
+        while family:
+            agent_id = family.pop()
+            if agent_id in walked:
                 continue
-            work = state.works_by_key.get(key)
-            if work is not None:
-                selected[key] = work
-        visible_ids.update(supplemental_ids)
-        return tuple(selected.values()), tuple(status for status in supplemental if status.agent_id in visible_ids)
+            walked.add(agent_id)
+            family.extend(keep(agent_id))
+            family.extend(children.get(agent_id, ()))
+            for work in find(agent_id):
+                family.extend(
+                    _canonical_agent_id(state.works_by_key[child]) for child in self.children.get(work.key, ())
+                )
+        kept |= walked
+        return tuple(selected.values()), tuple(status for status in supplemental if status.agent_id in kept)
 
     def project(
         self,
@@ -1867,6 +1911,8 @@ class AgentMonitor(LiveSessionMemory):
         else:
             parsed = parser(path, tail=tail) if incremental else parser(path)
             records = tuple(_transcript_metadata(record) for record in parsed)
+        if tail is not None:
+            tail.release()
         previous_record_bytes = cached.record_bytes if cached is not None else None
         retained_bytes, record_bytes = _transcript_cached_bytes(records, previous_record_bytes or {})
         retained_bytes += sys.getsizeof(record_bytes) + sum(
@@ -1874,12 +1920,11 @@ class AgentMonitor(LiveSessionMemory):
             for identity, entry in record_bytes.items()
         )
         if tail is not None:
-            retained_bytes += _transcript_object_bytes(vars(tail), {})
-            for row in tail.rows.values():
+            retained_bytes += _transcript_object_bytes({**vars(tail), "rows": None}, {}) + sys.getsizeof(tail.rows)
+            for position, row in tail.rows.items():
                 if row.retained_bytes is None:
                     row.retained_bytes = (
-                        # The tail owns the raw bytes and the row's byte position.
-                        sys.getsizeof(vars(row))
+                        sys.getsizeof(vars(row)) + _transcript_object_bytes(position, {})
                         + _transcript_object_bytes((row.decoded, row.context), {})
                         + _transcript_context_bytes(row.result)
                     )
@@ -3722,7 +3767,7 @@ def _v2_state_from_document(
         for work in state.works
     ):
         raise ValueError("invalid latest-state request linkage")
-    return state
+    return without_parent_cycles(state)
 
 
 def _legacy_lifecycle(value: object) -> WorkLifecycle | None:

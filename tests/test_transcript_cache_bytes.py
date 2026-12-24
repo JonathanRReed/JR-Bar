@@ -20,7 +20,12 @@ def test_shared_metadata_keeps_the_same_conservative_byte_budget():
 
 def test_daemon_fallback_uses_the_standard_transcript_cache_bound(tmp_path, monkeypatch):
     from jrbar import daemon_controller
-    from jrbar.collector import CLAUDE_TRANSCRIPT_PROVIDER, LiveAgentMonitor, SourceSpec
+    from jrbar.collector import (
+        CLAUDE_TRANSCRIPT_PROVIDER,
+        TRANSCRIPT_RECORDS_CACHE_MAX_BYTES,
+        LiveAgentMonitor,
+        SourceSpec,
+    )
     from jrbar.settings import AgentMonitorSettings
 
     sources = (SourceSpec(CLAUDE_TRANSCRIPT_PROVIDER, tmp_path),)
@@ -29,7 +34,7 @@ def test_daemon_fallback_uses_the_standard_transcript_cache_bound(tmp_path, monk
                                  monitor=LiveAgentMonitor(sources=()),
                                  _acknowledged_request_keys=frozenset)
     monitor = daemon_controller._DaemonController.build_transcript_monitor(controller)
-    assert monitor is not None and monitor.transcript_records_cache_max_bytes == 8 * 1024 * 1024
+    assert monitor is not None and monitor.transcript_records_cache_max_bytes == TRANSCRIPT_RECORDS_CACHE_MAX_BYTES
 
 
 def test_metadata_cache_drops_tool_output_and_enforces_total_byte_bound(tmp_path):

@@ -21,7 +21,7 @@ from .session_usage import window_span
 MAX_BUNDLE_BYTES: Final = 128 * 1024
 REFRESH_SECONDS: Final = 15
 STALE_SECONDS: Final = 45
-HISTORY_REFRESH_SECONDS: Final = 300
+HISTORY_REFRESH_SECONDS: Final = 900
 HISTORY_DAYS: Final = 84
 START_DAYS: Final = 28
 

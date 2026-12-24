@@ -50,7 +50,7 @@ def transcript_row(index: int, turn: int, stamp: datetime, project: Path) -> dic
                         "usage": {"input_tokens": 100, "output_tokens": 20}}}
 
 
-def process_resources() -> dict[str, int]:
+def process_resources(pid: int | None = None) -> dict[str, int]:
     """Darwin's process counters, including all threads, without sudo."""
     class Usage(ctypes.Structure):
         _fields_ = [("uuid", ctypes.c_uint8 * 16)] + [
@@ -59,14 +59,29 @@ def process_resources() -> dict[str, int]:
                 "wired_bytes", "rss_bytes", "footprint_bytes", "start", "exit",
                 "child_user_ns", "child_system_ns", "child_idle_wakeups", "child_interrupt_wakeups",
                 "child_pageins", "child_elapsed", "disk_bytes_read", "disk_bytes_written",
+                "qos_default", "qos_maintenance", "qos_background", "qos_utility", "qos_legacy",
+                "qos_user_initiated", "qos_user_interactive", "billed_system", "serviced_system",
+                "logical_writes", "lifetime_footprint_bytes", "instructions", "cycles",
+                "billed_energy", "serviced_energy", "interval_footprint_bytes", "runnable",
             )
         ]
 
     usage = Usage()
     library = ctypes.CDLL("/usr/lib/libproc.dylib")
-    if library.proc_pid_rusage(os.getpid(), 2, ctypes.byref(usage)) != 0:
+    if library.proc_pid_rusage(os.getpid() if pid is None else pid, 4, ctypes.byref(usage)) != 0:
         raise OSError("proc_pid_rusage failed")
     return {name: int(getattr(usage, name)) for name, _ in Usage._fields_[1:]}
+
+
+def await_exit(pid: int, flags: int) -> None:
+    """Wait for a child without reaping it. Python has no os.waitid on macOS before 3.13."""
+    siginfo = ctypes.create_string_buffer(256)
+    ctypes.CDLL(None).waitid(1, pid, siginfo, os.WEXITED | os.WNOWAIT | (flags & os.WNOHANG))  # 1 is P_PID
+
+
+def child_cpu_seconds() -> float:
+    usage = resource.getrusage(resource.RUSAGE_CHILDREN)
+    return usage.ru_utime + usage.ru_stime
 
 
 def _wait_for_socket(root, stop):
@@ -93,6 +108,7 @@ def child(root: Path, seconds: float, sessions: int, trace: bool, profile: bool 
     original_run = subprocess.Popen
     spawns = collections.Counter()
     blocked_spawns = collections.Counter()
+    child_disk = {}
     loop_waits = collections.Counter()
     wait_sources = collections.Counter()
     timer_registrations = collections.Counter()
@@ -115,7 +131,19 @@ def child(root: Path, seconds: float, sessions: int, trace: bool, profile: bool 
             blocked_spawns[executable] += 1
             raise OSError("hardware and account probes are disabled in the synthetic workload")
         process = original_run(args, *rest, **kwargs)
+        if isinstance(args, (list, tuple)) and args[-1] == "usage-index":
+            executable = "usage-index"
         spawns[executable] += 1
+        reap = process._try_wait
+
+        def counted_reap(flags):
+            # An exited child keeps its counters until it is reaped.
+            with contextlib.suppress(OSError):
+                await_exit(process.pid, flags)
+                child_disk[process.pid] = process_resources(process.pid)["disk_bytes_written"]
+            return reap(flags)
+
+        process._try_wait = counted_reap
         return process
 
     subprocess.Popen = guarded_popen
@@ -153,7 +181,13 @@ def child(root: Path, seconds: float, sessions: int, trace: bool, profile: bool 
         core_runtime.authority_from_process = lambda **_: CoreAuthority(secret)
 
     if real_shaped:
+        from daemon_probe_workload import seed_finished
+
         from jrbar import t3_process
+        from jrbar.state_paths import default_state_dir
+
+        finished = json.loads((root / "shape.json").read_bytes())["finished_sessions"]
+        retained_works = seed_finished(default_state_dir() / "latest.json", finished)
 
         # The external fixture drives this database. The installed T3
         # process is incidental to the isolated workload.
@@ -275,6 +309,7 @@ def child(root: Path, seconds: float, sessions: int, trace: bool, profile: bool 
         measure(CoreServer, "_fan_out", "server_delivery")
         measure(HookIngressService, "_handle_connection", "hook_connection")
         measure(AppOwnedHookIngressProcessor, "__call__", "hook_processing")
+        measure(AppOwnedHookIngressProcessor, "process_batch", "hook_processing")
         measure(AgentMonitor, "_cached_transcript_records", "transcript_cache")
         measure(TranscriptFallbackService, "_scan", "transcript_scan")
         if real_shaped:
@@ -334,7 +369,6 @@ def child(root: Path, seconds: float, sessions: int, trace: bool, profile: bool 
                 return payload.get("session_id") if payload.get("hook_event_name") == "SessionStart" else None
 
             submit = HookIngressService.submit
-            process = AppOwnedHookIngressProcessor.__call__
             publish = CoreServer.publish_state
             fan_out = CoreServer._fan_out
 
@@ -344,15 +378,21 @@ def child(root: Path, seconds: float, sessions: int, trace: bool, profile: bool 
                     hook_stages[identity]["queued"] = time.monotonic()
                 return submit(service, request)
 
-            def stamped_process(processor, request):
-                identity = latency_identity(request)
-                if identity is not None:
-                    hook_stages[identity]["worker"] = time.monotonic()
-                try:
-                    return process(processor, request)
-                finally:
-                    if identity is not None:
-                        hook_stages[identity]["applied"] = time.monotonic()
+            def stamped_process(name):
+                process = getattr(AppOwnedHookIngressProcessor, name)
+
+                def stamped(processor, hooks, **admission):
+                    requests = hooks if isinstance(hooks, tuple) else (hooks,)
+                    identities = [identity for identity in map(latency_identity, requests) if identity is not None]
+                    for identity in identities:
+                        hook_stages[identity]["worker"] = time.monotonic()
+                    try:
+                        return process(processor, hooks, **admission)
+                    finally:
+                        for identity in identities:
+                            hook_stages[identity]["applied"] = time.monotonic()
+
+                setattr(AppOwnedHookIngressProcessor, name, stamped)
 
             def stamped_publish(server, document):
                 at = time.monotonic()
@@ -371,7 +411,8 @@ def child(root: Path, seconds: float, sessions: int, trace: bool, profile: bool 
                 return fan_out(server, frame, *args, **kwargs)
 
             HookIngressService.submit = stamped_submit
-            AppOwnedHookIngressProcessor.__call__ = stamped_process
+            stamped_process("__call__")
+            stamped_process("process_batch")
             CoreServer.publish_state = stamped_publish
             CoreServer._fan_out = stamped_fan_out
         for listener in (core_server, hook_ingress, ipc):
@@ -433,9 +474,11 @@ def child(root: Path, seconds: float, sessions: int, trace: bool, profile: bool 
             driver.stdin.write(secret.hex() + "\n")
             driver.stdin.flush()
             ready = driver.stdout.readline().split()
-            if len(ready) != 2 or ready[0] != "ready" or not replay_progress.wait_through(float(ready[1]), timeout=90):
+            if len(ready) != 2 or ready[0] != "ready":
                 driver.terminate()
                 raise RuntimeError("synthetic workload did not warm up")
+            # A core that cannot catch up is still measured, as an invalid run.
+            warmed_up = replay_progress.wait_through(float(ready[1]), timeout=240)
             for counter in (census_seconds, census_calls, transcript_io, loop_waits, wait_sources, timer_registrations):
                 counter.clear()
             hook_stages.clear()
@@ -444,6 +487,9 @@ def child(root: Path, seconds: float, sessions: int, trace: bool, profile: bool 
             thread_start = thread_cpu() if census else {}
             threads_started = thread_starts.copy()
             resource_start = process_resources()
+            spawn_start = spawns.copy()
+            child_disk_start = sum(child_disk.values())
+            child_cpu_start = child_cpu_seconds()
             cpu_start = time.process_time()
             started = time.monotonic()
             replay_start = replay_progress.advances
@@ -468,6 +514,10 @@ def child(root: Path, seconds: float, sessions: int, trace: bool, profile: bool 
             resource_end = process_resources()
             cpu_seconds = time.process_time() - cpu_start
             elapsed = time.monotonic() - started
+            child_cpu = child_cpu_seconds() - child_cpu_start
+            launches = dict(spawns - spawn_start)
+            disk = (resource_end["disk_bytes_written"] - resource_start["disk_bytes_written"],
+                    sum(child_disk.values()) - child_disk_start)
             drain_seconds = time.monotonic() - drain_start
             thread_end = thread_cpu()
             threads_created = thread_starts - threads_started
@@ -493,12 +543,18 @@ def child(root: Path, seconds: float, sessions: int, trace: bool, profile: bool 
         accepted = admissions.get("HookIngressDisposition.ACCEPTED", 0)
         expected = int(seconds * shape["hooks_per_second"])
         report = {
-            "workload": "real-shaped", "shape": shape, "tracing": trace,
+            "workload": "real-shaped", "shape": shape, "retained_works": retained_works, "tracing": trace,
             "profiling": profile or profile_main, "duration_seconds": seconds, "measured_seconds": elapsed,
             "source_commit": (root / "revision.txt").read_text().strip(),
             "source_sha256": (root / "source-sha256.txt").read_text().strip(),
             "cpu_seconds": cpu_seconds, "cpu_seconds_per_minute": cpu_seconds * 60 / elapsed,
+            # Unlike CPU time, these hardly move with what else the Mac runs.
+            "instructions": resource_end["instructions"] - resource_start["instructions"],
             "cpu_percent": 100 * cpu_seconds / elapsed, "rss_max_mb": max(rss) / 1048576,
+            "child_cpu_seconds_per_minute": child_cpu * 60 / elapsed,
+            "launches_per_minute": {name: count * 60 / elapsed for name, count in launches.items()},
+            "disk_bytes_written_per_minute": disk[0] * 60 / elapsed,
+            "child_disk_bytes_written_per_minute": disk[1] * 60 / elapsed,
             "loop_over_250ms": sum(value > 250 for value in latency),
             "native_threads_at_end": len(thread_end),
             "wakeups_per_minute": {key: (resource_end[key] - resource_start[key]) * 60 / elapsed
@@ -507,11 +563,12 @@ def child(root: Path, seconds: float, sessions: int, trace: bool, profile: bool 
             "transcript_replay_advances": replay_advances,
             "transcript_drain_seconds": drain_seconds,
             "transcript_caught_up": caught_up,
+            "warmed_up": warmed_up,
             "hook_stages": elapsed_stages if census else None,
             "workload_valid": (accepted == expected and traffic["accepted_commands"] == 3
                                and not traffic["refused_commands"] and traffic["max_visible_sessions"] >= shape["active"]
                                and admissions.get("polls") == -int(-seconds // shape["poll_seconds"])
-                               and caught_up and replay_advances >= max(1, int(seconds // shape["poll_seconds"]))
+                               and warmed_up and caught_up and replay_advances >= max(1, int(seconds // shape["poll_seconds"]))
                                and (not census or transcript_io["bytes"] > 0)
                                and bool(traffic["hook_latency_ms"])),
             "cpu_census": {key: {"seconds": value, "calls": census_calls[key]}
@@ -605,6 +662,7 @@ def child(root: Path, seconds: float, sessions: int, trace: bool, profile: bool 
         peak_rss = 0
         start = time.monotonic()
         cpu_start = resource.getrusage(resource.RUSAGE_SELF)
+        child_cpu_start = child_cpu_seconds()
         next_hook = start
         next_probe = start
         round_number = 0
@@ -637,6 +695,7 @@ def child(root: Path, seconds: float, sessions: int, trace: bool, profile: bool 
                 if quiet_started is None:
                     quiet_started = now
                     cpu_start = resource.getrusage(resource.RUSAGE_SELF)
+                    child_cpu_start = child_cpu_seconds()
                     resource_start = process_resources()
                     rss.append(resident_bytes())
                     resource_samples.append(resource_start)
@@ -745,6 +804,7 @@ def child(root: Path, seconds: float, sessions: int, trace: bool, profile: bool 
             if not measured:
                 resource_start = process_resources()
                 cpu_start = resource.getrusage(resource.RUSAGE_SELF)
+                child_cpu_start = child_cpu_seconds()
                 spawn_start = spawns.copy()
                 blocked_start = blocked_spawns.copy()
                 threads_start = thread_starts.copy()
@@ -813,6 +873,7 @@ def child(root: Path, seconds: float, sessions: int, trace: bool, profile: bool 
             if memory_timeline and history_records is not None:
                 break
         cpu_end = resource.getrusage(resource.RUSAGE_SELF)
+        child_cpu = child_cpu_seconds() - child_cpu_start
         resource_end = process_resources()
         if quiet_started is not None:
             rss.append(resident_bytes())
@@ -872,6 +933,7 @@ def child(root: Path, seconds: float, sessions: int, trace: bool, profile: bool 
                   "native_threads_at_end": len(thread_cpu()),
                   "cpu_percent": 100 * cpu_seconds / measured_seconds, "cpu_seconds": cpu_seconds,
                   "cpu_seconds_per_minute": cpu_seconds * 60 / measured_seconds,
+                  "child_cpu_seconds_per_minute": child_cpu * 60 / measured_seconds,
                   "startup_disk_bytes_written": startup_disk_bytes,
                   "startup_fixture": "empty-synthetic-home",
                   "disk_bytes_written_per_minute": (
@@ -1075,7 +1137,7 @@ def main():
         command.append("--hook-bursts")
     with (root / "stdout.log").open("w") as out, (root / "importtime.log").open("w") as err:
         result = subprocess.run(command, env=env, stdout=out, stderr=err,
-                                timeout=args.seconds + args.warmup + (300 if args.memory_timeline else 150), check=False)
+                                timeout=args.seconds + args.warmup + 420, check=False)
     if result.returncode != 0 or not (root / "report.json").exists():
         raise SystemExit(f"probe failed ({result.returncode}); inspect {root}")
     report = (root / "report.json").read_text()
