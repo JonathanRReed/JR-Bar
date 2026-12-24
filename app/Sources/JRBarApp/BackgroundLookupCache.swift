@@ -1,7 +1,8 @@
 import Foundation
 
 /// Cache reads never execute the loader or wait for it. A deadline discards late
-/// results; a blocked syscall keeps its lane until it actually returns.
+/// results, unless `keepsLateResults` says a late one is still worth having (an icon);
+/// a blocked syscall keeps its lane until it actually returns.
 final class BackgroundLookupCache<Key: Hashable & Sendable, Value: Sendable>: @unchecked Sendable {
     private struct Entry {
         var value: Value?
@@ -18,6 +19,7 @@ final class BackgroundLookupCache<Key: Hashable & Sendable, Value: Sendable>: @u
     private let capacity: Int
     private let lifetime: TimeInterval
     private let timeout: TimeInterval
+    private let keepsLateResults: Bool
     private let now: @Sendable () -> TimeInterval
     private let load: @Sendable (Key) -> Value?
     private let changed: @Sendable () -> Void
@@ -25,6 +27,7 @@ final class BackgroundLookupCache<Key: Hashable & Sendable, Value: Sendable>: @u
     private let queue = DispatchQueue(label: "dev.jrbar.file-lookups", qos: .utility, attributes: .concurrent)
 
     init(limit: Int = 2, capacity: Int = 512, lifetime: TimeInterval = 30, timeout: TimeInterval = 2,
+         keepsLateResults: Bool = false,
          now: @escaping @Sendable () -> TimeInterval = { ProcessInfo.processInfo.systemUptime },
          scheduleDeadline: @escaping @Sendable (TimeInterval, @escaping @Sendable () -> Void) -> Void = { delay, work in
              DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + delay, execute: work)
@@ -35,6 +38,7 @@ final class BackgroundLookupCache<Key: Hashable & Sendable, Value: Sendable>: @u
         self.capacity = capacity
         self.lifetime = lifetime
         self.timeout = timeout
+        self.keepsLateResults = keepsLateResults
         self.now = now
         self.scheduleDeadline = scheduleDeadline
         self.changed = changed
@@ -64,7 +68,7 @@ final class BackgroundLookupCache<Key: Hashable & Sendable, Value: Sendable>: @u
             lock.lock()
             active -= 1
             if var entry = entries[key], entry.token == token {
-                if !entry.timedOut { entry.value = result }
+                if !entry.timedOut || keepsLateResults { entry.value = result }
                 entry.token = nil
                 entry.expires = now() + lifetime
                 entries[key] = entry

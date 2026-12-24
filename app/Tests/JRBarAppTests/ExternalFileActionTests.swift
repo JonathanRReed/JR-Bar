@@ -4,6 +4,21 @@ import Testing
 import SwiftUI
 @testable import JRBarApp
 
+extension ExternalFileMetadata {
+    /// The two-second lookup limit measures the Mac, not the code under test,
+    /// so these lookups have none. `slowIcon` fires the limit by hand.
+    static func withoutDeadline(
+        home: String = NSHomeDirectory(),
+        reader: @escaping @Sendable (Request) -> ExternalFileSnapshot? = ExternalFileMetadata.read,
+        iconReader: (@Sendable (Request) -> ExternalFileSnapshot?)? = nil
+    ) -> ExternalFileMetadata {
+        guard let iconReader else {
+            return ExternalFileMetadata(home: home, reader: reader, scheduleDeadline: { _, _ in })
+        }
+        return ExternalFileMetadata(home: home, reader: reader, iconReader: iconReader, scheduleDeadline: { _, _ in })
+    }
+}
+
 @MainActor
 @Suite("Fresh external file actions", .temporaryDirectory, .serialized)
 struct ExternalFileActionTests {
@@ -18,7 +33,7 @@ struct ExternalFileActionTests {
         let defaults = try #require(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
         let validations = TestLocked(0)
-        let metadata = ExternalFileMetadata(reader: { request in
+        let metadata = ExternalFileMetadata.withoutDeadline(reader: { request in
             if request.validation != nil { validations.withLock { $0 += 1 } }
             return ExternalFileMetadata.read(request)
         })
@@ -56,7 +71,7 @@ struct ExternalFileActionTests {
             } }
             try #require(bitmap.representation(using: .png, properties: [:])).write(to: url, options: .atomic)
         }
-        let metadata = ExternalFileMetadata()
+        let metadata = ExternalFileMetadata.withoutDeadline()
         try write(1)
         let first = try #require(await metadata.attachment(url))
         try write(0)
@@ -75,7 +90,7 @@ struct ExternalFileActionTests {
         try Data("synthetic".utf8).write(to: target)
         let link = root.appendingPathComponent("link.txt")
         try FileManager.default.createSymbolicLink(at: link, withDestinationURL: target)
-        let metadata = ExternalFileMetadata()
+        let metadata = ExternalFileMetadata.withoutDeadline()
         #expect(await metadata.validate(link)?.available != true)
         metadata.setShelfPaths([link.path])
         #expect(await metadata.validate(link)?.available == true)
@@ -98,7 +113,7 @@ struct ExternalFileActionTests {
     @Test("completed icons replace a Shelf placeholder even when no thumbnail exists", .hangGuard)
     func shelfIconCompletion() async throws {
         let entered = TestSignal(), gate = TestGate()
-        let metadata = ExternalFileMetadata(reader: { _ in ExternalFileSnapshot(available: true) }, iconReader: { _ in
+        let metadata = ExternalFileMetadata.withoutDeadline(reader: { _ in ExternalFileSnapshot(available: true) }, iconReader: { _ in
             #expect(!Thread.isMainThread)
             entered.signal()
             gate.wait()
@@ -121,5 +136,30 @@ struct ExternalFileActionTests {
         let completed = tray.icon(for: item)
         #expect(completed !== placeholder)
         #expect(tray.icon(for: item) === completed)
+    }
+
+    @Test("an icon that takes longer than the lookup limit still replaces the placeholder", .hangGuard)
+    func slowIcon() async throws {
+        let entered = TestSignal(), gate = TestGate(), reads = TestLocked(0)
+        let deadlines = TestLocked<[@Sendable () -> Void]>([])
+        let real = ExternalFileSnapshot(icon: NSImage(size: NSSize(width: 12, height: 12)))
+        let metadata = ExternalFileMetadata(
+            iconReader: { _ in
+                reads.withLock { $0 += 1 }
+                entered.signal()
+                gate.wait()
+                return real
+            },
+            scheduleDeadline: { _, expire in deadlines.withLock { $0.append(expire) } })
+        defer { gate.signal() }
+        let url = URL(fileURLWithPath: "/tmp/synthetic-slow-icon.txt")
+        #expect(metadata.cachedIcon(url) == nil)
+        try #require(await entered.wait())
+        for expire in deadlines.withLock({ $0 }) { expire() }
+        #expect(await metadata.resolveIcon(url) == nil, "the limit answers without waiting for the read")
+        gate.signal()
+        #expect(await waitForObservedState { metadata.cachedIcon(url) === real.icon })
+        // Throwing the late icon away also ends here, but only once the placeholder expires and it is read again.
+        #expect(reads.withLock { $0 } == 1, "the late icon was thrown away and read a second time")
     }
 }
