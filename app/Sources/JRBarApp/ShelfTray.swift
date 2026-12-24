@@ -515,12 +515,15 @@ final class ShelfTrayModel {
         guard !picked.isEmpty else {
             return keyboardOpenRefusal(entries.isEmpty ? "The Shelf has no files to open." : "No Shelf files are selected.")
         }
-        let urls = await presentURLs(of: picked)
-        guard !urls.isEmpty else { return keyboardOpenRefusal("The selected files moved or were deleted.") }
+        let (urls, unanswered) = await checkedURLs(of: picked)
+        guard !urls.isEmpty else {
+            return keyboardOpenRefusal(unanswered ? Self.unansweredNotice : "The selected files moved or were deleted.")
+        }
         let missing = urls.count < Set(picked.flatMap(\.items).map(\.path)).count
         var failed = false
         for url in urls { if !openURL(url) { failed = true } }
         if missing {
+            if unanswered { return keyboardOpenRefusal(Self.unansweredNotice) }
             return keyboardOpenRefusal(failed
                 ? "Some selected files moved, were deleted, or could not be opened."
                 : "Some selected files moved or were deleted.")
@@ -575,28 +578,40 @@ final class ShelfTrayModel {
     /// out, the share menu and every verb carry. A moved file is never
     /// offered, and a canceled share claims nothing (T50).
     func presentURLs(of entries: [ShelfEntry]) async -> [URL] {
+        await checkedURLs(of: entries).urls
+    }
+
+    static let unansweredNotice = "Some files did not answer in time. Try again."
+
+    /// The files that are there, and whether any check got no answer. A slow
+    /// disk is not a deleted file: such a file stays as it was on the Shelf.
+    private func checkedURLs(of entries: [ShelfEntry]) async -> (urls: [URL], unanswered: Bool) {
         let requested = entries.flatMap(\.items)
         let metadata = fileMetadata
-        let valid = await withTaskGroup(of: (String, Bool).self, returning: Set<String>.self) { group in
+        let answers = await withTaskGroup(of: (String, Bool?).self, returning: [String: Bool].self) { group in
             for item in requested {
-                group.addTask { (item.path, await metadata.validate(item.url)?.available == true) }
+                group.addTask { (item.path, await metadata.validate(item.url)?.available) }
             }
-            var found = Set<String>()
-            for await (path, available) in group where available { found.insert(path) }
+            var found: [String: Bool] = [:]
+            for await (path, available) in group { if let available { found[path] = available } }
             return found
         }
-        if valid.count < Set(requested.map(\.path)).count {
+        let valid = Set(answers.filter(\.value).keys)
+        let unanswered = answers.count < Set(requested.map(\.path)).count
+        if unanswered {
+            actionNotice = Self.unansweredNotice
+        } else if valid.count < answers.count {
             actionNotice = "Some files moved, were deleted, or are unavailable."
         }
-        let checked = Set(requested.map(\.path))
-        entriesMissing(checked: checked, valid: valid)
+        entriesMissing(checked: Set(answers.keys), valid: valid)
         // Membership can change while validation is suspended.
         let ids = Set(entries.map(\.id))
         var seen = Set<String>()
-        return self.entries.filter { ids.contains($0.id) }
+        let urls = self.entries.filter { ids.contains($0.id) }
             .flatMap(\.items)
             .filter { valid.contains($0.path) && seen.insert($0.path).inserted }
             .map(\.url)
+        return (urls, unanswered)
     }
 
     private func entriesMissing(checked: Set<String>, valid: Set<String>) {

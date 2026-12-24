@@ -56,6 +56,28 @@ struct ExternalFileActionTests {
         #expect(validations.withLock { $0 } == 4)
     }
 
+    @Test("a file whose check gets no answer is not called deleted", .hangGuard)
+    func unansweredCheck() async throws {
+        let root = TestTemporaryDirectory.currentURL.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let url = root.appendingPathComponent("file.txt")
+        try Data("synthetic".utf8).write(to: url)
+        let suite = "jrbar-slow-\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let metadata = ExternalFileMetadata.withoutDeadline(reader: { request in
+            request.validation == nil ? ExternalFileMetadata.read(request) : nil
+        })
+        let tray = ShelfTrayModel(defaults: defaults, metadata: metadata)
+        tray.add([url])
+        await tray.refreshMetadata()
+        tray.beginKeyboardSelection()
+        #expect(await tray.openKeyboardSelection() == ShelfTrayModel.unansweredNotice)
+        #expect(tray.actionNotice == ShelfTrayModel.unansweredNotice)
+        #expect(tray.entries.first?.missing == false, "the Shelf keeps showing the file")
+    }
+
     @Test("attachment requests read replacements and reject deletions without waiting for preview expiry", .hangGuard)
     func currentAttachment() async throws {
         let root = TestTemporaryDirectory.currentURL.appendingPathComponent(UUID().uuidString)
