@@ -73,6 +73,7 @@ def test_four_second_expiry_admits_unchanged_state_and_publishes_normal_lighting
         _core_prev_asks, _core_prev_devices = {}, {}
         _core_settings_conflict, _core_settings_dirty = None, False
         _core = object()
+        _core_gap = None
         provider_usage_state = SimpleNamespace(snapshots=())
         test_signal_until, test_signal_key = 0.0, None
         quota_blink_until = 0.0
