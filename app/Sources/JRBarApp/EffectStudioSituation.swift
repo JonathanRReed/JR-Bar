@@ -248,12 +248,13 @@ struct EffectSituationPanel: View {
                         .fixedSize(horizontal: false, vertical: true)
                     Spacer(minLength: 0)
                     if effect != nil, winner.effectID != "none" {
-                        Button("Show") { store.selectedID = winner.effectID }
+                        Button("Show") { store.selectedID = winner.effectID; store.mode = .effects }
                             .buttonStyle(.link).foregroundStyle(.tint).jrbarType(.caption)
                     }
                 }
                 ForEach(outcome.shadowed) { row in
-                    Text("Shadows \(row.scope.label) · \(store.targetTitle(for: row)) (\(store.catalog?.effect(row.effectID)?.label ?? row.effectID))")
+                    Text(Self.runnerUp(row, effect: store.catalog?.effect(row.effectID)?.label ?? row.effectID,
+                                       where: store.targetTitle(for: row)))
                         .foregroundStyle(JRBarTokens.Ink.tertiary).jrbarType(.caption)
                 }
             } else {
@@ -268,6 +269,11 @@ struct EffectSituationPanel: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(JRBarTokens.Space.md)
         .background(JRBarTokens.Ink.content, in: RoundedRectangle(cornerRadius: JRBarTokens.Radius.group))
+    }
+
+    /// "Codex also has Breathe, which waits behind this one."
+    static func runnerUp(_ row: EffectAssignment, effect: String, where title: String) -> String {
+        "\(title) also has \(effect), which waits behind this one."
     }
 
     /// "Plays Aurora — Provider · Codex decides."

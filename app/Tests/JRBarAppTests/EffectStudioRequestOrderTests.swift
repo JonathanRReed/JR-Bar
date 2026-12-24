@@ -49,7 +49,10 @@ struct EffectStudioRequestOrderTests {
         let store = Self.makeStore()
         store.renderDelay = {}
         var finish: CheckedContinuation<EffectPreview, Never>?
-        store.renderer = { _, _, _, _ in await withCheckedContinuation { finish = $0 } }
+        store.renderer = { _, values, _, _ in
+            guard values["head_width"] == 3 else { return EffectPreview(program: "default") }
+            return await withCheckedContinuation { finish = $0 }
+        }
         let effect = EffectStudioRenderTests.comet()
         store.setValue(3, for: effect.parameters[0], of: effect)
         let request = try #require(store.renderTask)
@@ -58,8 +61,9 @@ struct EffectStudioRequestOrderTests {
         store.resetParameters(effect)
         finish?.resume(returning: EffectPreview(program: "obsolete"))
         await request.value
-        #expect(store.renders.isEmpty)
-        #expect(store.previewProgram(for: effect) == effect.preview?.program)
+        await store.renderTask?.value
+        #expect(store.renders.values.map(\.program) == ["default"])
+        #expect(store.previewProgram(for: effect) == "default")
         #expect(!store.rendering)
     }
 

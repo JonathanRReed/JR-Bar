@@ -37,13 +37,20 @@ struct StudioLightPlan: Decodable, Hashable {
         let warnings: [String]
         let program: String
         let cueReason: String?
+        /// Who the light is for, and the animation each of them has.
+        var providers: [Agent]? = nil
+
+        struct Agent: Decodable, Hashable {
+            let provider: String
+            let animation: String
+        }
 
         @MainActor var playbackWarnings: [String] {
             StudioFleetPreview.playbackWarnings(warnings, program: program, ledCount: ledCount) + [StudioFleetPreview.motionNotice(played: played, program: program, ledCount: ledCount)].compactMap { $0 }
         }
 
         enum CodingKeys: String, CodingKey {
-            case device, played, reason, warnings, program
+            case device, played, reason, warnings, program, providers
             case ledCount = "led_count", requestedMix = "requested_mix", cueReason = "cue_reason"
         }
     }
@@ -121,6 +128,8 @@ final class EffectStudioLights {
     @ObservationIgnored private var playTask: Task<Void, Never>?
     @ObservationIgnored private var playRevision = 0
     private(set) var providerPrograms: [String: String] = [:]
+    /// The animation each provider plays when nobody chose one for it.
+    private(set) var providerDefaults: [String: String] = [:]
     private(set) var cues: [String: LightCueState]?
     private(set) var supportingFailure: String?
     private(set) var plan: StudioLightPlan?
@@ -235,6 +244,11 @@ final class EffectStudioLights {
         }
     }
 
+    private struct MotionPreview: Decodable {
+        let program: String
+        let motion: String?
+    }
+
     func refreshSupportingPreviews() async {
         let key = "\(core.isLive)-\(settings.settingsRevision)"
         guard core.isLive, !Task.isCancelled, key != completedSupportingKey else { return }
@@ -251,8 +265,10 @@ final class EffectStudioLights {
                 if let requestProvider { program = try await requestProvider(provider) }
                 else {
                     let result = try await core.request("preview_provider_motion", args: ["provider": .string(provider), "led_count": .number(8)],
-                                                        as: EffectPreview.self)
+                                                        as: MotionPreview.self)
                     program = result.program
+                    if settings.values.string(SettingsPath("colors.provider_animation.\(provider)")) == nil,
+                       revision == supportingRevision { providerDefaults[provider] = result.motion }
                 }
                 guard revision == supportingRevision, !Task.isCancelled else { return }
                 providerPrograms[provider] = program

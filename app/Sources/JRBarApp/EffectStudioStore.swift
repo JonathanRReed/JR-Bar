@@ -36,9 +36,13 @@ final class EffectStudioStore {
     }
     var search = ""
     @ObservationIgnored var finishLookLoader: (@MainActor () async -> FinishLookList?)?
-    var selectedID: String? {
-        didSet { defaults.set(selectedID, forKey: "effectStudioSelection") }
-    }
+    /// The effect the person picked; nil while the page shows the one the
+    /// agent in front already has.
+    var selectedID: String?
+    /// The agent the effects page chooses for. It settles once per opening,
+    /// so the page never changes agent under the pointer.
+    var agent: String?
+    var lastSwap: LightSwap?
     var reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
     /// The window is open but nothing of it shows: covered, minimised, on
     /// another Space. The previews hold their frame and the clock stops
@@ -162,9 +166,7 @@ final class EffectStudioStore {
         lightsStudio = EffectStudioLights(core: core, settings: settings)
         self.defaults = defaults
         spotlightExplained = defaults.bool(forKey: "studioSpotlightExplained")
-        selectedID = defaults.string(forKey: "effectStudioSelection")
         hardwareConsent = defaults.bool(forKey: Self.consentKey)
-        mode = Mode(rawValue: defaults.string(forKey: "effectStudioMode") ?? "") ?? .providers
     }
 
     // MARK: Lifecycle
@@ -182,6 +184,7 @@ final class EffectStudioStore {
             guard let self else { return }
             defer { self.warmTask = nil }
             await self.lightsStudio.refreshPlan()
+            if self.isOpen { self.settleAgent() }
             await self.lightsStudio.refreshPreviews()
             await self.lightsStudio.refreshSupportingPreviews()
         }
@@ -231,6 +234,12 @@ final class EffectStudioStore {
         lastError = nil
         statusClear?.cancel()
         statusClear = nil
+        // The next opening starts on the light playing then.
+        mode = .effects
+        selectedID = nil
+        agent = nil
+        lastSwap = nil
+        rowPrograms.removeAll()
     }
 
     func discardRenderCache() {
@@ -241,10 +250,10 @@ final class EffectStudioStore {
         }
         var visibleKeys: Set<String> = []
         if let selected {
-            visibleKeys.insert(Self.renderKey(selected, values(for: selected), ledCount: previewLedCount))
+            visibleKeys.insert(previewKey(for: selected, values: values(for: selected), color: agentColor(lightAgent)))
         }
         if assigning, let effect = assignmentEffect {
-            visibleKeys.insert(Self.renderKey(effect, draftParameters, ledCount: previewLedCount, color: draftColor))
+            visibleKeys.insert(previewKey(for: effect, values: draftParameters, color: draftColor))
         }
         renders = renders.filter { visibleKeys.contains($0.key) }
         renderOrder.removeAll { !visibleKeys.contains($0) }
@@ -360,17 +369,16 @@ final class EffectStudioStore {
 
     /// Selection and caches follow the catalog: after any write that
     /// replaces it — a reload, an import, an update, a pack removal —
-    /// re-anchor the selection and drop edits and renders for effects
-    /// that no longer exist.
+    /// drop the selection, edits and renders of effects that no longer
+    /// exist.
     private func catalogDidChange() {
         // An updated pack may keep its ids while changing the programs.
         // Those renders belong to the previous catalog.
         cancelRender()
         renders.removeAll()
         renderOrder.removeAll()
-        if selectedID == nil || catalog?.effect(selectedID ?? "") == nil {
-            selectedID = catalog?.effects.first { $0.catalog != "provider_animation" }?.id ?? catalog?.effects.first?.id
-        }
+        rowPrograms.removeAll()
+        if let id = selectedID, catalog?.effect(id) == nil { selectedID = nil }
         pruneForRemovedEffects()
         if assigning, assignmentEffectAvailable, let effect = assignmentEffect {
             scheduleRender(effect, values: draftParameters, color: draftColor)
@@ -395,7 +403,7 @@ final class EffectStudioStore {
 
     // MARK: Selection and parameters
 
-    var selected: EffectDefinition? { selectedID.flatMap { catalog?.effect($0) } }
+    var selected: EffectDefinition? { catalog?.effect(selectedID ?? motion(of: lightAgent)) }
 
     /// The library's filter: everything, only effects an assignment
     /// uses, or only pack-installed ones.
@@ -427,18 +435,16 @@ final class EffectStudioStore {
         Self.libraryGroups(from: catalog, matching: search, filter: filter) { !usage(of: $0).isEmpty }
     }
 
-    /// The catalog's meaning-groups with the filter applied and each
-    /// group's effects sorted by label — the daemon's order is
-    /// first-seen, which scatters nineteen provider animations into an
-    /// unscannable list. Groups keep their first-seen order and empty
-    /// ones drop out.
+    /// Calm, Moving and Bright with the filter applied. In each, the lights
+    /// an agent can have come first, then the ones that play on an event,
+    /// both by name.
     static func libraryGroups(from catalog: EffectCatalog?, matching search: String, filter: LibraryFilter,
                               used: (EffectDefinition) -> Bool) -> [(title: String, effects: [EffectDefinition])] {
         (catalog?.groups(matching: search) ?? []).compactMap { group in
             let effects = group.effects
                 .filter { filter.includes($0, used: used($0)) }
-                .sorted(by: Self.libraryOrder)
-            return effects.isEmpty ? nil : (group.title, effects)
+                .sorted { $0.isAgentLight == $1.isAgentLight ? Self.libraryOrder($0, $1) : $0.isAgentLight }
+            return effects.isEmpty ? nil : (group.look.label, effects)
         }
     }
 
@@ -452,23 +458,33 @@ final class EffectStudioStore {
         }
     }
 
+    /// What the effect plays with here: the person's edits over what the
+    /// agent in front already has for it, else the effect's defaults.
     func values(for effect: EffectDefinition) -> [String: JSONValue] {
-        effect.normalizedParameters(edits[effect.id] ?? [:])
+        savedValues(for: effect).merging(edits[effect.id] ?? [:]) { _, edited in edited }
     }
 
+    private func savedValues(for effect: EffectDefinition) -> [String: JSONValue] {
+        Self.liveValues(for: effect, provider: lightAgent, settings: core.settings?.document) ?? effect.defaultParameters
+    }
+
+    /// Edits the agent in front does not play yet.
+    func hasUnsavedEdits(_ effect: EffectDefinition) -> Bool { values(for: effect) != savedValues(for: effect) }
+
     func hasEdits(_ effect: EffectDefinition) -> Bool {
-        guard let edited = edits[effect.id], !edited.isEmpty else { return false }
-        return values(for: effect) != effect.defaultParameters
+        values(for: effect) != effect.defaultParameters
     }
 
     func setValue(_ value: JSONValue, for parameter: EffectParameter, of effect: EffectDefinition) {
+        if selectedID == nil { selectedID = effect.id }
         var current = edits[effect.id] ?? [:]
         current[parameter.name] = parameter.normalize(value)
         edits[effect.id] = current
         scheduleRender(effect)
     }
 
-    func editProviderEffect(_ effect: EffectDefinition, parameters: [String: JSONValue]) {
+    func editProviderEffect(_ effect: EffectDefinition, parameters: [String: JSONValue], for provider: String? = nil) {
+        if let provider { agent = provider }
         edits[effect.id] = effect.normalizedParameters(parameters)
         selectedID = effect.id
         mode = .effects
@@ -477,14 +493,21 @@ final class EffectStudioStore {
 
     func resetParameters(_ effect: EffectDefinition) {
         edits[effect.id] = nil
+        if hasEdits(effect) { edits[effect.id] = effect.defaultParameters }
         scheduleRender(effect)
     }
+
+    func clearEdits(of id: String) { edits[id] = nil }
 
     private static func renderKey(_ effect: EffectDefinition, _ values: [String: JSONValue], ledCount: Int, color: String? = nil) -> String {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys]
         let data = (try? encoder.encode(values)) ?? Data()
-        return effect.id + "|" + String(ledCount) + "|" + (color ?? "") + "|" + String(decoding: data, as: UTF8.self)
+        return renderPrefix(effect, ledCount: ledCount, color: color) + String(decoding: data, as: UTF8.self)
+    }
+
+    private static func renderPrefix(_ effect: EffectDefinition, ledCount: Int, color: String?) -> String {
+        effect.id + "|" + String(ledCount) + "|" + (color ?? "") + "|"
     }
 
     /// The effect the preview actually plays. Under Reduce Motion the
@@ -496,30 +519,71 @@ final class EffectStudioStore {
         return target
     }
 
-    /// The program the preview strip plays: the daemon's render for the
-    /// edited parameters when it has arrived, else the catalog's default.
-    func previewProgram(for effect: EffectDefinition) -> String {
-        previewProgram(for: effect, values: values(for: effect))
+    private func previewKey(for effect: EffectDefinition, values: [String: JSONValue], color: String?) -> String {
+        let shown = Self.displayedEffect(for: effect, catalog: catalog, reduceMotion: reduceMotion)
+        return Self.renderKey(shown, shown.id == effect.id ? values : shown.defaultParameters,
+                              ledCount: previewLedCount, color: color)
     }
 
-    func previewProgram(for effect: EffectDefinition, values: [String: JSONValue]) -> String {
+    /// The program the preview strip plays, in the colour of the agent in
+    /// front.
+    func previewProgram(for effect: EffectDefinition) -> String {
+        previewProgram(for: effect, values: values(for: effect), color: agentColor(lightAgent))
+    }
+
+    /// The daemon's render when it has arrived; until then the row's own
+    /// light, or the last one drawn for this effect, so a moving slider
+    /// never flashes another colour. The catalog's program is the last word.
+    func previewProgram(for effect: EffectDefinition, values: [String: JSONValue], color: String? = nil) -> String {
+        let key = previewKey(for: effect, values: values, color: color)
+        if let render = renders[key] { return render.program }
+        if let row = rowPrograms[key] { return row }
         let shown = Self.displayedEffect(for: effect, catalog: catalog, reduceMotion: reduceMotion)
-        if shown.id != effect.id { return shown.preview?.program ?? "off" }
-        if let render = renders[Self.renderKey(effect, values, ledCount: previewLedCount)] { return render.program }
-        return effect.preview?.program ?? "off"
+        let family = Self.renderPrefix(shown, ledCount: previewLedCount, color: color)
+        if let last = renderOrder.last(where: { $0.hasPrefix(family) }), let render = renders[last] { return render.program }
+        return shown.preview?.program ?? "off"
     }
 
     /// The assign sheet previews what the (scope, target) pair plays —
     /// the hydrated draft values, not the inspector's tuning — and, for a
-    /// provider, in that provider's own colour, so OpenCode's purple
-    /// previews as purple rather than as the working cyan.
+    /// provider, in that provider's own colour.
     func draftPreviewProgram(for effect: EffectDefinition) -> String {
-        let shown = Self.displayedEffect(for: effect, catalog: catalog, reduceMotion: reduceMotion)
-        if shown.id == effect.id, let color = draftColor,
-           let render = renders[Self.renderKey(effect, draftParameters, ledCount: previewLedCount, color: color)] {
-            return render.program
+        previewProgram(for: effect, values: draftParameters, color: draftColor)
+    }
+
+    /// The provider's colour, as Settings has it.
+    func agentColor(_ provider: String) -> String {
+        let document = SettingsDocument(core.settings?.document ?? .object([:]))
+        return document.agentColorHex(provider) ?? ProviderStyle.style(for: provider).accentHex
+    }
+
+    /// Programs the list's rows have asked for this opening.
+    @ObservationIgnored private var rowPrograms: [String: String] = [:]
+
+    /// Changes when a row has another light to show: another agent, another
+    /// colour, or new values for the one the agent has.
+    func rowKey(for effect: EffectDefinition) -> String {
+        Self.renderKey(effect, savedValues(for: effect), ledCount: 8, color: agentColor(lightAgent))
+    }
+
+    /// A row's light in the agent's colour. A row asks when it comes into
+    /// view; the catalog's own program stands in when the daemon cannot say.
+    func rowProgram(for effect: EffectDefinition) async -> String? {
+        let key = rowKey(for: effect)
+        if let known = rowPrograms[key] { return known }
+        do {
+            let preview = try await render(effect.id, savedValues(for: effect), 8, agentColor(lightAgent))
+            guard !Task.isCancelled else { return nil }
+            rowPrograms[key] = preview.program
+            return preview.program
+        } catch {
+            return Task.isCancelled ? nil : effect.preview?.program
         }
-        return previewProgram(for: effect, values: draftParameters)
+    }
+
+    private func render(_ id: String, _ values: [String: JSONValue], _ ledCount: Int, _ color: String?) async throws -> EffectPreview {
+        if let renderer { return try await renderer(id, values, ledCount, color) }
+        return try await core.renderEffect(id, parameters: values, ledCount: ledCount, color: color)
     }
 
     /// The colour the assign sheet previews in: the target provider's own
@@ -528,9 +592,7 @@ final class EffectStudioStore {
     var draftColor: String? {
         guard draftScope == .provider else { return nil }
         let provider = draftTarget.trimmingCharacters(in: .whitespaces)
-        guard !provider.isEmpty else { return nil }
-        let document = SettingsDocument(core.settings?.document ?? .object([:]))
-        return document.agentColorHex(provider) ?? ProviderStyle.style(for: provider).accentHex
+        return provider.isEmpty ? nil : agentColor(provider)
     }
 
     /// The LED count the on-screen strip renders at: the connected
@@ -546,7 +608,8 @@ final class EffectStudioStore {
     /// catalog's.
     func cadence(for effect: EffectDefinition) -> BlinkCadence? {
         let values = values(for: effect)
-        if let render = renders[Self.renderKey(effect, values, ledCount: previewLedCount)], let cadence = render.cadence { return cadence }
+        if let render = renders[previewKey(for: effect, values: values, color: agentColor(lightAgent))],
+           let cadence = render.cadence { return cadence }
         if effect.id == "blink" || effect.parameter(named: "cadence") != nil,
            let id = values["cadence"]?.stringValue, let cadence = catalog?.cadences.first(where: { $0.id == id }) {
             return cadence
@@ -556,7 +619,12 @@ final class EffectStudioStore {
 
     /// Re-renders 150 ms after the last change; the last request wins.
     private func scheduleRender(_ effect: EffectDefinition) {
-        scheduleRender(effect, values: values(for: effect))
+        scheduleRender(effect, values: values(for: effect), color: agentColor(lightAgent))
+    }
+
+    /// The selection changed by hand, or the page came up: draw what it shows.
+    func drawSelected() {
+        if !assigning, let selected { scheduleRender(selected) }
     }
 
     /// Every slider position is a distinct cache key; without a bound a
@@ -574,10 +642,12 @@ final class EffectStudioStore {
         cancelRender()
         let revision = renderRevision
         let ledCount = previewLedCount
-        let key = Self.renderKey(effect, values, ledCount: ledCount, color: color)
+        let key = previewKey(for: effect, values: values, color: color)
+        let shown = Self.displayedEffect(for: effect, catalog: catalog, reduceMotion: reduceMotion)
+        let values = shown.id == effect.id ? values : shown.defaultParameters
         // The catalog already carries each effect at its defaults in the
         // working cyan; anything else is the daemon's to draw.
-        guard renders[key] == nil, values != effect.defaultParameters || color != nil else { return }
+        guard renders[key] == nil, values != shown.defaultParameters || color != nil else { return }
         renderTask = Task { [weak self] in
             guard let self else { return }
             do { try await self.renderDelay() } catch { return }
@@ -585,12 +655,7 @@ final class EffectStudioStore {
             self.rendering = true
             defer { if self.renderRevision == revision { self.rendering = false } }
             do {
-                let preview: EffectPreview
-                if let renderer = self.renderer {
-                    preview = try await renderer(effect.id, values, ledCount, color)
-                } else {
-                    preview = try await self.core.renderEffect(effect.id, parameters: values, ledCount: ledCount, color: color)
-                }
+                let preview = try await self.render(shown.id, values, ledCount, color)
                 guard !Task.isCancelled, self.renderRevision == revision else { return }
                 self.renders[key] = preview
                 self.renderOrder.removeAll { $0 == key }
@@ -742,14 +807,10 @@ final class EffectStudioStore {
         }
     }
 
-    /// The room on screen — remembered per Mac, a viewer convenience.
     var searchPath: String?
     var searchRequest = 0
-    var mode: Mode = .providers {
-        didSet {
-            if mode != oldValue { searchPath = nil }
-            defaults.set(mode.rawValue, forKey: "effectStudioMode")
-        }
+    var mode: Mode = .effects {
+        didSet { if mode != oldValue { searchPath = nil } }
     }
 
     /// The hand-written program's editor state.
@@ -1108,7 +1169,7 @@ final class EffectStudioStore {
                        let warning = document.motionWarning, !warning.isEmpty { self.fail(warning) }
                 } catch {
                     if self.providerDrafts[provider]?.id == draft.id {
-                        self.fail("Provider animation not changed: \(Self.describe(error))")
+                        self.fail("The light was not changed: \(Self.describe(error))")
                     }
                 }
                 if self.providerDrafts[provider]?.id == draft.id { self.providerDrafts[provider] = nil }
@@ -1161,45 +1222,8 @@ final class EffectStudioStore {
             }
     }
 
-    /// One row of the "what plays where" block: a live provider plus the
-    /// assignments it resolves to — its provider-scope row (the working
-    /// motion when the effect is a provider animation), the semantic
-    /// effects its routed events can fire, and its instance rows.
-    struct ProviderPlayback: Hashable, Identifiable {
-        var id: String { providerID }
-        let providerID: String
-        let name: String
-        let provider: EffectAssignment?
-        let semantics: [EffectAssignment]
-        let instances: [EffectAssignment]
-    }
-
-    /// The reverse lookup: one summary per provider the daemon has
-    /// actually seen — the same live set the assign sheet's provider
-    /// picker leads with.
-    var providerPlayback: [ProviderPlayback] {
-        providerTargets.filter(\.live).map { target in
-            let playback = assignments?.playback(forProvider: target.id)
-            return ProviderPlayback(providerID: target.id, name: target.label,
-                                    provider: playback?.provider,
-                                    semantics: playback?.semantics ?? [],
-                                    instances: playback?.instances ?? [])
-        }
-    }
-
     var devicePlayback: [EffectAssignment] {
         assignments?.assignments.filter { $0.scope == .device } ?? []
-    }
-
-    /// Tapping a "what plays on X" row: jump to the effect the provider's
-    /// scope names, or — when it has no scope of its own — open the
-    /// assign sheet pre-filled for it.
-    func focusPlayback(_ playback: ProviderPlayback) {
-        if let assignment = playback.provider {
-            selectedID = assignment.effectID
-        } else if let effect = selected {
-            beginAssigning(effect, scope: .provider, target: playback.providerID)
-        }
     }
 
     /// A stored device assignment naming a linked Dot: while it follows
@@ -1221,12 +1245,12 @@ final class EffectStudioStore {
         if isUnreachableDot(assignment) { return "the Dot follows the strip while linked" }
         let effect = catalog?.effect(assignment.effectID)
         if assignment.scope == .provider, effect?.catalog == "provider_animation" {
-            return "plays as \(ProviderStyle.style(for: assignment.targetID ?? "").name)'s motion while it works"
+            return "plays while \(ProviderStyle.style(for: assignment.targetID ?? "").name) works"
         }
         // A provider-scope row naming an ordinary effect fires on that
         // provider's events only -- it does not set the working motion.
         if assignment.scope == .provider, effect != nil {
-            return "Fires on this provider's events; the working motion is set by a Provider animation."
+            return "plays on this agent's events, not while it works"
         }
         if assignment.scope == .semantic {
             return "fires on \(assignment.targetLabel.lowercased()) events"
@@ -1239,7 +1263,7 @@ final class EffectStudioStore {
         case .global: return ""
         case .semantic: return EffectSemantic.assignable.first?.rawValue ?? EffectSemantic.completion.rawValue
         case .scene: return EffectScene.calm.rawValue
-        case .provider: return providerTargets.first { $0.live }?.id ?? providerTargets.first?.id ?? "claude"
+        case .provider: return lightAgent
         case .device: return deviceTargets.first?.id ?? ""
         case .providerInstance: return instanceTargets.first?.id ?? ""
         case .project: return projectTargets.first?.id ?? ""

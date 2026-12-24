@@ -21,22 +21,13 @@ private struct StudioProviderRow: View {
     @Bindable var store: EffectStudioStore
     let provider: String
     private var settings: SettingsStore { store.lightsStudio.settings }
-    private var motion: String {
-        store.pendingProviderMotion(provider) ?? settings.values.string(SettingsPath("colors.provider_animation.\(provider)")) ?? "auto"
-    }
+    private var motion: String { store.motion(of: provider) }
     private var effects: [EffectDefinition] {
         (store.catalog?.effects ?? []).filter { $0.catalog == "provider_animation" && $0.id != "auto" }
             .sorted(by: EffectStudioStore.libraryOrder)
     }
     private var effect: EffectDefinition? { effects.first { $0.id == motion } }
-    private var parameters: [String: JSONValue] {
-        if let pending = store.pendingProviderParameters(provider) { return effect?.normalizedParameters(pending) ?? pending }
-        let row = store.assignments?.assignments.first { $0.scope == .provider && $0.targetID == provider && $0.effectID == motion }
-        let table = settings.values.object("colors.provider_animation_parameters")
-        let playback = table.map { $0[provider]?.objectValue ?? [:] }
-        guard let effect else { return playback ?? row?.parameters ?? [:] }
-        return EffectStudioStore.providerParameters(effect, assignment: row?.parameters ?? [:], playback: playback)
-    }
+    private var parameters: [String: JSONValue] { store.motionParameters(of: provider) }
 
     var body: some View {
         VStack(alignment: .leading, spacing: JRBarTokens.Space.sm) {
@@ -64,7 +55,7 @@ private struct StudioProviderRow: View {
             }
             if let effect {
                 HStack {
-                    Button("Edit as effect…") { store.editProviderEffect(effect, parameters: parameters) }
+                    Button("Edit as effect…") { store.editProviderEffect(effect, parameters: parameters, for: provider) }
                     Button("Reset to defaults") { _ = store.saveProvider(provider, effect: effect, parameters: effect.defaultParameters) }
                         .disabled(store.providerSaving.contains(provider))
                 }

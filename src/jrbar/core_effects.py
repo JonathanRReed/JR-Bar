@@ -211,7 +211,6 @@ def effect_document(
         "reduce_motion_fallback": effect.reduce_motion_fallback,
         "version": effect.version,
         "catalog": effect.catalog,
-        "role": effect.role,
     }
     pack = pack_id_of(effect.identifier)
     if pack is not None:
@@ -562,7 +561,7 @@ def catalog_generation(
 
     packs = tuple(packs)
     effects = sorted(
-        (effect.identifier, str(effect.version), effect.role, effect.catalog)
+        (effect.identifier, str(effect.version), effect.catalog)
         for effect in registry.as_mapping().values()
     )
     installed = sorted(

@@ -22,11 +22,10 @@
     }
    ],
    "safety": "safe",
-   "energy": "low",
+   "energy": "medium",
    "reduce_motion_fallback": "steady",
    "version": 1,
    "catalog": "provider_animation",
-   "role": "adaptive",
    "preview": {
     "program": "#004048 460ms ease-in\n#007280 376ms ease-out\n#004048 614ms ease-in\n#000203 750ms ease-out\nrepeat",
     "led_count": 8
@@ -65,7 +64,6 @@
    "reduce_motion_fallback": "steady",
    "version": 1,
    "catalog": "provider_animation",
-   "role": "ambient",
    "preview": {
     "program": "#004048 460ms ease-in\n#007280 376ms ease-out\n#004048 614ms ease-in\n#000203 750ms ease-out\nrepeat",
     "led_count": 8
@@ -100,11 +98,10 @@
     }
    ],
    "safety": "safe",
-   "energy": "medium",
+   "energy": "low",
    "reduce_motion_fallback": "steady",
    "version": 1,
    "catalog": "provider_animation",
-   "role": "ambient",
    "preview": {
     "program": "#003F47 #005F6A #007280 #00616D #004048 #001F23 #00191C #00191C 924ms cosine\n#001315 #00181B #001D21 #002125 #002125 #001D21 #00181B #001315 1276ms cosine\n#00191C #00191C #001F23 #004048 #00616D #007280 #005F6A #003F47 924ms cosine\n#001315 #00181B #001D21 #002125 #002125 #001D21 #00181B #001315 1276ms cosine\nrepeat",
     "led_count": 8
@@ -112,7 +109,7 @@
   },
   {
    "id": "duotone",
-   "label": "Duotone",
+   "label": "Two Tones",
    "description": "A slow swell that alternates between two tones of the color. Cycle turns keep both tones; interleaved strips breathe.",
    "meaning": "provider animation: duotone",
    "surfaces": [
@@ -149,11 +146,10 @@
     }
    ],
    "safety": "safe",
-   "energy": "medium",
+   "energy": "low",
    "reduce_motion_fallback": "steady",
    "version": 1,
    "catalog": "provider_animation",
-   "role": "identity_state",
    "preview": {
     "program": "#007280 1100ms cosine\n#3B6895 1100ms cosine\nrepeat",
     "led_count": 8
@@ -210,7 +206,6 @@
    "reduce_motion_fallback": "steady",
    "version": 1,
    "catalog": "provider_animation",
-   "role": "directional_flow",
    "preview": {
     "program": "#007280 #003B43 #001B1F #000B0D #000304 #000000 #000000 #000000 275ms cosine\nroll-right 2200ms linear\nroll-right 2200ms linear\nroll-right 2200ms linear\nroll-right 2200ms linear\nroll-right 2200ms linear\nrepeat",
     "led_count": 8
@@ -269,7 +264,6 @@
    "reduce_motion_fallback": "steady",
    "version": 1,
    "catalog": "provider_animation",
-   "role": "ambient",
    "preview": {
     "program": "#07756C #217274 #007280 #157088 #276D8F #157088 #007280 #217274 275ms cosine\nroll-right 2200ms linear\nroll-right 2200ms linear\nroll-right 2200ms linear\nroll-right 2200ms linear\nroll-right 2200ms linear\nrepeat",
     "led_count": 8
@@ -308,7 +302,6 @@
    "reduce_motion_fallback": "steady",
    "version": 1,
    "catalog": "provider_animation",
-   "role": "provider_identity",
    "preview": {
     "program": "#007280 180ms ease-in\n#000B0D 194ms ease-out\n#005B66 180ms ease-in\n#000B0D 194ms ease-out\n#000203 1452ms ease-out\nrepeat",
     "led_count": 8
@@ -364,7 +357,6 @@
    "reduce_motion_fallback": "steady",
    "version": 2,
    "catalog": "provider_animation",
-   "role": "mechanical",
    "preview": {
     "program": "#000000 0ms; 0:#007280 0ms\n0:#000000 128ms cosine; 1:#007280 256ms pulse; 2:#007280 256ms pulse 85ms; 3:#007280 256ms pulse 170ms; 4:#007280 256ms pulse 255ms; 5:#007280 256ms pulse 340ms; 6:#007280 256ms pulse 425ms; 7:#007280 128ms 595ms\n7:#000000 128ms cosine; 6:#007280 256ms pulse; 5:#007280 256ms pulse 85ms; 4:#007280 256ms pulse 170ms; 3:#007280 256ms pulse 255ms; 2:#007280 256ms pulse 340ms; 1:#007280 256ms pulse 425ms; 0:#007280 128ms 595ms\nrepeat",
     "led_count": 8
@@ -420,7 +412,6 @@
    "reduce_motion_fallback": "steady",
    "version": 2,
    "catalog": "provider_animation",
-   "role": "mechanical",
    "preview": {
     "program": "#000000 0ms; 0:#007280 0ms\n0:#000000 244ms cosine; 1:#007280 488ms pulse; 2:#007280 488ms pulse 122ms; 3:#007280 488ms pulse 244ms; 4:#007280 488ms pulse 366ms; 5:#007280 488ms pulse 488ms; 6:#007280 488ms pulse 610ms; 7:#007280 244ms 854ms\n7:#000000 244ms cosine; 6:#007280 488ms pulse; 5:#007280 488ms pulse 122ms; 4:#007280 488ms pulse 244ms; 3:#007280 488ms pulse 366ms; 2:#007280 488ms pulse 488ms; 1:#007280 488ms pulse 610ms; 0:#007280 244ms 854ms\nrepeat",
     "led_count": 8
@@ -468,7 +459,6 @@
    "reduce_motion_fallback": "steady",
    "version": 2,
    "catalog": "provider_animation",
-   "role": "mechanical",
    "preview": {
     "program": "#000000 0ms; 0:#007280 0ms\n0:#000000 419ms cosine; 1:#006571 491ms pulse 118ms; 2:#005863 274ms pulse 312ms; 3:#004B54 219ms pulse 408ms; 4:#004B54 219ms pulse 472ms; 5:#005863 274ms pulse 513ms; 6:#006571 491ms pulse 490ms; 7:#007280 419ms 681ms\n7:#000000 419ms cosine; 6:#006571 491ms pulse 118ms; 5:#005863 274ms pulse 312ms; 4:#004B54 219ms pulse 408ms; 3:#004B54 219ms pulse 472ms; 2:#005863 274ms pulse 513ms; 1:#006571 491ms pulse 490ms; 0:#007280 419ms 681ms\nrepeat",
     "led_count": 8
@@ -536,7 +526,6 @@
    "reduce_motion_fallback": "steady",
    "version": 1,
    "catalog": "provider_animation",
-   "role": "transition",
    "preview": {
     "program": "#007280 #002B31 #001012 #000606 #000101 #000000 #000000 #000000 165ms cosine\nroll-right 1320ms linear\nroll-right 1320ms linear\nroll-right 1320ms linear\nroll-right 1320ms linear\nroll-right 1320ms linear\nrepeat",
     "led_count": 8
@@ -575,7 +564,6 @@
    "reduce_motion_fallback": "steady",
    "version": 1,
    "catalog": "provider_animation",
-   "role": "identity",
    "preview": {
     "program": "#007280 #00474F #00474F #00474F #00474F #00474F #00474F #00474F 275ms cosine\nroll-right 2200ms linear\nroll-right 2200ms linear\nroll-right 2200ms linear\nroll-right 2200ms linear\nroll-right 2200ms linear\nrepeat",
     "led_count": 8
@@ -626,11 +614,10 @@
     }
    ],
    "safety": "safe",
-   "energy": "medium",
+   "energy": "low",
    "reduce_motion_fallback": "steady",
    "version": 1,
    "catalog": "provider_animation",
-   "role": "ambient",
    "preview": {
     "program": "#004D57 #005C67 #006773 #006E7B #006C79 #006370 #005762 #004850 660ms linear\n#002D32 #003A42 #00464E #004E58 #00545E #00545E #004E57 #00454D 363ms linear\n#00444C #00535D #005F6A #006773 #006875 #00626E #005762 #004952 495ms linear\n#00545F #00626E #006D7A #007280 #006E7B #006470 #005661 #00464E 891ms linear\n#003F47 #00464E #004A53 #004851 #00434B #003B43 #003238 #00282D 330ms linear\n#003940 #004851 #00545E #005D68 #00616D #005D68 #00545F #004951 561ms linear\nrepeat",
     "led_count": 8
@@ -682,7 +669,6 @@
    "reduce_motion_fallback": "steady",
    "version": 1,
    "catalog": "provider_animation",
-   "role": "progress",
    "preview": {
     "program": "0:#007280 286ms cosine; 1:#007280 286ms cosine 143ms; 2:#007280 286ms cosine 286ms; 3:#007280 286ms cosine 429ms; 4:#007280 286ms cosine 572ms; 5:#007280 286ms cosine 715ms; 6:#007280 286ms cosine 858ms; 7:#007280 286ms cosine 1001ms\n#004048 411ms ease-in\n#000203 502ms ease-out\nrepeat",
     "led_count": 8
@@ -725,11 +711,10 @@
     }
    ],
    "safety": "safe",
-   "energy": "medium",
+   "energy": "low",
    "reduce_motion_fallback": "steady",
    "version": 1,
    "catalog": "provider_animation",
-   "role": "ambient",
    "preview": {
     "program": "#000203 183ms cosine\n0:#007280 572ms pulse; 1:#007280 572ms pulse 646ms; 2:#007280 572ms pulse 1293ms; 3:#007280 572ms pulse 210ms; 4:#007280 572ms pulse 857ms; 5:#007280 572ms pulse 1503ms; 6:#007280 572ms pulse 421ms; 7:#007280 572ms pulse 1067ms\nrepeat",
     "led_count": 8
@@ -768,7 +753,6 @@
    "reduce_motion_fallback": "steady",
    "version": 1,
    "catalog": "provider_animation",
-   "role": "ambient",
    "preview": {
     "program": "#003D45 #00474F #004E57 #00515B #00515B #004E58 #004952 #00434B 1100ms linear\n#00434B #003C43 #00333A #002B30 #002429 #002024 #001E22 #001F22 1100ms linear\n#00434B #003339 #00262B #001E22 #001B1F #001B1F #001B1F #001C1F 1100ms linear\n#003E45 #00353B #002F34 #002C31 #002C31 #002E34 #003339 #00383F 1100ms linear\n#00383F #003F47 #004851 #00535D #005D68 #006571 #006976 #006875 1100ms linear\n#00383F #004951 #005A65 #006976 #007280 #007280 #007280 #006F7D 1100ms linear\nrepeat",
     "led_count": 8
@@ -776,7 +760,7 @@
   },
   {
    "id": "converge",
-   "label": "Converge",
+   "label": "Meet in the Middle",
    "description": "Two dots leave the ends and meet in the middle. In a Split block the fronts meet mid-block.",
    "meaning": "provider animation: converge",
    "surfaces": [
@@ -809,7 +793,6 @@
    "reduce_motion_fallback": "steady",
    "version": 1,
    "catalog": "provider_animation",
-   "role": "handoff",
    "preview": {
     "program": "#000203 60ms cosine; 0:#007280 7:#007280 60ms cosine\n0:#000203 7:#000203 488ms cosine; 1:#007280 6:#007280 976ms pulse; 2:#007280 5:#007280 976ms pulse 244ms; 3:#007280 4:#007280 488ms 732ms\n3:#000203 4:#000203 488ms cosine; 2:#007280 5:#007280 976ms pulse; 1:#007280 6:#007280 976ms pulse 244ms; 0:#007280 7:#007280 488ms 732ms\nrepeat",
     "led_count": 8
@@ -848,7 +831,6 @@
    "reduce_motion_fallback": "steady",
    "version": 1,
    "catalog": "provider_animation",
-   "role": "transition",
    "preview": {
     "program": "0:#007280 7:#007280 484ms ease-in 396ms; 1:#007280 6:#007280 484ms ease-in 264ms; 2:#007280 5:#007280 484ms ease-in 132ms; 3:#007280 4:#007280 484ms ease-in\n#007280 264ms cosine\n0:#000203 7:#000203 581ms ease-out; 1:#000203 6:#000203 581ms ease-out 158ms; 2:#000203 5:#000203 581ms ease-out 317ms; 3:#000203 4:#000203 581ms ease-out 475ms\nrepeat",
     "led_count": 8
@@ -887,7 +869,6 @@
    "reduce_motion_fallback": "steady",
    "version": 1,
    "catalog": "provider_animation",
-   "role": "transition",
    "preview": {
     "program": "#000203 60ms cosine\n0:#00272C 1210ms pulse 660ms; 1:#004048 1210ms pulse 440ms; 2:#005964 1210ms pulse 220ms; 3:#007280 1210ms pulse; 4:#007280 1210ms pulse; 5:#005964 1210ms pulse 220ms; 6:#004048 1210ms pulse 440ms; 7:#00272C 1210ms pulse 660ms\n#000203 270ms cosine\nrepeat",
     "led_count": 8
@@ -943,7 +924,6 @@
    "reduce_motion_fallback": "steady",
    "version": 1,
    "catalog": "provider_animation",
-   "role": "ambient",
    "preview": {
     "program": "#0C5B51 #0E6C60 #09756B #227270 #206C72 #035C69 #0C4554 #0E303D 1247ms linear\n#1C5E5D #206B6C #206E72 #1F6870 #005D68 #034E59 #03404A #01373F 1247ms linear\n#104455 #114051 #0F3A49 #0B3441 #06323B #00353B #113B3E #154746 1247ms linear\n#112938 #0C1E28 #0A1A22 #071A21 #031D22 #0C292C #113C3D #005350 1247ms linear\n#0A2630 #061E25 #041D22 #022025 #00292E #103439 #134146 #164B51 1247ms linear\n#123C3B #13403F #154746 #164D4E #175054 #004E58 #094653 #0F3948 1247ms linear\nrepeat",
     "led_count": 8
@@ -986,11 +966,10 @@
     }
    ],
    "safety": "safe",
-   "energy": "medium",
+   "energy": "low",
    "reduce_motion_fallback": "steady",
    "version": 1,
    "catalog": "provider_animation",
-   "role": "capacity",
    "preview": {
     "program": "#007280 #00626E #00444D #00292E #00191C #001B1F #003238 #00525C 320ms cosine\nroll-right 4400ms linear\nroll-right 4400ms linear\nroll-right 4400ms linear\nroll-right 4400ms linear\nroll-right 4400ms linear\nrepeat",
     "led_count": 8
@@ -998,7 +977,7 @@
   },
   {
    "id": "frontier",
-   "label": "Frontier",
+   "label": "Leading Edge",
    "description": "A held fill whose leading edge pulses into the dark \u2014 a progress bar with a live tip. Shared strips pulse the tip over a raised bed.",
    "meaning": "provider animation: frontier",
    "surfaces": [
@@ -1029,7 +1008,6 @@
    "reduce_motion_fallback": "steady",
    "version": 1,
    "catalog": "provider_animation",
-   "role": "capacity",
    "preview": {
     "program": "#006471 #006471 #006471 #006471 #006471 #004048 #000203 #000203 506ms ease-in\n5:#007280 440ms ease-out\n5:#004048 572ms ease-in\n5:#000203 682ms ease-out\nrepeat",
     "led_count": 8
@@ -1037,7 +1015,7 @@
   },
   {
    "id": "marquee",
-   "label": "Marquee",
+   "label": "Carousel",
    "description": "A palette seeded from the color, endlessly rotating around the bar. Shared strips ride it as a narrow travelling flare.",
    "meaning": "provider animation: marquee",
    "surfaces": [
@@ -1098,7 +1076,6 @@
    "reduce_motion_fallback": "steady",
    "version": 1,
    "catalog": "provider_animation",
-   "role": "identity",
    "preview": {
     "program": "#007280 #00333A #001012 #000304 #007280 #00333A #001012 #000304 275ms cosine\nroll-right 2200ms linear\nroll-right 2200ms linear\nroll-right 2200ms linear\nroll-right 2200ms linear\nroll-right 2200ms linear\nrepeat",
     "led_count": 8
@@ -1134,11 +1111,10 @@
     }
    ],
    "safety": "safe",
-   "energy": "medium",
+   "energy": "low",
    "reduce_motion_fallback": "steady",
    "version": 1,
    "catalog": "provider_animation",
-   "role": "progress",
    "preview": {
     "program": "#004C55 #003940 #00515B #004750 #000000 #000000 #000000 #000000 840ms linear\n0:#005660 1:#004750 3:#004C55 680ms linear\n0:#004C55 1:#005660 2:#005660 3:#003E45 520ms linear\n0:#003E45 2:#11737E 3:#002125 560ms linear\n0:#003940 1:#004750 2:#1C828E 3:#000000 760ms linear\n1:#00424B 960ms linear\n1:#003E45 2:#167A86 400ms linear\n2:#0C6B76 3:#002125 560ms linear\nrepeat",
     "led_count": 8
@@ -1177,7 +1153,6 @@
    "reduce_motion_fallback": "steady",
    "version": 1,
    "catalog": "provider_animation",
-   "role": "ambient",
    "preview": {
     "program": "off 440ms ease-out\n0:#007280 440ms pulse; 1:#007280 440ms pulse 110ms; 2:#007280 440ms pulse 220ms; 3:#007280 440ms pulse 330ms; 4:#007280 440ms pulse 440ms; 5:#007280 110ms 550ms; 6:#007280 110ms 660ms; 7:#007280 110ms 770ms\n0:#197562 440ms pulse; 1:#197562 440ms pulse 110ms; 2:#197562 110ms 220ms; 3:#197562 110ms 330ms; 4:#197562 110ms 440ms\n0:#2E6B91 110ms; 1:#2E6B91 110ms 110ms\n#3A929D 440ms pulse\nrepeat",
     "led_count": 8
@@ -1208,7 +1183,6 @@
    "reduce_motion_fallback": "steady",
    "version": 1,
    "catalog": "provider_animation",
-   "role": "mechanical",
    "preview": {
     "program": "#000000 #007280 #00262B #00262B #00262B #00262B #004C55 #00181B 440ms linear\n2:#00515B 3:#00515B 4:#00515B 5:#00515B 6:#007280 7:#000000 120ms linear\n0:#001C20 1:#00424B 2:#00262B 3:#00262B 4:#00262B 5:#00262B 120ms linear\n0:#007280 1:#000000 360ms linear\n0:#001C20 1:#00424B 480ms linear\n0:#000000 1:#007280 2:#00515B 3:#00515B 4:#00515B 5:#00515B 120ms linear\n2:#00262B 3:#00262B 4:#00262B 5:#00262B 6:#004C55 7:#00181B 120ms linear\n6:#000000 7:#007280 440ms linear\nrepeat",
     "led_count": 8
@@ -1243,11 +1217,10 @@
     }
    ],
    "safety": "safe",
-   "energy": "medium",
+   "energy": "low",
    "reduce_motion_fallback": "steady",
    "version": 1,
    "catalog": "provider_animation",
-   "role": "ambient",
    "preview": {
     "program": "#001B1F 180ms cosine\n0:#007280 340ms pulse 60ms; 1:#005B66 440ms pulse 180ms; 2:#004B54 500ms pulse 300ms\n5:#007280 340ms pulse 271ms; 4:#005B66 6:#005B66 440ms pulse 391ms; 3:#004B54 7:#004B54 500ms pulse 511ms\n3:#007280 340ms pulse 62ms; 2:#005B66 4:#005B66 440ms pulse 182ms; 1:#004B54 5:#004B54 500ms pulse 302ms\n0:#007280 340ms pulse 273ms; 1:#005B66 440ms pulse 393ms; 2:#004B54 500ms pulse 513ms\nrepeat",
     "led_count": 8
@@ -1278,7 +1251,6 @@
    "reduce_motion_fallback": "steady",
    "version": 1,
    "catalog": "provider_animation",
-   "role": "directional_flow",
    "preview": {
     "program": "2:#007280 300ms\n3:#007280 300ms\n0:#000000 1:#000000 440ms\n4:#007280 300ms\n5:#007280 300ms\n2:#000000 3:#000000 440ms\n6:#007280 300ms\n7:#007280 300ms\n4:#000000 5:#000000 440ms\n0:#007280 300ms\n1:#007280 300ms\n6:#000000 7:#000000 440ms\nrepeat",
     "led_count": 8
@@ -1308,7 +1280,6 @@
    "reduce_motion_fallback": "steady",
    "version": 1,
    "catalog": "provider_animation",
-   "role": "persistent",
    "preview": {
     "program": "#007280 2200ms cosine\nrepeat",
     "led_count": 8
@@ -1343,11 +1314,10 @@
     }
    ],
    "safety": "safe",
-   "energy": "medium",
+   "energy": "high",
    "reduce_motion_fallback": "steady",
    "version": 1,
    "catalog": "provider_animation",
-   "role": "attention",
    "preview": {
     "program": "#00E5FF 1100ms none\noff 1100ms none\nrepeat",
     "led_count": 8
@@ -1363,7 +1333,7 @@
   },
   {
    "id": "none",
-   "label": "No effect",
+   "label": "Plain Color",
    "description": "Hold the selected color steady.",
    "meaning": "steady color",
    "surfaces": [
@@ -1380,7 +1350,6 @@
    "reduce_motion_fallback": null,
    "version": 1,
    "catalog": "general",
-   "role": "general",
    "preview": {
     "program": "#00E5FF",
     "led_count": 8
@@ -1405,7 +1374,6 @@
    "reduce_motion_fallback": "none",
    "version": 1,
    "catalog": "general",
-   "role": "general",
    "preview": {
     "program": "off 400ms cosine\n#00E5FF 1600ms pulse\nrepeat",
     "led_count": 8
@@ -1424,11 +1392,10 @@
    ],
    "parameters": [],
    "safety": "safe",
-   "energy": "medium",
+   "energy": "high",
    "reduce_motion_fallback": "none",
    "version": 1,
    "catalog": "general",
-   "role": "general",
    "preview": {
     "program": "#FF3B30 600ms cosine\n#FF9500 600ms cosine\n#34C759 600ms cosine\n#0A84FF 600ms cosine\n#AF52DE 600ms cosine\nrepeat",
     "led_count": 8
@@ -1453,7 +1420,6 @@
    "reduce_motion_fallback": "pulse",
    "version": 1,
    "catalog": "general",
-   "role": "general",
    "preview": {
     "program": "#00E5FF 500ms none\noff 500ms none\nrepeat",
     "led_count": 8
@@ -1486,7 +1452,6 @@
    "reduce_motion_fallback": "none",
    "version": 1,
    "catalog": "general",
-   "role": "general",
    "preview": {
     "program": "off 300ms cosine\n#00E5FF 900ms pulse\n#00E5FF",
     "led_count": 8
@@ -1577,7 +1542,6 @@
    "reduce_motion_fallback": "pack:nightlab:coal",
    "version": 2,
    "catalog": "pack:nightlab",
-   "role": "general",
    "pack": "nightlab",
    "pack_name": "Night Lab",
    "preview": {
@@ -1655,7 +1619,6 @@
    "reduce_motion_fallback": null,
    "version": 2,
    "catalog": "pack:nightlab",
-   "role": "general",
    "pack": "nightlab",
    "pack_name": "Night Lab",
    "preview": {
@@ -1740,7 +1703,6 @@
    "reduce_motion_fallback": "pack:nightlab:coal",
    "version": 2,
    "catalog": "pack:nightlab",
-   "role": "general",
    "pack": "nightlab",
    "pack_name": "Night Lab",
    "preview": {
@@ -1821,7 +1783,6 @@
    "reduce_motion_fallback": "pack:nightlab:coal",
    "version": 2,
    "catalog": "pack:nightlab",
-   "role": "general",
    "pack": "nightlab",
    "pack_name": "Night Lab",
    "preview": {
@@ -1882,5 +1843,5 @@
    "rest_ms": 1400
   }
  ],
- "generation": 1220717829
+ "generation": 1004039727
 }

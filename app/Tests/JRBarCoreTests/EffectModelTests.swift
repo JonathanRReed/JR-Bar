@@ -42,13 +42,12 @@ struct EffectModelTests {
         let chase = try #require(catalog.effect("chase"))
         #expect(chase.label == "Chase")
         #expect(chase.meaning == "provider animation: chase")
-        #expect(chase.meaningGroup == "Provider animation")
+        #expect(chase.isAgentLight)
         #expect(chase.surfaces == ["screen_bar", "settings_preview"])
         #expect(chase.safety == .safe)
         #expect(chase.energy == .medium)
         #expect(chase.reduceMotionFallback == "steady")
         #expect(chase.catalog == "provider_animation")
-        #expect(chase.role == "directional_flow")
         #expect(!chase.isFromPack)
         #expect(chase.parameters.map(\.name) == ["duration_seconds", "direction", "crests", "softness"])
         #expect(chase.preview?.ledCount == 8)
@@ -56,7 +55,7 @@ struct EffectModelTests {
         let alert = try #require(catalog.effect("alert"))
         #expect(alert.safety == .attention)
         #expect(alert.safety.warns)
-        #expect(alert.meaningGroup == "Attention required")
+        #expect(!alert.isAgentLight)
         let cadence = try #require(alert.cadence)
         #expect(cadence.id == "deliberate")
         #expect(cadence.peakHz == 1.0)
@@ -68,7 +67,7 @@ struct EffectModelTests {
         #expect(beacon.pack == "nightlab")
         #expect(beacon.safety == .critical)
         #expect(beacon.reduceMotionFallback == "pack:nightlab:coal")
-        #expect(beacon.meaningGroup == "Pack · nightlab")
+        #expect(beacon.look == .bright, "a pack's warning blinks, so it is Bright")
         #expect(beacon.parameter(named: "color")?.type == .color)
         #expect(beacon.parameter(named: "cadence")?.type == .choice)
 
@@ -152,13 +151,13 @@ struct EffectModelTests {
         #expect(chase.defaultParameters["softness"] == .number(1))
     }
 
-    @Test("the library groups by meaning and filters by search")
+    @Test("the library filters by search")
     func grouping() throws {
         let catalog = try Self.catalog()
         let scan = catalog.groups(matching: "scan")
         #expect(scan.flatMap(\.effects).map(\.id) == ["scanner", "kitt"])
         let night = catalog.groups(matching: "NightLab".lowercased())
-        #expect(night.count == 1 && night[0].effects.count == 4)
+        #expect(night.flatMap(\.effects).count == 4)
         #expect(catalog.groups(matching: "zzz").isEmpty)
     }
 
@@ -255,55 +254,20 @@ struct EffectModelTests {
         #expect(clamped["mystery"] == nil)
     }
 
-    @Test("playback groups a provider's scope, semantic and instance rows")
-    func providerPlayback() throws {
-        let document = EffectAssignmentDocument(assignments: [
-            EffectAssignment(effectID: "comet", scope: .provider, targetID: "devin"),
-            EffectAssignment(effectID: "strobe", scope: .semantic, targetID: "completion"),
-            EffectAssignment(effectID: "pulse", scope: .providerInstance, targetID: "devin:work"),
-            EffectAssignment(effectID: "kitt", scope: .providerInstance, targetID: "claude:home"),
-            EffectAssignment(effectID: "ember", scope: .device, targetID: "sidepulse:dot:1"),
-        ])
-
-        let devin = document.playback(forProvider: "devin")
-        #expect(devin.provider?.effectID == "comet")
-        #expect(devin.semantics.map(\.effectID) == ["strobe"])
-        #expect(devin.instances.map(\.targetID) == ["devin:work"])
-
-        // A provider with no scope of its own still reports the semantic
-        // rows its events fire — never another provider's instances.
-        let claude = document.playback(forProvider: "claude")
-        #expect(claude.provider == nil)
-        #expect(claude.semantics.map(\.effectID) == ["strobe"])
-        #expect(claude.instances.map(\.targetID) == ["claude:home"])
-
-        let unknown = document.playback(forProvider: "hermes")
-        #expect(unknown.provider == nil)
-        #expect(unknown.instances.isEmpty)
+    @Test("the catalog splits into Calm, Moving and Bright by its own data")
+    func looks() throws {
+        let catalog = try Self.catalog()
+        let groups = catalog.groups()
+        #expect(groups.map(\.look) == [.calm, .moving, .bright])
+        #expect(groups.flatMap(\.effects).count == catalog.effects.count, "every effect is in one group")
+        for (id, look) in [("breathe", EffectLook.calm), ("comet", .moving), ("blink", .bright), ("notification", .bright)] {
+            #expect(try #require(catalog.effect(id)).look == look, "\(id)")
+        }
     }
 
-    @Test("the family line says what the meaning does not")
-    func familyLine() throws {
-        let catalog = try Self.catalog()
-        // A provider animation's `meaning` is "provider animation: chase" —
-        // the family and the id again. The line shows the family and the
-        // role instead, and never repeats itself.
-        let chase = try #require(catalog.effect("chase"))
-        #expect(chase.meaning == "provider animation: chase")
-        #expect(chase.familyLine == "Provider animation · directional flow")
-        let auto = try #require(catalog.effect("auto"))
-        #expect(auto.familyLine == "Provider animation · adaptive")
-        // A general effect's meaning is the only thing that says anything,
-        // and its role ("general") is not worth a word.
-        let alert = try #require(catalog.effect("alert"))
-        #expect(alert.familyLine == "General · attention required")
-        let none = try #require(catalog.effect("none"))
-        #expect(none.familyLine == "General · steady color")
-        // Nothing at all still reads as a family, not an empty line.
-        let bare = EffectDefinition(id: "x", label: "X", meaning: "")
-        #expect(bare.familyLine == "General")
-        // A meaning that only restates the family is dropped too.
-        let restating = EffectDefinition(id: "x", label: "X", meaning: "Provider animation", catalog: "provider_animation")
-        #expect(restating.familyLine == "Provider animation")
+    @Test("a row says what a person sees, in one sentence")
+    func summary() {
+        #expect(EffectDefinition(id: "x", label: "X", description: "A dot. Shared strips ride it.", meaning: "").summary == "A dot.")
+        #expect(EffectDefinition(id: "x", label: "X", description: "A dot.", meaning: "").summary == "A dot.")
     }
 }

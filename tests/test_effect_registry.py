@@ -41,7 +41,10 @@ def test_provider_animation_catalog_is_authoritative_and_keeps_ui_order__and_2_m
     # --- scenario: provider_animation_metadata_is_structured_and_deterministic
     effects = provider_animation_effects()
 
-    assert all(effect.role != "general" for effect in effects)
+    # Studio lists them as Calm, Moving and Bright, straight from this field.
+    energy = {effect.identifier: effect.energy for effect in effects}
+    assert set(energy.values()) == {"low", "medium", "high"}
+    assert (energy["ember"], energy["comet"], energy["blink"]) == ("low", "medium", "high")
     assert all(effect.parameter_metadata for effect in effects)
 
 

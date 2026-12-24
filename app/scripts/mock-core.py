@@ -322,88 +322,88 @@ _DIRECTIONS = ("forward", "reverse")
 _PASS_MODES = ("continuous", "once", "twice")
 
 PROVIDER_ANIMATIONS = [
-    # id, label, description, role, energy, parameters
-    ("auto", "Automatic", "Follows the state: breathe when idle, chase while working.", "adaptive", "low", [
+    # id, label, description, energy, parameters
+    ("auto", "Automatic", "Follows the state: breathe when idle, chase while working.", "medium", [
         _choice("mapping_source", "state", "Choose the current state map or a Scene-specific map.", ("state", "scene")),
         _bool("urgent_overrides", True, "Keep reserved asking and failure motion overrides visible."),
     ]),
-    ("breathe", "Breathe", "One slow swell, every LED together.", "ambient", "low", [
+    ("breathe", "Breathe", "One slow swell, every LED together.", "low", [
         _duration(), _num("amplitude", 1.0, "Relative distance between the luminous floor and crest.", 0.1, 1.0),
     ]),
-    ("duotone", "Duotone", "A slow swell that alternates between two tones of the color. Cycle turns keep both tones; interleaved strips breathe.", "identity_state", "medium", [
+    ("duotone", "Two Tones", "A slow swell that alternates between two tones of the color. Cycle turns keep both tones; interleaved strips breathe.", "low", [
         _duration(),
         _num("secondary_hue_offset_degrees", 40.0, "Hue offset used when no explicit two-color palette is supplied.", -180.0, 180.0, unit="degrees"),
         _palette("palette", "Optional validated identity and state colors; empty derives both tones.", 2),
     ]),
-    ("chase", "Chase", "The same swell, staggered into a travelling wave.", "directional_flow", "medium", [
+    ("chase", "Chase", "The same swell, staggered into a travelling wave.", "medium", [
         _duration(), _choice("direction", "forward", "Direction of travel.", _DIRECTIONS),
         _int("spacing", 1, "LED spacing between wave crests.", 1, 6),
         _num("softness", 1.0, "Edge softness of the travelling wave.", 0.0, 1.0),
     ]),
-    ("gradient", "Gradient", "The travelling wave, but each LED carries its own shade of the color — a gradient rolling by. Shared strips keep the flare; Cycle turns keep the shades.", "ambient", "medium", [
+    ("gradient", "Gradient", "The travelling wave, but each LED carries its own shade of the color — a gradient rolling by. Shared strips keep the flare; Cycle turns keep the shades.", "medium", [
         _duration(), _choice("direction", "forward", "Direction of gradient travel.", _DIRECTIONS),
         _num("hue_span_degrees", 48.0, "Derived palette span when no explicit endpoints are supplied.", 0.0, 120.0, unit="degrees"),
         _palette("palette", "Optional bounded gradient endpoints; empty derives them from identity color.", 2),
         _bool("smooth_morph", True, "Morph smoothly when state colors change."),
     ]),
-    ("heartbeat", "Heartbeat", "Two quick swells, then a long rest — a lub-dub.", "provider_identity", "medium", [
+    ("heartbeat", "Heartbeat", "Two quick swells, then a long rest — a lub-dub.", "medium", [
         _duration(0.5), _num("rest_ratio", 0.5, "Fraction of the cycle reserved after the decorative lub-dub.", 0.35, 0.8),
     ]),
-    ("scanner", "Scanner", "A bright dot sweeps end to end and bounces back. Shared strips ride it as a narrow travelling flare.", "mechanical", "medium", [
+    ("scanner", "Scanner", "A bright dot sweeps end to end and bounces back. Shared strips ride it as a narrow travelling flare.", "medium", [
         _duration(0.5), _int("beam_width", 1, "Width of the bright scanning beam in LEDs.", 1, 8),
         _num("trail", 0.35, "Relative length of the fading trail.", 0.0, 1.0),
     ]),
-    ("kitt", "Knight Rider", "The classic scanner: a wide bright eye sweeps end to end and back, overlapping as it goes. Shared strips ride it as a narrow travelling flare.", "mechanical", "medium", [
+    ("kitt", "Knight Rider", "The classic scanner: a wide bright eye sweeps end to end and back, overlapping as it goes. Shared strips ride it as a narrow travelling flare.", "medium", [
         _duration(0.5), _int("beam_width", 3, "Width of the overlapping mechanical eye.", 2, 10),
         _num("overlap", 0.5, "Overlap between the eye's light bands.", 0.1, 1.0),
     ]),
-    ("comet", "Comet", "A bright head sweeps one way, trailing off behind. Shared strips ride it as a narrow travelling flare.", "transition", "medium", [
+    ("comet", "Comet", "A bright head sweeps one way, trailing off behind. Shared strips ride it as a narrow travelling flare.", "medium", [
         _duration(0.5), _int("head_width", 1, "Width of the bright comet head in LEDs.", 1, 6),
         _int("trail_length", 3, "Length of the fading trail in LEDs.", 1, 12),
         _choice("direction", "forward", "Direction of comet travel.", _DIRECTIONS),
         _choice("pass_mode", "continuous", "Continuous loop or a bounded transition pass count.", _PASS_MODES),
     ]),
-    ("flicker", "Flicker", "A warm candle-like shimmer that never quite repeats.", "ambient", "medium", [
+    ("flicker", "Flicker", "A warm candle-like shimmer that never quite repeats.", "low", [
         _duration(0.5), _int("seed", 271, "Seed for deterministic luminance variation.", 0, 2_147_483_647),
         _num("luminance_floor", 0.35, "Lowest relative luminance.", 0.1, 0.8),
         _num("variation", 0.25, "Maximum deterministic luminance variation.", 0.0, 0.5),
     ]),
-    ("stack", "Stack", "LEDs pile on one by one until full, then it all lets go. Keeps its hard pile-on in shared strips.", "progress", "medium", [
+    ("stack", "Stack", "LEDs pile on one by one until full, then it all lets go. Keeps its hard pile-on in shared strips.", "medium", [
         _duration(0.5), _choice("fill_direction", "forward", "Direction in which LEDs accumulate.", _DIRECTIONS),
         _choice("release_behavior", "all_at_once", "How a completed stack returns to its luminous floor.", ("all_at_once", "hold", "decay")),
         _choice("data_mapping", "none", "Optional reliable count represented by the stack.", ("none", "queue", "milestone")),
     ]),
-    ("twinkle", "Twinkle", "A dim base with single LEDs briefly sparking, scattered.", "ambient", "medium", [
+    ("twinkle", "Twinkle", "A dim base with single LEDs briefly sparking, scattered.", "low", [
         _duration(0.5), _num("density", 0.15, "Maximum fraction of LEDs sparkling at once.", 0.02, 0.3),
         _int("seed", 271, "Seed for deterministic sparkle placement.", 0, 2_147_483_647),
         _int("max_cluster", 1, "Largest allowed adjacent sparkle cluster.", 1, 2),
     ]),
-    ("drift", "Drift", "Glacial detuned swells, like light on slow water.", "ambient", "low", [
+    ("drift", "Drift", "Glacial detuned swells, like light on slow water.", "low", [
         _duration(1.0), _num("detune", 0.08, "Phase variation between slow luminous swells.", 0.0, 0.25),
         _num("sample_interval_seconds", 0.25, "Minimum cadence for deterministic drift updates.", 0.1, 2.0, unit="seconds"),
     ]),
-    ("converge", "Converge", "Two dots leave the ends and meet in the middle. In a Split block the fronts meet mid-block.", "handoff", "medium", [
+    ("converge", "Meet in the Middle", "Two dots leave the ends and meet in the middle. In a Split block the fronts meet mid-block.", "medium", [
         _duration(0.5), _choice("variant", "endpoints_to_center", "Convergence geometry used for merge or handoff meaning.", ("endpoints_to_center", "source_to_destination")),
     ]),
-    ("aurora", "Aurora", "Rolling waves of light over a luminous base.", "ambient", "high", [
+    ("aurora", "Aurora", "Rolling waves of light over a luminous base.", "high", [
         _duration(1.0), _palette("palette", "Optional bounded aurora palette; empty derives tones from identity color.", 4),
         _int("wave_count", 2, "Number of slow layered waves.", 1, 4),
         _int("seed", 617, "Seed for deterministic wave phases.", 0, 2_147_483_647),
     ]),
-    ("tide", "Tide", "The bar rises to full, then the water pulls back. Shared strips ride it as the full swell.", "capacity", "medium", [
+    ("tide", "Tide", "The bar rises to full, then the water pulls back. Shared strips ride it as the full swell.", "low", [
         _duration(0.5), _num("fill_floor", 0.15, "Minimum filled fraction before the tide rises.", 0.0, 0.8),
         _num("fill_range", 0.85, "Additional filled fraction at full tide.", 0.1, 0.85),
     ]),
-    ("marquee", "Marquee", "A palette seeded from the color, endlessly rotating around the bar. Shared strips ride it as a narrow travelling flare.", "identity", "medium", [
+    ("marquee", "Carousel", "A palette seeded from the color, endlessly rotating around the bar. Shared strips ride it as a narrow travelling flare.", "medium", [
         _duration(0.5), _int("spacing", 1, "LED spacing between palette bands.", 1, 8),
         _choice("direction", "forward", "Direction of palette rotation.", _DIRECTIONS),
         _num("palette_rotation_degrees", 48.0, "Derived palette rotation when no explicit palette is supplied.", 0.0, 180.0, unit="degrees"),
         _choice("pass_mode", "continuous", "Continuous loop or a bounded transition pass count.", _PASS_MODES),
     ]),
-    ("steady", "Steady", "Holds its color. Never moves.", "persistent", "low", [
+    ("steady", "Steady", "Holds its color. Never moves.", "low", [
         _num("luminance", 1.0, "Relative persistent luminance.", 0.05, 1.0),
     ]),
-    ("blink", "Blink", "Hard-edged on/off, no easing.", "attention", "medium", [
+    ("blink", "Blink", "Hard-edged on/off, no easing.", "high", [
         _choice("cadence", "calm", "Named cadence; arbitrary flash frequency is intentionally unsupported.", tuple(c["id"] for c in BLINK_CADENCES)),
         _bool("repeat", True, "Repeat the selected named cadence."),
     ]),
@@ -411,25 +411,25 @@ PROVIDER_ANIMATIONS = [
 
 # 2026-09-24 (lane led-motions): the two new provider motions.
 PROVIDER_ANIMATIONS += [
-    ("ripple", "Ripple", "A stone in water: the middle crests first and a wide ring runs outward, dimmer at every step, then the next stone falls. Shared strips ride it as a unison swell.", "transition", "medium", [
+    ("ripple", "Ripple", "A stone in water: the middle crests first and a wide ring runs outward, dimmer at every step, then the next stone falls. Shared strips ride it as a unison swell.", "medium", [
         _duration(1.0), _num("fade", 0.22, "How much dimmer each ring is than the one inside it.", 0.0, 0.5),
     ]),
-    ("pendulum", "Pendulum", "A weight on a string: the light hangs at each end and rushes, dimmer, through the middle. Shared strips ride it as a narrow travelling flare.", "mechanical", "medium", [
+    ("pendulum", "Pendulum", "A weight on a string: the light hangs at each end and rushes, dimmer, through the middle. Shared strips ride it as a narrow travelling flare.", "medium", [
         _duration(1.2), _num("glow", 1.6, "How wide the swinging light's glow is, in LEDs.", 1.0, 3.0),
     ]),
-    ("water", "Water", "Water that rises the longer the agent works without a stop, with a bright crest on its surface. It sloshes when you move the lid, read from the Mac's lid angle sensor, and tops up when the agent finishes.", "progress", "medium", [
+    ("water", "Water", "Water that rises the longer the agent works without a stop, with a bright crest on its surface. It sloshes when you move the lid, read from the Mac's lid angle sensor, and tops up when the agent finishes.", "low", [
         _duration(1.2), _num("fill_minutes", 30.0, "Minutes of work without a stop that fill the strip.", 5.0, 120.0, unit="minutes"),
     ]),
-    ("blocks", "Falling Blocks", "Pieces fall and lock until the row is full; it clicks, clears, and starts again. When the agent finishes, the last piece lands.", "ambient", "medium", [
+    ("blocks", "Falling Blocks", "Pieces fall and lock until the row is full; it clicks, clears, and starts again. When the agent finishes, the last piece lands.", "medium", [
         _duration(1.8), _int("seed", 0, "Which pieces fall, and in what order.", 0, 5),
     ]),
-    ("cradle", "Newton's Cradle", "Newton's cradle: a ball swings out and falls back, and the knock comes out of the other side.", "mechanical", "medium", [
+    ("cradle", "Newton's Cradle", "Newton's cradle: a ball swings out and falls back, and the knock comes out of the other side.", "medium", [
         _duration(1.4),
     ]),
-    ("rain", "Rain", "Rain on a window: a drop lands, its ring slides outward and fades, and the next lands somewhere else.", "ambient", "medium", [
+    ("rain", "Rain", "Rain on a window: a drop lands, its ring slides outward and fades, and the next lands somewhere else.", "low", [
         _duration(1.2), _int("seed", 0, "Where the drops land.", 0, 23),
     ]),
-    ("caterpillar", "Caterpillar", "A caterpillar crossing the strip: it reaches forward, then gathers itself up.", "directional_flow", "medium", [
+    ("caterpillar", "Caterpillar", "A caterpillar crossing the strip: it reaches forward, then gathers itself up.", "medium", [
         _duration(1.2),
     ]),
 ]
@@ -437,16 +437,16 @@ PROVIDER_ANIMATIONS += [
 ALL_SURFACES = ["status_bar", "screen_bar", "sidepulse_pro", "sidepulse_dot", "glance_light", "settings_preview"]
 
 BUILTIN_EFFECTS = [
-    {"id": "none", "label": "No effect", "description": "Hold the selected color steady.", "meaning": "steady color",
-     "surfaces": ALL_SURFACES, "safety": "safe", "energy": "low", "reduce_motion_fallback": None, "role": "general", "catalog": "general", "parameters": []},
+    {"id": "none", "label": "Plain Color", "description": "Hold the selected color steady.", "meaning": "steady color",
+     "surfaces": ALL_SURFACES, "safety": "safe", "energy": "low", "reduce_motion_fallback": None, "catalog": "general", "parameters": []},
     {"id": "pulse", "label": "Pulse", "description": "A restrained brightness pulse.", "meaning": "periodic activity",
-     "surfaces": ALL_SURFACES, "safety": "safe", "energy": "medium", "reduce_motion_fallback": "none", "role": "general", "catalog": "general", "parameters": []},
+     "surfaces": ALL_SURFACES, "safety": "safe", "energy": "medium", "reduce_motion_fallback": "none", "catalog": "general", "parameters": []},
     {"id": "rainbow", "label": "Rainbow", "description": "Cycle through the selected palette.", "meaning": "cycling color activity",
-     "surfaces": ["status_bar", "screen_bar", "sidepulse_pro", "settings_preview"], "safety": "safe", "energy": "medium", "reduce_motion_fallback": "none", "role": "general", "catalog": "general", "parameters": []},
+     "surfaces": ["status_bar", "screen_bar", "sidepulse_pro", "settings_preview"], "safety": "safe", "energy": "high", "reduce_motion_fallback": "none", "catalog": "general", "parameters": []},
     {"id": "alert", "label": "Alert", "description": "A high-visibility attention signal.", "meaning": "attention required",
-     "surfaces": ALL_SURFACES, "safety": "attention", "energy": "high", "reduce_motion_fallback": "pulse", "role": "general", "catalog": "general", "parameters": [], "cadence": "deliberate"},
+     "surfaces": ALL_SURFACES, "safety": "attention", "energy": "high", "reduce_motion_fallback": "pulse", "catalog": "general", "parameters": [], "cadence": "deliberate"},
     {"id": "notification", "label": "Notification", "description": "A short notification flash.", "meaning": "new event",
-     "surfaces": ALL_SURFACES, "safety": "attention", "energy": "low", "reduce_motion_fallback": "none", "role": "general", "catalog": "general", "parameters": [], "cadence": "double"},
+     "surfaces": ALL_SURFACES, "safety": "attention", "energy": "low", "reduce_motion_fallback": "none", "catalog": "general", "parameters": [], "cadence": "double"},
 ]
 
 # A data-only pack (JSON v2, effect_packs.py) the mock ships loaded, so the
@@ -645,7 +645,6 @@ def pack_effect_definitions(pack: dict) -> list[dict]:
             "reduce_motion_fallback": f"pack:{pack['id']}:{fallback}" if fallback else None,
             "version": pack["version"],
             "catalog": f"pack:{pack['id']}",
-            "role": "general",
             "pack": pack["id"],
             "parameters": parameters,
         })
@@ -654,11 +653,11 @@ def pack_effect_definitions(pack: dict) -> list[dict]:
 
 def registry_effects() -> list[dict]:
     effects = []
-    for identifier, label, description, role, energy, parameters in PROVIDER_ANIMATIONS:
+    for identifier, label, description, energy, parameters in PROVIDER_ANIMATIONS:
         effects.append({
             "id": identifier, "label": label, "description": description, "meaning": f"provider animation: {identifier}",
             "surfaces": ["screen_bar", "settings_preview"], "safety": "safe", "energy": energy,
-            "reduce_motion_fallback": "steady", "version": 1, "catalog": "provider_animation", "role": role,
+            "reduce_motion_fallback": "steady", "version": 1, "catalog": "provider_animation",
             "parameters": parameters,
         })
     for effect in BUILTIN_EFFECTS:

@@ -28,6 +28,14 @@ public enum EffectEnergy: String, Codable, Hashable, Sendable, CaseIterable {
     public var label: String { rawValue.capitalized }
 }
 
+/// Studio's three groups. An effect's own safety and energy decide which
+/// one it is in, so a new effect or a pack's effect needs no list here.
+public enum EffectLook: String, Hashable, Sendable, CaseIterable {
+    case calm, moving, bright
+
+    public var label: String { rawValue.capitalized }
+}
+
 public enum EffectParameterType: String, Codable, Hashable, Sendable, CaseIterable {
     case boolean, integer, number, choice, color, palette
 }
@@ -280,7 +288,6 @@ public struct EffectDefinition: Codable, Hashable, Sendable, Identifiable {
     public var reduceMotionFallback: String?
     public var version: Int
     public var catalog: String
-    public var role: String
     /// The pack id for `pack:<pack>:<effect>` identifiers.
     public var pack: String?
     public var preview: EffectPreview?
@@ -288,7 +295,7 @@ public struct EffectDefinition: Codable, Hashable, Sendable, Identifiable {
 
     public init(id: String, label: String, description: String = "", meaning: String, surfaces: [String] = ["status_bar"],
                 parameters: [EffectParameter] = [], safety: EffectSafety = .safe, energy: EffectEnergy = .low,
-                reduceMotionFallback: String? = nil, version: Int = 1, catalog: String = "general", role: String = "general",
+                reduceMotionFallback: String? = nil, version: Int = 1, catalog: String = "general",
                 pack: String? = nil, preview: EffectPreview? = nil, cadence: BlinkCadence? = nil) {
         self.id = id
         self.label = label
@@ -301,14 +308,13 @@ public struct EffectDefinition: Codable, Hashable, Sendable, Identifiable {
         self.reduceMotionFallback = reduceMotionFallback
         self.version = version
         self.catalog = catalog
-        self.role = role
         self.pack = pack
         self.preview = preview
         self.cadence = cadence
     }
 
     enum CodingKeys: String, CodingKey {
-        case id, label, description, meaning, surfaces, parameters, safety, energy, version, catalog, role, pack, preview, cadence
+        case id, label, description, meaning, surfaces, parameters, safety, energy, version, catalog, pack, preview, cadence
         case reduceMotionFallback = "reduce_motion_fallback"
     }
 
@@ -325,7 +331,6 @@ public struct EffectDefinition: Codable, Hashable, Sendable, Identifiable {
         reduceMotionFallback = c.optional(String.self, forKey: .reduceMotionFallback)
         version = c.optional(Int.self, forKey: .version) ?? 1
         catalog = c.optional(String.self, forKey: .catalog) ?? "general"
-        role = c.optional(String.self, forKey: .role) ?? "general"
         let explicitPack = c.optional(String.self, forKey: .pack)
         pack = explicitPack ?? Self.packID(in: id)
         preview = c.optional(EffectPreview.self, forKey: .preview)
@@ -341,47 +346,19 @@ public struct EffectDefinition: Codable, Hashable, Sendable, Identifiable {
 
     public var isFromPack: Bool { pack != nil }
 
-    /// The library groups effects by meaning; provider animations share
-    /// one group, everything else uses its own meaning ("Attention required").
-    public var meaningGroup: String {
-        if catalog == "provider_animation" || meaning.hasPrefix("provider animation") { return "Provider animation" }
-        if let pack { return "Pack · \(pack)" }
-        let text = meaning.split(separator: ":").first.map(String.init) ?? meaning
-        let trimmed = text.trimmingCharacters(in: .whitespaces)
-        guard let first = trimmed.first else { return "Other" }
-        return String(first).uppercased() + trimmed.dropFirst()
+    /// Whether an agent can play it for as long as it works. The others
+    /// play once, on an event.
+    public var isAgentLight: Bool { catalog == "provider_animation" }
+
+    public var look: EffectLook {
+        if safety.warns || energy == .high { return .bright }
+        return energy == .medium ? .moving : .calm
     }
 
-    /// The grey line under the description: the family this effect is in
-    /// and what it is for. The daemon's `meaning` for a provider animation
-    /// is "provider animation: chase" — the catalog and the id over again —
-    /// so it is only added when it says something new ("attention
-    /// required", "new event").
-    public var familyLine: String {
-        var parts = [Self.humanised(catalog)]
-        let roleWord = role.replacingOccurrences(of: "_", with: " ").trimmingCharacters(in: .whitespaces)
-        if !roleWord.isEmpty, roleWord.caseInsensitiveCompare("general") != .orderedSame,
-           roleWord.caseInsensitiveCompare(parts[0]) != .orderedSame {
-            parts.append(roleWord)
-        }
-        let text = meaning.trimmingCharacters(in: .whitespaces)
-        if !text.isEmpty, !restates(text) { parts.append(text) }
-        return parts.joined(separator: " · ")
-    }
-
-    /// True when `meaning` is just "<catalog>: <id>" or "<catalog>: <label>".
-    private func restates(_ meaning: String) -> Bool {
-        let family = Self.humanised(catalog).lowercased()
-        let text = meaning.lowercased().replacingOccurrences(of: "_", with: " ")
-        for tail in [id.lowercased(), label.lowercased()] where text == "\(family): \(tail)" { return true }
-        return text == family
-    }
-
-    /// `provider_animation` → "Provider animation", `identity_state` → "identity state".
-    static func humanised(_ raw: String) -> String {
-        let words = raw.replacingOccurrences(of: "_", with: " ").trimmingCharacters(in: .whitespaces)
-        guard let first = words.first else { return "" }
-        return String(first).uppercased() + words.dropFirst()
+    /// The description's first sentence: what a person sees.
+    public var summary: String {
+        guard let end = description.range(of: ". ") else { return description }
+        return String(description[..<end.lowerBound]) + "."
     }
 
     public func parameter(named name: String) -> EffectParameter? { parameters.first { $0.name == name } }
@@ -478,22 +455,18 @@ public struct EffectCatalog: Codable, Hashable, Sendable {
     public func pack(_ id: String) -> EffectPack? { packs.first { $0.id == id } }
 
     /// Effects matching `query` (id, label, description, meaning, pack),
-    /// grouped by meaning in catalog order. Groups keep their first-seen order.
-    public func groups(matching query: String = "") -> [(title: String, effects: [EffectDefinition])] {
+    /// calmest group first. Empty groups drop out.
+    public func groups(matching query: String = "") -> [(look: EffectLook, effects: [EffectDefinition])] {
         let needle = query.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        var order: [String] = []
-        var table: [String: [EffectDefinition]] = [:]
-        for effect in effects {
-            if !needle.isEmpty {
-                let haystack = [effect.id, effect.label, effect.description, effect.meaning, effect.pack ?? "", effect.role]
-                    .joined(separator: " ").lowercased()
-                guard haystack.contains(needle) else { continue }
-            }
-            let group = effect.meaningGroup
-            if table[group] == nil { order.append(group) }
-            table[group, default: []].append(effect)
+        let found = effects.filter { effect in
+            guard !needle.isEmpty else { return true }
+            let words = [effect.id, effect.label, effect.description, effect.meaning, effect.pack ?? ""]
+            return words.joined(separator: " ").lowercased().contains(needle)
         }
-        return order.map { (title: $0, effects: table[$0] ?? []) }
+        return EffectLook.allCases.compactMap { look in
+            let rows = found.filter { $0.look == look }
+            return rows.isEmpty ? nil : (look, rows)
+        }
     }
 }
 
@@ -684,18 +657,6 @@ public struct EffectAssignmentDocument: Codable, Hashable, Sendable {
     /// ones take their defaults.
     public func draftParameters(for effect: EffectDefinition, scope: EffectScope, targetID: String?) -> [String: JSONValue] {
         effect.normalizedParameters(assignment(scope: scope, targetID: targetID)?.parameters ?? [:])
-    }
-
-    /// What plays for one provider: its provider-scope row — the working
-    /// motion when that effect is a provider animation — the semantic
-    /// rows its routed events can fire, and the provider-instance rows
-    /// naming it (`provider:instance` wire form).
-    public func playback(forProvider provider: String) -> (provider: EffectAssignment?, semantics: [EffectAssignment], instances: [EffectAssignment]) {
-        (
-            provider: assignment(scope: .provider, targetID: provider),
-            semantics: assignments.filter { $0.scope == .semantic },
-            instances: assignments.filter { $0.scope == .providerInstance && $0.targetID?.hasPrefix(provider + ":") == true }
-        )
     }
 }
 

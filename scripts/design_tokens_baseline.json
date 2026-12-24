@@ -38,9 +38,6 @@
   "app/Sources/JRBarApp/DotRoleControls.swift": {
     "radius: cornerRadius: 7": 2
   },
-  "app/Sources/JRBarApp/EffectStudioMoments.swift": {
-    "needs-you-words: \"A small light that waits for you, a finish or a notice you have not seen yet.\"": 1
-  },
   "app/Sources/JRBarApp/EffectStudioProgram.swift": {
     "font: .system(size: 13": 2
   },

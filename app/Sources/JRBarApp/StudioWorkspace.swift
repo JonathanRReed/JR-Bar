@@ -12,12 +12,15 @@ struct StudioWorkspace: View {
             sidebar
             Divider()
             VStack(spacing: 0) {
-                StudioStage(store: store)
-                Divider()
+                // The effects page says what plays itself, beside the choice.
+                if !choosesEffects {
+                    StudioStage(store: store)
+                    Divider()
+                }
                 StudioSearchPage(store: store) { page }
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
-            if lights.inspector {
+            if lights.inspector, !choosesEffects {
                 Divider()
                 StudioPlanInspector(lights: lights) { store.mode = .devices; lights.inspector = false }
                     .frame(width: 240)
@@ -27,6 +30,7 @@ struct StudioWorkspace: View {
         .task(id: lights.previewKey) {
             guard !snapshot else { return }
             await lights.refreshPlan()
+            store.settleAgent()
             await lights.refreshPreviews()
             await lights.refreshSupportingPreviews()
         }
@@ -35,10 +39,12 @@ struct StudioWorkspace: View {
         }
     }
 
+    private var choosesEffects: Bool { store.mode.destination == .effects }
+
     private var sidebar: some View {
         VStack(alignment: .leading, spacing: JRBarTokens.Space.xs) {
             Text(SurfaceWords.studio).jrbarType(.heading).padding(JRBarTokens.Space.md)
-            ForEach([EffectStudioStore.Mode.providers, .effects, .scenes, .devices, .program]) { mode in
+            ForEach([EffectStudioStore.Mode.effects, .providers, .scenes, .devices, .program]) { mode in
                 Button { store.mode = mode } label: {
                     Label {
                         Text(mode.label)
@@ -84,7 +90,7 @@ struct StudioWorkspace: View {
         case .devices: StudioDevicesPage(store: store)
         case .effects:
             TabView {
-                storeView.effectsRoom.tabItem { Text("Library") }
+                storeView.effectsRoom.tabItem { Text("Effects") }
                 EffectAssignmentsPane(store: store).tabItem { Text("Assignments") }
             }
         case .program: LEDSStudioView(store: store, model: store.ledsStudio)
