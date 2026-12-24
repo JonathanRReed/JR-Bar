@@ -34,8 +34,6 @@ STATES = ("kept", "not_kept", "skipped", UNREVIEWED)
 #: Turns kept at once. The write that passes this also deletes the oldest
 #: tenth, and ``since`` moves past them so a report knows its coverage shrank.
 MAX_TURNS = 50_000
-#: How long the copy of a store made before it was converted stays beside it.
-BACKUP_DAYS = 7
 
 _DAY = 86_400.0
 _MAX_BYTES = 64 * 1024 * 1024
@@ -233,12 +231,19 @@ class OutcomeStore:
                 "SELECT at, began FROM turns WHERE session = ? ORDER BY at DESC, key LIMIT ?", (session, limit))]
 
     def prune(self, *, now: float) -> None:
-        """Delete what the retention period no longer covers, also while off."""
+        """Delete what the retention period no longer covers, also while off.
+
+        The copy made before a conversion holds records that are nowhere else,
+        so it goes only when tracking is on and says how long to keep them.
+        """
         now = _epoch(now, "now")
+        backup_days = math.inf
         with self._transaction() as db:
             if db is not None:
                 self._expire(db, now)
-        self._remove_copies(now=now)
+                enabled, days, _ = self._preferences(db)
+                backup_days = days if enabled else math.inf
+        self._remove_copies(now=now, backup_days=backup_days)
 
     # The file.
 
@@ -370,11 +375,11 @@ class OutcomeStore:
         for name in ("old_preferences", "old_attempts", "tasks", "events", "starts", "tracked"):
             db.execute(f"DROP TABLE IF EXISTS {name}")
 
-    def _remove_copies(self, *, now: float = math.inf) -> None:
+    def _remove_copies(self, *, now: float = math.inf, backup_days: float = 0) -> None:
         """Copies set aside still hold outcome records, so they expire too."""
         try:
             for pattern, days in ((f"{self._path.name}*.corrupt-*", DEFAULT_RETENTION_DAYS),
-                                  (f"{self._backup_path.name}*", BACKUP_DAYS)):
+                                  (f"{self._backup_path.name}*", backup_days)):
                 for copy in self._path.parent.glob(pattern):
                     if copy.lstat().st_mtime <= now - days * _DAY:
                         os.unlink(copy)

@@ -19,7 +19,7 @@ from pathlib import Path
 import pytest
 
 from jrbar import outcome_store
-from jrbar.outcome_store import BACKUP_DAYS, OutcomeStore, OutcomeUnavailable
+from jrbar.outcome_store import OutcomeStore, OutcomeUnavailable
 
 DAY = 86_400.0
 START = 1_800_000_000.0
@@ -146,16 +146,46 @@ def test_it_converts_once_and_then_records_as_usual(path):
     assert next(row for row in store.snapshot(now=NOW)["sessions"] if row["session"] == "dropped")["turns"] == 2
 
 
-def test_the_copy_goes_after_a_week_or_with_delete_all(path):
+@pytest.fixture
+def converted(path):
+    """A converted store, its copy and when the copy was made. It keeps records for 90 days."""
     store = OutcomeStore(path)
     copy = path.with_name(path.name + ".before-sessions")
-    made = copy.stat().st_mtime
-    store.prune(now=made + BACKUP_DAYS * DAY - 10)
+    return store, copy, copy.stat().st_mtime
+
+
+def test_the_copy_is_kept_as_long_as_the_person_keeps_outcomes(converted):
+    store, copy, made = converted
+    store.prune(now=made + 8 * DAY)
     assert copy.exists()
-    store.prune(now=made + BACKUP_DAYS * DAY + 10)
+    store.configure({"retention_days": 365}, now=made + 80 * DAY)
+    store.prune(now=made + 91 * DAY)
+    assert copy.exists(), "a longer setting keeps the copy longer too"
+    store.prune(now=made + 365 * DAY - 10)
+    assert copy.exists()
+    store.prune(now=made + 365 * DAY + 10)
     assert not copy.exists()
-    copy.touch()
-    store.configure({"delete": True}, now=NOW)
+
+
+def test_the_copy_is_kept_while_tracking_is_off_or_the_store_cannot_be_read(converted, path):
+    store, copy, made = converted
+    store.configure({"enabled": False}, now=made)
+    store.prune(now=made + 1000 * DAY)
+    assert copy.exists()
+    store.configure({"enabled": True}, now=made + 1000 * DAY)
+    path.write_bytes(b"not a database" * 100)
+    for _ in range(2):  # Damaged, and then set aside with nothing in its place.
+        try:
+            store.prune(now=made + 1000 * DAY)
+        except OutcomeUnavailable:
+            pass
+        assert copy.exists()
+
+
+def test_delete_all_removes_the_copy_at_once(converted, path):
+    store, _copy, made = converted
+    store.configure({"enabled": False}, now=made)
+    store.configure({"delete": True}, now=made)
     assert list(path.parent.iterdir()) == [path]
 
 
