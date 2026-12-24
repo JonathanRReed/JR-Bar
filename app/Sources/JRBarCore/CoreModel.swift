@@ -653,8 +653,10 @@ public final class CoreModel {
         post("set_brightness", args: ["device": .string(device), "value": .number(min(1, max(0, value)))])
     }
 
-    public func quiet(mode: String = "dnd", seconds: Int, indefinite: Bool = false) async throws -> CoreReply {
+    public func quiet(mode: String = "dnd", seconds: Int, indefinite: Bool = false,
+                      untilFocus: String? = nil) async throws -> CoreReply {
         var args: [String: JSONValue] = ["mode": .string(mode), "seconds": .number(Double(seconds))]
+        if let untilFocus { args["until_focus"] = .string(untilFocus) }
         if indefinite { args["indefinite"] = .bool(true) }
         return try await send("quiet", args: args)
     }

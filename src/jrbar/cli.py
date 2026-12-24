@@ -717,7 +717,7 @@ def cmd_jrbar_setup(args: argparse.Namespace) -> int:
     # The eject guard is best-effort: it needs clang (Xcode Command Line
     # Tools), and a fresh Mac without them must still come out of setup
     # with its hooks installed. The app is the Swift JR-Bar.app, which
-    # registers itself as a login item; setup installs no LaunchAgent.
+    # asks to be a login item; setup installs no LaunchAgent.
     if args.no_sd_eject_guard or not args.sd_eject_guard:
         return setup_exit
 

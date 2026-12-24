@@ -64,20 +64,21 @@ could not be written.
 ## Outcomes
 
 ```sh
-jrbar outcomes                 # which finished work you kept in the last 7 days (--json, --rows)
-jrbar outcomes export --days 30 --format csv --output ./outcomes.csv
+jrbar outcomes                            # which sessions you kept in the last 7 days
+jrbar outcomes --days 30 --csv > kept.csv # one line per session (or --json)
 ```
 
 `jrbar outcomes` reads the totals shown in History › Outcomes and cannot change
-a decision. It needs JR-Bar to be running. [Track which agent work you
-kept](outcomes.md) explains each number, and [the export
-format](../OUTCOMES-EXPORT.md) lists every flag and field.
+an answer. It needs JR-Bar to be running. [Track which agent work you
+kept](outcomes.md) explains them, and the [core
+protocol](../CORE-PROTOCOL.md#outcomes) lists the JSON fields.
 
 ## Driving the app
 
 ```sh
-jrbar quiet 1h --mode dim      # quiet JR-Bar; `jrbar quiet off` ends it
-jrbar quiet --until 8am        # or until a time of day; modes: pause, dim, mute, asks-only, dark
+jrbar quiet 1h                 # no sound, banner or light; `jrbar quiet off` ends it
+jrbar quiet --until 8am        # or until a time of day; --mode mute keeps the lights on (also pause, dim, asks-only)
+jrbar quiet --until-focus Sleep # or until that Focus ends (`any` for whichever is on)
 jrbar snooze all 30m           # snooze the alerts of every asking session; a session id works too, `off` ends it
 jrbar deepwork 50m             # asks-only quiet (25m by default), then what the agents did; `deepwork off` ends it
 jrbar awake 2h                 # keep the Mac awake; `--until 8am` works, `awake off` lets go

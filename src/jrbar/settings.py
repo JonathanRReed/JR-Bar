@@ -32,6 +32,7 @@ from .dnd_policy import (
     DndPersistedRefusal,
     DndSchedule,
     ParsedDndSettings,
+    dnd_override_fields,
     parse_dnd_settings,
     serialize_dnd_settings,
 )
@@ -133,6 +134,9 @@ DND_SETTING_PERSISTED_FIELDS = frozenset(
         "dnd_override_mode",
         "dnd_override_created_epoch",
         "dnd_override_until_epoch",
+        "dnd_override_focus",
+        "dnd_override_focus_name",
+        "dnd_override_focus_started",
         "dnd_focus_mode",
     }
 )
@@ -624,6 +628,9 @@ class AgentMonitorSettings:
     dnd_override_mode: str | None = None
     dnd_override_created_epoch: float | None = None
     dnd_override_until_epoch: float | None = None
+    dnd_override_focus: str | None = None
+    dnd_override_focus_name: str | None = None
+    dnd_override_focus_started: bool = False
     dnd_focus_mode: str = "pause"
     # Load-only diagnostics. Refused persisted values are not re-serialized.
     dnd_persisted_refusals: tuple[DndPersistedRefusal, ...] = ()
@@ -1509,6 +1516,9 @@ class AgentMonitorSettings:
                 "dnd_override_mode": self.dnd_override_mode,
                 "dnd_override_created_epoch": self.dnd_override_created_epoch,
                 "dnd_override_until_epoch": self.dnd_override_until_epoch,
+                "dnd_override_focus": self.dnd_override_focus,
+                "dnd_override_focus_name": self.dnd_override_focus_name,
+                "dnd_override_focus_started": self.dnd_override_focus_started,
                 "dnd_focus_mode": self.dnd_focus_mode,
             }
         )
@@ -1549,17 +1559,7 @@ class AgentMonitorSettings:
             raise ValueError("invalid DND override")
         return replace(
             self,
-            dnd_override_mode=(
-                None
-                if override is None
-                else "resume"
-                if override.resume
-                else override.mode.value  # type: ignore[union-attr]
-            ),
-            dnd_override_created_epoch=(
-                None if override is None else override.created_epoch
-            ),
-            dnd_override_until_epoch=(None if override is None else override.until_epoch),
+            **dnd_override_fields(override),
             dnd_persisted_refusals=(),
         )
 
@@ -2417,21 +2417,7 @@ def settings_from_data(data: dict) -> AgentMonitorSettings:
         dnd_schedule_end_minutes=parsed_dnd.schedule.end_minutes,
         dnd_schedule_mode=parsed_dnd.schedule.mode.value,
         dnd_dim_fraction=parsed_dnd.dim_fraction,
-        dnd_override_mode=(
-            None
-            if parsed_dnd.override is None
-            else "resume"
-            if parsed_dnd.override.resume
-            else parsed_dnd.override.mode.value  # type: ignore[union-attr]
-        ),
-        dnd_override_created_epoch=(
-            None
-            if parsed_dnd.override is None
-            else parsed_dnd.override.created_epoch
-        ),
-        dnd_override_until_epoch=(
-            None if parsed_dnd.override is None else parsed_dnd.override.until_epoch
-        ),
+        **dnd_override_fields(parsed_dnd.override),
         dnd_focus_mode=parsed_dnd.focus_mode.value,
         dnd_persisted_refusals=parsed_dnd.refusals,
         tips_enabled=_bool_setting(data.get("tips_enabled"), True),

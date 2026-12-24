@@ -30,7 +30,13 @@ On first launch the app:
 
 - starts its background service;
 - records the installed build so later upgrades can identify it;
-- registers itself as a login item.
+- opens Setup, which asks whether to keep JR-Bar running.
+
+Say yes and JR-Bar opens when you log in, and opens again if it crashes.
+Nothing is added to your login items until you do. If you quit it, it stays
+closed until you open it or log in again. Force Quit counts as a crash. If it
+crashes four times in ten minutes, it stays closed and tells you once. Change
+your answer any time in **Settings > General > Keep JR-Bar running**.
 
 It does not install provider hooks by itself. Open **Settings > Agents**,
 review the detected providers, and install the ones you want JR-Bar to watch.
