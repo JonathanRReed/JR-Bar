@@ -3,10 +3,18 @@ import AppKit
 /// The borderless, click-through panel that carries the Screen Bar.
 @MainActor
 final class ScreenBarPanel: NSPanel {
+    /// Just short of solid, by less than one step of an 8-bit colour. The bar's
+    /// window grows over the whole notch card as the card opens, and
+    /// macOS then took the card for covered and left it undrawn for a second or
+    /// two, though the bar is clear there. A window that is not fully solid
+    /// never counts as covering what is under it.
+    static let neverCovers: CGFloat = 0.999
+
     init(frame: NSRect) {
         super.init(contentRect: frame, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
         isOpaque = false
         backgroundColor = .clear
+        alphaValue = Self.neverCovers
         hasShadow = false
         ignoresMouseEvents = true
         collectionBehavior = [.canJoinAllSpaces, .stationary, .fullScreenAuxiliary, .ignoresCycle]

@@ -8,6 +8,14 @@ import Testing
 @Suite("Screen Bar in full screen")
 @MainActor
 struct ScreenBarFullScreenTests {
+    /// The bar's window lies over the whole open notch card. Fully solid,
+    /// macOS counted the card as covered and stopped drawing it.
+    @Test func theBarsWindowNeverCountsAsCoveringTheCard() {
+        let alpha = ScreenBarPanel(frame: .zero).alphaValue
+        #expect(alpha < 1)
+        #expect((1 - alpha) * 255 < 0.5, "and nobody can see the difference: under half a step of 8-bit colour")
+    }
+
     @Test func theChoiceIsTheDaemonsSwitchPlusTheAppsGuard() {
         #expect(ScreenBarFullScreen(shows: false, hideOverVideo: true) == .hidden)
         #expect(ScreenBarFullScreen(shows: false, hideOverVideo: false) == .hidden)
