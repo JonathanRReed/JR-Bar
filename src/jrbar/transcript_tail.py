@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import json
 import os
@@ -11,6 +12,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import datetime
 from difflib import SequenceMatcher
+from itertools import islice
 from pathlib import Path
 from typing import Any
 
@@ -27,6 +29,8 @@ class TranscriptRow:
     key: bytes | None = None
     starts_turn: bool = False
     has_id: bool = False
+    # The replay key of this row's event, once an append has asked for it.
+    token: bytes | None = None
 
     @property
     def value(self):
@@ -38,6 +42,18 @@ class TranscriptRow:
             self.loaded = True
             self.retained_bytes = None
         return self.decoded
+
+    def identify(self, identify, *, expanded: bool = False) -> None:
+        row = self.value
+        row_id, self.starts_turn = identify(row) if identify and isinstance(row, dict) else (None, False)
+        self.has_id = bool(row_id)
+        content = self.text or ""
+        if row_id:
+            content = "\0" + row_id
+        elif expanded and self.decoded is not None:
+            with contextlib.suppress(RecursionError):
+                content = json.dumps(self.decoded, sort_keys=True)
+        self.key = hashlib.blake2b(content.encode("utf-8", "surrogatepass"), digest_size=16).digest()
 
     def memo(self, context, build):
         if self.context != context:
@@ -73,10 +89,16 @@ class TranscriptTail:
     current_row: tuple[bytes, bool] | None = None
     header_digest: bytes | None = None
     released_window: tuple[int, bytes, bytes | None] | None = None
+    # The whole lines added since ``rows`` were read, or None when only a
+    # read of the full window can tell what the rows are now.
+    appended: bytes | None = None
+    # A hash of ``data`` as it was read, while nothing has trimmed it.
+    hashed: tuple[int, Any] | None = None
 
     def update(
         self, path: Path, *, previous_stamp=None, previous_window=None, header_bytes: int = 0,
     ) -> None:
+        rows_are_current = previous_stamp is None or previous_stamp == self.stamp
         previous_stamp = previous_stamp or self.stamp
         previous_window = previous_window or self.window()
         with path.open("rb") as handle:
@@ -104,8 +126,14 @@ class TranscriptTail:
             else:
                 self.header_data = self.header_digest = None
 
-            append = (growing and _digest(memoryview(data)[:length]) == digest
-                      and self.header_digest == header_digest)
+            append = False
+            self.hashed = self.appended = None
+            if growing and self.header_digest == header_digest:
+                hasher = hashlib.sha256(memoryview(data)[:length])
+                append = hasher.digest() == digest
+            if append:
+                hasher.update(memoryview(data)[length:])
+                self.hashed = len(data), hasher
             if not append and start > bound:
                 # Extend this same window if a rewrite removed line breaks.
                 handle.seek(bound)
@@ -120,18 +148,27 @@ class TranscriptTail:
                 # A growing writer can leave the captured prefix readable.
                 self.stable &= after.st_size > size and after.st_mtime_ns >= stat.st_mtime_ns
             self.reused_prefix = append or self.stamp == previous_stamp
+            if (append and rows_are_current and self.stable and not self.partial_capture
+                    and len(data) < self.maximum_bytes - 1
+                    and data[length - 1:length] == b"\n" and data.endswith(b"\n")):
+                self.appended = data[length:]
             self.data = data[-self.maximum_bytes:]
             self.released_window = None
             self.size = size
 
     def window(self) -> tuple[int, bytes, bytes | None]:
-        return self.released_window or (len(self.data), _digest(self.data), self.header_digest)
+        if self.released_window is not None:
+            return self.released_window
+        if self.hashed is not None and self.hashed[0] == len(self.data):
+            return len(self.data), self.hashed[1].digest(), self.header_digest
+        return len(self.data), _digest(self.data), self.header_digest
 
     def release(self) -> None:
         """Keep the digest that verifies the next append, not the bytes: the
         parsed rows hold what is needed, and the file holds the rest."""
         self.released_window = self.window()
         self.data = b""
+        self.hashed = self.appended = None
 
     def lines(self, max_lines: int, *, legacy: bool = False) -> list[str]:
         # Match both existing readers' chunk boundaries and byte caps exactly.
@@ -195,8 +232,56 @@ class TranscriptTail:
             lines = [line for line in lines if len(line) <= 256 * 1024]
         # Keep one extra chunk for the next backward reader's alignment and
         # boundary byte. A long session must not fill the cache with old text.
-        self.data = self.data[-min(self.maximum_bytes, used + chunk + 1):]
+        self._trim(min(self.maximum_bytes, used + chunk + 1))
         return _PositionedLines(lines, positions) if positions else lines
+
+    def _trim(self, needed: int) -> None:
+        # Moving the start of the window costs a second hash of all of it, so
+        # let a quarter of slack build up first.
+        if len(self.data) > needed + needed // 4:
+            self.data = self.data[-needed:]
+
+    def extend(self, max_lines: int, identify, step, context) -> bool:
+        """Add the appended lines to the rows of the last read, or say False
+        when the full window has to be read.
+
+        A row whose event may be new loses its replay token. A row remembers
+        the context it was parsed under, so once one kept row meets the same
+        context, every later one does too."""
+        if self.appended is None or not self.rows or self.first_seen is None:
+            return False
+        lines = self.appended.decode("utf-8", errors="replace").splitlines()
+        if len(lines) != self.appended.count(b"\n"):
+            return False
+        dropped = max(0, len(self.rows) + len(lines) - max_lines)
+        if dropped >= len(self.rows) or any(row.key is None for row in self.rows.values()):
+            return False
+        base = self.size - len(self.data)
+        rows = dict(islice(self.rows.items(), dropped, None))
+        for (start, length, *_), item in rows.items():
+            if item.context == context:
+                context = next(reversed(rows.values())).result[0]
+                break
+            item.text = self.data[start - base:start - base + length].decode("utf-8", errors="replace")
+            context = step(item, context)[0]
+            item.text = item.token = None
+        assert self.replay_rows is not None
+        self.replay_rows = dict(islice(self.replay_rows.items(), dropped, None))
+        offset = self.size - len(self.appended)
+        begin = 0
+        for line in lines:
+            end = self.appended.index(b"\n", begin)
+            position = offset + begin, end - begin
+            begin = end + 1
+            item = rows[position] = TranscriptRow(line)
+            item.identify(identify)
+            key, item.first_seen = self.first_seen(item.key, None)
+            self.replay_rows[position] = key, item.starts_turn
+            context = step(item, context)[0]
+            item.text = None
+        self.rows = rows
+        self._trim(self.size - next(iter(rows))[0] + 2 * 8192 + 2)
+        return True
 
     def parsed(self, lines, identify=None, expand=None):
         positions = lines.positions if isinstance(lines, _PositionedLines) else ()
@@ -241,19 +326,7 @@ class TranscriptTail:
             retained = dict(expanded)
         for item in retained.values():
             if item.key is None:
-                row = item.value
-                row_id, item.starts_turn = identify(row) if identify and isinstance(row, dict) else (None, False)
-                item.has_id = bool(row_id)
-                if row_id:
-                    content = "\0" + row_id
-                elif expand is not None and item.decoded is not None:
-                    try:
-                        content = json.dumps(item.decoded, sort_keys=True)
-                    except RecursionError:
-                        content = item.text or ""
-                else:
-                    content = item.text
-                item.key = _digest(content.encode("utf-8", "surrogatepass"))
+                item.identify(identify, expanded=expand is not None)
 
         previous = self.replay_rows or {}
         if self.reused_prefix:
@@ -366,7 +439,8 @@ def transcript_rows(lines, tail: TranscriptTail | None = None, identify=None, ex
 
 
 def _digest(data: bytes | memoryview) -> bytes:
-    return hashlib.blake2b(data, digest_size=16).digest()
+    # SHA-256 has processor instructions here and costs half of BLAKE2b.
+    return hashlib.sha256(data).digest()
 
 
 def transcript_stamp(stat: os.stat_result) -> tuple[int, int, int, int, int]:

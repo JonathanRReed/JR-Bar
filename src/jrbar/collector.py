@@ -1907,7 +1907,8 @@ class AgentMonitor(LiveSessionMemory):
                     progress.keys = ()
                     progress.incomplete = True
                 return ()
-            records = self._read_replay_tail(path, parser, tail, progress)
+            extended = self._extend_replay_tail(path, parser, tail, progress)
+            records = self._read_replay_tail(path, parser, tail, progress) if extended is None else extended
         else:
             parsed = parser(path, tail=tail) if incremental else parser(path)
             records = tuple(_transcript_metadata(record) for record in parsed)
@@ -1915,10 +1916,8 @@ class AgentMonitor(LiveSessionMemory):
             tail.release()
         previous_record_bytes = cached.record_bytes if cached is not None else None
         retained_bytes, record_bytes = _transcript_cached_bytes(records, previous_record_bytes or {})
-        retained_bytes += sys.getsizeof(record_bytes) + sum(
-            sys.getsizeof(identity) + sys.getsizeof(entry) + sys.getsizeof(entry[1])
-            for identity, entry in record_bytes.items()
-        )
+        # An identity, a pair and a size for each record.
+        retained_bytes += sys.getsizeof(record_bytes) + 128 * len(record_bytes)
         if tail is not None:
             retained_bytes += _transcript_object_bytes({**vars(tail), "rows": None}, {}) + sys.getsizeof(tail.rows)
             for position, row in tail.rows.items():
@@ -1946,7 +1945,7 @@ class AgentMonitor(LiveSessionMemory):
             del self._transcript_records_cache[oldest_key]
         return records
 
-    def _read_replay_tail(self, path, parser, tail, progress) -> tuple[HookEvent, ...]:
+    def _transcript_first_seen(self, progress):
         now = _canonical_datetime(self._clock_sampler().wall_epoch)
 
         def first_seen(digest, matched):
@@ -1961,8 +1960,48 @@ class AgentMonitor(LiveSessionMemory):
                 del stamps[next(iter(stamps))]
             return matched, stamp
 
+        return first_seen
+
+    def _extend_replay_tail(self, path, parser, tail, progress) -> tuple[HookEvent, ...] | None:
+        """Take only the lines appended since the last read, or None when the
+        whole tail has to be read."""
+        if parser is iter_claude_transcript_file:
+            step, identify = _claude_transcript_step(path, tail), _claude_transcript_row_identity
+            context, max_lines = _transcript_mtime_fallback(path), CLAUDE_TRANSCRIPT_MAX_LINES
+        elif parser is iter_codex_transcript_file:
+            step, identify = _codex_transcript_step(path, tail), _codex_transcript_row_identity
+            context, max_lines = (_transcript_mtime_fallback(path), None, None), CODEX_TRANSCRIPT_MAX_LINES
+        else:
+            return None
+        if step is None or progress.incomplete or progress.rows.keys() != tail.rows.keys():
+            return None
         tail.replay_rows = progress.rows
-        tail.first_seen = first_seen
+        tail.first_seen = self._transcript_first_seen(progress)
+        try:
+            extended = tail.extend(max_lines, identify, step, context)
+        finally:
+            tail.first_seen = None
+        if not extended:
+            tail.replay_rows = None
+            return None
+        for item, (key, _) in zip(tail.rows.values(), tail.replay_rows.values(), strict=True):
+            if item.token is None:
+                event = item.result[1]
+                item.token = key + (_transcript_event_fingerprint(event) if event and item.has_id else b"") + bytes(4)
+        records = [item.result[1] for item in tail.rows.values() if item.result[1] is not None]
+        keys = [item.token for item in tail.rows.values() if item.result[1] is not None]
+        if parser is iter_claude_transcript_file:
+            cwd = next((item.result[2] for item in reversed(tail.rows.values()) if item.result[2]), None)
+            heartbeat = _claude_file_heartbeat(path, records[-1] if records else None, cwd, tail.stamp[2] / 1e9)
+            if heartbeat is not None:
+                records.append(heartbeat)
+                keys.append(hashlib.blake2b(tail.data, digest_size=16).digest() + bytes(4))
+        self._note_replay_tail(path, tail, progress, keys)
+        return tuple(records)
+
+    def _read_replay_tail(self, path, parser, tail, progress) -> tuple[HookEvent, ...]:
+        tail.replay_rows = progress.rows
+        tail.first_seen = self._transcript_first_seen(progress)
         keys = []
         records = []
         previous = None
@@ -1988,6 +2027,10 @@ class AgentMonitor(LiveSessionMemory):
         finally:
             tail.first_seen = None
             tail.header_data = None
+        self._note_replay_tail(path, tail, progress, keys)
+        return tuple(records)
+
+    def _note_replay_tail(self, path, tail, progress, keys) -> None:
         captured = tail.stamp
         changed = file_signature(path) != captured
         with self._transcript_progress_lock:
@@ -1997,7 +2040,6 @@ class AgentMonitor(LiveSessionMemory):
             progress.rows = tail.replay_rows
             progress.window = tail.window()
             tail.replay_rows = None
-        return tuple(records)
 
     def _bound_record_caches(self) -> None:
         retained = sum(entry.retained_bytes for cache in (self._log_records_cache, self._transcript_records_cache)
@@ -4083,19 +4125,15 @@ def file_signature(path: Path) -> tuple[int, int, int, int, int] | None:
     return transcript_stamp(stat)
 
 
-def iter_codex_transcript_file(path: Path, *, tail: TranscriptTail | None = None) -> Iterable[HookEvent]:
+def _codex_transcript_step(path: Path, tail: TranscriptTail | None):
+    """Parse one row under ``(stamp, cwd, turn)`` into the next context and an event."""
     session_id = codex_session_id_from_path(path)
     if session_id is None:
-        return
+        return None
 
-    cwd = None
-    turn_id = None
-    previous_stamp = _transcript_mtime_fallback(path)
-    lines = tail.lines(CODEX_TRANSCRIPT_MAX_LINES) if tail else read_recent_lines(path, CODEX_TRANSCRIPT_MAX_LINES)
-    for item in transcript_rows(lines, tail, _codex_transcript_row_identity):
-        context = (previous_stamp, cwd, turn_id)
+    def step(item, context):
         def parse(row):
-            stamp, next_cwd, next_turn = context
+            stamp, cwd, turn_id = context
             if not isinstance(row, dict):
                 return context, None
             stamp = parse_transcript_timestamp(row, fallback=item.first_seen or stamp)
@@ -4103,16 +4141,28 @@ def iter_codex_transcript_file(path: Path, *, tail: TranscriptTail | None = None
             event = None
             if isinstance(payload, dict):
                 if row.get("type") == "turn_context":
-                    next_cwd = _string_or_none(payload.get("cwd")) or next_cwd
-                    next_turn = _string_or_none(payload.get("turn_id")) or next_turn
+                    cwd = _string_or_none(payload.get("cwd")) or cwd
+                    turn_id = _string_or_none(payload.get("turn_id")) or turn_id
                 else:
-                    event = codex_transcript_event(payload, session_id=session_id, turn_id=next_turn,
-                                                   cwd=next_cwd, timestamp=stamp, path=path)
+                    event = codex_transcript_event(payload, session_id=session_id, turn_id=turn_id,
+                                                   cwd=cwd, timestamp=stamp, path=path)
             if event is not None and tail is not None:
                 event = _transcript_metadata(event)
-            return (stamp, next_cwd, next_turn), event
+            return (stamp, cwd, turn_id), event
 
-        (previous_stamp, cwd, turn_id), event = item.memo(context, parse)
+        return item.memo(context, parse)
+
+    return step
+
+
+def iter_codex_transcript_file(path: Path, *, tail: TranscriptTail | None = None) -> Iterable[HookEvent]:
+    step = _codex_transcript_step(path, tail)
+    if step is None:
+        return
+    context = (_transcript_mtime_fallback(path), None, None)
+    lines = tail.lines(CODEX_TRANSCRIPT_MAX_LINES) if tail else read_recent_lines(path, CODEX_TRANSCRIPT_MAX_LINES)
+    for item in transcript_rows(lines, tail, _codex_transcript_row_identity):
+        context, event = step(item, context)
         if event is not None:
             yield event
 
@@ -4373,63 +4423,73 @@ def codex_usage_limit_terminal(payload: Mapping[str, Any]) -> bool:
     )
 
 
-def iter_claude_transcript_file(path: Path, *, tail: TranscriptTail | None = None) -> Iterable[HookEvent]:
+def _claude_transcript_step(path: Path, tail: TranscriptTail | None):
+    """Parse one row under the stamp before it into its stamp, event and cwd."""
     session_id = claude_session_id_from_path(path)
     if session_id is None:
-        return
+        return None
 
-    last_event_at = None
-    last_event_name = None
-    last_cwd = None
-    emitted_event = False
-    previous_stamp = _transcript_mtime_fallback(path)
-    lines = tail.lines(CLAUDE_TRANSCRIPT_MAX_LINES) if tail else read_recent_lines(path, CLAUDE_TRANSCRIPT_MAX_LINES)
-    for item in transcript_rows(lines, tail, _claude_transcript_row_identity):
+    def step(item, context):
         def parse(row):
             if not isinstance(row, dict):
-                return previous_stamp, None, None
-            stamp = parse_transcript_timestamp(row, fallback=item.first_seen or previous_stamp)
+                return context, None, None
+            stamp = parse_transcript_timestamp(row, fallback=item.first_seen or context)
             event = claude_transcript_event(row, session_id=session_id, timestamp=stamp, path=path)
             if event is not None and tail is not None:
                 event = _transcript_metadata(event)
-            return stamp, _string_or_none(row.get("cwd")), event
+            return stamp, event, _string_or_none(row.get("cwd"))
 
-        previous_stamp, row_cwd, event = item.memo(previous_stamp, parse)
-        last_cwd = row_cwd or last_cwd
+        return item.memo(context, parse)
+
+    return step
+
+
+def iter_claude_transcript_file(path: Path, *, tail: TranscriptTail | None = None) -> Iterable[HookEvent]:
+    step = _claude_transcript_step(path, tail)
+    if step is None:
+        return
+    stamp = _transcript_mtime_fallback(path)
+    last_event = last_cwd = None
+    lines = tail.lines(CLAUDE_TRANSCRIPT_MAX_LINES) if tail else read_recent_lines(path, CLAUDE_TRANSCRIPT_MAX_LINES)
+    for item in transcript_rows(lines, tail, _claude_transcript_row_identity):
+        stamp, event, cwd = step(item, stamp)
+        last_cwd = cwd or last_cwd
         if event is not None:
-            emitted_event = True
-            last_event_at = event.logged_at
-            last_event_name = event.event_name
-            last_cwd = event.cwd or last_cwd
+            last_event = event
             yield event
 
-    if not emitted_event or last_event_at is None:
-        return
-    if not claude_mtime_can_extend_event(last_event_name):
-        return
-
     if tail is not None and tail.first_seen is not None and tail.stamp is not None:
-        mtime = datetime.fromtimestamp(tail.stamp[2] / 1e9, timezone.utc)
+        mtime = tail.stamp[2] / 1e9
     else:
-        mtime = datetime.fromtimestamp(safe_mtime(path), timezone.utc)
-    if (mtime - last_event_at).total_seconds() <= CLAUDE_TRANSCRIPT_MTIME_HEARTBEAT_SKEW_SECONDS:
-        return
+        mtime = safe_mtime(path)
+    heartbeat = _claude_file_heartbeat(path, last_event, last_cwd, mtime)
+    if heartbeat is not None:
+        yield heartbeat
 
-    yield HookEvent(
+
+def _claude_file_heartbeat(path: Path, last_event: HookEvent | None, cwd: str | None,
+                           mtime_epoch: float) -> HookEvent | None:
+    """Activity from a file that changed after its last embedded event."""
+    if last_event is None or not claude_mtime_can_extend_event(last_event.event_name):
+        return None
+    mtime = datetime.fromtimestamp(mtime_epoch, timezone.utc)
+    if (mtime - last_event.logged_at).total_seconds() <= CLAUDE_TRANSCRIPT_MTIME_HEARTBEAT_SKEW_SECONDS:
+        return None
+    return HookEvent(
         provider="claude",
         logged_at=mtime,
         event_name="Notification",
         raw={
             "hook_event_name": "Notification",
-            "session_id": session_id,
-            "cwd": last_cwd,
+            "session_id": last_event.session_id,
+            "cwd": cwd,
             "notification_type": "transcript_mtime",
             "message": "Claude transcript file changed after the last embedded event.",
             "transcript_path": str(path),
             "source": CLAUDE_TRANSCRIPT_PROVIDER,
         },
-        session_id=session_id,
-        cwd=last_cwd,
+        session_id=last_event.session_id,
+        cwd=cwd,
         message="Claude transcript file changed after the last embedded event.",
     )
 
