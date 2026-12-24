@@ -188,7 +188,7 @@ class _RealFlow:
 def _real_flow(
     tmp_path: Path, *, fail_on: tuple[str, ...] = (), args: tuple[str, ...] = (),
     home_name: str = "fixture-home", trashed: bool = False, agent_jobs: bool = False,
-    env_extra: dict[str, str] | None = None,
+    env_extra: dict[str, str] | None = None, switch_note: bool = False, put_back: bool = True,
 ) -> _RealFlow:
     """Run the script for real against stand-in tools, all inside tmp_path.
 
@@ -224,6 +224,10 @@ def _real_flow(
     bin_home = home / ".local/bin"
     bin_home.mkdir(parents=True)
     (bin_home / "jrbar").symlink_to(core)
+    note = home / ".local/state/jrbar/menubar-switches.json"
+    if switch_note:
+        note.parent.mkdir(parents=True)
+        note.write_text('{"version":1,"apps":{"net.example.chat":"off"}}')
     if agent_jobs:
         agents = home / "Library/LaunchAgents"
         agents.mkdir(parents=True)
@@ -287,6 +291,9 @@ def _real_flow(
     fake_pkgutil = tool("pkgutil", "exit 1")
     fake_pkill = tool("pkill", f"printf 'pkill %s\\n' \"$*\" >> '{command_log}'")
     fake_pgrep = tool("pgrep", "exit 1")
+    clear = f"/bin/unlink '{note}'" if put_back else ":"
+    fake_open = tool(
+        "open", f"printf 'open as %s: %s\\n' \"$FAKE_EFFECTIVE_USER\" \"$*\" >> '{command_log}'\n{clear}")
     fake_pmset = tool("pmset", f"printf 'pmset %s\\n' \"$*\" >> '{command_log}'")
     seen = tmp_path / "security-seen"
     seen.mkdir()
@@ -352,6 +359,7 @@ exit 0
         "/usr/bin/pkill": str(fake_pkill),
         "/usr/bin/pgrep": str(fake_pgrep),
         "/usr/bin/pmset": str(fake_pmset),
+        "/usr/bin/open": str(fake_open),
         "/usr/bin/security": str(fake_security),
     }
     tool_placeholders: dict[str, str] = {}
@@ -561,6 +569,32 @@ def test_an_app_that_must_be_killed_cannot_be_opened_again_by_its_daemon(tmp_pat
     assert log.read_text().splitlines() == [
         "-TERM -U 501 -x JR-Bar", "-KILL -U 501 -x jrbar-core", "-KILL -U 501 -x JR-Bar",
     ]
+
+
+def test_menu_bar_apps_a_crash_left_off_are_put_back_before_the_app_goes(tmp_path: Path) -> None:
+    flow = _real_flow(tmp_path, switch_note=True)
+    assert flow.result.returncode == 0, flow.result.stderr
+    commands = flow.command_log.read_text().splitlines()
+    opened = next(i for i, line in enumerate(commands) if line.startswith("open "))
+    assert commands[opened].startswith("open as fixture: -n -W --env JRBAR_MENU_BAR_SWITCHES=restore ")
+    assert commands[opened].endswith(str(flow.app))
+    quit_app = next(i for i, line in enumerate(commands) if line.startswith("pkill") and line.endswith("JR-Bar"))
+    removed = next(i for i, line in enumerate(commands) if line.startswith("rm") and str(flow.app) in line)
+    assert quit_app < opened < removed
+    assert "off the menu bar" not in flow.result.stderr
+
+
+def test_menu_bar_apps_that_stay_off_are_said(tmp_path: Path) -> None:
+    kept = _real_flow(tmp_path / "kept", switch_note=True, put_back=False)
+    assert "Turn them on in System Settings > Menu Bar" in kept.result.stderr
+    gone = _real_flow(tmp_path / "gone", switch_note=True, trashed=True)
+    assert "open " not in gone.command_log.read_text()
+    assert "Turn them on in System Settings > Menu Bar" in gone.result.stderr
+
+
+def test_without_a_note_the_menu_bar_step_does_not_run(tmp_path: Path) -> None:
+    flow = _real_flow(tmp_path)
+    assert "JRBAR_MENU_BAR_SWITCHES" not in flow.command_log.read_text()
 
 
 def test_the_running_app_is_quit_and_sleep_is_put_back_before_the_rule_goes(tmp_path: Path) -> None:

@@ -54,6 +54,17 @@ final class MenuBarSwitchHider {
                                   watchPath: MenuBarSwitchFile.file.path) { file.askForAccess() }
     }
 
+    /// The uninstaller's last step for the switches, after JR-Bar has quit:
+    /// what a crash or a kill left off goes back on. It asks for nothing and
+    /// touches nothing without a record. True when no app is left off.
+    static func putBack(store: (any MenuBarSwitchStoring)? = nil,
+                        records: (any MenuBarSwitchRecording)? = nil) -> Bool {
+        let engine = MenuBarSwitches(store: store ?? MenuBarSwitchFile(), records: records ?? MenuBarSwitchRecordFile())
+        guard engine.hasRecord else { return true }
+        let outcome = engine.restoreAll()
+        return outcome.problem == nil && outcome.off.isEmpty
+    }
+
     // MARK: What stands
 
     /// The switches do the hiding, so the spacer folds away.
@@ -66,6 +77,16 @@ final class MenuBarSwitchHider {
     func hides(_ bundleID: String?) -> Bool {
         guard let bundleID, let outcome else { return false }
         return outcome.off.contains { $0 == bundleID || outcome.list?.entries[$0]?.covers(bundleID) == true }
+    }
+
+    /// Whether macOS has a switch for this app that JR-Bar may use.
+    func canSwitch(_ bundleID: String?) -> Bool {
+        bundleID.flatMap { outcome?.list?.entry(for: $0) }?.changeable == true
+    }
+
+    /// Whether macOS lists the app and lets its icons show.
+    func isAllowed(_ bundleID: String?) -> Bool {
+        bundleID.flatMap { outcome?.list?.entry(for: $0) }?.allowed == true
     }
 
     // MARK: When to look
