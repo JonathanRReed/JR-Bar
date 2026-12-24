@@ -7,7 +7,9 @@ step. It only ever happens when you ask.
 
 ## What you do
 
-1. Open **Settings > Lights**. Each device card has a
+1. When a connected SidePulse can be updated, the panel says so once for each
+   release, with **Review…**. You can also open **Settings > Lights** at any
+   time and choose the device: its card has a
    **Firmware** row showing its version and update status. **Check firmware**
    reads `STATUS.TXT` from the device. It makes no network request.
 2. When an update is available, press **Review update...**. A sheet says exactly what will happen:
@@ -15,8 +17,8 @@ step. It only ever happens when you ask.
    still for about a minute, that nothing else is written to the device, and,
    for a Pro, that the previous firmware stays in the other slot.
 3. Press **Download and update**. The sheet shows each step as it happens and
-   ends with the result. Leave the device connected and keep the Mac plugged
-   in.
+   ends with the result. Leave the device connected. The Mac must be plugged in
+   or have more than 30% battery.
 
 With JR-Bar quit, the same thing from a terminal is `jrbar firmware upgrade` (see
 [the command line](cli.md#your-sidepulse-hardware)).

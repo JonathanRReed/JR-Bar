@@ -23,6 +23,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     private let feedbackHUD = PaletteHUD()
     private var panel: PanelController?
     private var settingsStore: SettingsStore?
+    private var firmwareNotice: FirmwareNotice?
     private var settingsWindow: SettingsWindowController?
     private var historyStore: HistoryStore?
     private var historyWindow: HistoryWindowController?
@@ -1755,6 +1756,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     private func coreDidChange() {
         guard let core, let statusItem else { return }
         settingsStore?.syncMenuBarIconStyleIfConnected()
+        firmwareNotice?.devicesChanged(core.devices, live: core.isLive)
         let changes = coreRefresh.take(core)
         let settingsChanged = !changes.intersection([.settings, .connection]).isEmpty
         if settingsChanged, let providerList = store?.providerList {
@@ -2271,6 +2273,13 @@ extension AppDelegate {
                 log: { [weak self] in self?.core?.appendLocalLog(level: "menubar", $0) },
                 notices: notices,
                 openSettings: { [weak self] in self?.settingsWindow?.show(page: nil) })
+        }
+        if let settingsStore {
+            firmwareNotice = FirmwareNotice(firmware: settingsStore.firmware, notices: notices) { [weak self] id in
+                self?.settingsWindow?.show(page: .devices)
+                self?.settingsStore?.reviewFirmware(deviceID: id)
+            }
+            if let core { firmwareNotice?.devicesChanged(core.devices, live: core.isLive) }
         }
         // A scheduled update Sparkle leaves to us, never a window over
         // the work; once Sparkle's own window is seen, the notice goes.

@@ -9,8 +9,9 @@ import Observation
 ///
 /// - `firmware_status` is asked for when Devices or Integrations appears,
 ///   with Integrations gated on connected, enabled hardware,
-///   when the person presses Check again, and once when the daemon reports
-///   a finished job. There is no timer here and none is started.
+///   when the person presses Check again, once when a SidePulse connects
+///   (`FirmwareNotice`), and once when the daemon reports a finished job.
+///   There is no timer here and none is started.
 /// - `firmware_update` is sent from exactly one place, `startUpdate`, and
 ///   only while the confirmation sheet is open for that device and the
 ///   device can be updated. It always carries `confirm: true`.

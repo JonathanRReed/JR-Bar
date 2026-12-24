@@ -39,11 +39,21 @@ struct DevicesPage: View {
                     Text("Devices unavailable").foregroundStyle(.secondary).help(error)
                 }
                 ForEach(connected) { device in
-                    SettingsNavigationRow(device.name) { store.sheet = .device(device.id) }
+                    SettingsNavigationRow(device.name, subtitle: store.firmwareLine(for: device)) { store.sheet = .device(device.id) }
                 }
                 if store.creatorMicroConnection.isConnected {
                     SettingsNavigationRow(SurfaceWords.creatorMicro) { store.sheet = .creatorMicro }
                 }
+            }
+            .task(id: store.isLive && !connected.isEmpty) {
+                guard store.isLive, !connected.isEmpty else { return }
+                await store.firmware.pageAppeared(stateJob: store.core.state?.firmware)
+            }
+            // The review sheet can open straight over this page, so the
+            // page follows the job it starts.
+            .onChange(of: store.core.state?.firmware) { _, job in
+                guard store.isLive else { return }
+                _ = Task { await store.firmware.observe(stateJob: job) }
             }
         }
         SettingsStudioLink(store: store)
