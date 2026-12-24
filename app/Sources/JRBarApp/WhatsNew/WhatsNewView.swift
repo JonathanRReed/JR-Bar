@@ -29,6 +29,7 @@ struct WhatsNewView: View {
             if let lead = entries.first {
                 VStack(alignment: .leading, spacing: JRBarTokens.Space.lg) {
                     entryCard(lead, lead: true)
+                        .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 .padding(JRBarTokens.Space.lg)
                 .background(JRBarTokens.Ink.group, in: RoundedRectangle(cornerRadius: JRBarTokens.Radius.group))
