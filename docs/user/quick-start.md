@@ -3,9 +3,10 @@
 JR-Bar becomes useful as soon as one provider sends it session events. No
 hardware is required.
 
-1. Open JR-Bar and choose **Settings > Agents**.
-2. Find a provider already installed on this Mac, then click **Install** for
-   its hook.
+1. Open JR-Bar. Setup lists the agents it found on this Mac.
+2. Click **Connect** beside each one JR-Bar should watch. This adds a small
+   hook to the agent. JR-Bar never installs an agent. You can do the same
+   later in **Settings > Agents**.
 3. Start a new prompt in that provider. The session should appear in the
    panel after its first event.
 4. Click the status item to open the panel. A real permission or input request

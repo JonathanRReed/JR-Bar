@@ -34,6 +34,10 @@ import Testing
         }
     }
 
+    @Test func theLargeCardShowsSomethingToDo() {
+        #expect(WhatsNewCatalog.entries.first?.tryIt != nil)
+    }
+
     @Test func everyTryItIsALinkThatReadsBackAsItself() {
         let commands = WhatsNewCatalog.entries.compactMap(\.tryIt)
         #expect(!commands.isEmpty)

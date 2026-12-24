@@ -136,9 +136,6 @@
   "app/Sources/JRBarApp/SettingsProvidersPage.swift": {
     "reason-code-words: reason.replacingOccurrences(of: \"_\"": 1
   },
-  "app/Sources/JRBarApp/Setup/SetupStore.swift": {
-    "needs-you-words: \"What's set, and what's still waiting on you.\"": 1
-  },
   "app/Sources/JRBarApp/Setup/SetupView.swift": {
     "radius: cornerRadius: 8": 1
   },

@@ -116,7 +116,7 @@ import Testing
     }
 
     @Test func whatsNewWaitsForAsksAndListsThisRelease() {
-        #expect(WhatsNewCatalog.entries.map(\.id) == ["codex-attention", "approval-focus", "tank-light", "meter-order", "holiday-preview"])
+        #expect(WhatsNewCatalog.entries.map(\.id) == ["meter-order", "codex-attention", "approval-focus", "tank-light", "holiday-preview"])
         #expect(!WhatsNewGate.isRight(.init(coreLive: true, locked: false, fullScreenInFront: false, asksWaiting: true)))
     }
 }

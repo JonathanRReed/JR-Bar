@@ -23,10 +23,15 @@ struct SetupAgent: Identifiable, Equatable, Sendable {
     /// daemon reports no hook state at all.
     var hookStatus: String?
 
-    /// The Settings › Agents & Usage row's words, shared so the walkthrough and
-    /// the page can never disagree.
+    /// JR-Bar's hook is in place, whether or not the agent has run since.
+    var isConnected: Bool { [.live, .quiet].contains(HookStatus(hookStatus)) }
+
+    /// The Settings › Agents row's words, but for one: beside an agent's name
+    /// "Not installed" reads as if the agent itself were missing.
     func statusWord(monitorLive: Bool, service: String = MonitorWords.unavailable) -> String {
-        monitorLive ? HookStatus(hookStatus).word : service
+        guard monitorLive else { return service }
+        let status = HookStatus(hookStatus)
+        return status == .notInstalled ? "Not connected" : status.word
     }
 }
 
