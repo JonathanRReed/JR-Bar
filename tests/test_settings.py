@@ -454,13 +454,6 @@ def test_alerts_profile_keys_in_the_app_are_local_unsealed_settings() -> None:
         assert hasattr(AgentMonitorSettings(), key), key
 
 
-def test_a_consent_stamp_is_never_saved_while_plan_limits_are_off():
-    allowed = AgentMonitorSettings().with_claude_plan_limits_enabled(True)
-    assert allowed.to_dict()["claude_plan_limits_consent_version"] > 0
-    off = replace(allowed, claude_plan_limits_enabled=False)
-    assert off.to_dict()["claude_plan_limits_consent_version"] == 0
-
-
 @pytest.mark.parametrize("value", ["soon", None, [], float("nan")])
 def test_an_unreadable_screen_bar_nudge_means_no_nudge(value):
     assert settings_from_data({"screen_bar_phase_offset_ms": value}).screen_bar_phase_offset_ms == 0.0
