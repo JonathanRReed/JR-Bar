@@ -411,6 +411,54 @@ struct PanelCompositionTests {
         #expect(composition.agentsHeight <= PanelComposition.rowHeight * 5)
     }
 
+    @Test func anOpenCommandAndManyAgentsLeaveBothUsageRowsInView() {
+        let command = "swift build --build-tests -c release --product Sample && ./scripts/sample-report.sh --keep-logs"
+        let ask = CoreAsk(session: "claude:s0", summary: "Run a command", answerable: true, request: "both-usage-rows",
+                          detail: CoreAskDetail(command: command))
+        let sessions = (0..<20).map { Self.session("codex:s\($0)", provider: "codex") }
+        let store = Self.store(sessions, asks: [ask], usage: [Self.usage(), Self.usage("codex")])
+        store.screenHeight = 800
+        AskExpansion.shared.toggle(ask)
+        defer { AskExpansion.shared.collapse(ask) }
+        let composition = PanelComposition(store: store)
+        #expect(composition.usageLimit == 2)
+        #expect(composition.agentsHeight >= PanelComposition.rowHeight)
+        #expect(composition.agentsMoreHeight > 0)
+        #expect(composition.totalHeight <= CGFloat(store.screenHeight) * 0.85)
+    }
+
+    @Test func aLongListSaysHowManyAgentsAreOutOfView() {
+        let sessions = (0..<20).map { Self.session("codex:s\($0)", provider: "codex", mode: $0 < 12 ? "working" : "idle") }
+        let store = Self.store(sessions, usage: [Self.usage(), Self.usage("codex")])
+        let composition = PanelComposition(store: store)
+        #expect(composition.agentsHeight == PanelComposition.rowHeight * 5)
+        #expect(PanelComposition.moreText(composition.agentsBelow) == "15 more · 7 working")
+
+        store.agentsGrown = true
+        let grown = PanelComposition(store: store)
+        #expect(grown.agentsHeight > composition.agentsHeight)
+        #expect(grown.agentsMoreHeight > 0, "the way back stays")
+        #expect(grown.usageLimit == composition.usageLimit, "no usage row makes room for it")
+        #expect(grown.totalHeight <= CGFloat(store.screenHeight))
+        #expect(CGFloat(20 - grown.agentsBelow.count) * PanelComposition.rowHeight == grown.agentsHeight)
+
+        for _ in 0..<20 { store.moveSelection(by: 1) }
+        #expect(store.selectedID == store.panelAgents.last?.id, "the arrow keys reach the last one")
+        store.panelDidClose()
+        #expect(!store.agentsGrown)
+    }
+
+    @Test func aListThatFitsHasNothingMoreToSay() {
+        for count in [0, 1, 5] {
+            let store = Self.store((0..<count).map { Self.session("codex:s\($0)", provider: "codex") }, usage: [Self.usage()])
+            let composition = PanelComposition(store: store)
+            #expect(composition.agentsMoreHeight == 0)
+            #expect(composition.agentsBelow.isEmpty)
+            store.agentsGrown = true
+            #expect(PanelComposition(store: store).totalHeight == composition.totalHeight)
+        }
+    }
+
     @Test func anEmptyPanelWithNoHooksPointsAtProviders() {
         let store = Self.store()
         #expect(store.hooksConnected)

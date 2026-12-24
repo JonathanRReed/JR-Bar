@@ -26,6 +26,10 @@ struct PanelComposition {
     let askDetailHeight: CGFloat
     let usageLimit: Int
     let agentsHeight: CGFloat
+    /// The line under a list with agents out of view; zero when all fit.
+    let agentsMoreHeight: CGFloat
+    /// The agents below the part of the list in view, sub-agents included.
+    let agentsBelow: [SessionRow]
     let totalHeight: CGFloat
     /// The row a message to read takes above the footer; zero without one.
     let toastHeight: CGFloat
@@ -34,11 +38,15 @@ struct PanelComposition {
         CGFloat(PanelLayout.askRowHeight) + (row.ask?.isQuieted == true ? 18 : 0)
     }
 
-    init(store: PanelStore) {
+    /// `grown` asks for one size of the agents list; nil takes the person's.
+    init(store: PanelStore, grown: Bool? = nil) {
+        let grown = grown ?? store.agentsGrown
+        // A taller list takes free screen, never a usage row already shown.
+        let compact = grown ? PanelComposition(store: store, grown: false) : nil
         let agents = store.currentPanelAgents + (store.earlierExpanded ? store.earlierPanelAgents : [])
         let memberCount = agents.filter { store.expandedAgentGroups.contains($0.id) }.reduce(0) { $0 + $1.displayMembers.count }
         let naturalAgents = agents.isEmpty ? Self.sectionHeight : CGFloat(agents.count) * Self.rowHeight + CGFloat(memberCount) * Self.memberHeight
-        var agentHeight = min(naturalAgents, Self.rowHeight * 5)
+        var agentHeight = grown ? naturalAgents : min(naturalAgents, Self.rowHeight * 5)
         let asks = [store.demoRow].compactMap { $0 } + store.visibleAskRows
         var detailHeight = CGFloat(PanelLayout.askDetailHeight)
         func cardHeight(_ row: SessionRow) -> CGFloat {
@@ -56,8 +64,6 @@ struct PanelComposition {
         let usageHeights = store.panelUsage.map {
             Self.usageHeight($0, connected: live) + (store.localProviderHealth($0, at: store.now.timeIntervalSince1970) == nil ? 0 : JRBarTokens.Space.xl)
         }
-        let minimumUsage = store.editingProviders ? Self.rowHeight : usageHeights.first ?? Self.rowHeight
-        let moreRoom: CGFloat = rows > 1 ? Self.sectionHeight : 0
         showsAgentHeading = !agents.isEmpty || earlier > 0
         let askLabel = asks.isEmpty ? 0 : Self.sectionHeight
         let agentLabel = showsAgentHeading ? Self.sectionHeight : 0
@@ -67,8 +73,17 @@ struct PanelComposition {
             ToastView.rowHeight($0, actionTitle: store.toastAction?.title, width: 320)
         } ?? 0
         let chrome = Self.rowHeight + banner + Self.footerHeight + sectionLabels + earlier + toastHeight + 3
-        let minimum = chrome + header + minimumUsage + moreRoom + minimumAsks + Self.rowHeight
-        let target = max(CGFloat(store.screenHeight) * 0.85, minimum)
+        let share = CGFloat(store.screenHeight) * (grown ? 1 : 0.85)
+        let around = chrome + header + minimumAsks + Self.rowHeight
+        var keptUsage = compact?.usageLimit ?? 1
+        // A long list of agents gives up a row before the second provider does.
+        if compact == nil, usageHeights.count > 1, !store.editingProviders,
+           around + usageHeights[0] + usageHeights[1] + Self.sectionHeight <= share { keptUsage = 2 }
+        let minimumUsage = store.editingProviders || usageHeights.isEmpty
+            ? Self.rowHeight : usageHeights.prefix(keptUsage).reduce(0, +)
+        let moreRoom: CGFloat = rows > keptUsage ? Self.sectionHeight : 0
+        let minimum = around + minimumUsage + moreRoom
+        let target = max(share, minimum)
         let cap = min(CGFloat(store.screenHeight) - JRBarTokens.Space.md, target)
         if let first = asks.first, first.showsAskDetailInPanel {
             let fixed = chrome + header + minimumUsage + moreRoom + Self.rowHeight + Self.askRowHeight(first)
@@ -77,7 +92,10 @@ struct PanelComposition {
             askHeight = min(asks.map(cardHeight).reduce(0, +), askLimit)
         }
         askDetailHeight = detailHeight
-        var excess = max(0, chrome + header + minimumUsage + moreRoom + askHeight + agentHeight - cap)
+        let wanted = chrome + header + minimumUsage + moreRoom + askHeight + agentHeight
+        let listIsCut = agentHeight < naturalAgents || (wanted > cap && agentHeight > Self.rowHeight)
+        let moreHeight = compact?.agentsMoreHeight ?? (listIsCut ? Self.sectionHeight : 0)
+        var excess = max(0, wanted + moreHeight - cap)
         let agentReduction = min(excess, max(0, agentHeight - Self.rowHeight))
         agentHeight -= agentReduction
         excess -= agentReduction
@@ -97,8 +115,10 @@ struct PanelComposition {
             agentHeight = max(Self.rowHeight, Self.wholeRows(rows, within: agentHeight + earlier) - earlier)
         }
         agentsHeight = agentHeight
+        agentsMoreHeight = moreHeight
+        agentsBelow = moreHeight > 0 ? Self.rowsBelow(agentHeight + earlier, store: store, earlier: earlier) : []
         asksHeight = asks.isEmpty ? Self.sectionHeight : askHeight
-        let fixed = chrome + agentHeight + asksHeight
+        let fixed = chrome + agentHeight + moreHeight + asksHeight
         let room = cap - fixed - header - moreRoom
         let candidates = store.editingProviders
             ? Array(repeating: Self.rowHeight, count: rows)
@@ -125,17 +145,35 @@ struct PanelComposition {
     /// them: each agent and its open members, the Earlier disclosure, then
     /// the earlier agents while they are shown.
     static func agentRowHeights(store: PanelStore, earlier: CGFloat) -> [CGFloat] {
-        func heights(_ agents: [PanelAgent]) -> [CGFloat] {
-            agents.flatMap { agent -> [CGFloat] in
-                let open = store.expandedAgentGroups.contains(agent.id)
-                let members = open ? Array(repeating: memberHeight, count: agent.displayMembers.count) : []
-                return [rowHeight] + members
+        agentRows(store: store, earlier: earlier).map(\.height)
+    }
+
+    private static func agentRows(store: PanelStore, earlier: CGFloat) -> [(row: SessionRow?, height: CGFloat)] {
+        func rows(_ agents: [PanelAgent]) -> [(row: SessionRow?, height: CGFloat)] {
+            agents.flatMap { agent in
+                let members = store.expandedAgentGroups.contains(agent.id) ? agent.displayMembers : []
+                return [(agent.row, rowHeight)] + members.map { ($0, memberHeight) }
             }
         }
-        var rows = heights(store.currentPanelAgents)
-        if earlier > 0 { rows.append(earlier) }
-        if store.earlierExpanded { rows += heights(store.earlierPanelAgents) }
-        return rows
+        return rows(store.currentPanelAgents) + (earlier > 0 ? [(nil, earlier)] : [])
+            + (store.earlierExpanded ? rows(store.earlierPanelAgents) : [])
+    }
+
+    private static func rowsBelow(_ height: CGFloat, store: PanelStore, earlier: CGFloat) -> [SessionRow] {
+        var bottom: CGFloat = 0
+        return agentRows(store: store, earlier: earlier).compactMap { entry in
+            bottom += entry.height
+            return bottom > height + 0.5 ? entry.row : nil
+        }
+    }
+
+    /// "15 more · 9 working": how many agents are out of view, and what of
+    /// them a person would want to know.
+    static func moreText(_ rows: [SessionRow]) -> String {
+        let failed = rows.filter { $0.activity == .failed }.count
+        let working = rows.filter { $0.activity == .working }.count
+        return ["\(rows.count) more", failed > 0 ? "\(failed) failed" : nil, working > 0 ? "\(working) working" : nil]
+            .compactMap(\.self).joined(separator: " · ")
     }
 
     static func wholeRows(_ rows: [CGFloat], within height: CGFloat) -> CGFloat {
@@ -222,8 +260,30 @@ struct PanelAgentsSection: View {
                     if let selected { proxy.scrollTo(selected, anchor: .center) }
                 }
             }
+            if composition.agentsMoreHeight > 0 { moreAgents }
         }
         .animation(store.reduceMotion ? nil : JRBarTokens.Motion.panelEntrance.animation, value: store.earlierExpanded)
+    }
+
+    /// Says how many agents are out of view; a click makes the list as tall
+    /// as the screen allows, and a second one puts it back.
+    private var moreAgents: some View {
+        let below = composition.agentsBelow
+        let grown = store.agentsGrown
+        return Button { store.agentsGrown.toggle() } label: {
+            HStack(spacing: JRBarTokens.Space.sm) {
+                Label(grown ? "Show fewer" : PanelComposition.moreText(below),
+                      systemImage: grown ? "chevron.up" : "chevron.down")
+                Spacer(minLength: 0)
+                if grown, !below.isEmpty { Text("\(below.count) more below") }
+            }
+            .monospacedDigit()
+            .font(JRBarTokens.TypeStyle.caption.font).foregroundStyle(JRBarTokens.Ink.secondary)
+            .padding(.horizontal, JRBarTokens.Space.md).frame(height: PanelComposition.sectionHeight)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityHint(grown ? "Makes the list shorter" : "Shows more of the list")
     }
 
     private var earlierDisclosure: some View {

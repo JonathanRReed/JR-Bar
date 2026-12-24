@@ -348,6 +348,8 @@ final class PanelStore {
     var savingAccountName = false
     var editingProviders = false
     var earlierExpanded = false
+    /// The agents list is as tall as the screen allows, until the panel closes.
+    var agentsGrown = false
     var expandedAgentGroups: Set<String> = []
     private(set) var cachedPanelUsage: [CoreProviderUsage] = []
     private(set) var usageSnapshotReceivedAt: Double = Date().timeIntervalSince1970
@@ -591,6 +593,7 @@ final class PanelStore {
         panelGeneration &+= 1
         isOpen = false
         animationsArmed = false
+        agentsGrown = false
         selectedID = nil
         selectionByKeyboard = false
         navigatingControls = false
