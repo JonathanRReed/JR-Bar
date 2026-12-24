@@ -276,7 +276,7 @@ the process map and who owns each file are
 
 ```sh
 ./scripts/bootstrap-dev.sh              # Python 3.12 venv at .venv, pinned tools
-make fast                               # lint, imports, contract and focused tests
+make fast                               # lint, imports and the tests for what you changed, about 30 seconds
 .venv/bin/python -m pytest tests        # the full Python suite (about five minutes)
 cd app && swift build && swift test     # the Swift package and its suites
 make package                            # the signed bundle, PKG and Sparkle archive
