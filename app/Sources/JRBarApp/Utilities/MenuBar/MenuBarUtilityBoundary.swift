@@ -496,12 +496,17 @@ extension MenuBarUtility {
         hider.reveal(sections, by: .automatic)
         updateHideTask?.cancel()
         updateHideTask = Task { [weak self, sleep] in
-            // The seconds count from when the item can be seen.
-            for _ in 0..<40 where !Task.isCancelled && self?.hider.revealLanded == false { await sleep(0.25) }
+            await self?.untilRevealLanded()
             await sleep(seconds)
             guard !Task.isCancelled else { return }
             self?.hider.hide(by: .automatic)
         }
+    }
+
+    /// Until the items a rule or a change asked for can be seen, ten
+    /// seconds at most: the seconds a person chose count from there.
+    func untilRevealLanded() async {
+        for _ in 0..<40 where !Task.isCancelled && !hider.revealLanded { await sleep(0.25) }
     }
 
     /// The owner key "show for updates" watches an item by: its bundle,

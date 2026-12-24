@@ -106,6 +106,34 @@ struct MenuBarStartTests {
         await bar.end()
     }
 
+    @Test("a rule that shows hidden icons keeps them in sight for its own seconds", arguments: [1.0, 4.0])
+    func shownByARule(seconds: Double) async {
+        let bar = StartedBar()
+        bar.bar.left = [app("Alpha"), app("Beta")]
+        await bar.start()
+        bar.utility.menuBarActions(bar.utility.actions, revealFor: seconds)
+        var shown = 0.0
+        for _ in 0..<40 {
+            await bar.run(0.5)
+            if bar.inSight("Alpha") { shown += 0.5 }
+        }
+        #expect(shown >= seconds && shown <= seconds + 1.5, "in sight for \(shown) s")
+        #expect(bar.utility.hider.revealed.isEmpty)
+        await bar.end()
+    }
+
+    @Test("hiding the icons by hand ends a rule's reveal for good")
+    func ruleEndedByHand() async {
+        let bar = StartedBar()
+        bar.bar.left = [app("Alpha"), app("Beta")]
+        await bar.start()
+        bar.utility.menuBarActions(bar.utility.actions, revealFor: 4)
+        bar.click()
+        await bar.run(20)
+        #expect(bar.utility.hider.revealed.isEmpty && !bar.inSight("Alpha"))
+        await bar.end()
+    }
+
     // MARK: Moments
 
     @Test("ten icons come and go within two seconds")
