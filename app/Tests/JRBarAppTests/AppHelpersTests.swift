@@ -66,9 +66,9 @@ import JRBarUI
         let ended = Self.row(CoreSession(id: "s5", provider: "claude", lifecycle: "ended"))
         #expect(ended.help(now: Self.now)?.contains("Went away without confirming") == true)
 
-        // A working row silent past SilentSession.threshold says so without crying stale.
+        // A row the daemon calls quiet says so without crying stale.
         let silent = Self.row(CoreSession(id: "s6", provider: "claude", mode: "working", lifecycle: "active",
-                                          since: Self.now.timeIntervalSince1970 - 31 * 60))
+                                          since: Self.now.timeIntervalSince1970 - 31 * 60, quiet: true))
         #expect(silent.help(now: Self.now)?.contains("last signal was") == true)
     }
 }
@@ -259,7 +259,7 @@ import JRBarUI
         #expect(leading?.id == "seven_day")
         #expect(leading?.usedPct == 100)
         let window = provider.windows[1]
-        let forecast = UsageForecaster.forecast(window: window, daemon: nil, samples: [], now: 1_800_000_000)
+        let forecast = UsageForecaster.forecast(window: window, daemon: nil, now: 1_800_000_000)
         let reading = UsageGaugeReading(window: window, provider: provider, now: 1_800_000_000, forecast: forecast)
         #expect(reading.captionTone == .failure)
         // The convention still answers 5h — that is what the card's

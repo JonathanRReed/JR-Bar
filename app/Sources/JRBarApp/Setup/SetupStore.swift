@@ -63,6 +63,9 @@ final class SetupStore {
     /// The world the steps read and act on; `.live(core:)` once the
     /// delegate wires it, the safe defaults before.
     var model: SetupModel { didSet { observeInstalledProviders() } }
+    /// Holds the "Keep JR-Bar running?" choice, shared with Settings › General.
+    var settings: SettingsStore?
+    private(set) var keepRunningDeclined = false
     /// "Open Toys" on the Done step — the delegate sends it to the Toys page.
     var onOpenToys: (@MainActor () -> Void)?
     /// Finish/Open Toys have run — the window closes itself on this.
@@ -214,6 +217,7 @@ final class SetupStore {
             step = .agents
             completedSteps = []
             skippedSteps = []
+            keepRunningDeclined = false
         }
         var candidate = state
         if launch { candidate.presentedCount += 1 }
@@ -447,6 +451,16 @@ final class SetupStore {
 
     // MARK: Permissions step
 
+    /// The answer to "Keep JR-Bar running?". Only "Yes" and "Turn off" reach
+    /// macOS; "Not now" changes nothing.
+    @discardableResult
+    func answerKeepRunning(_ yes: Bool) -> Task<Void, Never>? {
+        guard let settings, !settings.launchAtLoginBusy else { return nil }
+        keepRunningDeclined = !yes
+        guard yes != settings.loginItemState.isRequested else { return nil }
+        return settings.setLaunchAtLogin(yes)
+    }
+
     func status(of permission: SetupPermission) -> SetupPermissionStatus {
         statuses[permission] ?? .unknown
     }
@@ -602,6 +616,12 @@ final class SetupStore {
                                        detail: "On for " + on.joined(separator: ", ") + ". Everything else stays off until you turn it on.",
                                        ok: true))
             }
+        }
+
+        if let login = settings?.loginItemState {
+            let off = "Off. \(SettingsPageNames.path(SettingsPageNames.general)) turns it on any time."
+            rows.append(SummaryRow(symbol: "power", text: SettingsFormRows.keepRunning.title,
+                                   detail: login.isRequested ? login.subtitle : off, ok: login.isEnabled))
         }
 
         if status(of: .notifications) == .granted {

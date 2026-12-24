@@ -1,9 +1,10 @@
 import Foundation
+import JRBarTestSupport
 import Observation
 import Testing
 @testable import JRBarCore
 
-@Suite("State slices on the wire")
+@Suite("State slices on the wire", .hangGuard)
 @MainActor
 struct CoreStateDeltaTests {
 
@@ -36,9 +37,9 @@ struct CoreStateDeltaTests {
         #expect(stub.receivedCommands.last?.contains("subscribe") == false)
         stub.pushFrame(#"{"t":"state","v":1,"generation":2}"#)
         stub.pushFrame(health)
-        try #require(await MockCoreIntegrationTests.wait {
-            model.state?.generation == 3 && stub.receivedCommands.last?.contains("subscribe") == true
-        })
+        try #require(await MockCoreIntegrationTests.wait { model.state?.generation == 3 })
+        // The stub is not observable, so an observed wait would never look again.
+        try #require(await yieldUntil { stub.receivedCommands.last?.contains("subscribe") == true })
         #expect(model.isLive)
         #expect(model.health?["progress"]?.doubleValue == 1)
         #expect(stub.receivedCommands.count == 2)

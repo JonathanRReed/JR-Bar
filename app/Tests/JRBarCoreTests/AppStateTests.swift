@@ -13,14 +13,14 @@ struct AppStateTests {
         return AppStateFile(url: directory.appending(path: "app-state.json"))
     }
 
-    @Test("a missing file reads as the defaults: no hooks stamp, no login item, Screen Bar shown")
+    @Test("a missing file reads as the defaults: no hooks stamp, first launch not done, Screen Bar shown")
     func missingFile() {
         let file = temporaryFile()
         #expect(!file.exists)
         let state = file.load()
         #expect(state == AppState())
         #expect(state.bundledHooksInstalledFor == nil)
-        #expect(state.loginItemRegistered == false)
+        #expect(state.firstLaunchDone == false)
         #expect(state.showScreenBar == true)
     }
 
@@ -28,7 +28,7 @@ struct AppStateTests {
     func roundTrip() throws {
         let file = temporaryFile()
         defer { try? FileManager.default.removeItem(at: file.url.deletingLastPathComponent()) }
-        let state = AppState(bundledHooksInstalledFor: "0.8.0+2026-09-10", loginItemRegistered: true, showScreenBar: false)
+        let state = AppState(bundledHooksInstalledFor: "0.8.0+2026-09-10", firstLaunchDone: true, showScreenBar: false)
         try file.save(state)
         #expect(file.exists)
         #expect(file.load() == state)
@@ -106,7 +106,7 @@ struct AppStateTests {
         try Data(#"{"showScreenBar": false, "loginItemRegistered": "yes", "someFutureKey": [1, 2]}"#.utf8).write(to: file.url)
         let state = file.load()
         #expect(state.showScreenBar == false)
-        #expect(state.loginItemRegistered == false, "a string is not a flag")
+        #expect(state.firstLaunchDone == false, "a string is not a flag")
         #expect(state.bundledHooksInstalledFor == nil)
     }
 
@@ -120,15 +120,15 @@ struct AppStateTests {
         #expect(file.exists)
         #expect(file.load() == AppState())
         // Recovery may write defaults, but must retain the damaged file.
-        try file.save(AppState(loginItemRegistered: true))
-        #expect(file.load().loginItemRegistered)
+        try file.save(AppState(firstLaunchDone: true))
+        #expect(file.load().firstLaunchDone)
         let backups = try FileManager.default.contentsOfDirectory(at: directory,
             includingPropertiesForKeys: nil).filter { $0.lastPathComponent.hasPrefix("app-state.recovery-") }
         #expect(backups.count == 1)
         if let backup = backups.first {
             #expect(try Data(contentsOf: backup) == Data("{not json".utf8))
         }
-        try file.save(AppState(loginItemRegistered: true, showScreenBar: false))
+        try file.save(AppState(firstLaunchDone: true, showScreenBar: false))
         let after = try FileManager.default.contentsOfDirectory(at: directory,
             includingPropertiesForKeys: nil).filter { $0.lastPathComponent.hasPrefix("app-state.recovery-") }
         #expect(after.count == 1, "healthy saves must not keep creating recovery files")

@@ -39,7 +39,7 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any, Final
 
-from . import __version__, core_deck, scene_leases
+from . import __version__, app_reopen, core_deck, scene_leases
 from .ask_lifetime import stale_after_seconds_for
 from .attention import quiet_waiting_worker_ids
 from .completion_visibility import END_EVENT_NAMES
@@ -62,6 +62,7 @@ from .core_projection import (
     terminal_from_command,
     why_detail,
     why_for_glance,
+    working_by_provider,
 )
 from .core_server import (
     CORE_SOCKET_IN_USE_EXIT,
@@ -3645,6 +3646,39 @@ def _cmd_set_closed_lid_policy(self, args):
     return {"policy": self.settings.closed_lid_awake_policy}
 
 
+def _quiet_until_focus(self, mode, wanted):
+    from . import focus_sync
+    from .dnd_policy import ANY_FOCUS
+
+    if not isinstance(wanted, str) or not wanted:
+        raise CommandError("invalid_args", "until_focus must be a Focus name or 'any'")
+    focus, name = ANY_FOCUS, None
+    if wanted != ANY_FOCUS:
+        if not self.settings.focus_named_rules_enabled:
+            raise CommandError("unsupported", "Focus names are off")
+        try:
+            modes = focus_sync.configured_focus_modes()
+        except focus_sync.FocusSyncUnavailableError as error:
+            raise CommandError("unsupported", "Focus names cannot be read") from error
+        found = [row for row in modes if row[0] == wanted] or [
+            row for row in modes if row[1].casefold() == wanted.casefold()
+        ]
+        if not found:
+            raise CommandError("not_found", "no such Focus")
+        focus, name = found[0]
+    if not self._finish_dnd_change(
+        self.dnd_controller.quiet_until_focus(mode, focus, name),
+        success_message=f"Quiet until {name or 'Focus'} ends.",
+    ):
+        raise CommandError("refused", "Quiet was not applied")
+    self._core_publish_state()
+    hold = self.dnd_controller.focus_hold
+    return {
+        "until": hold.until_epoch if hold is not None else None, "mode": mode.value,
+        "until_focus": {"id": focus, "name": name, "started": hold is not None and hold.focus_started},
+    }
+
+
 @command("quiet")
 def _cmd_quiet(self, args):
     from math import isfinite
@@ -3662,6 +3696,8 @@ def _cmd_quiet(self, args):
     }.get(raw)
     if mode is None:
         raise CommandError("invalid_args", f"unknown quiet mode {raw!r}")
+    if args.get("until_focus") is not None:
+        return _quiet_until_focus(self, mode, args["until_focus"])
     try:
         raw_seconds = args.get("seconds", 1800)
         if isinstance(raw_seconds, bool):
@@ -3763,12 +3799,11 @@ def _build_dashboard_feed(controller, policy):
         usage = getattr(controller, "provider_usage_state", None)
         return (
             controller._core_documents.get("state", {}), snapshot, usage,
-            dashboard_feed.capture_usage_samples(usage, controller._core_usage_samples),
             controller.ensure_activity_ledger().entries, controller.settings,
             getattr(controller, "_t3_read_only_policy", None),
         )
 
-    state, snapshot, usage, samples, entries, settings, t3_policy = controller._core_on_main(capture)
+    state, snapshot, usage, entries, settings, t3_policy = controller._core_on_main(capture)
     now = time.time()
     statuses = {
         status.agent_id: status
@@ -3805,7 +3840,8 @@ def _build_dashboard_feed(controller, policy):
         load_usage=lambda: dashboard_feed.read_history_usage(settings, t3_policy),
     )
     return dashboard_feed.build_bundle(
-        privacy, state, energy, session_usage, dashboard_feed.usage_projection(usage, samples, now=now), entries, history
+        privacy, state, energy, session_usage, dashboard_feed.usage_projection(usage, state.get("usage"), now=now),
+        entries, history,
     )
 
 
@@ -4508,45 +4544,38 @@ def _outcomes(self):
     runtime = getattr(self, "_core_outcomes", None)
     if runtime is None:
         from .outcome_runtime import OUTCOMES_FILE_NAME, OutcomeRuntime
-        from .token_history_index import indexed_tokens
 
-        def tokens(start: float, end: float, now: float):
-            if not self.settings.token_history_enabled:
-                return None, "disabled"
-            history = getattr(self, "_core_usage_history_service", None)
-            return indexed_tokens(
-                start, end, now=now, scanned_at=history.last_scan_at() if history is not None else 0.0,
-                extras=getattr(self.settings, "provider_extra_homes", None),
-            )
-
-        runtime = OutcomeRuntime(default_state_dir() / OUTCOMES_FILE_NAME, log=self._core_log, tokens=tokens)
+        runtime = OutcomeRuntime(default_state_dir() / OUTCOMES_FILE_NAME, log=self._core_log)
         self._core_outcomes = runtime
     return runtime
 
 
+def _outcome_names(self) -> dict[str, Any]:
+    """Where an outcome's session may be named now: the last published
+    ``state`` and the History list. Neither command runs on the main thread,
+    so the monitor itself is not asked."""
+    from .outcome_runtime import local_mains
+
+    with self._core_lock:
+        roster = (self._core_documents.get("state") or {}).get("sessions") or ()
+    on_main = getattr(self, "_core_on_main", None) or (lambda fn: fn())
+    ledger = on_main(lambda: self.ensure_activity_ledger())
+    return {
+        "roster": local_mains(roster, getattr(self, "last_snapshot", None)),
+        "history": _history_rows_named(self, history_rows(ledger)),
+    }
+
+
 @command("outcomes_report", main_thread=False)
 def _cmd_outcomes_report(self, args):
-    """Review totals for any connection, without aliases or review history."""
-    return _outcomes(self).report(args, private=False)
+    """Totals by project for any connection, without a title."""
+    return _outcomes(self).report(args, **_outcome_names(self))
 
 
 @command("outcomes_review", main_thread=False)
 def _cmd_outcomes_review(self, args):
-    """The review, which may name a listed session as a row's ``live_session``.
-
-    This runs off the main thread, so the sessions come from the last
-    published ``state`` and never from the monitor. The last snapshot only
-    says which of them the cloud door reported.
-    """
-    from .outcome_runtime import without_cloud_rows
-
-    lock = getattr(self, "_core_lock", None)
-    roster = ()
-    if lock is not None:
-        with lock:
-            roster = (self._core_documents.get("state") or {}).get("sessions") or ()
-    roster = without_cloud_rows(roster, getattr(self, "last_snapshot", None))
-    return _outcomes(self).report(args, private=True, roster=roster)
+    """The sessions to review, with titles, projects and commit evidence."""
+    return _outcomes(self).review(args, **_outcome_names(self))
 
 
 @command("outcomes_configure", main_thread=False)
@@ -5584,6 +5613,7 @@ def build_headless_controller_class() -> type:
             # unchanged (an editor's save may still be in progress).
             self._core_settings_unsettled: tuple[int, int] | None = None
             self._core_settings_watcher = None
+            self._core_focus_watcher = None
             # The last refusal logged, so one that can never succeed is said
             # once, not on every refresh.
             self._core_settings_refusal: str | None = None
@@ -6023,6 +6053,12 @@ def build_headless_controller_class() -> type:
         def coreSupervisorExited_(self, _payload) -> None:
             if not getattr(self, "_runtime_termination_started", False):
                 legacy.log_status_bar("core: supervisor vanished; exiting")
+                try:
+                    reopened = app_reopen.reopen_after_crash(default_state_dir(), time.time())
+                except Exception as exc:
+                    reopened = f"JR-Bar could not be opened again: {exc.__class__.__name__}"
+                if reopened:
+                    legacy.log_status_bar(f"core: {reopened}")
                 self.quit_(None)
 
         def coreSupervisionFallback_(self, _payload) -> None:
@@ -6684,7 +6720,37 @@ def build_headless_controller_class() -> type:
 
         def _dnd_projection_changed(self, projection) -> None:
             super()._dnd_projection_changed(projection)
+            self._core_sync_focus_watch()
             self._core_publish_state()
+
+        def _core_sync_focus_watch(self) -> None:
+            """Watch the Focus files only while a quiet waits on a Focus and
+            the person allowed names; the ordinary refresh covers the rest."""
+            wanted = (
+                self.settings.focus_named_rules_enabled
+                and getattr(getattr(self, "dnd_controller", None), "focus_hold", None) is not None
+            )
+            watcher = self._core_focus_watcher
+            if wanted == (watcher is not None):
+                return
+            if watcher is not None:
+                watcher.close()
+                self._core_focus_watcher = None
+                return
+            from .focus_sync import ASSERTIONS_PATH, MODE_CONFIGURATIONS_PATH
+            from .settings_watch import SettingsWatcher
+
+            self._core_focus_watcher = SettingsWatcher(
+                (ASSERTIONS_PATH, MODE_CONFIGURATIONS_PATH),
+                on_change=lambda: self.performSelectorOnMainThread_withObject_waitUntilDone_(
+                    "coreFocusFilesChanged:", None, False),
+            )
+            self._core_focus_watcher.changed()
+
+        def coreFocusFilesChanged_(self, _payload):
+            watcher = self._core_focus_watcher
+            if watcher is not None and watcher.changed():
+                self.dnd_controller.refresh()
 
         # -- power: the lease, the thermal governor, sleep on release -----------
 
@@ -7118,6 +7184,7 @@ def build_headless_controller_class() -> type:
                 on_call=core_power.on_call(self),
                 in_meeting=core_power.in_meeting(self),
                 lid_closed=core_power.lid_closed(self) is True,
+                lights_off=self.current_dnd_projection().lights_off,
             )
 
         def _core_dot_plan(
@@ -7463,6 +7530,8 @@ def build_headless_controller_class() -> type:
 
             return (
                 bool(getattr(self.settings, "devices_linked", True))
+                # Nothing to keep in step while quiet holds the pair dark.
+                and not self.current_dnd_projection().lights_off
                 and normalize_dot_role(getattr(self.settings, "dot_role", None)) == DotRole.EXTEND.value
                 and core_power.lid_closed(self) is not True
                 and self._core_linked.epoch is not None
@@ -8445,6 +8514,10 @@ def build_headless_controller_class() -> type:
             self._core_settings_watcher = None
             if watcher is not None:
                 watcher.close()
+            focus_watcher = self._core_focus_watcher
+            self._core_focus_watcher = None
+            if focus_watcher is not None:
+                focus_watcher.close()
             watchdog = getattr(self, "_core_watchdog", None)
             self._core_watchdog = None
             if watchdog is not None:
@@ -9412,6 +9485,12 @@ def build_headless_controller_class() -> type:
             code = self._core_brightness_code(device)
             return None if code is None else int(round(code / 255.0 * 100.0))
 
+        def _core_working_by_provider(self) -> dict[str, int] | None:
+            """Working agents by provider in the published state; None before one."""
+            with self._core_lock:
+                state = self._core_documents.get("state")
+            return None if state is None else working_by_provider(state.get("sessions") or ())
+
         def _core_acknowledged_keys(self):
             """The Clear Agents receipts that keep cleared rows off the list."""
             from .clear_agents import ClearAgentsState
@@ -9677,6 +9756,7 @@ def build_headless_controller_class() -> type:
                 ),
                 dnd_override_until=getattr(self.settings, "dnd_override_until_epoch", None),
                 dnd_override_revision=getattr(getattr(self, "dnd_controller", None), "override_revision", None),
+                dnd_until_focus=getattr(getattr(self, "dnd_controller", None), "focus_hold", None),
                 answer_contracts=getattr(self, "_answer_contracts_by_source", None),
                 has_answer_handler=getattr(
                     getattr(self, "answer_handler_registry", None), "has_handler", None

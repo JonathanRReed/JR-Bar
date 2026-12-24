@@ -10,7 +10,7 @@ struct NotificationsPage: View {
     @Environment(\.renderSnapshot) private var renderSnapshot
 
     static let focusModes: [(value: String, label: String)] = [
-        ("mute", "Pause alerts"), ("dark", "Lights off"),
+        ("dark", "Lights off"), ("mute", "Keep lights on"),
     ]
 
     /// The Focus modes every Mac has, by their system identifiers.
@@ -287,6 +287,13 @@ struct AlertsProfileRow: View {
     }
 }
 
+/// `list_focuses`.
+struct FocusRosterReply: Decodable {
+    struct Focus: Decodable { let id: String; let name: String? }
+    let available: Bool?
+    let focuses: [Focus]?
+}
+
 /// The Focuses a rule can name: the four every Mac has, then the ones
 /// this Mac has configured (`list_focuses`), so a custom "Deep Work"
 /// Focus can take a dim rule or a calibration profile too. A monitor
@@ -301,17 +308,11 @@ struct FocusRoster<Content: View>: View {
         store.isLive && store.values.bool("focus_named_rules_enabled") == true
     }
 
-    struct Reply: Decodable {
-        struct Focus: Decodable { let id: String; let name: String? }
-        let available: Bool?
-        let focuses: [Focus]?
-    }
-
     var body: some View {
         content(Self.merge(known: NotificationsPage.knownFocuses, reported: reported))
             .task(id: canReadNames) {
                 guard canReadNames,
-                      let reply = try? await store.core.request("list_focuses", as: Reply.self),
+                      let reply = try? await store.core.request("list_focuses", as: FocusRosterReply.self),
                       reply.available != false, !Task.isCancelled else { reported = []; return }
                 reported = (reply.focuses ?? []).map { ($0.id, $0.name ?? $0.id) }
             }

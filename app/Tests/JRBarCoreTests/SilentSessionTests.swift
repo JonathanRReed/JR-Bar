@@ -6,43 +6,24 @@ import Testing
 struct SilentSessionTests {
     private static let now = Date(timeIntervalSince1970: 1_800_000_000)
 
-    private static func session(_ id: String = "claude:run", mode: String = "working", event: String? = "PostToolUse",
-                                quietFor seconds: Double, stale: Bool = false, kind: String = "main",
-                                parent: String? = nil) -> CoreSession {
+    private static func session(_ id: String = "claude:run", quietFor seconds: Double, quiet: Bool = true,
+                                kind: String = "main", parent: String? = nil) -> CoreSession {
         let signal = now.timeIntervalSince1970 - seconds
-        return CoreSession(id: id, provider: "claude", kind: kind, parent: parent, label: id, mode: mode,
-                           since: signal, updatedAt: signal, stale: stale, event: event)
+        return CoreSession(id: id, provider: "claude", kind: kind, parent: parent, label: id, mode: "working",
+                           since: signal, updatedAt: signal, event: "PostToolUse", quiet: quiet)
     }
 
-    @Test("ten minutes of silence with no tool open is silent; less is not")
-    func threshold() {
-        #expect(SilentSession.threshold == 600)
-        #expect(SilentSession.silence(of: Self.session(quietFor: 599), now: Self.now) == nil)
-        #expect(SilentSession.silence(of: Self.session(quietFor: 600), now: Self.now) == 600)
-        #expect(SilentSession.silence(of: Self.session(quietFor: 3600), now: Self.now) == 3600)
-    }
-
-    @Test("a tool started and not finished is a long build, not silence")
-    func openToolCall() {
-        let building = Self.session(mode: "tool_running", event: "PreToolUse", quietFor: 3600)
-        #expect(SilentSession.hasOpenToolCall(building))
-        #expect(SilentSession.silence(of: building, now: Self.now) == nil)
-        let longTask = Self.session(mode: "long_task_progress", event: nil, quietFor: 3600)
-        #expect(SilentSession.silence(of: longTask, now: Self.now) == nil)
-        // The finish of the call hands the row back to the clock.
-        let finished = Self.session(mode: "working", event: "PostToolUse", quietFor: 3600)
-        #expect(!SilentSession.hasOpenToolCall(finished))
-        #expect(SilentSession.silence(of: finished, now: Self.now) == 3600)
-    }
-
-    @Test("only a live working row can be silent")
-    func onlyWorking() {
-        #expect(SilentSession.silence(of: Self.session(mode: "idle", quietFor: 3600), now: Self.now) == nil)
-        #expect(SilentSession.silence(of: Self.session(mode: "completed", quietFor: 3600), now: Self.now) == nil)
-        #expect(SilentSession.silence(of: Self.session(quietFor: 3600, stale: true), now: Self.now) == nil)
-        #expect(SilentSession.silence(activity: .working, stale: false, openToolCall: false, lastSignal: nil, now: Self.now) == nil)
-        #expect(SilentSession.silence(activity: .waiting, stale: false, openToolCall: false,
-                                      lastSignal: Self.now.addingTimeInterval(-3600), now: Self.now) == nil)
+    @Test("the daemon's word decides, however long the silence")
+    func daemonDecides() throws {
+        #expect(SilentSession.silence(of: Self.session(quietFor: 5280, quiet: false), now: Self.now) == nil)
+        #expect(SilentSession.silence(of: Self.session(quietFor: 5280), now: Self.now) == 5280)
+        let row = #"{"id":"claude:run","provider":"claude","mode":"working","lifecycle":"active","quiet":true}"#
+        let decoded = try JSONDecoder().decode(CoreSession.self, from: Data(row.utf8))
+        #expect(decoded.quiet)
+        #expect(SessionActivity.reduce(decoded) == .idle)
+        var older = decoded
+        older.quiet = false
+        #expect(SessionActivity.reduce(older) == .working)
     }
 
     @Test("each quiet stretch is said once, and again only after the session speaks")
@@ -56,16 +37,18 @@ struct SilentSessionTests {
         // Same stretch (the same last signal), a minute later: nothing more.
         #expect(watcher.observe([quiet], now: Self.now.addingTimeInterval(60)).isEmpty)
         // It speaks (a fresh last signal), then goes quiet again: a new stretch.
-        let spoke = Self.session(quietFor: 0)
+        let spoke = Self.session(quietFor: 0, quiet: false)
         #expect(watcher.observe([spoke], now: Self.now).isEmpty)
-        #expect(watcher.observe([spoke], now: Self.now.addingTimeInterval(2000)).count == 1)
+        var again = spoke
+        again.quiet = true
+        #expect(watcher.observe([again], now: Self.now.addingTimeInterval(2000)).count == 1)
     }
 
     @Test("workers, remote rows and open tools are never announced")
     func watcherSkips() {
         var watcher = SilentSessionWatcher()
         let worker = Self.session("claude:w", quietFor: 3600, kind: "worker", parent: "claude:run")
-        let building = Self.session("claude:b", mode: "tool_running", event: "PreToolUse", quietFor: 3600)
+        let building = Self.session("claude:b", quietFor: 3600, quiet: false)
         let remote = Self.session("remote:studio:claude:x", quietFor: 3600)
         #expect(watcher.observe([worker, building, remote], now: Self.now).isEmpty)
     }

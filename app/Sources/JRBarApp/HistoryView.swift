@@ -28,7 +28,7 @@ struct HistoryView: View {
                     ForEach(HistoryStore.Mode.allCases) { Text($0 == .activity ? "Sessions" : $0.rawValue).tag($0) }
                 }
                 .pickerStyle(.segmented)
-                .help("Browse sessions and events, review finished work or see outcomes")
+                .help("Browse sessions and events, say which finished sessions you kept, or see the totals")
             }
         }
     }

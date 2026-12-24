@@ -22,6 +22,7 @@ from jrbar.provider_usage_platform import (
     UsageLane,
 )
 from jrbar.provider_usage_status_projection import screen_bar_quota_ember_level
+from tests.usage_burn import burned
 
 NOW = 1_787_000_000.0
 
@@ -90,11 +91,12 @@ def test_capacity_authority_at_the_wire_and_light_outputs(state, bindable, lapse
 
     reset = NOW - 60 if lapsed else NOW + 2.5 * 3600
     before = _snapshot(70.0, reset_at=reset)
-    before = replace(before, lanes=(replace(before.lanes[0], lane_id="five-hour"),))
+    before = replace(before, observed_at=NOW - 3600, lanes=(replace(before.lanes[0], lane_id="five-hour"),))
     after = _snapshot(5.0, reset_at=reset, state=state)
     after = replace(after, lanes=(replace(after.lanes[0], lane_id="five-hour", bindable=bindable),))
     controller = _controller(after)
     published = []
+    controller._core_usage_samples = burned(after, at=NOW)
     controller.settings = SimpleNamespace(quota_alerts_enabled=True)
     controller.quiet_active = lambda: quiet
     controller._core_publish_event = lambda kind, **fields: published.append(kind)

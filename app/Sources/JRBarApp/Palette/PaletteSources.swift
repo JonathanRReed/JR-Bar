@@ -428,7 +428,7 @@ struct QuietPaletteVerbs {
 enum QuietPaletteRows {
     /// The panel's presets — 30 minutes, an hour, four, until 08:00 —
     /// each running the remembered mode on Return, with every other
-    /// mode one ⌘K away; plus End quiet while a quiet this palette or
+    /// mode one ⌘K away; plus Turn off quiet while a quiet this palette or
     /// the panel set is running (a schedule's or Focus's is not ours to
     /// end).
     @MainActor
@@ -443,12 +443,11 @@ enum QuietPaletteRows {
         var items: [PaletteItem] = []
         if let quietLabel, quietIsOurs {
             items.append(PaletteItem(
-                id: "quiet.end", title: "End quiet", subtitle: quietLabel,
+                id: "quiet.end", title: "Turn off quiet", subtitle: quietLabel,
                 keywords: ["resume", "unmute", "wake"],
                 icon: .symbol("sun.max.fill", .yellow),
-                tags: [PaletteTag(text: PanelStore.quietWord(mode), tone: .accent)],
                 kind: "Quiet", section: .quiet,
-                actions: [PaletteAction(id: "end", title: "End quiet", symbol: "sun.max") {
+                actions: [PaletteAction(id: "end", title: "Turn off quiet", symbol: "sun.max") {
                     verbs.end()
                     return nil
                 }]))

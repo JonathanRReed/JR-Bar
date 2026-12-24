@@ -35,7 +35,6 @@ struct UsageResetBudget: Equatable {
 
     private static func measuredRate(provider: CoreProviderUsage, window: CoreUsageWindow,
                                      forecast: UsageForecast, now: Double) -> Double? {
-        if forecast.source == .local { return forecast.ratePctPerHour }
         guard forecast.source == .daemon, let daemon = window.forecast ?? provider.forecast else { return nil }
         if let at = provider.readingAt, !at.isFinite || at <= 0 || at > now { return nil }
         if let rate = daemon.ratePctPerHour { return rate }

@@ -1,215 +1,250 @@
+import AppKit
 import Foundation
 @testable import JRBarCore
 import JRBarTestSupport
+import SwiftUI
 import Testing
 @testable import JRBarApp
 
 enum OutcomeExample {
-    static let report = #"""
-    {
-      "version":1,"enabled":true,"retention_days":30,"timezone":"America/Chicago",
-      "start":"2026-12-09","end":"2026-12-15","as_of":1797359400,"partial":false,
-      "summary":{"eligible":10,"reviewed":7,"accepted":5,"needs_work":1,"discarded":1,
-        "unreviewed":3,"ignored":0,"attempts":12,"first_pass":4,"reworked":3,
-        "reopened":1,"mature":0,"reopened_7d":0,"entries":9,"timed_entries":4,
-        "timed_accepted":3,"minutes":28,"coverage":0.7,"acceptance":0.714285714,
-        "first_pass_rate":0.57142857,"rework_rate":0.4285714,"reopen_rate":null},
-      "groups":[
-        {"dimension":"provider","label":"claude","eligible":6,"reviewed":4,"accepted":3,"first_pass":2,"reworked":2},
-        {"dimension":"provider","label":"codex","eligible":4,"reviewed":3,"accepted":2,"first_pass":2,"reworked":1}
-      ],
-      "resources":{"processed_tokens":48320,"status":"ready"},
-      "total":10,"offset":0,
-      "rows":[
-    """#
-    static func sample(queue: Bool = false) throws -> OutcomeReport {
-        let providers = ["claude","claude","codex","claude","claude","codex","codex","codex","claude","claude"]
-        let names = ["Date range picker","Retry policy","Release notes","Parser tests","Search index",
-                     "Cache invalidation","Table layout","Import tests","Keyboard navigation","Sort order"]
-        let states = ["unreviewed","unreviewed","unreviewed","needs_work","accepted",
-                      "accepted","discarded","accepted","accepted","accepted"]
-        var rows: [String] = []
-        for index in 0..<(queue ? 3 : 10) {
-            let at = 1797358800 - 6800 * index
-            let events: [(String, Int?)]
-            switch index {
-            case 0...2: events = []
-            case 3: events = [("accept", nil), ("reopen", nil)]
-            case 4: events = [("needs_work", 6), ("accept", 10)]
-            case 5: events = [("needs_work", 0), ("accept", nil)]
-            case 6: events = [("discard", nil)]
-            case 7: events = [("accept", 12)]
-            default: events = [("accept", nil)]
-            }
-            let history = events.enumerated().map { offset, event in
-                """
-                {"action":"\(event.0)","at":\(at + 120 + offset * 1200),"minutes":\(event.1.map(String.init) ?? "null"),"undone":false}
-                """
-            }.joined(separator: ",")
-            let times = events.compactMap { $0.1 }
-            let minutes = times.isEmpty ? "null" : String(times.reduce(0, +))
-            rows.append("""
-            {"id":"synthetic-\(index)","revision":1,"state":"\(states[index])",
-             "provider":"\(providers[index])","category":null,"alias":"\(names[index])",
-             "completed_at":\(at),"attempts":\(index == 4 || index == 5 ? 2 : 1),
-             "children":\(index == 0 ? 2 : 0),"sessions":1,"minutes":\(minutes),"history":[\(history)]}
-            """)
-        }
-        let prefix = queue ? report.replacingOccurrences(of: "\"total\":10", with: "\"total\":3") : report
-        let json = prefix + rows.joined(separator: ",") + "]}"
+    static let start = 1_797_358_800
+
+    /// Ten rows: ordinary titles, one very long, and two sessions with none.
+    static func review(_ count: Int = 10, answered: Bool = false) throws -> OutcomeReview {
+        let titles: [String?] = [
+            "Add a date range picker", "Fix the retry policy when the network drops", nil,
+            "Rewrite the import tests so that they cover empty files, very long lines, mixed encodings and folders without read access",
+            "Speed up the search index", "Draft release notes", nil, "Sort the table by name",
+            "Keyboard navigation in lists", "Check the parser",
+        ]
+        let evidence = [
+            #"{"status":"ready","commits":3,"on_main":3,"main":"main"}"#,
+            #"{"status":"ready","commits":2,"on_main":0,"main":"main"}"#,
+            #"{"status":"ready","commits":0,"on_main":0,"main":"main"}"#,
+            #"{"status":"ready","commits":12,"on_main":9,"main":"main"}"#,
+            #"{"status":"no_repository"}"#, #"{"status":"no_folder"}"#, #"{"status":"unknown"}"#,
+            #"{"status":"ready","commits":1,"on_main":1,"main":"main"}"#,
+            #"{"status":"ready","commits":1,"on_main":0,"main":"main"}"#, #"{"status":"ready","commits":4}"#,
+        ]
+        let states = ["kept", "not_kept", "skipped", "unreviewed"]
+        let rows = (0..<count).map { index -> String in
+            let slot = index % 10
+            let at = start - 6800 * index
+            let turns = [1, 6, 2, 3, 1][index % 5]
+            let times = (0..<turns).map { #"{"at":\#(at - 900 * $0)}"# }.joined(separator: ",")
+            let title = titles[slot].map { #""title":"\#($0)","# } ?? ""
+            let project = slot == 6 ? "" : #""project":"\#(["Atlas", "Lantern", "Harbor"][index % 3])","#
+            return """
+            {"id":"synthetic-\(index)","provider":"\(["claude", "codex"][index % 2])",\(title)\(project)
+             "state":"\(answered ? states[index % 4] : "unreviewed")","waiting":true,"live_session":"live-\(index)",
+             "turns":\(turns),"first_at":\(at - 900 * (turns - 1)),"latest_at":\(at),"turn_list":[\(times)],
+             "evidence":\(evidence[slot])}
+            """
+        }.joined(separator: ",")
+        let json = #"{"version":2,"enabled":true,"total":\#(count),"rows":[\#(rows)]}"#
+        return try JSONDecoder().decode(OutcomeReview.self, from: Data(json.utf8))
+    }
+
+    static func report(kept: Int = 9, unreviewed: Int = 4) throws -> OutcomeReport {
+        let json = """
+        {"version":2,"enabled":true,"days":7,"as_of":\(start),"complete_from":\(start - 400_000),
+         "sessions":\(kept + 3 + unreviewed),"kept":\(kept),"not_kept":2,"skipped":1,"unreviewed":\(unreviewed),
+         "projects":[
+          {"project":"Atlas","sessions":8,"kept":5,"not_kept":1,"skipped":0,"unreviewed":2},
+          {"project":"A project with quite a long name that has to be shortened somewhere","sessions":5,"kept":3,"not_kept":1,"skipped":1,"unreviewed":0},
+          {"sessions":3,"kept":1,"not_kept":0,"skipped":0,"unreviewed":2}]}
+        """
         return try JSONDecoder().decode(OutcomeReport.self, from: Data(json.utf8))
     }
 }
 
-@Suite("Outcomes in History")
+@Suite("Outcomes in History", .hangGuard)
 @MainActor
 struct OutcomeViewTests {
-    @Test func labelsRespectPrivacyAndUnknownValues() throws {
-        let report = try OutcomeExample.sample()
-        let row = try #require(report.rows.first)
-        #expect(row.title(hideAlias: false) == "Date range picker")
-        #expect(!row.title(hideAlias: true).contains("Date range picker"))
-        #expect(report.summary.minutes == 28)
-        #expect(report.summary.reopen_rate == nil)
-        #expect(row.minutes == nil)
-        #expect(report.summary.first_pass == 4)
-        #expect(report.summary.accepted == 5)
-    }
-
-    @Test func queueIsIndependentOfReportDates() {
-        let store = OutcomeStore(core: CoreModel(socketPath: "/tmp/unused-outcomes-test.sock"))
-        store.period = .today
-        store.review = true
-        #expect(store.query["queue"] == .bool(true))
-        #expect(store.query["days"] == .number(366))
-        store.filter = .needsWork
-        #expect(store.query["scope"] == .string("needs_work"))
-        #expect(store.query["queue"] == nil)
-        store.filter = .all
-        #expect(store.query["scope"] == .string("all"))
-        store.review = false
-        #expect(store.query["days"] == .number(1))
-        store.period = .custom
-        #expect(store.query["days"] == nil)
-        #expect(store.query["start"]?.stringValue?.count == 10)
-        #expect(store.query["end"]?.stringValue?.count == 10)
-    }
-}
-
-extension OutcomeViewTests {
-    private func makeCore() -> CoreModel {
+    private func makeCore(_ capabilities: [String] = ["outcomes"]) -> CoreModel {
         let core = CoreModel(socketPath: NSTemporaryDirectory() + "unused-outcome-view.sock")
         core.handle(.connected)
-        core.apply(.hello(CoreHello(capabilities: ["outcomes"])))
+        core.apply(.hello(CoreHello(capabilities: capabilities)))
         return core
     }
 
-    @Test func unsupportedDaemonNeverReceivesAnOutcomeCommand() async {
-        let core = makeCore()
-        core.apply(.hello(CoreHello(capabilities: ["history"])))
-        let model = OutcomeStore(core: core)
-        model.read = { _ in
+    private func loaded(_ review: OutcomeReview) async -> OutcomeStore {
+        let store = OutcomeStore(core: makeCore())
+        store.readReview = { _ in review }
+        store.write = { _ in }
+        await store.reloadReview()
+        return store
+    }
+
+    private func evidence(_ json: String) throws -> String {
+        try JSONDecoder().decode(OutcomeEvidence.self, from: Data(json.utf8)).text
+    }
+
+    @Test func evidenceSaysOnlyWhatGitShowed() throws {
+        let rows = try OutcomeExample.review().rows
+        #expect(rows.map(\.evidence.text) == [
+            "3 commits in its folder, all on main", "2 commits in its folder, none on main",
+            "No commits found in its folder", "12 commits in its folder, 9 on main",
+            "Folder is not in git", "Folder not found", "Commits not checked",
+            "1 commit in its folder, on main", "1 commit in its folder, not on main", "4 commits in its folder",
+        ])
+        #expect(try evidence(#"{"status":"no_access"}"#) == "No access to its folder")
+        #expect(try evidence(#"{"status":"something new"}"#) == "Commits not checked")
+    }
+
+    @Test func aRowWithoutATitleNamesItsProjectAndTimeButNeverItsID() throws {
+        let rows = try OutcomeExample.review().rows
+        let when = OutcomeRow.time(rows[2].latest_at)
+        #expect(rows[0].name == "Add a date range picker")
+        #expect(rows[0].detail == "Atlas · \(OutcomeRow.time(rows[0].latest_at)) · 1 turn")
+        #expect(rows[2].name == "Harbor, \(when)")
+        #expect(rows[2].detail == "2 turns")
+        #expect(rows[6].name == "Claude session, \(OutcomeRow.time(rows[6].latest_at))")
+        #expect(rows.allSatisfy { !$0.name.contains("synthetic") && !$0.detail.contains("synthetic") })
+        #expect(rows[1].turnTimes.hasPrefix("6 turns finished: ") && rows[1].turnTimes.hasSuffix(" and 2 earlier"))
+    }
+
+    @Test func theReportIsOneSentence() throws {
+        #expect(try OutcomeExample.report().sentence == "You kept 9 of the 16 sessions that finished in the last 7 days, with 4 not reviewed.")
+    }
+
+    @Test func unsupportedDaemonNeverReceivesAnOutcomeCommand() async throws {
+        let store = OutcomeStore(core: makeCore(["history"]))
+        store.readReview = { _ in
             Issue.record("Attempted a read without the capability")
-            return try OutcomeExample.sample()
+            return try OutcomeExample.review()
         }
-        await model.reload()
-        #expect(model.error?.contains("Update") == true)
-        #expect(model.report == nil)
+        await store.reloadReview()
+        #expect(store.error?.contains("Update") == true)
+        #expect(store.review == nil)
     }
 
-    @Test func decisionsWaitForConfirmationAndRefreshTheSelectedTask() async throws {
-        let core = makeCore()
-        let model = OutcomeStore(core: core)
-        var writes: [[String: JSONValue]] = []
+    @Test func tenAnswersNeedNoWaitAndAreWrittenInOrder() async throws {
+        let store = await loaded(try OutcomeExample.review())
+        var written: [String] = []
+        store.write = { args in
+            await Task.yield()
+            written.append("\(args["id"]?.stringValue ?? "") \(args["state"]?.stringValue ?? "")")
+        }
+        let states: [OutcomeState] = [.kept, .not_kept, .skipped, .kept, .kept, .skipped, .kept, .not_kept, .kept, .kept]
+        var last: Task<Void, Never>?
+        for state in states { last = store.answer(state) }
+        #expect(store.review?.rows.isEmpty == true && store.review?.total == 0)
+        #expect(store.selection == nil && store.answer(.kept) == nil)
+        await last?.value
+        #expect(written == states.enumerated().map { "synthetic-\($0.offset) \($0.element.rawValue)" })
+    }
+
+    @Test func undoTakesBackEachAnswerInTurn() async throws {
+        let store = await loaded(try OutcomeExample.review(4))
+        var written: [String] = []
+        store.write = { written.append($0["state"]?.stringValue ?? "") }
+        store.selection = "synthetic-1"
+        store.answer(.kept)
+        #expect(store.selection == "synthetic-2")
+        store.answer(.not_kept)
+        store.undo()
+        #expect(store.selection == "synthetic-2")
+        let last = store.undo()
+        #expect(store.review?.rows.map(\.id) == (0..<4).map { "synthetic-\($0)" })
+        #expect(store.selection == "synthetic-1" && !store.canUndo && store.undo() == nil)
+        await last?.value
+        #expect(written == ["kept", "not_kept", "unreviewed", "unreviewed"])
+    }
+
+    @Test func allKeepsTheRowAndUndoRestoresItsEarlierAnswer() async throws {
+        let store = await loaded(try OutcomeExample.review(4, answered: true))
+        store.all = true
+        store.answer(.not_kept)
+        #expect(store.review?.rows.map(\.state) == [.not_kept, .not_kept, .skipped, .unreviewed])
+        #expect(store.selection == "synthetic-1")
+        store.undo()
+        #expect(store.review?.rows[0].state == .kept)
+    }
+
+    @Test func aFailedAnswerPutsTheRowBackAndSaysWhy() async throws {
+        let store = await loaded(try OutcomeExample.review(3))
+        store.write = { _ in throw CoreReplyError(code: "error", message: "The outcome could not be saved") }
+        await store.answer(.kept)?.value
+        #expect(store.review?.rows.count == 3)
+        #expect(store.error == "The outcome could not be saved.")
+        #expect(!store.canUndo)
+        store.core.handle(.disconnected(reason: "offline"))
+        await store.reloadReview()
+        #expect(store.review?.rows.count == 3 && store.error?.contains("offline") == true)
+        #expect(store.answer(.kept) == nil)
+    }
+
+    @Test func aReadingMadeDuringAnAnswerIsReadAgain() async throws {
+        let store = await loaded(try OutcomeExample.review(3))
         var reads = 0
-        model.read = { _ in
+        store.readReview = { _ in
             reads += 1
-            return try OutcomeExample.sample()
+            if reads > 1 {
+                var fresh = try OutcomeExample.review(3)
+                fresh.rows.removeFirst()
+                return fresh
+            }
+            store.answer(.kept)
+            return try OutcomeExample.review(3)
         }
-        model.write = { writes.append($0) }
-        await model.reload()
-        let row = try #require(model.report?.rows.first)
-        let decision = try #require(model.decide(row, action: "accept", fields: ["minutes": .number(0)]))
-        #expect(model.decide(row, action: "accept") == nil)
-        await decision.value
+        await store.reloadReview()
         #expect(reads == 2)
-        #expect(writes == [["id": .string(row.id), "revision": .number(1), "action": .string("accept"), "minutes": .number(0)]])
-        #expect(model.selection == row.id)
-        #expect(!model.saving)
-        model.write = { _ in throw CoreReplyError(code: "conflict", message: "Refresh this task") }
-        await model.decide(row, action: "reopen")?.value
-        #expect(model.error == "Refresh this task.")
-        #expect(model.notice == nil)
-        #expect(reads == 2)
-        core.handle(.disconnected(reason: "offline"))
-        await model.reload()
-        #expect(model.report?.summary.accepted == 5)
-        #expect(model.error?.contains("offline") == true)
-        #expect(model.decide(row, action: "undo") == nil)
+        #expect(store.review?.rows.map(\.id) == ["synthetic-1", "synthetic-2"])
     }
 
-    @Test func linkingUsesAllRetainedTasksAndARevisionForBothSides() async throws {
-        let model = OutcomeStore(core: makeCore())
-        model.review = true
-        model.read = { query in
-            #expect(query["days"] == .number(366))
-            if query["queue"] == nil { #expect(query["offset"] == .number(100)) }
-            return try OutcomeExample.sample()
+    @Test func incomingCompletionsCannotRedirectAKeyboardAnswer() async throws {
+        let store = await loaded(try OutcomeExample.review())
+        store.selection = "synthetic-9"
+        store.readReview = { _ in try OutcomeExample.review(3) }
+        await store.reloadReview()
+        #expect(store.selection == nil && store.answer(.kept) == nil)
+    }
+
+    @Test func openingNeedsACurrentLocalSession() async throws {
+        let store = await loaded(try OutcomeExample.review(1))
+        #expect(store.liveSession == nil)
+        var session = CoreSession(id: "live-0", provider: "claude")
+        for (remote, stale, opens) in [(false, false, true), (true, false, false), (false, true, false)] {
+            session.remote = remote
+            session.stale = stale
+            store.core.apply(.state(CoreState(sessions: [session])))
+            #expect((store.liveSession != nil) == opens)
         }
-        await model.reload()
-        let page = try await model.targets(offset: 100)
-        let source = page.rows[0]
-        let target = page.rows[3]
-        model.write = { args in
-            #expect(args["target_id"] == .string(target.id))
-            #expect(args["target_revision"] == .number(Double(target.revision)))
-            #expect(args["revision"] == .number(Double(source.revision)))
+    }
+
+    /// The keys reach the window the way AppKit delivers them, with the list focused.
+    @Test func oneKeyAnswersAndArrowsMove() async throws {
+        let store = await loaded(try OutcomeExample.review(5))
+        let window = NSWindow(contentRect: NSRect(x: -20000, y: -20000, width: 730, height: 460),
+                              styleMask: [.titled], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = NSHostingView(rootView: OutcomeReviewPage(store: store))
+        defer { window.contentView = nil; window.close() }
+        window.layoutIfNeeded()
+        let table = try #require(Self.table(in: window.contentView))
+        window.makeFirstResponder(table)
+        func press(_ key: String, code: UInt16, _ flags: NSEvent.ModifierFlags = []) async throws {
+            let event = try #require(NSEvent.keyEvent(
+                with: .keyDown, location: .zero, modifierFlags: flags, timestamp: 0, windowNumber: window.windowNumber,
+                context: nil, characters: key, charactersIgnoringModifiers: key, isARepeat: false, keyCode: code))
+            if !window.performKeyEquivalent(with: event) { window.sendEvent(event) }
+            await Task.yield()
+            window.layoutIfNeeded()
         }
-        await model.decide(source, action: "link", fields: [
-            "target_id": .string(target.id), "target_revision": .number(Double(target.revision))
-        ])?.value
-        #expect(model.selection == target.id)
-        var undo: [String: JSONValue] = [:]
-        model.write = { undo = $0 }
-        let undoTask = model.undoLast()
-        await undoTask?.value
-        #expect(undo["action"] == .string("undo"))
-        #expect(undo["id"] == .string(target.id))
-        #expect(undo["revision"] == .number(Double(target.revision + 1)))
-        #expect(model.savedChange == nil)
-    }
-}
-
-extension OutcomeViewTests {
-    @Test func incomingCompletionsCannotRedirectAKeyboardDecision() async throws {
-        let model = OutcomeStore(core: makeCore())
-        model.read = { _ in try OutcomeExample.sample() }
-        await model.reload()
-        let last = try #require(model.report?.rows.last)
-        model.selection = last.id
-        model.read = { _ in try OutcomeExample.sample(queue: true) }
-        await model.reload(background: true)
-        #expect(model.selection == nil)
-        await model.reload(background: true)
-        #expect(model.selection == nil)
+        try await press("k", code: 40)
+        #expect(store.review?.rows.map(\.id) == (1..<5).map { "synthetic-\($0)" })
+        try await press("\u{F701}", code: 125, [.function, .numericPad])
+        #expect(store.selection == "synthetic-2")
+        try await press("n", code: 45)
+        try await press("s", code: 1)
+        #expect(store.review?.rows.map(\.id) == ["synthetic-1", "synthetic-4"])
+        try await press("z", code: 6, .command)
+        #expect(store.selection == "synthetic-3")
     }
 
-    @Test func openingRequiresOneCurrentLocalSession() throws {
-        let document = """
-        {"id":"t1","state":"unreviewed","provider":"codex","revision":1,"completed_at":100,
-         "latest_at":160,"live_session":"fixture","attempts":2,"children":0,"sessions":1,"history":[]}
-        """
-        let row = try JSONDecoder().decode(OutcomeRow.self, from: Data(document.utf8))
-        let session = CoreSession(id: "fixture", provider: "codex")
-        #expect(row.latest == 160)
-        #expect(row.match(in: [session])?.id == session.id)
-        #expect(row.match(in: []) == nil)
-        #expect(row.match(in: [session, session]) == nil)
-        var other = session
-        other.remote = true
-        #expect(row.match(in: [other]) == nil)
-        other.remote = false
-        other.stale = true
-        #expect(row.match(in: [other]) == nil)
+    private static func table(in view: NSView?) -> NSTableView? {
+        if let table = view as? NSTableView { return table }
+        return view?.subviews.lazy.compactMap { table(in: $0) }.first
     }
 }

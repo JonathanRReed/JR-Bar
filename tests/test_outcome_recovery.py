@@ -21,7 +21,7 @@ from pathlib import Path
 import pytest
 
 from jrbar import outcome_store
-from jrbar.outcome_store import OutcomeError, OutcomeStore
+from jrbar.outcome_store import OutcomeStore
 from tests.test_outcome_runtime import Bench
 
 START = 1_800_000_000.0
@@ -38,25 +38,26 @@ CRASHING_DECISION = """
 import os, signal, sys
 from jrbar.outcome_store import OutcomeStore
 
-path, task, revision, now, point = sys.argv[1:]
-write_rows = OutcomeStore._apply
+path, row, now, point = sys.argv[1:]
+read_preferences = OutcomeStore._preferences
 
 def crash():
     os.kill(os.getpid(), signal.SIGKILL)
 
-def write_rows_then_crash(store, db, *args):
-    write_rows(store, db, *args)
-    if point == "pages_in_the_file":
-        # With one page of cache, SQLite writes the changed pages out to read others.
-        db.execute("PRAGMA cache_size = 1")
-        db.execute("SELECT COUNT(*) FROM attempts NOT INDEXED").fetchone()
-        db.execute("SELECT COUNT(*) FROM events").fetchone()
-    if point != "after_commit":
-        crash()
+def crash_once_written(db):
+    # The store reads its preferences once more just before it commits.
+    if db.execute("SELECT 1 FROM sessions WHERE state = 'kept'").fetchone():
+        if point == "pages_in_the_file":
+            # With one page of cache, SQLite writes the changed pages out to read others.
+            db.execute("PRAGMA cache_size = 1")
+            db.execute("SELECT COUNT(*) FROM turns NOT INDEXED").fetchone()
+            db.execute("SELECT COUNT(*) FROM sessions").fetchone()
+        if point != "after_commit":
+            crash()
+    return read_preferences(db)
 
-OutcomeStore._apply = write_rows_then_crash
-OutcomeStore(path).decide(
-    {"id": task, "revision": int(revision), "action": "accept", "minutes": 7}, now=float(now))
+OutcomeStore._preferences = staticmethod(crash_once_written)
+OutcomeStore(path).decide({"id": row, "state": "kept"}, now=float(now))
 crash()
 """
 
@@ -95,13 +96,12 @@ def test_a_process_killed_inside_a_decision_leaves_all_of_it_or_none(
     store = OutcomeStore(path)
     store.configure({"enabled": True}, now=START)
     offer_all(store)
-    before = store.snapshot(now=START + 9)["tasks"]
-    task = before[0]
-    decision = {"id": task["id"], "revision": task["revision"], "action": "accept", "minutes": 7}
+    before = store.snapshot(now=START + 9)["sessions"]
+    decision = {"id": before[0]["id"], "state": "kept"}
     saved = path.read_bytes()
 
     child = subprocess.run(
-        [sys.executable, "-c", CRASHING_DECISION, str(path), task["id"], str(task["revision"]), str(START + 10), point],
+        [sys.executable, "-c", CRASHING_DECISION, str(path), before[0]["id"], str(START + 10), point],
         env={**os.environ, "PYTHONPATH": str(Path(outcome_store.__file__).parents[1])},
         capture_output=True,
         timeout=60,
@@ -115,22 +115,12 @@ def test_a_process_killed_inside_a_decision_leaves_all_of_it_or_none(
     if not applied:
         assert path.read_bytes() == saved, "the half-written decision is still in the file"
     offer_all(restarted)
-    after = restarted.snapshot(now=START + 11)["tasks"]
-    assert after[1:] == before[1:]
-    assert after[0]["revision"] == task["revision"] + applied
-    if not applied:
-        assert after == before
+    after = restarted.snapshot(now=START + 11)["sessions"]
+    assert after == ([{**before[0], "state": "kept"}, *before[1:]] if applied else before)
 
     # The person's answer never arrived, so the app sends the decision again.
-    try:
-        restarted.decide(decision, now=START + 12)
-        retried = "ok"
-    except OutcomeError as error:
-        retried = error.code
-    assert retried == ("conflict" if applied else "ok")
-    kept = restarted.snapshot(now=START + 13)["tasks"][0]
-    assert kept["state"] == "accepted"
-    assert [(entry["action"], entry["minutes"], entry["undone"]) for entry in kept["history"]] == [("accept", 7, False)]
+    restarted.decide(decision, now=START + 12)
+    assert restarted.snapshot(now=START + 13)["sessions"][0]["state"] == "kept"
     assert [entry.name for entry in path.parent.iterdir()] == [path.name], "a journal or a damaged copy is left"
     with closing(sqlite3.connect(path)) as db:
         assert db.execute("PRAGMA integrity_check").fetchone() == ("ok",)
@@ -165,25 +155,25 @@ def queue_without_writing(bench):
     assert len(bench.submitted) == 1
 
 
-def test_a_restart_records_what_the_dead_daemon_had_only_queued_and_changes_no_reviewed_task(bench):
+def test_a_restart_records_what_the_dead_daemon_had_only_queued_and_changes_no_answer(bench):
     bench.enable()
     bench.turn(session="reviewed")
     bench.refresh()
     [row] = bench.rows()
-    bench.runtime.decide({"id": row["id"], "revision": row["revision"], "action": "accept", "minutes": 3})
+    bench.runtime.decide({"id": row["id"], "state": "kept"})
     [reviewed] = bench.rows()
     bench.turn(session="queued")
     queue_without_writing(bench)
-    assert stored(bench.runtime.path, "attempts") == 1
+    assert stored(bench.runtime.path, "turns") == 1
     bench.submitted.clear()  # The queue was in the dead daemon's memory.
 
     for _ in range(2):
         bench.restart()  # Its refresh opens the store. The next one compares.
         bench.refresh()
         newest, oldest = bench.rows()
-        assert oldest == reviewed, "a replay must not raise the revision the app holds"
-        assert (newest["state"], newest["attempts"]) == ("unreviewed", 1)
-    assert stored(bench.runtime.path, "attempts") == 2
+        assert oldest == reviewed
+        assert (newest["state"], newest["turns"]) == ("unreviewed", 1)
+    assert stored(bench.runtime.path, "turns") == 2
 
 
 # A sleep. The wall clock jumps, and the monotonic clock may or may not.
@@ -211,12 +201,7 @@ def test_a_sleep_moves_no_completion_time_and_collection_opens_no_socket(bench, 
     finished.append(bench.hooks.wall)
     bench.refresh()
 
-    assert sorted(row["completed_at"] for row in bench.rows()) == finished
-    eligible = [
-        bench.runtime.report({"start": day, "end": day}, private=False)["summary"]["eligible"]
-        for day in ("2026-12-06", "2026-12-07")
-    ]
-    assert eligible == [2, 1], "the night's sleep moved a task to another date"
+    assert bench.finished() == finished
 
 
 def deliver_late(bench, gap):
@@ -234,13 +219,13 @@ def deliver_late(bench, gap):
 def test_a_stop_delivered_after_the_gap_is_recorded_at_the_time_on_its_stamp(bench):
     bench.enable()
     stamped = deliver_late(bench, HOUR / 2)
-    assert [row["completed_at"] for row in bench.rows()] == [stamped]
+    assert bench.finished() == [stamped]
 
 
-def test_a_stop_delivered_two_hours_late_is_still_a_task(bench):
+def test_a_stop_delivered_two_hours_late_is_still_a_turn(bench):
     bench.enable()
     stamped = deliver_late(bench, 2 * HOUR)
-    assert [row["completed_at"] for row in bench.rows()] == [stamped]
+    assert bench.finished() == [stamped]
 
 
 def cleanups_owed(bench):
@@ -261,7 +246,7 @@ def test_the_hourly_cleanup_runs_once_after_a_wake_and_once_after_the_clock_is_s
     assert [cleanups_owed(bench), cleanups_owed(bench)] == [1, 0]
 
 
-def test_a_sleep_longer_than_retention_deletes_the_old_task_and_drops_the_queued_one_on_the_first_write(bench):
+def test_a_sleep_longer_than_retention_deletes_the_old_session_and_drops_the_queued_one_on_the_first_write(bench):
     bench.enable()
     bench.runtime.configure({"retention_days": 7})
     bench.turn(session="written")
@@ -273,5 +258,5 @@ def test_a_sleep_longer_than_retention_deletes_the_old_task_and_drops_the_queued
     bench.turn(session="after")
     bench.refresh()
 
-    assert (stored(bench.runtime.path, "tasks"), stored(bench.runtime.path, "attempts")) == (1, 1)
-    assert [row["completed_at"] for row in bench.rows()] == [bench.hooks.wall]
+    assert (stored(bench.runtime.path, "sessions"), stored(bench.runtime.path, "turns")) == (1, 1)
+    assert bench.finished() == [bench.hooks.wall]

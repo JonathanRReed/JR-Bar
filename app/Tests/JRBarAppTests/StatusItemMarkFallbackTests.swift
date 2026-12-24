@@ -4,9 +4,9 @@ import Testing
 import JRBarUI
 
 /// On a crowded bar the Menu Bar utility's seat can fall below a wide
-/// face (the usage meters, the agents' dots). The item then wears the
-/// plain mark instead of going missing, and wears the chosen face again
-/// once the seat has room. The chosen style itself never changes.
+/// face. The usage meters are then drawn slimmer; every other wide face
+/// gives way to the plain mark instead of going missing. The chosen face is
+/// worn again once the seat has room. The chosen style itself never changes.
 @MainActor
 @Suite("Status item — the plain mark stands in on a narrow seat")
 struct StatusItemMarkFallbackTests {
@@ -31,6 +31,26 @@ struct StatusItemMarkFallbackTests {
 
         controller.setBoundaryLength(155, revealed: false)
         #expect(controller.boundaryGlyphLength == chosen, "room back: the chosen face again")
+    }
+
+    @Test("the usage meters stay meters on a narrow seat; the mark never stands in for them")
+    func metersStayMeters() throws {
+        _ = NSApplication.shared
+        let item = R10HiderTests.ButtonStatusItem()
+        let controller = StatusItemController(desktop: DesktopServices(makeStatusItem: { _ in item }))
+        defer { controller.tearDown() }
+        controller.setIconStyle(.meters, mark: .init())
+        controller.meters = StatusItemController.sampleMeters
+        let mark = StatusIconRenderer.markSize.width
+        #expect(controller.desiredBoundaryGlyphLength > mark)
+        let label = item.button?.accessibilityLabel()
+        controller.setBoundaryLength(mark, revealed: false)
+        let narrow = try #require(item.button?.image)
+        let renderer = StatusIconRenderer()
+        let plain = renderer.image(for: StatusItemController.faceSpec(style: .mark, markCap: .neutral))
+        #expect(narrow.size.width == mark)
+        #expect(narrow.tiffRepresentation != plain.tiffRepresentation)
+        #expect(item.button?.accessibilityLabel() == label, "VoiceOver still hears the meters")
     }
 
     @Test("the chosen face is worn exactly when it fits")

@@ -185,6 +185,7 @@ extension MenuBarUtility {
             fitEdge: hider.fitEdge,
             fitEdgeLearned: hider.fitEdgeLearned,
             spacerShortBy: lastPlan.spacerShortBy,
+            systemItemLeft: hider.systemItemLeftName,
             wake: hider.wake.verdict,
             revealed: hider.revealed.contains(.hidden),
             holding: pointerGate.pressing || dividerDropPending,
@@ -232,7 +233,7 @@ extension MenuBarUtility {
         publishDividerRoomChange(from: before)
     }
 
-    func publishDividerRoomChange(from before: MenuBarDividerRoom) {
+    private func publishDividerRoomChange(from before: MenuBarDividerRoom) {
         guard dividerRoom.room != before else { return }
         engineVersion += 1
         if dividerRoom.room == .noRoom {
@@ -275,7 +276,7 @@ extension MenuBarUtility {
     func dividerDragReleased() {
         guard pointerGate.pressing else { return }
         pointerGate.release(now: engineClock())
-        hider.noteBarReformed("a menu bar item was placed")
+        hider.itemPlaced()
         dividerDropPending = true
         engineVersion += 1
         // Held for the settle beat, then run once.

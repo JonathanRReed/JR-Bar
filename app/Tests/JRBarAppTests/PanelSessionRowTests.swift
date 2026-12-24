@@ -12,26 +12,27 @@ struct PanelSessionRowTests {
 
     static func row(_ id: String = "claude:r", label: String? = "Sample task", cwd: String? = "/tmp/sample/project",
                     mode: String = "working", minutesAgo: Double = 2, event: String? = nil, tool: String? = nil,
-                    stale: Bool = false, snoozedUntil: Double? = nil) -> SessionRow {
+                    stale: Bool = false, snoozedUntil: Double? = nil, quiet: Bool = false) -> SessionRow {
         var session = CoreSession(id: id, provider: "claude", label: label, cwd: cwd, mode: mode,
                                   since: now.timeIntervalSince1970 - minutesAgo * 60, event: event, tool: tool)
         session.stale = stale
+        session.quiet = quiet
         session.snoozedUntil = snoozedUntil
         return SessionRow(session: session, pinnedAsk: nil)
     }
 
-    @Test("a working row is quiet after ten minutes, unless a tool is still running")
-    func quietAfterTenMinutesWithNoToolOpen() {
-        #expect(!Self.row(minutesAgo: 9, event: "PostToolUse").isQuiet(now: Self.now))
-        #expect(Self.row(minutesAgo: 10, event: "PostToolUse").quietText(now: Self.now) == "Quiet 10m")
-        #expect(Self.row(minutesAgo: 12, event: "PostToolUse").help(now: Self.now)?.contains("with no tool running") == true)
+    @Test("a row is quiet when the daemon says so, and says for how long")
+    func quietIsTheDaemonsWord() {
+        let silent = Self.row(minutesAgo: 88, event: "PostToolUse", quiet: true)
+        #expect(silent.elapsedText(now: Self.now) == "Quiet 1h 28m")
+        #expect(silent.help(now: Self.now)?.contains("the last signal was 1h 28m ago") == true)
+        #expect(silent.dotLabel == "Quiet")
+        #expect(silent.activity == .idle)
+        #expect(silent.canWatchForDone, "its finish can still be asked for")
         // A long build says nothing for an hour and is not a stuck agent.
-        let building = Self.row(mode: "tool_running", minutesAgo: 60, event: "PreToolUse")
-        #expect(building.openToolCall)
-        #expect(!building.isQuiet(now: Self.now))
-        #expect(building.elapsedText(now: Self.now)?.hasPrefix("Quiet") == false)
-        // The finishing event hands the row back to the clock.
-        #expect(Self.row(minutesAgo: 60, event: "PostToolUse").isQuiet(now: Self.now))
+        let building = Self.row(mode: "tool_running", minutesAgo: 88, event: "PreToolUse", tool: "Bash")
+        #expect(building.elapsedText(now: Self.now) == "1h 28m")
+        #expect(building.activity == .working)
     }
 
     @Test("a stale, snoozed, feed-quiet or ended row says so instead of looking idle")

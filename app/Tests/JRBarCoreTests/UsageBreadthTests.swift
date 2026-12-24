@@ -18,6 +18,12 @@ struct UsageBreadthTests {
                              ratePctPerHour: rate, source: .daemon, pace: "ahead")
     }
 
+    static func working(_ agents: Int, _ forecast: UsageForecast) -> UsageForecast {
+        var counted = forecast
+        counted.workingAgents = agents
+        return counted
+    }
+
     @Test("the ghost arc: used plus the rate until the reset, past 100 when it runs out first")
     func projection() {
         #expect(Self.burning(used: 40, rate: 20, resetIn: 2).projectedAtReset(now: Self.now) == 80)
@@ -26,7 +32,7 @@ struct UsageBreadthTests {
         exhausted.verdict = .exhausted
         #expect(exhausted.projectedAtReset(now: Self.now) == 100)
         let idle = UsageForecast(window: "5h", usedPct: 40, resetsAt: Self.now + 3600, verdict: .comfortable,
-                                 ratePctPerHour: 0, source: .local)
+                                 ratePctPerHour: 0, source: .daemon)
         #expect(idle.projectedAtReset(now: Self.now) == nil)
     }
 
@@ -39,10 +45,11 @@ struct UsageBreadthTests {
         #expect(guarded.verdictWord() == "Paused")
     }
 
-    @Test("with nothing working here, a run-out holds instead — and says why")
+    @Test("a window the daemon holds says why, and stays where it is")
     func idleHold() {
-        let runsOut = Self.burning(used: 40, rate: 40)
-        let held = SessionAwarePace.adjust(runsOut, working: 0)
+        let window = CoreUsageWindow(name: "5h", usedPct: 40, resetsAt: Self.now + 2 * 3600)
+        let held = UsageForecaster.forecast(window: window,
+            daemon: CoreUsageForecast(pace: "holding", ratePctPerHour: 40, working: 0), now: Self.now)
         #expect(held.verdict == .comfortable)
         #expect(held.heldIdle)
         #expect(!held.isCritical)
@@ -50,7 +57,8 @@ struct UsageBreadthTests {
         #expect(held.headline(now: Date(timeIntervalSince1970: Self.now)) == "Holding at 40% used: no agent is working on it here")
         #expect(held.projectedAtReset(now: Self.now) == 40)
 
-        let working = SessionAwarePace.adjust(runsOut, working: 2)
+        let working = UsageForecaster.forecast(window: window,
+            daemon: CoreUsageForecast(exhaustsAt: Self.now + 3600, pace: "ahead", working: 2), now: Self.now)
         #expect(!working.heldIdle)
         #expect(working.isCritical)
         #expect(working.workingAgents == 2)
@@ -60,12 +68,12 @@ struct UsageBreadthTests {
     func room() {
         // 40 % used, 20%/h across two agents → 10%/h each; three would
         // burn 30%/h and need 2 h for the 40% used: exactly the reset.
-        let two = SessionAwarePace.adjust(Self.burning(used: 40, rate: 20, resetIn: 2), working: 2)
+        let two = Self.working(2, Self.burning(used: 40, rate: 20, resetIn: 2))
         #expect(SessionAwarePace.roomForOneMore(two, now: Self.now) == true)
-        let tight = SessionAwarePace.adjust(Self.burning(used: 40, rate: 20, resetIn: 3), working: 2)
+        let tight = Self.working(2, Self.burning(used: 40, rate: 20, resetIn: 3))
         #expect(SessionAwarePace.roomForOneMore(tight, now: Self.now) == false)
         #expect(SessionAwarePace.roomText(tight, now: Self.now) == "One more agent would run it out before the reset")
-        let nobody = SessionAwarePace.adjust(Self.burning(), working: 0)
+        let nobody = Self.working(0, Self.burning())
         #expect(SessionAwarePace.roomForOneMore(nobody, now: Self.now) == nil)
         #expect(SessionAwarePace.roomForOneMore(Self.burning(), now: Self.now) == nil)
     }

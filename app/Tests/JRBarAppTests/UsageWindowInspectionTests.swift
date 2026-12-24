@@ -61,7 +61,7 @@ struct UsageWindowInspectionTests {
         #expect(inspect(fiveHour, provider: provider).forecastEvidence == "Background service forecast · 93 quota readings")
         let secondary = inspect(weekly, provider: provider)
         #expect(secondary.verdictText == "No pace yet")
-        #expect(secondary.forecastEvidence == "A pace needs two quota readings a minute apart.")
+        #expect(secondary.forecastEvidence == nil)
     }
 
     @Test("offline inspection preserves the reading and pauses predictions")

@@ -47,6 +47,30 @@ struct SetupRenderProofTests {
         }
     }
 
+    @Test(.enabled(if: WindowsRenderProofTests.enabled),
+          arguments: [LoginItemState.notRegistered, .enabled, .requiresApproval])
+    func keepRunning(login: LoginItemState) async throws {
+        var model = SetupModel()
+        model.monitorLive = { true }
+        model.refreshPermissions = { _ in [.notifications: .needed] }
+        let settings = SettingsStore(core: CoreModel(socketPath: "/nonexistent-\(UUID()).sock"))
+        settings.loginItemStateReader = { login }
+        settings.loginItemChange = { _ in }
+        let store = SetupStore(model: model, load: { SetupState() }, persist: { _ in })
+        store.settings = settings
+        await store.refreshPermissions()
+        await settings.refreshLaunchAtLogin().value
+        for step in [SetupStore.Step.permissions, .done] {
+            store.jump(to: step)
+            try WindowsRenderProofTests.write("keep-running-\(step.rawValue)-\(login)", size: SetupWindowController.contentSize, plate: .glass) {
+                SetupView(store: store)
+            }
+        }
+        try WindowsRenderProofTests.write("keep-running-settings-\(login)", size: CGSize(width: 620, height: 110)) {
+            Form { Section("Startup") { LoginItemRow(store: settings) } }.formStyle(.grouped)
+        }
+    }
+
     @Test(.enabled(if: WindowsRenderProofTests.enabled))
     func recoveryStates() throws {
         try WindowsRenderProofTests.write("service-stopped", size: CGSize(width: 560, height: 100)) {

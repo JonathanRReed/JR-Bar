@@ -548,6 +548,21 @@ def test_a_dry_run_is_not_stopped_by_the_hook_guard(tmp_path: Path) -> None:
     assert "Dry run: nothing was removed" in result.stdout
 
 
+def test_an_app_that_must_be_killed_cannot_be_opened_again_by_its_daemon(tmp_path: Path) -> None:
+    text = SCRIPT.read_text(encoding="utf-8")
+    start = text.index("quit_process() {")
+    function = text[start:text.index("\n}\n", start) + 3]
+    for tool, stand_in in {"/usr/bin/pkill": "killed", "/usr/bin/pgrep": "true", "/bin/sleep": "true"}.items():
+        function = function.replace(tool, stand_in)
+    # The kills throw their output away, so the stand-in writes to a file.
+    log = tmp_path / "killed"
+    prelude = f'DRY_RUN=0; TARGET_UID=501; act() {{ "$@"; }}; killed() {{ echo "$*" >> "{log}"; }}\n'
+    subprocess.run(["/bin/bash", "-c", prelude + function + "quit_process JR-Bar"], check=True)
+    assert log.read_text().splitlines() == [
+        "-TERM -U 501 -x JR-Bar", "-KILL -U 501 -x jrbar-core", "-KILL -U 501 -x JR-Bar",
+    ]
+
+
 def test_the_running_app_is_quit_and_sleep_is_put_back_before_the_rule_goes(tmp_path: Path) -> None:
     flow = _real_flow(tmp_path)
 

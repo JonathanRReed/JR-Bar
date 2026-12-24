@@ -6,17 +6,14 @@ uses. The sessions, labels and state directory are synthetic.
 
 import dataclasses
 import json
-import threading
 from datetime import timedelta
-from types import SimpleNamespace
 
 import pytest
 
-from jrbar import core_runtime
 from jrbar.cloud_ingest import CloudAgentEvent, CloudIngestLimits, hook_event_from_cloud_event, parse_cloud_event
 from jrbar.core_projection import project_session_rows
 from jrbar.models import AgentMode
-from jrbar.outcome_runtime import finished_work
+from jrbar.outcome_runtime import finished_work, local_mains
 from tests.test_outcome_runtime import Bench
 
 CUSTOM = "Build farm"
@@ -105,7 +102,7 @@ def test_local_work_beside_a_cloud_session_is_still_recorded(bench):
     bench.turn(session="here")
     cloud(bench, "Stop")
     bench.refresh()
-    assert bench.counts() == [("claude", 1, 0)]
+    assert bench.counts() == [("claude", 1)]
 
 
 def test_a_prompt_on_this_mac_makes_the_next_turn_local(bench):
@@ -118,7 +115,7 @@ def test_a_prompt_on_this_mac_makes_the_next_turn_local(bench):
     bench.refresh()
     bench.restart()
     bench.refresh()
-    assert [task["completed_at"] for task in bench.rows()] == [stopped_at]
+    assert bench.finished() == [stopped_at]
 
 
 def test_a_t3_row_does_not_turn_a_cloud_stop_into_local_work(bench):
@@ -159,16 +156,22 @@ def test_a_review_row_does_not_open_a_session_that_moved_to_a_custom_cloud_sende
     bench.enable()
     bench.turn()
     bench.refresh()
-    controller = SimpleNamespace(
-        _core_outcomes=bench.runtime, _core_lock=threading.Lock(), _core_documents={}, last_snapshot=None,
-    )
 
     def live_session():
-        controller.last_snapshot = bench.hooks.monitor.snapshot()
-        controller._core_documents["state"] = {"sessions": sent(bench)}
-        [task] = core_runtime._cmd_outcomes_review(controller, {"queue": True})["rows"]
-        return task.get("live_session")
+        roster = local_mains(sent(bench), bench.hooks.monitor.snapshot())
+        [row] = bench.runtime.review({}, roster=roster)["rows"]
+        return row["live_session"]
 
     assert live_session() == "claude:session:s1"
     cloud(bench, "UserPromptSubmit", session="s1", display_name="synthetic")
     assert live_session() is None
+
+
+@pytest.mark.parametrize("change", [
+    {"kind": "worker"}, {"remote": True}, {"remote": None}, {"id": "remote:studio:claude:session:s1"}, {"id": 7},
+    {"origin": {"label": "Claude Cloud"}},
+])
+def test_only_a_main_session_on_this_mac_can_name_a_row(change):
+    row = {"id": "claude:session:s1", "kind": "main", "remote": False, "origin": None}
+    assert local_mains([row, None], None) == [row]
+    assert local_mains([{**row, **change}], None) == []

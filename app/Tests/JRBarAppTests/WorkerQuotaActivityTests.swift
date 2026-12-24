@@ -15,7 +15,10 @@ struct WorkerQuotaActivityTests {
 
     static func fixture(rootPresent: Bool = true, workerMode: String = "working", stale: Bool = false,
                         remote: Bool = false, linked: Bool = true) -> (PanelStore, UsageCenterStore, CoreProviderUsage) {
-        let (panel, usage, provider) = UsageForecastSurfaceTests.fixture("runs out", providerID: "codex")
+        // The daemon counts the working agents and holds a window nobody spends.
+        let burns = workerMode == "working" && !stale && !remote
+        var (panel, usage, provider) = UsageForecastSurfaceTests.fixture(burns ? "runs out" : "held idle", providerID: "codex")
+        provider.forecast?.working = burns ? 4 : 0
         let workers = (0..<4).map {
             CoreSession(id: (remote ? "remote:fixture:" : "") + "codex:session:worker-\($0)", provider: "codex", kind: "worker",
                         parent: linked ? rootID : nil, label: "Worker \($0)", mode: workerMode,
@@ -36,8 +39,6 @@ struct WorkerQuotaActivityTests {
     func workersKeepEveryQuotaSurfaceBurning(_ rootPresent: Bool) throws {
         let (panel, usage, provider) = Self.fixture(rootPresent: rootPresent)
         #expect(panel.core.sessions.allSatisfy { $0.provider != "codex" })
-        #expect(UsageCenterStore.workingAgents(provider: "codex", core: panel.core) == 4)
-        #expect(UsageCenterStore.workingAgents(provider: "claude", core: panel.core) == (rootPresent ? 1 : 0))
         let window = try #require(provider.windows.first)
         let reading = PanelProviderSection(store: panel, composition: PanelComposition(store: panel)).gauge(provider).reading(for: window)
         let inspection = UsageProviderDetail(provider: provider, store: usage, showCost: true).inspection(for: window)
@@ -114,7 +115,7 @@ struct WorkerQuotaActivityTests {
     @Test func roomForAnotherAgentUsesEveryWorker() {
         let (_, usage, original) = Self.fixture()
         var provider = original
-        provider.forecast = CoreUsageForecast(pace: "under", ratePctPerHour: 6)
+        provider.forecast = CoreUsageForecast(pace: "under", ratePctPerHour: 6, working: 4)
         let window = provider.windows[0]
         let forecast = usage.forecast(for: provider, window: window)
         #expect(forecast.workingAgents == 4)
@@ -126,13 +127,12 @@ struct WorkerQuotaActivityTests {
         var sessions = panel.core.allSessions
         sessions[0].quotaWorking = false
         let claude = CoreProviderUsage(id: "claude", windows: codex.windows, fidelity: codex.fidelity,
-                                       state: codex.state, forecast: codex.forecast, readAt: codex.readAt)
+                                       state: codex.state,
+                                       forecast: CoreUsageForecast(pace: "holding", ratePctPerHour: 15, working: 0), readAt: codex.readAt)
         let encoded = try JSONEncoder().encode(sessions[0])
         sessions[0] = try JSONDecoder().decode(CoreSession.self, from: encoded)
         panel.core.apply(.state(CoreState(sessions: sessions, usage: CoreUsage(providers: [claude, codex]),
                                           agentGroups: panel.core.state?.agentGroups ?? [])))
-        #expect(UsageCenterStore.workingAgents(provider: "claude", core: panel.core) == 0)
-        #expect(UsageCenterStore.workingAgents(provider: "codex", core: panel.core) == 4)
         #expect(AppDelegate.statusMeter(for: claude, core: panel.core, now: Self.stamp).paceVerdict == .comfortable)
         #expect(panel.panelAgents.count == 1)
         #expect(panel.panelHasRunningAgents)

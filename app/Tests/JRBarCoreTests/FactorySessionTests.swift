@@ -1,8 +1,9 @@
 import Foundation
+import JRBarTestSupport
 import Testing
 @testable import JRBarCore
 
-@Suite("Factory browser-session commands", .serialized)
+@Suite("Factory browser-session commands", .serialized, .hangGuard)
 struct FactorySessionTests {
     @MainActor
     @Test("browser connection commands preserve profile, confirmation and selected account across the socket")

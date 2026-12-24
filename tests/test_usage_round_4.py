@@ -8,14 +8,15 @@ from datetime import datetime, timezone
 
 import pytest
 
+from jrbar.core_usage_samples import UsageSampleBuffer
 from jrbar.provider_usage_codex_claude import collect_codex
 from jrbar.provider_usage_collectors import collect_opencode
 from jrbar.provider_usage_consent import ConsentGatedCollector, usage_off_snapshot
+from jrbar.provider_usage_feedback import critical_pace_transitions
 from jrbar.provider_usage_qol import merged_edge_baseline, threshold_crossings
 from jrbar.provider_usage_runtime import ProviderUsageService, ProviderUsageState
 from jrbar.provider_usage_settings import default_provider_usage_settings
 from jrbar.usage_event_hooks import detect_usage_hook_events
-from jrbar.usage_pace import critical_pace_transitions
 from tests.test_codex_usage_lineage import _meta, _tokens, _write
 from tests.test_usage_account_identity import NOW, _codex_auth, _reading
 
@@ -108,6 +109,7 @@ def codex_service(root, clock, probe, scanner=None):
 def pace_alerts(before, after):
     return critical_pace_transitions(
         before.snapshots, after.snapshots, now=after.refreshed_at, seen_keys=frozenset(),
+        samples=UsageSampleBuffer(),
     )
 
 

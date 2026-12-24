@@ -174,9 +174,6 @@ public final class CoreModel {
     /// on each would re-render per command. A reader sees the count as of
     /// its own next render.
     @ObservationIgnored public private(set) var inFlightCommands = 0
-    /// Every `state`'s usage windows, kept so the Usage Center can
-    /// extrapolate a pace when the daemon sends no `forecast`.
-    public private(set) var usageSamples = UsageSampleLog()
 
     /// Called for every event before the model applies it.
     public var onEvent: (@MainActor (CoreEvent) -> Void)?
@@ -653,8 +650,10 @@ public final class CoreModel {
         post("set_brightness", args: ["device": .string(device), "value": .number(min(1, max(0, value)))])
     }
 
-    public func quiet(mode: String = "dnd", seconds: Int, indefinite: Bool = false) async throws -> CoreReply {
+    public func quiet(mode: String = "dnd", seconds: Int, indefinite: Bool = false,
+                      untilFocus: String? = nil) async throws -> CoreReply {
         var args: [String: JSONValue] = ["mode": .string(mode), "seconds": .number(Double(seconds))]
+        if let untilFocus { args["until_focus"] = .string(untilFocus) }
         if indefinite { args["indefinite"] = .bool(true) }
         return try await send("quiet", args: args)
     }
@@ -1357,8 +1356,8 @@ public final class CoreModel {
 
     /// A dropped socket takes the daemon's facts with it: the next daemon
     /// may be a restart that has not refreshed yet, and its asks, rows and
-    /// lights are not the dead one's. `settings` and `usageSamples` stay —
-    /// the document is re-sent on connect and the samples are history.
+    /// lights are not the dead one's. `settings` stays: the document is
+    /// re-sent on connect.
     /// `hello` clears on connect, so a new socket says who it is afresh.
     func handle(_ event: CoreClient.Event) {
         switch event {
@@ -1415,9 +1414,6 @@ public final class CoreModel {
             hasStateForConnection = connection.isConnected
             refreshLive()
             lastStateAt = Date()
-            if !state.malformedSlices.contains(.usage) {
-                usageSamples.record(state.usage, now: state.now ?? Date().timeIntervalSince1970)
-            }
         case .stateDelta(let delta):
             applyDelta(delta)
         case .lights(let lights):
@@ -1480,9 +1476,6 @@ public final class CoreModel {
         applySlices(state, changed: update.changed)
         stateRevision &+= 1
         lastStateAt = Date()
-        if update.changed.contains(.usage) {
-            usageSamples.record(state.usage, now: state.now ?? Date().timeIntervalSince1970)
-        }
     }
 
     private func rejectDelta(_ error: any Error) {

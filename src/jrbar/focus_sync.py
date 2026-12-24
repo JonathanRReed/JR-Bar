@@ -7,8 +7,13 @@ Python interpreter reading them, and their schema can change with macOS.
 
 Unreadable files or active assertions without a usable identifier raise
 FocusSyncUnavailableError. An empty active assertion list means no named
-Focus is active. Synthetic tests cover these reads; they do not prove the
-private schema against a live Focus session.
+Focus is active.
+
+Checked against the real files on macOS 27 (2026-12-23), identifiers and
+types only: the roster, and ended assertions in ``storeInvalidationRecords``,
+which carry the same ``assertionDetailsModeIdentifier`` read here. With no
+Focus on, ``storeAssertionRecords`` is absent. A live ``storeAssertionRecords``
+row has not been seen, so that shape is still only covered by synthetic tests.
 """
 
 from __future__ import annotations
@@ -132,6 +137,32 @@ def configured_focus_modes() -> list[tuple[str, str]]:
     except RecursionError as exc:
         raise FocusSyncUnavailableError("Configured Focus mode names unavailable") from exc
     return sorted(modes.items(), key=lambda item: item[1].lower())
+
+
+#: Focus dates count seconds from 2001-01-01 UTC.
+_APPLE_EPOCH = 978_307_200.0
+
+
+def focus_is_over(identifier: str | None, since_epoch: float) -> bool:
+    """Whether waiting for this Focus (any, when None) is pointless: it ended
+    after ``since_epoch``, or this Mac no longer has it."""
+    ended: set[str] = set()
+
+    def walk(node: object) -> None:
+        if isinstance(node, dict):
+            stamp = node.get("invalidationDateTimestamp")
+            if isinstance(stamp, (int, float)) and stamp + _APPLE_EPOCH > since_epoch:
+                _collect_string_values(node, "assertionDetailsModeIdentifier", ended)
+            for child in node.values():
+                walk(child)
+        elif isinstance(node, list):
+            for item in node:
+                walk(item)
+
+    walk(_load_focus_json(ASSERTIONS_PATH))
+    if identifier is None:
+        return bool(ended)
+    return identifier in ended or all(mode != identifier for mode, _name in configured_focus_modes())
 
 
 def _has_active_assertion(node: object) -> bool:

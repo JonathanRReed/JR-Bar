@@ -221,7 +221,8 @@ def test_the_daemon_publishes_the_quiet_count_and_the_on_state_ask(headless) -> 
     controller.applicationDidFinishLaunching_(None)
     main = _main()
     worker = _worker(CLAUDE_WORKER_ID, waiting=True)
-    other = _worker(SECOND_WORKER_ID, waiting=False)
+    # The controller reads the real clock, and a worker silent since NOW is quiet.
+    other = _worker(SECOND_WORKER_ID, waiting=False, updated_at=datetime.now(timezone.utc))
 
     # Off, the default: the worker is counted on its parent, and nowhere else.
     assert controller.settings.subagent_asks_alert is False

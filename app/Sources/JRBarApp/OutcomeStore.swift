@@ -6,74 +6,115 @@ import Observation
 struct OutcomePreferences: Decodable, Sendable {
     let enabled: Bool
     let retention_days: Int
-    let timezone: String
 }
 
-struct OutcomeEntry: Decodable, Hashable, Sendable {
-    let action: String
-    let at: Double
-    let minutes: Int?
-    let undone: Bool
+/// What the person said about one session, or that they have not said.
+enum OutcomeState: String, Decodable, Sendable {
+    case kept, not_kept, skipped, unreviewed
+
+    var label: String {
+        switch self {
+        case .kept: "Kept"
+        case .not_kept: "Not kept"
+        case .skipped: "Skipped"
+        case .unreviewed: "Not reviewed"
+        }
+    }
+}
+
+/// What local git shows about the session's folder. It never sets a state.
+struct OutcomeEvidence: Decodable, Hashable, Sendable {
+    let status: String
+    let commits: Int?
+    let on_main: Int?
+    let main: String?
+
+    /// Commits are counted by folder, so the words never say whose they are.
+    var text: String {
+        guard status == "ready", let commits else {
+            switch status {
+            case "no_folder": return "Folder not found"
+            case "no_access": return "No access to its folder"
+            case "no_repository": return "Folder is not in git"
+            default: return "Commits not checked"
+            }
+        }
+        guard commits > 0 else { return "No commits found in its folder" }
+        let made = commits == 1 ? "1 commit in its folder" : "\(commits) commits in its folder"
+        guard let on_main, let main else { return made }
+        switch (commits, on_main) {
+        case (1, 0): return "\(made), not on \(main)"
+        case (1, _): return "\(made), on \(main)"
+        case (_, 0): return "\(made), none on \(main)"
+        case (commits, commits): return "\(made), all on \(main)"
+        default: return "\(made), \(on_main) on \(main)"
+        }
+    }
 }
 
 struct OutcomeRow: Decodable, Identifiable, Hashable, Sendable {
-    let id, state, provider: String
-    let category, alias: String?
-    let revision, attempts, children: Int
-    let sessions: Int?
-    let completed_at: Double
-    let latest_at: Double?
-    let live_session: String?
-
-    func match(in sessions: [CoreSession]) -> CoreSession? {
-        guard let live_session else { return nil }
-        let matches = sessions.filter { $0.id == live_session && !$0.remote && !$0.stale && $0.kind == "main" && $0.parent == nil }
-        return matches.count == 1 ? matches.first : nil
+    struct Turn: Decodable, Hashable, Sendable {
+        let at: Double
+        let began: Double?
     }
 
-    var latest: Double { latest_at ?? completed_at }
-    let minutes: Int?
-    let history: [OutcomeEntry]
+    let id, provider: String
+    var state: OutcomeState
+    let title, project, live_session: String?
+    let turns: Int
+    let latest_at: Double
+    let turn_list: [Turn]
+    let evidence: OutcomeEvidence
 
-    func title(hideAlias: Bool) -> String {
-        if !hideAlias, let alias, !alias.isEmpty { return alias }
-        return "\(ProviderStyle.style(for: provider).name) · \(id.prefix(6))"
+    private var finished: String { Self.time(latest_at) }
+    private var turnCount: String { turns == 1 ? "1 turn" : "\(turns) turns" }
+
+    /// The session's own title, or its project with the date and time.
+    var name: String {
+        title ?? "\(project ?? "\(ProviderStyle.style(for: provider).name) session"), \(finished)"
     }
 
-    var stateLabel: String {
-        state == "needs_work" ? "Needs work" : state.capitalized
+    var detail: String {
+        guard title != nil else { return turnCount }
+        return [project, finished, turnCount].compactMap(\.self).joined(separator: " · ")
+    }
+
+    /// When each turn finished, newest first.
+    var turnTimes: String {
+        let shown = turn_list.prefix(4).map { Self.time($0.at) }.joined(separator: ", ")
+        let earlier = turns - min(4, turn_list.count)
+        return "\(turnCount) finished: \(shown)" + (earlier > 0 ? " and \(earlier) earlier" : "")
+    }
+
+    static func time(_ epoch: Double) -> String {
+        Date(timeIntervalSince1970: epoch).formatted(.dateTime.day().month(.abbreviated).hour().minute())
     }
 }
 
-struct OutcomeReport: Decodable, Sendable {
-    struct Summary: Decodable, Sendable {
-        let eligible, reviewed, accepted, needs_work, discarded, unreviewed, ignored, attempts: Int
-        let first_pass, reworked, reopened, mature, reopened_7d: Int
-        let entries, timed_entries, timed_accepted: Int
-        let minutes: Int?
-        let coverage, acceptance, first_pass_rate, rework_rate, reopen_rate: Double?
-    }
-    struct Group: Decodable, Sendable {
-        let dimension, label: String
-        let eligible, reviewed, accepted, first_pass, reworked: Int
-    }
-    struct Resources: Decodable, Sendable {
-        let processed_tokens: Int?
-        let status: String
-    }
-    let version, retention_days, total, offset: Int
-    let enabled, partial: Bool
-    let timezone, start, end: String
-    let as_of: Double
-    let summary: Summary
-    let groups: [Group]
-    let resources: Resources
-    let rows: [OutcomeRow]
+struct OutcomeReview: Decodable, Sendable {
+    let version: Int
+    let enabled: Bool
+    var total: Int
+    var rows: [OutcomeRow]
+}
 
-    func timestamp(_ epoch: Double) -> String {
-        var style = Date.FormatStyle(date: .abbreviated, time: .shortened)
-        if let zone = TimeZone(identifier: timezone) { style.timeZone = zone }
-        return Date(timeIntervalSince1970: epoch).formatted(style)
+struct OutcomeReport: Decodable, Sendable {
+    struct Project: Decodable, Sendable {
+        let project: String?
+        let kept, not_kept, skipped, unreviewed: Int
+    }
+
+    let version, days, sessions: Int
+    let kept, not_kept, skipped, unreviewed: Int
+    let enabled: Bool
+    let complete_from: Double?
+    let projects: [Project]
+
+    var sentence: String {
+        let span = days == 1 ? "last day" : "last \(days) days"
+        if sessions == 0 { return "No sessions finished in the \(span)." }
+        let left = unreviewed > 0 ? ", with \(unreviewed) not reviewed" : ""
+        return "You kept \(kept) of the \(sessions) session\(sessions == 1 ? "" : "s") that finished in the \(span)\(left)."
     }
 }
 
@@ -81,155 +122,156 @@ extension CoreModel {
     var supportsOutcomes: Bool { hello?.capabilities.contains("outcomes") == true }
 }
 
+/// The Review list and the Outcomes report.
+///
+/// An answer shows at once and is written in the order it was given, so the
+/// next key never waits for the daemon. When a write fails, the list is read
+/// again and shows what the daemon has.
 @MainActor @Observable
 final class OutcomeStore {
-    enum Period: String, CaseIterable {
-        case today = "Today", week = "7 days", month = "30 days", custom = "Custom"
-        var title: String { rawValue }
+    private struct Answer {
+        let row: OutcomeRow
+        let index: Int
     }
 
     let core: CoreModel
+    var review: OutcomeReview?
     var report: OutcomeReport?
-    var period = Period.week
-    var start = Calendar.current.date(byAdding: .day, value: -6, to: Date()) ?? Date()
-    var end = Date()
-    // Even a page of tasks with 500 history entries each fits in one frame.
-    static let pageSize = 16
-    enum Filter { case pending, needsWork, all }
-    var filter = Filter.pending
-    var queue: Bool { review && filter == .pending }
-    var savedChange: (id: String, revision: Int)?
-    private var preferredIndex: Int?
-    var review = false
-    var offset = 0
+    var all = false
+    var days = 7
     var selection: String?
-    var loading = false
-    var saving = false
+    private(set) var loading = false
     var error: String?
-    var notice: String?
+    private var answers: [Answer] = []
     private var generation = 0
-    @ObservationIgnored var read: @MainActor ([String: JSONValue]) async throws -> OutcomeReport
+    private var given = 0
+    @ObservationIgnored private var lastWrite: Task<String?, Never>?
+    @ObservationIgnored var readReview: @MainActor ([String: JSONValue]) async throws -> OutcomeReview
+    @ObservationIgnored var readReport: @MainActor ([String: JSONValue]) async throws -> OutcomeReport
     @ObservationIgnored var write: @MainActor ([String: JSONValue]) async throws -> Void
 
     init(core: CoreModel) {
         self.core = core
-        read = { try await core.request("outcomes_review", args: $0, as: OutcomeReport.self) }
+        readReview = { try await core.request("outcomes_review", args: $0, as: OutcomeReview.self) }
+        readReport = { try await core.request("outcomes_report", args: $0, as: OutcomeReport.self) }
         write = { args in
             let reply = try await core.send("outcomes_decide", args: args)
             guard reply.ok else { throw reply.error ?? CoreReplyError(code: "error") }
         }
     }
 
-    static func day(_ date: Date) -> String {
-        let formatter = DateFormatter()
-        formatter.locale = Locale(identifier: "en_US_POSIX")
-        formatter.dateFormat = "yyyy-MM-dd"
-        return formatter.string(from: date)
+    var selected: OutcomeRow? { review?.rows.first { $0.id == selection } }
+    var canUndo: Bool { !answers.isEmpty && canAnswer }
+    var canAnswer: Bool { review?.enabled == true && core.connection.isConnected && core.supportsOutcomes }
+
+    /// The session behind the selected row, while JR-Bar still lists it.
+    var liveSession: CoreSession? {
+        guard let id = selected?.live_session else { return nil }
+        return core.sessions.first { $0.id == id && !$0.remote && !$0.stale && $0.kind == "main" }
     }
 
-    var query: [String: JSONValue] {
-        var args: [String: JSONValue] = ["offset": .number(Double(offset)), "limit": .number(Double(Self.pageSize))]
-        if review {
-            args["days"] = .number(366)
-            switch filter {
-            case .pending: args["queue"] = .bool(true)
-            case .needsWork: args["scope"] = .string("needs_work")
-            case .all: args["scope"] = .string("all")
-            }
-        } else if period == .custom {
-            args["start"] = .string(Self.day(start))
-            args["end"] = .string(Self.day(end))
-        } else {
-            args["days"] = .number(period == .today ? 1 : period == .week ? 7 : 30)
+    func reloadReview(reset: Bool = false) async {
+        if reset { (review, selection, answers) = (nil, nil, []) }
+        await load { store in
+            let fresh = try await store.readReview(["all": .bool(store.all)])
+            return (fresh.version, {
+                let first = store.review == nil
+                store.review = fresh
+                if !fresh.rows.contains(where: { $0.id == store.selection }) {
+                    // A key press must never land on a row that just arrived.
+                    store.selection = first ? fresh.rows.first?.id : nil
+                }
+            })
         }
-        return args
     }
 
-    func targets(offset: Int) async throws -> OutcomeReport {
-        try await read(["days": .number(366), "scope": .string("all"),
-                        "offset": .number(Double(offset)), "limit": .number(Double(Self.pageSize))])
+    func reloadReport() async {
+        await load { store in
+            let fresh = try await store.readReport(["days": .number(Double(store.days))])
+            return (fresh.version, { store.report = fresh })
+        }
     }
 
-    func reload(reset: Bool = false, background: Bool = false) async {
+    private func load(_ read: @MainActor (OutcomeStore) async throws -> (Int, () -> Void)) async {
         generation += 1
         let token = generation
-        if reset {
-            offset = 0
-            report = nil
-        }
         guard core.connection.isConnected, core.supportsOutcomes else {
             loading = false
-            error = core.connection.isConnected ? "Update the background service to review outcomes." :
-                "The background service is offline. Any results shown are out of date."
+            error = core.connection.isConnected ? "Update the background service to review sessions." :
+                "The background service is offline. Anything shown here may be out of date."
             return
         }
         loading = true
         defer { if generation == token { loading = false } }
         do {
-            let result = try await read(query)
-            guard generation == token else { return }
-            guard result.version == 1 else { throw CoreReplyError(code: "unsupported") }
-            if result.rows.isEmpty && offset > 0 {
-                offset = max(0, offset - Self.pageSize)
-                await reload(background: background)
-                return
-            }
-            let wasBrowsing = report?.rows.isEmpty == false
-            report = result
-            if !result.rows.contains(where: { $0.id == selection }) {
-                let index = min(preferredIndex ?? 0, result.rows.count - 1)
-                // A completion can push the selected task off this page.
-                // Never direct a keyboard decision to a newly arrived row.
-                selection = index >= 0 && !(background && wasBrowsing) ? result.rows[index].id : nil
-            }
-            preferredIndex = nil
+            var version = 0, apply: () -> Void = {}, before = 0
+            // A reading made while an answer was given may not have it.
+            repeat {
+                _ = await lastWrite?.value
+                before = given
+                (version, apply) = try await read(self)
+                guard generation == token else { return }
+            } while before != given
+            guard version == 2 else { throw CoreReplyError(code: "unsupported") }
+            apply()
             error = nil
         } catch {
             guard generation == token else { return }
-            self.error = (error as? CoreReplyError)?.sentence ?? "Couldn’t refresh outcomes. Previous results may be out of date."
+            self.error = (error as? CoreReplyError)?.sentence ?? "Couldn’t refresh. Anything shown here may be out of date."
         }
     }
 
+    /// Answers the selected row and moves on to the next one.
     @discardableResult
-    func decide(_ row: OutcomeRow, action: String, fields: [String: JSONValue] = [:]) -> Task<Void, Never>? {
-        guard !saving, report?.enabled == true, core.connection.isConnected, core.supportsOutcomes else { return nil }
-        return submit(id: row.id, revision: row.revision, action: action, fields: fields)
+    func answer(_ state: OutcomeState) -> Task<Void, Never>? {
+        guard canAnswer, let row = selected, row.state != state,
+              let index = review?.rows.firstIndex(where: { $0.id == row.id }) else { return nil }
+        answers.append(Answer(row: row, index: index))
+        if all {
+            review?.rows[index].state = state
+        } else {
+            review?.rows.remove(at: index)
+            review?.total -= 1
+        }
+        let next = all ? index + 1 : index
+        if let rows = review?.rows { selection = rows.isEmpty ? nil : rows[min(next, rows.count - 1)].id }
+        return submit(row.id, state)
     }
 
+    /// Takes back the latest answer and selects its row again.
     @discardableResult
-    func undoLast() -> Task<Void, Never>? {
-        guard let change = savedChange, !saving, report?.enabled == true,
-              core.connection.isConnected, core.supportsOutcomes else { return nil }
-        return submit(id: change.id, revision: change.revision, action: "undo", fields: [:])
+    func undo() -> Task<Void, Never>? {
+        guard canUndo, let answer = answers.popLast() else { return nil }
+        if let index = review?.rows.firstIndex(where: { $0.id == answer.row.id }) {
+            review?.rows[index].state = answer.row.state
+        } else {
+            let end = review?.rows.count ?? 0
+            review?.rows.insert(answer.row, at: min(answer.index, end))
+            review?.total += 1
+        }
+        selection = answer.row.id
+        return submit(answer.row.id, answer.row.state)
     }
 
-    private func submit(id: String, revision: Int, action: String, fields: [String: JSONValue]) -> Task<Void, Never> {
-        var args = fields
-        args["action"] = .string(action)
-        args["id"] = .string(id)
-        args["revision"] = .number(Double(revision))
-        let index = report?.rows.firstIndex { $0.id == id }
-        savedChange = nil
-        saving = true
-        notice = nil
-        return Task {
-            defer { saving = false }
+    private func submit(_ id: String, _ state: OutcomeState) -> Task<Void, Never> {
+        let previous = lastWrite
+        given += 1
+        error = nil
+        let writing = Task { () -> String? in
+            _ = await previous?.value
             do {
-                try await write(args)
-                let target = fields["target_id"]?.stringValue
-                preferredIndex = index
-                if action == "undo" { selection = id }
-                if let target { selection = target }
-                // Only undo our own write. A newer revision is a conflict.
-                let prior = fields["target_revision"]?.intValue ?? revision
-                if review && action != "undo" && prior < Int.max {
-                    savedChange = (target ?? id, prior + 1)
-                }
-                notice = action == "undo" ? "Change undone." : "Saved."
-                await reload()
+                try await write(["id": .string(id), "state": .string(state.rawValue)])
+                return nil
             } catch {
-                self.error = (error as? CoreReplyError)?.sentence ?? "Couldn’t confirm this change. Refresh before trying again."
+                return (error as? CoreReplyError)?.sentence ?? "Couldn’t save that answer."
             }
+        }
+        lastWrite = writing
+        return Task {
+            guard let failure = await writing.value else { return }
+            answers = []
+            await reloadReview()
+            error = failure
         }
     }
 }
