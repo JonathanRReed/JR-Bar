@@ -31,6 +31,8 @@ final class CalmBar {
     var dark = false
     let face: CGFloat = 37
     let narrow: CGFloat = 17
+    /// macOS has room for the icons on the left and has not put them back yet.
+    var notBackYet = false
     /// How much further right than JR-Bar's guess macOS stops drawing.
     var tighter: CGFloat = 0
 
@@ -103,7 +105,7 @@ final class CalmBar {
     /// nil when the icon itself does not fit.
     private func packed() -> (frames: [CGRect], pills: [CGRect], overflow: CGRect?)? {
         guard onBar, length <= hider.spacerCeiling() else { return nil }
-        for keep in stride(from: left.count, through: 0, by: -1) {
+        for keep in stride(from: notBackYet ? 0 : left.count, through: 0, by: -1) {
             var x = right - length
             let place = { (width: CGFloat) -> CGRect in
                 x -= 14 + width

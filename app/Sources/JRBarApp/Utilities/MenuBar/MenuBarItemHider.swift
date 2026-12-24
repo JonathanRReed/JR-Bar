@@ -700,10 +700,51 @@ final class MenuBarItemHider {
     /// For items that move without a word: some apps refuse the moved and
     /// resized notices the listing watches.
     nonisolated static let coverCheckInterval: TimeInterval = 5
+    /// While the spacer is short, an icon macOS puts back stands in sight.
+    nonisolated static let shortSpacerCheckInterval: TimeInterval = 2
     private var coverCheckedAt: MenuBarElapsed?
+    /// The system's own item nearest the icon, beside a spacer held short.
+    private var shortSpacerMark: MenuBarItem?
+    /// Whether it still stands where it was listed.
+    var systemItemMoved: @MainActor (MenuBarItem) async -> Bool = { item in
+        guard let source = MenuBarItemLister.inventoryWatches[item.ownerPID],
+              source.children.indices.contains(item.extrasIndex) else { return false }
+        let frame = MenuBarAX.CoveredFrame(element: source.children[item.extrasIndex], bounds: item.bounds)
+        return await Task.detached(priority: .utility) {
+            MenuBarAX.coverGeometryChanged([frame], goneCounts: true)
+        }.value
+    }
+
+    /// What stands between the hidden icons and a spacer that is too short
+    /// to keep them out: macOS's «, or a notice. When macOS puts a hidden
+    /// icon back it says nothing, but it moves this one to make the place.
+    nonisolated static func shortSpacerMark(items: [MenuBarItem], plan: MenuBarHidePlan, row: CGRect,
+                                            control: CGRect?) -> MenuBarItem? {
+        guard plan.spacerShortBy >= spacerShortSlack, let control else { return nil }
+        return items.filter {
+            ($0.isNativeOverflowControl || $0.isLiveActivity) && $0.bounds.intersects(row)
+                && $0.bounds.maxX <= control.minX + MenuBarSeat.slack
+        }.max { $0.bounds.minX < $1.bounds.minX }
+    }
+
+    private func checkShortSpacer() {
+        guard started, coverGeometryTask == nil, let mark = shortSpacerMark, !captureLeaseHeld() else { return }
+        let time = elapsedNow()
+        guard coverCheckedAt.map({ time - $0 >= Self.shortSpacerCheckInterval }) ?? true else { return }
+        coverCheckedAt = time
+        let generation = listingGeneration()
+        let moved = systemItemMoved
+        coverGeometryTask = Task { [weak self] in
+            let changed = await moved(mark)
+            guard let self, !Task.isCancelled else { return }
+            self.coverGeometryTask = nil
+            if changed, self.listingGeneration() == generation { self.listingWait.activityChanged() }
+        }
+    }
 
     private func checkCoverGeometry() {
         let targets = lastPlan.coverTargets
+        guard shortSpacerMark == nil else { return checkShortSpacer() }
         guard started, coverGeometryTask == nil, !targets.isEmpty,
               !standingCovers.isEmpty, !captureLeaseHeld() else { return }
         let time = elapsedNow()
@@ -1114,6 +1155,8 @@ final class MenuBarItemHider {
         plan.hiddenControlLength = controls.hasHost ? length : nil
         let coverTargetsChanged = lastPlan.coverTargets != plan.coverTargets
         lastPlan = plan
+        shortSpacerMark = inPlace ? nil
+            : Self.shortSpacerMark(items: items, plan: plan, row: row, control: controls.hidden)
         if coverTargetsChanged, started { watchInventoryGeometry() }
         if inPlace != usesPositionCovers {
             lastPlan = Self.unzonedPlan(items: items, rows: [row] + otherRows)
