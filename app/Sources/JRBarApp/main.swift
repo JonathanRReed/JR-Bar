@@ -4,6 +4,7 @@ import AppKit
 // as an accessory (menu-bar only) process.
 // Line-buffer stdout so the frame lines reach a log file as they happen.
 setvbuf(stdout, nil, _IOLBF, 0)
+if let trial = MenuBarSwitchTrial(arguments: CommandLine.arguments) { trial.run() }
 let firstIcon = AppLatency.FirstIcon()
 let application = NSApplication.shared
 let delegate = AppDelegate()
