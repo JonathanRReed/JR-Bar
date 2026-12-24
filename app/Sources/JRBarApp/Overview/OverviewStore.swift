@@ -1591,7 +1591,7 @@ final class OverviewStore {
     @ObservationIgnored private var timelineReconstructionCache: (key: TimelineReconstructionKey, value: SessionReconstruction)?
 
     /// The transcript's last stated model — surfaced in the inspector as
-    /// "Model (transcript)" so the source is named honestly.
+    /// Model, with the transcript named as its source in the tooltip.
     var transcriptModel: String? { timeline.last { $0.model != nil }?.model }
 
     // MARK: Observed tools

@@ -92,7 +92,7 @@ struct ReconstructedTimelineView: View {
                 .fill(Tone.neutral.color.opacity(0.08)))
             .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous)
                 .strokeBorder(Tone.neutral.color.opacity(0.22), lineWidth: 0.5))
-        } else {
+        } else if !reconstruction.items.isEmpty {
             Label("No failures in these rows", systemImage: "checkmark.circle.fill")
                 .font(.system(size: 11))
                 .foregroundStyle(JRBarTokens.Ink.secondary)
@@ -203,7 +203,7 @@ struct ReconstructedTimelineView: View {
         let shown = Self.filtered(entries, by: kind)
         if shown.isEmpty {
             Text(entries.isEmpty
-                 ? "No timeline rows could be rebuilt from the stored segments."
+                 ? "No timeline for this agent."
                  : "No \(kind.rawValue.lowercased()) rows.")
                 .font(.system(size: 11))
                 .foregroundStyle(JRBarTokens.Ink.tertiary)

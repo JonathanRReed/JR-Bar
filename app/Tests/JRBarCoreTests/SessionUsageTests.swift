@@ -46,10 +46,10 @@ struct SessionUsageTests {
         let document = try JSONDecoder().decode(SessionUsageDocument.self, from: Data(Self.wire.utf8))
         let usage = try #require(document.sessions["claude:1"])
         #expect(usage.contextFraction == 0.62)
-        #expect(usage.contextText == "62% of ~200k")
+        #expect(usage.contextText == "62% of ≈ 200k")
         #expect(usage.costText == "≈ $3.10")
         #expect(usage.tokens.cacheShare.map { ($0 * 100).rounded() } == 90)
-        #expect(usage.summary == "Opus 4.5 · 2.3k tokens (90% cached) · ≈ $3.10 · context 62% of ~200k")
+        #expect(usage.summary == "Opus 4.5 · 2.3k tokens (90% cached) · ≈ $3.10 · context 62% of ≈ 200k")
     }
 
     @Test("a stated window drops the tilde; a stand-in price says so")
