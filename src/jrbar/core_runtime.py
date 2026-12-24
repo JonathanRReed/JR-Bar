@@ -2648,7 +2648,8 @@ def _usage_history_warm_later(self) -> None:
                 quiet = schedule.tick(roots, warm=service.warm, settled=settled)
                 note_checked({**settled, **dict.fromkeys(quiet, time.time())})
                 # A first read or a rebuild carries on now, not next time.
-                service.warm(service.unfinished(), force=True)
+                if unfinished := service.unfinished():
+                    service.warm(unfinished, force=True)
                 if service.stopping.wait(60.0):
                     return
         except Exception as error:
