@@ -672,6 +672,7 @@ final class ScreenBarController {
         view = ScreenBarView(frame: NSRect(origin: .zero, size: frame.size))
         view.relayout()
         view.gradientRenderer = gradientRenderer
+        if !WindowPresenter.suppressesDesktop { view.lightFeed = .shared }
         view.onKeyframesChanged = { [weak self] in self?.updateClock() }
         view.installsHeld = { [weak self] in self?.islandBusy() ?? false }
         if let reduceMotionOverride { reduceMotion = reduceMotionOverride }

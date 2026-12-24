@@ -58,12 +58,14 @@ struct SeasonalGarlandAlignmentTests {
                 let band = strip(notchWidth: notchWidth, island: island)
                 #expect(band.width > 0)
                 let frame = try #require(SeasonalBandOverlay.frame(strip: band, island: island, notchDepth: depth))
-                #expect(frame.minX == band.minX && frame.maxX == band.maxX,
+                let bleed = SeasonalGarland.bleed
+                #expect(abs(frame.minX + bleed - band.minX) < 1e-9 && abs(frame.maxX - bleed - band.maxX) < 1e-9,
                         "notch \(notchWidth) +\(shoulders) @\(offset): \(frame) vs \(band)")
                 #expect(frame.maxY == band.minY, "it hangs from the strip's lower edge")
                 // The garland view draws in the window's own coordinates.
                 let cap = ScreenBarGeometry.bandCapRadius(band)
-                let local = SeasonalGarlandSpan(start: Double(cap), end: Double(frame.width - cap))
+                let local = SeasonalGarland.config(SeasonalOccasion(holiday: .christmas), stripWidth: band.width,
+                                                   capRadius: cap).span
                 let onScreen = SeasonalGarlandSpan(band: band)
                 #expect(abs(Double(frame.minX) + local.start - onScreen.start) < 1e-9)
                 #expect(abs(Double(frame.minX) + local.end - onScreen.end) < 1e-9)
@@ -94,7 +96,7 @@ struct SeasonalGarlandAlignmentTests {
         for width in stride(from: 120.0, through: 420, by: 10) {
             let span = SeasonalGarlandSpan(start: 0, end: width)
             let count = SeasonLook.count(for: width, holiday: .christmas)
-            let positions = span.centres(count: count, halfWidth: 6.05)
+            let positions = span.centres(count: count, halfWidth: SeasonLook.pieceHalfWidth(.christmas) * 11.5)
             #expect(positions.count % 2 == 1)
             #expect(abs(positions[count / 2] - width / 2) < 0.001)
         }
@@ -111,8 +113,8 @@ struct SeasonalGarlandAlignmentTests {
                         .background(.black, in: RoundedRectangle(cornerRadius: 10))
                 }
             }
-        }.padding(12).background(Color(white: 0.87))
-        try ProofRender.write(sheet, size: CGSize(width: 590, height: 864),
+        }.padding(12).background(Color(white: 0.87)).environment(\.renderSnapshot, true)
+        try ProofRender.write(sheet, size: CGSize(width: 640, height: 1000),
                               name: "seasonal-notch", dark: false, scale: 2)
     }
 

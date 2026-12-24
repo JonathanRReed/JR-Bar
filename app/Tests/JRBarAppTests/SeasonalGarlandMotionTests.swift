@@ -1,0 +1,143 @@
+import AppKit
+import JRBarCore
+import JRBarLEDS
+import JRBarTestSupport
+import Testing
+@testable import JRBarApp
+
+/// The garland follows the Screen Bar: its width whenever the strip's
+/// changes, and its light while a programme plays.
+@Suite("Seasonal garland motion", .hangGuard)
+@MainActor
+struct SeasonalGarlandMotionTests {
+    private let plan = SeasonLook.previewPlan(.christmas)
+    private let places = stride(from: 0.05, through: 0.95, by: 0.1).map { $0 }
+
+    /// A store that says it is Christmas Eve, with no calendar behind it.
+    private func christmas() async throws -> SeasonalStore {
+        var settings = SeasonalSettings()
+        settings.enabled = true
+        let day = try #require(Calendar.current.date(from: DateComponents(year: 2026, month: 12, day: 24, hour: 12)))
+        let store = SeasonalStore(settings: { settings }, source: .inert, center: NotificationCenter())
+        store.clock = { day }
+        store.region = "US"
+        store.settingsChanged()
+        for _ in 0..<3 {
+            await withCheckedContinuation { (done: CheckedContinuation<Void, Never>) in
+                DispatchQueue.main.async { store.queue.async { DispatchQueue.main.async { done.resume() } } }
+            }
+        }
+        #expect(store.occasion?.holiday == .christmas)
+        return store
+    }
+
+    @Test("an ear that grows inside an unchanged window takes the garland with it")
+    func followsAnEar() async throws {
+        let feed = ScreenBarLightFeed()
+        let bar = ScreenBarView(frame: CGRect(x: 0, y: 0, width: 900, height: 80))
+        bar.lightFeed = feed
+        bar.earRecoveryReduceMotionOverride = true
+        func lay(right: CGFloat) {
+            bar.updateLayout {
+                bar.notchCornerRadius = 8
+                bar.wingGeometry = ScreenBarWingGeometry(notchWidth: 185, notchDepth: 32, bandSpan: 900,
+                                                         leftExtent: 0, rightExtent: 0)
+                bar.islandFrame = CGRect(x: 350, y: 20, width: 185 + right, height: 60)
+            }
+        }
+        lay(right: 0)
+        let store = try await christmas()
+        defer { store.stop() }
+        let overlay = SeasonalBandOverlay(seasonal: store, center: NotificationCenter(), feed: feed,
+                                          strip: { bar.bandRect }, surroundings: { (nil, 32) })
+        defer { overlay.stop() }
+        let before = bar.bandRect
+        #expect(overlay.garland?.config?.band.upperBound == Double(SeasonalGarland.bleed + before.width))
+        let frame = bar.frame
+
+        lay(right: 40)
+        #expect(bar.frame == frame && bar.bandRect.width > before.width, "only the strip changed")
+        let config = try #require(overlay.garland?.config)
+        #expect(abs(config.band.upperBound - Double(SeasonalGarland.bleed + bar.bandRect.width)) < 1e-9)
+        #expect(abs((overlay.garland?.window?.frame.width ?? 0) - bar.bandRect.width - 2 * SeasonalGarland.bleed) <= 1,
+                "AppKit keeps windows on whole points")
+    }
+
+    @Test("a light running along the bar lights the pieces in turn, and each leans as it passes")
+    func lightsInTurn() throws {
+        let rhythm = SeasonalRhythm.render(plan, places: places, leans: places.map { _ in 1 })
+        let loop = try #require(rhythm.loop)
+        #expect(loop.repeats && loop.count > 40)
+        // On the way out each piece peaks later than the one before it.
+        let out = 0...(loop.count / 2)
+        let peaks = places.indices.map { i in out.max { loop.levels[$0][i] < loop.levels[$1][i] } ?? 0 }
+        #expect(peaks == peaks.sorted() && Set(peaks).count > places.count / 2, "\(peaks)")
+        for i in places.indices {
+            let levels = loop.levels.map { $0[i] }, swings = loop.swings.map { $0[i] }
+            #expect(levels.allSatisfy { (0...1).contains($0) })
+            #expect(levels.max()! - levels.min()! > 0.3, "piece \(i) changes")
+            #expect(swings.allSatisfy { abs($0) <= SeasonalRhythm.maximumSwing })
+            #expect(swings.map(abs).max()! > 0.02, "piece \(i) moves")
+        }
+    }
+
+    @Test("the loop meets itself, and an entrance hands over to it")
+    func seams() throws {
+        let lead = LEDSKeyframeTrack(offsetsMs: [0, 900], frames: [Array(repeating: .black, count: 8), plan.loop!.frames[0]])
+        let full = LEDSKeyframePlan(lead: lead, loop: plan.loop, loopStartMs: 900, finalCodes: plan.finalCodes)
+        let rhythm = SeasonalRhythm.render(full, places: places, leans: places.map { _ in -1 })
+        let loop = try #require(rhythm.loop), entrance = try #require(rhythm.lead)
+        #expect(loop.start == 0.9 && entrance.start == 0 && !entrance.repeats)
+        for i in places.indices {
+            #expect(abs(loop.levels.last![i] - loop.levels[0][i]) < 0.02)
+            #expect(abs(loop.swings.last![i] - loop.swings[0][i]) < 0.012)
+            #expect(abs(entrance.levels.last![i] - loop.levels[0][i]) < 1e-9)
+            #expect(abs(entrance.swings.last![i] - loop.swings[0][i]) < 1e-9)
+        }
+    }
+
+    @Test("a dark bar leaves the garland lit, and a steady one lights it evenly")
+    func steady() {
+        #expect(SeasonalRhythm.steady([], places: places).restLevels.allSatisfy { $0 == SeasonalRhythm.idleLevel })
+        let glow = SeasonalRhythm.steady(Array(repeating: RGB(r: 0.3, g: 0.1, b: 0), count: 8), places: places)
+        #expect(glow.loop == nil && glow.lead == nil && glow.restLevels.allSatisfy { $0 == 1 })
+        let long = LEDSKeyframeTrack(offsetsMs: [0, 60_000, 120_000], frames: [plan.finalCodes, plan.loop!.frames[9], plan.finalCodes])
+        let slow = LEDSKeyframePlan(lead: nil, loop: long, loopStartMs: 0, finalCodes: plan.finalCodes)
+        #expect((SeasonalRhythm.render(slow, places: places, leans: places).loop?.count ?? 0) <= SeasonalRhythm.maximumSamples + 1)
+    }
+
+    @Test("every holiday hangs an odd, mirrored row and moves; Reduce Motion, a hidden window and a steady bar hold it still",
+          arguments: SeasonalHoliday.allCases)
+    func moves(_ holiday: SeasonalHoliday) async {
+        let config = SeasonalGarland.config(SeasonalOccasion(holiday: holiday, day: 3), stripWidth: 217, capRadius: 2)
+        let row = SeasonLook.Garland(holiday, span: config.span, y: config.y, sag: config.sag, size: config.size).hangings
+        let hung = row.filter { $0.role != .light }
+        #expect(hung.count % 2 == 1 && hung.count { $0.role == .hero } == 1)
+        for piece in hung {
+            #expect(hung.contains { abs(($0.top.x + piece.top.x) - (config.span.start + config.span.end)) < 1e-6
+                && $0.slot == piece.slot }, "\(holiday): both halves match")
+        }
+
+        let view = SeasonalGarlandView(frame: CGRect(x: 0, y: 0, width: 237, height: SeasonalGarland.hang))
+        view.stillOverride = false
+        view.visibleOverride = true
+        view.update(config)
+        #expect(!view.isMoving, "a dark bar moves nothing")
+        view.screenBarLightChanged(.playing(plan, anchor: CACurrentMediaTime()))
+        await view.waitForRhythm()
+        #expect(view.isMoving)
+        view.visibleOverride = false
+        view.updateMotion()
+        #expect(!view.isMoving)
+        view.visibleOverride = true
+        view.updateMotion()
+        await view.waitForRhythm()
+        #expect(view.isMoving)
+        view.stillOverride = true
+        view.updateMotion()
+        #expect(!view.isMoving && view.rhythm?.restLevels.allSatisfy { $0 == SeasonalRhythm.idleLevel } == true)
+        view.stillOverride = false
+        view.screenBarLightChanged(.frame(Array(repeating: RGB(r: 0, g: 0.4, b: 0.1), count: 8)))
+        #expect(!view.isMoving)
+    }
+}

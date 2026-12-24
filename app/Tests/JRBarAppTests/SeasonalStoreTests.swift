@@ -211,12 +211,14 @@ struct SeasonalStoreTests {
         #expect(!entitlements.contains("addressbook"))
     }
 
-    @Test("the garland hangs under the strip, its width, and stands down while the island is open")
+    @Test("the garland hangs under the strip, with room for its glow, and stands down while the island is open")
     func bandFrame() {
         let strip = NSRect(x: 662.7, y: 860, width: 194.6, height: 4)
         let island = NSRect(x: 660, y: 864, width: 200, height: 36)
         let frame = SeasonalBandOverlay.frame(strip: strip, island: island, notchDepth: 32)
-        #expect(frame?.minX == strip.minX && frame?.width == strip.width)
+        let bleed = SeasonalGarland.bleed
+        #expect(frame?.insetBy(dx: bleed, dy: 0).minX == strip.minX)
+        #expect(abs((frame?.width ?? 0) - strip.width - 2 * bleed) < 1e-9)
         #expect(frame?.maxY == strip.minY)
         #expect(frame?.height == SeasonalGarland.hang)
         let open = NSRect(x: 560, y: 600, width: 400, height: 300)

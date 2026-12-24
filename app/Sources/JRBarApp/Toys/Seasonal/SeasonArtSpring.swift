@@ -19,8 +19,31 @@ extension SeasonArt {
               opacity: 0.4)
     }
 
-    /// A shamrock: three heart leaves on a stem.
-    static func shamrock(_ c: inout Context, at p: CGPoint, size s: Double, angle: Double = 0) {
+    /// A heart in six bands of colour.
+    static func rainbowHeart(_ c: inout Context, at p: CGPoint, size s: Double) {
+        let path = heartPath(p, s)
+        let top = p.y - s * 0.44
+        var inside = c
+        inside.clip(to: path)
+        for (k, color) in rainbow.enumerated() {
+            let band = CGRect(x: p.x - s * 0.6, y: top + Double(k) * s * 0.157, width: s * 1.2, height: s * 0.17)
+            inside.fill(Path(band), with: .color(color.mix(with: .white, by: 0.08)))
+        }
+        gloss(&c, in: CGRect(x: p.x - s * 0.46, y: p.y - s * 0.4, width: s * 0.5, height: s * 0.4), opacity: 0.5)
+        rim(&c, path, .white, width: max(0.4, s * 0.04))
+    }
+
+    /// A white star on blue in a red ring.
+    static func starBadge(_ c: inout Context, at p: CGPoint, size s: Double) {
+        for (share, color) in [(1.0, usRed), (0.82, Color.white), (0.68, usBlue)] {
+            let ring = CGRect(x: p.x - s * share / 2, y: p.y - s * share / 2, width: s * share, height: s * share)
+            c.fill(Path(ellipseIn: ring), with: lit(color, in: ring, light: 0.22, dark: 0.2))
+        }
+        star(&c, at: p, size: s * 0.56, color: .white)
+    }
+
+    /// A shamrock: three heart leaves on a stem, or four for luck.
+    static func shamrock(_ c: inout Context, at p: CGPoint, size s: Double, angle: Double = 0, leaves: Int = 3) {
         let green = paint(0.2, 0.66, 0.3)
         var local = c
         local.translateBy(x: p.x, y: p.y)
@@ -30,8 +53,8 @@ extension SeasonArt {
         stem.addQuadCurve(to: CGPoint(x: s * 0.1, y: s * 0.5), control: CGPoint(x: -s * 0.02, y: s * 0.3))
         local.stroke(stem, with: .color(green.mix(with: .black, by: 0.2)),
                      style: StrokeStyle(lineWidth: max(0.5, s * 0.07), lineCap: .round))
-        for k in 0..<3 {
-            let a = -.pi / 2 + Double(k) * 2 * .pi / 3
+        for k in 0..<leaves {
+            let a = -.pi / 2 + (leaves == 4 ? .pi / 4 : 0) + Double(k) * 2 * .pi / Double(leaves)
             var leafContext = local
             leafContext.rotate(by: .radians(a + .pi / 2))
             let leaf = heartPath(CGPoint(x: 0, y: -s * 0.2), s * 0.42)

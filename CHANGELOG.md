@@ -16,6 +16,8 @@ All notable changes to JR-Bar are documented here.
 - A failed agent's red mark leaves the notch after its five seconds.
 - When an ask's sentence and its command do not both fit on the notch, the command or file path is what you see beside Approve.
 - The open notch card shows in screenshots and screen recordings. It used to be left out, so a picture showed an empty bar floating below the notch. Anyone you share your screen with now sees the card too.
+- The holiday garland moves with the Screen Bar: its lamps brighten as the light passes, and the pieces sway. It holds still with Reduce Motion, in Low Power Mode and while the bar is steady.
+- On all 17 holidays the garland has small lights along its string and a larger piece in the middle. The Christmas, New Year, Pride and St. Patrick's Day pieces are redrawn, and the garland always reaches both ends of the Screen Bar.
 
 ### Agents
 

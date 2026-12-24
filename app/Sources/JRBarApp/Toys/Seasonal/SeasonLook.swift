@@ -20,144 +20,265 @@ enum SeasonLook {
         }
     }
 
-    /// How many pieces hang on a garland `width` points long.
+    /// How many pieces hang on a garland `width` points long: always odd, so
+    /// one hangs in the middle.
     static func count(for width: Double, holiday: SeasonalHoliday) -> Int {
         let pitch: Double
         switch holiday {
-        case .christmas: pitch = 16
-        case .lunarNewYear, .ramadanEid: pitch = 26
-        case .halloween, .groundhogDay, .thanksgiving: pitch = 17
-        default: pitch = 17
+        case .lunarNewYear, .ramadanEid: pitch = 24
+        case .christmas, .pride: pitch = 16
+        default: pitch = 18
         }
-        let pieces = max(3, Int((width / pitch).rounded()))
-        return holiday == .christmas ? pieces | 1 : pieces
+        return max(3, Int((width / pitch).rounded())) | 1
     }
 
-    static func garlandPiece(_ c: inout Context, _ occasion: SeasonalOccasion, index i: Int, top: CGPoint,
-                             size s: Double, phase: Double) {
-        let p = CGPoint(x: top.x, y: top.y + s * 0.5)
+    /// One thing on the string: a piece, the set's own piece in the middle,
+    /// or a fairy light between two of them.
+    struct Hanging: Equatable {
+        enum Role: Equatable { case piece, hero, light }
+        var role: Role
+        /// How many pieces from the middle, so both halves match.
+        var slot: Int
+        /// -1 on the left half, 1 on the right.
+        var side: Double
+        var top: CGPoint
+    }
+
+    /// How a piece moves as the Screen Bar's light passes it.
+    enum Motion: Equatable {
+        /// Hung from a point: it swings.
+        case swing
+        /// Sewn along its top edge: the free end sways.
+        case sway
+        /// A bat's wings.
+        case flap
+        /// A heart, a star: it swells with the light.
+        case beat
+        /// A snowflake: it turns.
+        case turn
+    }
+
+    static func motion(_ holiday: SeasonalHoliday, _ piece: Hanging) -> Motion {
+        if piece.role == .hero {
+            switch holiday {
+            case .christmas, .valentines, .hanukkah, .stPatricks, .independenceDay, .pride, .groundhogDay: return .beat
+            default: return .swing
+            }
+        }
+        switch holiday {
+        case .halloween: return isBat(piece.slot) ? .flap : .swing
+        case .diaDeMuertos, .kwanzaa: return .sway
+        case .birthday, .stPatricks, .hanukkah: return piece.slot.isMultiple(of: 2) ? .sway : .swing
+        case .independenceDay, .newYear: return piece.slot.isMultiple(of: 2) ? .sway : .beat
+        case .groundhogDay: return piece.slot.isMultiple(of: 2) ? .swing : .turn
+        case .valentines: return .beat
+        default: return .swing
+        }
+    }
+
+    private static func isBat(_ slot: Int) -> Bool { slot % 3 == 2 }
+
+    /// The piece in the middle, `s` tall from the string down.
+    static func hero(_ c: inout Context, _ occasion: SeasonalOccasion, top: CGPoint, size s: Double, lit: Double) {
+        let p = CGPoint(x: top.x, y: top.y + s * 0.56)
+        func halo(_ color: Color, _ strength: Double = 0.42) {
+            SeasonArt.glow(&c, at: p, radius: s * 0.8, color: color, strength: strength * lit)
+        }
+        hangString(&c, from: top, length: s * 0.2)
         switch occasion.holiday {
         case .halloween:
-            if i % 3 == 1 {
-                SeasonArt.bat(&c, at: CGPoint(x: p.x, y: p.y + s * 0.05), size: s * 0.7, flap: sin(phase * 3 + Double(i)) * 0.4)
+            SeasonArt.pumpkin(&c, at: CGPoint(x: p.x, y: p.y + s * 0.04), size: s * 0.74, carved: true, glow: lit)
+        case .diaDeMuertos:
+            SeasonArt.sugarSkull(&c, at: CGPoint(x: p.x, y: p.y + s * 0.04), size: s * 0.92)
+        case .thanksgiving:
+            SeasonArt.pumpkin(&c, at: CGPoint(x: p.x, y: p.y + s * 0.04), size: s * 0.7)
+        case .hanukkah:
+            halo(SeasonArt.hanukkahBlue, 0.6)
+            SeasonArt.hexagram(&c, at: p, size: s * 0.86, color: SeasonArt.paint(0.98, 0.82, 0.42))
+        case .christmas:
+            halo(SeasonArt.gold, 0.55)
+            SeasonArt.star(&c, at: p, size: s * 0.94, color: SeasonArt.gold)
+        case .kwanzaa:
+            SeasonArt.kinara(&c, at: CGPoint(x: p.x, y: p.y + s * 0.02), size: s * 0.9, days: occasion.day)
+        case .newYear:
+            halo(SeasonArt.gold, 0.4)
+            SeasonArt.midnightClock(&c, at: p, size: s * 0.84)
+        case .lunarNewYear:
+            SeasonArt.redLantern(&c, top: CGPoint(x: top.x, y: top.y + s * 0.02), size: s, glowing: 0.9 * lit)
+        case .ramadanEid:
+            halo(SeasonArt.gold, 0.4)
+            SeasonArt.crescent(&c, at: CGPoint(x: p.x, y: p.y), size: s * 0.8)
+            SeasonArt.star(&c, at: CGPoint(x: p.x + s * 0.17, y: p.y - s * 0.03), size: s * 0.36, color: SeasonArt.gold)
+        case .valentines:
+            halo(SeasonArt.paint(1, 0.35, 0.5), 0.45)
+            SeasonArt.heart(&c, at: p, size: s * 0.82, color: SeasonArt.paint(0.95, 0.2, 0.38))
+        case .stPatricks:
+            halo(SeasonArt.paint(0.35, 0.9, 0.45), 0.35)
+            SeasonArt.shamrock(&c, at: CGPoint(x: p.x, y: p.y - s * 0.04), size: s * 0.98, leaves: 4)
+        case .easter:
+            SeasonArt.egg(&c, at: p, size: s * 0.88, color: SeasonArt.paint(1, 0.86, 0.5),
+                          band: SeasonArt.paint(0.9, 0.42, 0.58))
+        case .earthDay:
+            SeasonArt.globe(&c, at: CGPoint(x: p.x, y: p.y + s * 0.02), size: s * 0.92)
+        case .pride:
+            halo(.white, 0.3)
+            SeasonArt.rainbowHeart(&c, at: p, size: s * 0.86)
+        case .independenceDay:
+            halo(.white, 0.3)
+            SeasonArt.starBadge(&c, at: p, size: s * 0.88)
+        case .groundhogDay:
+            SeasonArt.sun(&c, at: p, size: s * 0.92)
+        case .birthday:
+            SeasonArt.cake(&c, at: CGPoint(x: p.x, y: p.y + s * 0.06), size: s * 0.82, candles: 3)
+        }
+    }
+
+    /// A fairy light on the string: a warm bead, and its glow while lit.
+    private static func fairyLight(_ c: inout Context, at p: CGPoint, size s: Double, lit: Double) {
+        let warm = SeasonArt.paint(1, 0.86, 0.58)
+        let at = CGPoint(x: p.x, y: p.y + s * 0.1)
+        SeasonArt.glow(&c, at: at, radius: s * 0.42, color: warm, strength: 0.7 * lit)
+        let bead = CGRect(x: at.x - s * 0.085, y: at.y - s * 0.085, width: s * 0.17, height: s * 0.17)
+        c.fill(Path(ellipseIn: bead), with: .color(warm.mix(with: .white, by: 0.45)))
+    }
+
+    /// Whatever hangs at `piece`, `size` points tall. `lit` is how much light
+    /// its own lamp gives, 0 for one that is out.
+    static func draw(_ c: inout Context, _ occasion: SeasonalOccasion, _ piece: Hanging, size: Double, lit: Double = 1) {
+        switch piece.role {
+        case .hero: hero(&c, occasion, top: piece.top, size: size * heroScale, lit: lit)
+        case .light: fairyLight(&c, at: piece.top, size: size, lit: lit)
+        case .piece: garlandPiece(&c, occasion, piece, size: size, lit: lit)
+        }
+    }
+
+    static let heroScale = 1.26
+
+    private static func garlandPiece(_ c: inout Context, _ occasion: SeasonalOccasion, _ piece: Hanging,
+                                     size s: Double, lit: Double) {
+        let i = piece.slot, top = piece.top, side = piece.side
+        let p = CGPoint(x: top.x, y: top.y + s * 0.5)
+        func pick(_ colors: [Color]) -> Color { colors[(i - 1) % colors.count] }
+        switch occasion.holiday {
+        case .halloween:
+            if isBat(i) {
+                SeasonArt.bat(&c, at: CGPoint(x: p.x, y: p.y + s * 0.02), size: s * 0.72)
             } else {
                 hangString(&c, from: top, length: s * 0.2)
-                SeasonArt.pumpkin(&c, at: CGPoint(x: p.x, y: p.y + s * 0.12), size: s * 0.72, carved: true,
-                                  glow: 0.5)
+                SeasonArt.pumpkin(&c, at: CGPoint(x: p.x, y: p.y + s * 0.12), size: s * 0.7, carved: true, glow: 0.6 * lit)
             }
         case .diaDeMuertos:
             let colors = [SeasonArt.paint(0.95, 0.3, 0.6), SeasonArt.paint(1, 0.6, 0.12),
                           SeasonArt.paint(0.98, 0.84, 0.2), SeasonArt.paint(0.3, 0.78, 0.5),
                           SeasonArt.paint(0.25, 0.6, 0.95), SeasonArt.paint(0.62, 0.38, 0.9)]
-            SeasonArt.papelPicado(&c, top: top, w: s * 0.92, h: s * 1.05, color: colors[i % colors.count])
+            SeasonArt.papelPicado(&c, top: top, w: s * 0.98, h: s * 1.02, color: pick(colors))
         case .thanksgiving:
             let colors = [SeasonArt.paint(0.86, 0.3, 0.12), SeasonArt.paint(0.95, 0.6, 0.14),
-                          SeasonArt.paint(0.7, 0.36, 0.14), SeasonArt.paint(0.9, 0.75, 0.25)]
-            if i % 4 == 3 {
-                SeasonArt.acorn(&c, at: CGPoint(x: p.x, y: p.y), size: s * 0.7)
+                          SeasonArt.paint(0.74, 0.4, 0.16), SeasonArt.paint(0.9, 0.75, 0.25)]
+            hangString(&c, from: top, length: s * 0.14)
+            if i % 3 == 0 {
+                SeasonArt.acorn(&c, at: CGPoint(x: p.x, y: p.y + s * 0.1), size: s * 0.78)
             } else {
-                SeasonArt.leaf(&c, at: CGPoint(x: p.x, y: p.y + s * 0.05), size: s * 0.95,
-                               angle: .pi + (i.isMultiple(of: 2) ? 0.3 : -0.3), color: colors[i % colors.count])
+                SeasonArt.leaf(&c, at: CGPoint(x: p.x, y: p.y + s * 0.08), size: s * 0.95, angle: .pi + 0.3 * side,
+                               color: pick(colors))
             }
         case .hanukkah:
             if i.isMultiple(of: 2) {
-                let color = i % 4 == 0 ? SeasonArt.hanukkahBlue : SeasonArt.paint(0.92, 0.95, 1)
-                let flag = SeasonArt.pennantPath(top: top, w: s * 0.82, h: s)
-                c.fill(flag, with: SeasonArt.fall(color, in: CGRect(x: top.x - s * 0.4, y: top.y, width: s * 0.8, height: s)))
-                let mark = i % 4 == 0 ? Color.white : SeasonArt.hanukkahBlue
-                SeasonArt.hexagram(&c, at: CGPoint(x: top.x, y: top.y + s * 0.33), size: s * 0.36, color: mark)
+                let blue = i % 4 == 2
+                pennant(&c, top: top, s: s, color: blue ? SeasonArt.hanukkahBlue : SeasonArt.paint(0.92, 0.95, 1))
+                SeasonArt.hexagram(&c, at: CGPoint(x: top.x, y: top.y + s * 0.33), size: s * 0.36,
+                                   color: blue ? .white : SeasonArt.hanukkahBlue)
             } else {
                 hangString(&c, from: top, length: s * 0.15)
-                SeasonArt.dreidel(&c, at: CGPoint(x: p.x, y: p.y + s * 0.08), size: s * 0.72,
-                                  tilt: i % 4 == 1 ? 0.25 : -0.25)
+                SeasonArt.dreidel(&c, at: CGPoint(x: p.x, y: p.y + s * 0.12), size: s * 0.84, tilt: 0.2 * side)
             }
         case .christmas:
-            let ruby = SeasonArt.paint(0.96, 0.18, 0.24)
-            let pine = SeasonArt.paint(0.07, 0.73, 0.52)
-            let gold = SeasonArt.paint(1, 0.77, 0.32)
             if i.isMultiple(of: 2) {
-                let on = 0.84 + 0.16 * sin(phase * 1.6 + Double(i))
-                SeasonArt.bulb(&c, top: top, size: s * 0.83, color: gold, glowing: on)
-            } else {
-                let color = i % 4 == 1 ? ruby : pine
-                let drop = s * 0.17
+                let drop = s * 0.12
                 hangString(&c, from: top, length: drop)
-                SeasonArt.bauble(&c, top: CGPoint(x: top.x, y: top.y + drop), size: s * 0.87, color: color)
+                let color = i % 4 == 2 ? SeasonArt.paint(0.93, 0.16, 0.22) : SeasonArt.gold
+                SeasonArt.bauble(&c, top: CGPoint(x: top.x, y: top.y + drop), size: s * 0.86, color: color)
+            } else {
+                let colors = [SeasonArt.paint(1, 0.3, 0.28), SeasonArt.paint(0.25, 0.86, 0.42),
+                              SeasonArt.paint(1, 0.76, 0.28), SeasonArt.paint(0.32, 0.62, 1)]
+                SeasonArt.bulb(&c, top: top, size: s * 0.98, color: colors[(i / 2) % colors.count], glowing: lit)
             }
         case .kwanzaa:
-            let colors = [SeasonArt.paint(0.86, 0.16, 0.16), Color(white: 0.14), SeasonArt.paint(0.12, 0.6, 0.3)]
-            pennant(&c, top: top, s: s, color: colors[i % 3])
+            let colors = [SeasonArt.paint(0.88, 0.16, 0.16), Color(white: 0.17), SeasonArt.paint(0.12, 0.62, 0.3)]
+            pennant(&c, top: top, s: s, color: pick(colors), trim: SeasonArt.gold)
         case .newYear:
             if i.isMultiple(of: 2) {
-                let color = i % 4 == 0 ? SeasonArt.gold : Color(white: 0.86)
-                pennant(&c, top: top, s: s, color: color)
-                SeasonArt.star(&c, at: CGPoint(x: top.x, y: top.y + s * 0.33), size: s * 0.34,
-                               color: i % 4 == 0 ? .white : SeasonArt.gold)
+                pennant(&c, top: top, s: s, color: i % 4 == 2 ? SeasonArt.gold : Color(white: 0.84))
+                SeasonArt.star(&c, at: CGPoint(x: top.x, y: top.y + s * 0.33), size: s * 0.36,
+                               color: i % 4 == 2 ? .white : SeasonArt.gold)
             } else {
-                curl(&c, top: top, s: s, color: SeasonArt.rainbow[(i / 2) % SeasonArt.rainbow.count])
+                hangString(&c, from: top, length: s * 0.2)
+                SeasonArt.mirrorBall(&c, at: CGPoint(x: p.x, y: p.y + s * 0.12), size: s * 0.72, lit: lit)
             }
         case .lunarNewYear:
-            hangString(&c, from: top, length: s * 0.15)
-            SeasonArt.redLantern(&c, top: CGPoint(x: top.x, y: top.y + s * 0.12), size: s * 0.9, glowing: 0.6)
+            hangString(&c, from: top, length: s * 0.12)
+            SeasonArt.redLantern(&c, top: CGPoint(x: top.x, y: top.y + s * 0.06), size: s * 0.92, glowing: 0.7 * lit)
         case .ramadanEid:
-            hangString(&c, from: top, length: s * (i.isMultiple(of: 2) ? 0.2 : 0.4))
             if i.isMultiple(of: 2) {
-                SeasonArt.fanous(&c, top: CGPoint(x: top.x, y: top.y + s * 0.18), size: s, glowing: 0.7)
+                hangString(&c, from: top, length: s * 0.24)
+                SeasonArt.crescent(&c, at: CGPoint(x: top.x, y: top.y + s * 0.52), size: s * 0.56)
+                SeasonArt.star(&c, at: CGPoint(x: top.x + s * 0.12, y: top.y + s * 0.5), size: s * 0.24, color: SeasonArt.gold)
             } else {
-                SeasonArt.crescent(&c, at: CGPoint(x: top.x, y: top.y + s * 0.62), size: s * 0.46)
-                SeasonArt.star(&c, at: CGPoint(x: top.x + s * 0.2, y: top.y + s * 0.5), size: s * 0.2, color: SeasonArt.gold)
+                hangString(&c, from: top, length: s * 0.14)
+                SeasonArt.fanous(&c, top: CGPoint(x: top.x, y: top.y + s * 0.12), size: s * 1.08, glowing: 0.8 * lit)
             }
         case .valentines:
-            let colors = [SeasonArt.paint(0.95, 0.25, 0.4), SeasonArt.paint(1, 0.55, 0.7),
-                          SeasonArt.paint(0.85, 0.12, 0.3)]
-            hangString(&c, from: top, length: s * 0.15)
-            SeasonArt.heart(&c, at: CGPoint(x: p.x, y: p.y + s * 0.08), size: s * 0.72, color: colors[i % 3])
+            let colors = [SeasonArt.paint(1, 0.55, 0.7), SeasonArt.paint(0.95, 0.25, 0.4),
+                          SeasonArt.paint(0.98, 0.76, 0.82)]
+            hangString(&c, from: top, length: s * 0.2)
+            SeasonArt.heart(&c, at: CGPoint(x: p.x, y: p.y + s * 0.06), size: s * (i.isMultiple(of: 2) ? 0.7 : 0.58), color: pick(colors))
         case .stPatricks:
-            if i % 3 == 2 {
-                pennant(&c, top: top, s: s * 0.9, color: SeasonArt.gold)
+            if i.isMultiple(of: 2) {
+                pennant(&c, top: top, s: s * 0.94, color: i % 4 == 2 ? SeasonArt.gold : SeasonArt.paint(0.2, 0.62, 0.32))
             } else {
-                SeasonArt.shamrock(&c, at: CGPoint(x: p.x, y: p.y - s * 0.04), size: s * 0.82,
-                                   angle: i.isMultiple(of: 2) ? 0.2 : -0.2)
+                SeasonArt.shamrock(&c, at: CGPoint(x: p.x, y: p.y - s * 0.02), size: s * 0.86, angle: 0.2 * side)
             }
         case .easter:
             let pastels = [SeasonArt.paint(0.98, 0.72, 0.78), SeasonArt.paint(0.7, 0.86, 1),
-                           SeasonArt.paint(0.98, 0.92, 0.6), SeasonArt.paint(0.75, 0.93, 0.72),
-                           SeasonArt.paint(0.86, 0.76, 0.98)]
+                           SeasonArt.paint(0.75, 0.93, 0.72), SeasonArt.paint(0.86, 0.76, 0.98)]
             hangString(&c, from: top, length: s * 0.12)
-            SeasonArt.egg(&c, at: CGPoint(x: p.x, y: p.y + s * 0.1), size: s * 0.8, color: pastels[i % pastels.count],
-                          band: pastels[(i + 2) % pastels.count].mix(with: .black, by: 0.2),
-                          tilt: i.isMultiple(of: 2) ? 0.15 : -0.15)
+            SeasonArt.egg(&c, at: CGPoint(x: p.x, y: p.y + s * 0.1), size: s * 0.8, color: pick(pastels),
+                          band: pastels[(i + 1) % pastels.count].mix(with: .black, by: 0.2), tilt: 0.15 * side)
         case .earthDay:
             let green = SeasonArt.paint(0.36, 0.72, 0.32)
-            if i % 4 == 2 {
-                SeasonArt.marigold(&c, at: CGPoint(x: p.x, y: p.y - s * 0.1), size: s * 0.55,
-                                   hue: SeasonArt.paint(0.98, 0.85, 0.3))
+            if i % 3 == 2 {
+                hangString(&c, from: top, length: s * 0.2)
+                SeasonArt.marigold(&c, at: CGPoint(x: p.x, y: p.y), size: s * 0.66, hue: SeasonArt.paint(0.98, 0.85, 0.3))
             } else {
-                SeasonArt.leaf(&c, at: CGPoint(x: p.x, y: p.y), size: s * 0.85,
-                               angle: .pi + (i.isMultiple(of: 2) ? 0.5 : -0.5),
-                               color: green.mix(with: i.isMultiple(of: 2) ? .white : .black, by: 0.1))
+                SeasonArt.leaf(&c, at: CGPoint(x: p.x, y: p.y), size: s * 0.92, angle: .pi + 0.45 * side,
+                               color: green.mix(with: i.isMultiple(of: 2) ? .white : .black, by: 0.08))
             }
         case .pride:
-            pennant(&c, top: top, s: s, color: SeasonArt.rainbow[i % SeasonArt.rainbow.count])
+            // The six colours run once from each end to the middle.
+            SeasonArt.bulb(&c, top: top, size: s, color: SeasonArt.rainbow[(i - 1) % SeasonArt.rainbow.count], glowing: lit)
         case .independenceDay:
-            if i % 3 == 1 {
-                hangString(&c, from: top, length: s * 0.15)
-                SeasonArt.star(&c, at: CGPoint(x: p.x, y: p.y + s * 0.05), size: s * 0.75, color: SeasonArt.usBlue)
+            if i.isMultiple(of: 2) {
+                pennant(&c, top: top, s: s, color: i % 4 == 2 ? SeasonArt.usRed : .white)
             } else {
-                pennant(&c, top: top, s: s, color: i % 3 == 0 ? SeasonArt.usRed : .white)
+                hangString(&c, from: top, length: s * 0.18)
+                SeasonArt.star(&c, at: CGPoint(x: p.x, y: p.y + s * 0.08), size: s * 0.82, color: SeasonArt.paint(0.3, 0.46, 0.92))
             }
         case .groundhogDay:
             if i.isMultiple(of: 2) {
-                SeasonArt.snowflake(&c, at: CGPoint(x: p.x, y: p.y), size: s * 0.7)
-            } else {
                 hangString(&c, from: top, length: s * 0.2)
                 SeasonArt.sun(&c, at: CGPoint(x: p.x, y: p.y + s * 0.1), size: s * 0.72)
+            } else {
+                hangString(&c, from: top, length: s * 0.14)
+                SeasonArt.snowflake(&c, at: CGPoint(x: p.x, y: p.y + s * 0.06), size: s * 0.8)
             }
         case .birthday:
-            let colors = [SeasonArt.paint(1, 0.5, 0.6), SeasonArt.paint(0.45, 0.75, 1),
-                          SeasonArt.paint(1, 0.82, 0.3), SeasonArt.paint(0.6, 0.86, 0.45),
-                          SeasonArt.paint(0.76, 0.55, 1)]
-            pennant(&c, top: top, s: s, color: colors[i % colors.count], dots: true)
+            let colors = [SeasonArt.paint(1, 0.46, 0.58), SeasonArt.paint(0.42, 0.72, 1), SeasonArt.paint(1, 0.8, 0.28),
+                          SeasonArt.paint(0.55, 0.84, 0.42), SeasonArt.paint(0.76, 0.55, 1)]
+            if i.isMultiple(of: 2) {
+                pennant(&c, top: top, s: s, color: pick(colors), dots: true)
+            } else {
+                SeasonArt.balloon(&c, top: top, size: s, color: pick(colors))
+            }
         }
     }
 
@@ -168,11 +289,16 @@ enum SeasonLook {
         c.stroke(line, with: .color(Color(white: 0.75).opacity(0.7)), lineWidth: 0.5)
     }
 
-    private static func pennant(_ c: inout Context, top: CGPoint, s: Double, color: Color, dots: Bool = false) {
+    private static func pennant(_ c: inout Context, top: CGPoint, s: Double, color: Color, dots: Bool = false,
+                                trim: Color? = nil) {
         let flag = SeasonArt.pennantPath(top: top, w: s * 0.82, h: s)
         let rect = CGRect(x: top.x - s * 0.41, y: top.y, width: s * 0.82, height: s)
         c.fill(flag, with: SeasonArt.fall(color, in: rect, light: 0.22, dark: 0.18))
-        SeasonArt.rim(&c, flag, color, width: 0.35)
+        if let trim {
+            c.stroke(flag, with: .color(trim.opacity(0.85)), lineWidth: max(0.4, s * 0.05))
+        } else {
+            SeasonArt.rim(&c, flag, color, width: 0.35)
+        }
         guard dots else { return }
         var inside = c
         inside.clip(to: flag)
@@ -183,71 +309,105 @@ enum SeasonLook {
         }
     }
 
-    private static func curl(_ c: inout Context, top: CGPoint, s: Double, color: Color) {
-        var ribbon = Path()
-        ribbon.move(to: top)
-        for k in 0..<3 {
-            let y = top.y + Double(k + 1) * s * 0.3
-            ribbon.addQuadCurve(to: CGPoint(x: top.x, y: y),
-                                control: CGPoint(x: top.x + (k.isMultiple(of: 2) ? s * 0.3 : -s * 0.3), y: y - s * 0.15))
-        }
-        c.stroke(ribbon, with: .color(color), style: StrokeStyle(lineWidth: max(0.6, s * 0.1), lineCap: .round))
-    }
-
     /// Half the widest piece a set hangs, as a share of the piece's size:
-    /// a bat's wings, a turned leaf, a sheet of papel picado. The first
-    /// and last pieces sit this far inside the string's ends.
+    /// a bat's wings, a turned leaf, a sheet of papel picado, and a little
+    /// more for its swing. The first and last pieces sit this far inside the
+    /// string's ends.
     static func pieceHalfWidth(_ holiday: SeasonalHoliday) -> Double {
         switch holiday {
-        case .halloween: return 0.68
-        case .thanksgiving, .earthDay: return 0.52
-        case .diaDeMuertos: return 0.47
-        case .lunarNewYear: return 0.42
-        case .hanukkah, .kwanzaa, .newYear, .pride, .independenceDay, .birthday, .valentines: return 0.42
-        case .stPatricks: return 0.4
-        case .groundhogDay: return 0.38
+        case .halloween: return 0.7
+        case .thanksgiving, .earthDay, .diaDeMuertos, .lunarNewYear: return 0.56
         case .christmas: return 0.55
-        case .easter, .ramadanEid: return 0.32
+        default: return 0.5
         }
     }
 
-    /// A garland along `span`, its string from one end to the other at
-    /// height `y`, sagging `sag` points at its middle, with pieces `size`
-    /// tall hung inside the span. `keepClear` is a stretch of the string
-    /// that carries no pieces (the card's caption and centrepiece).
-    static func garland(_ c: inout Context, _ occasion: SeasonalOccasion, span: SeasonalGarlandSpan, y: Double,
-                        sag: Double, size: Double, phase: Double = 0, keepClear: ClosedRange<Double>? = nil) {
-        guard span.length > 0 else { return }
-        let mid = (span.start + span.end) / 2
-        let pair = span.length >= 128
-        let loops = pair ? 2 : 1
-        let width = span.length / Double(loops)
-        var line = Path()
-        line.move(to: CGPoint(x: span.start, y: y))
-        for loop in 0..<loops {
-            let x = span.start + Double(loop) * width
-            line.addQuadCurve(to: CGPoint(x: x + width, y: y),
-                              control: CGPoint(x: x + width / 2, y: y + sag * 2))
-        }
-        let cord = string(occasion.holiday)
-        c.stroke(line.offsetBy(dx: 0, dy: 0.5), with: .color(.black.opacity(0.36)), lineWidth: 1.3)
-        c.stroke(line, with: .color(cord.mix(with: SeasonArt.gold, by: 0.22)), lineWidth: 0.85)
-        let half = pieceHalfWidth(occasion.holiday) * size
-        let count = SeasonLook.count(for: span.length, holiday: occasion.holiday)
-        let centers = span.centres(count: count, halfWidth: half)
-        for (i, x) in centers.enumerated() {
-            if let keepClear, x + half > keepClear.lowerBound, x - half < keepClear.upperBound { continue }
-            let u = (x - span.start).truncatingRemainder(dividingBy: width) / width
-            let top = CGPoint(x: x, y: y + 4 * sag * u * (1 - u))
-            if occasion.holiday == .christmas && abs(x - mid) < 0.5 {
-                let center = CGPoint(x: x, y: y + size * 0.71)
-                hangString(&c, from: top, length: size * 0.32)
-                SeasonArt.glow(&c, at: center, radius: size * 0.83, color: SeasonArt.gold, strength: 0.42)
-                SeasonArt.star(&c, at: center, size: size * 1.02, color: SeasonArt.gold)
-            } else {
-                garlandPiece(&c, occasion, index: i, top: top, size: size, phase: phase)
+    /// The string under a strip and everything on it. The one layout for the
+    /// still drawing and for the moving one.
+    struct Garland: Equatable {
+        var span: SeasonalGarlandSpan
+        /// The string's height at its ends, and how far each loop sags.
+        var y: Double
+        var sag: Double
+        /// How tall a piece is.
+        var size: Double
+        var hangings: [Hanging] = []
+
+        private var loops: Int { span.length >= 128 ? 2 : 1 }
+
+        /// `keepClear` is a stretch of the string that carries no pieces (the
+        /// card's caption and centrepiece).
+        init(_ holiday: SeasonalHoliday, span: SeasonalGarlandSpan, y: Double, sag: Double, size: Double,
+             keepClear: ClosedRange<Double>? = nil) {
+            self.span = span
+            self.y = y
+            self.sag = sag
+            self.size = size
+            guard span.length > 0 else { return }
+            let half = SeasonLook.pieceHalfWidth(holiday) * size
+            let centres = span.centres(count: SeasonLook.count(for: span.length, holiday: holiday), halfWidth: half)
+            let middle = centres.count / 2
+            func clear(_ x: Double, _ reach: Double) -> Bool {
+                keepClear.map { x + reach <= $0.lowerBound || x - reach >= $0.upperBound } ?? true
+            }
+            for (i, x) in centres.enumerated() where clear(x, half) {
+                hangings.append(Hanging(role: i == middle ? .hero : .piece, slot: abs(i - middle), side: i < middle ? -1 : 1,
+                                        top: CGPoint(x: x, y: height(at: x))))
+            }
+            // The sets made of bulbs need no more lights on their string.
+            guard holiday != .christmas, holiday != .pride else { return }
+            for (i, pair) in zip(centres, centres.dropFirst()).enumerated() {
+                let x = (pair.0 + pair.1) / 2
+                guard clear(x, size * 0.2) else { continue }
+                hangings.append(Hanging(role: .light, slot: abs(i - middle), side: i < middle ? -1 : 1,
+                                        top: CGPoint(x: x, y: height(at: x))))
             }
         }
+
+        /// The string's own height at `x`.
+        func height(at x: Double) -> Double {
+            let width = span.length / Double(loops)
+            let u = (x - span.start).truncatingRemainder(dividingBy: width) / width
+            return y + 4 * sag * u * (1 - u)
+        }
+
+        var cord: Path {
+            let width = span.length / Double(loops)
+            var line = Path()
+            line.move(to: CGPoint(x: span.start, y: y))
+            for loop in 0..<loops {
+                let x = span.start + Double(loop) * width
+                line.addQuadCurve(to: CGPoint(x: x + width, y: y), control: CGPoint(x: x + width / 2, y: y + sag * 2))
+            }
+            return line
+        }
+    }
+
+    /// The string itself; Christmas wraps it in fir.
+    static func drawCord(_ c: inout Context, _ holiday: SeasonalHoliday, _ garland: Garland) {
+        guard garland.span.length > 0 else { return }
+        let line = garland.cord
+        c.stroke(line.offsetBy(dx: 0, dy: 0.5), with: .color(.black.opacity(0.36)), lineWidth: 1.3)
+        if holiday == .christmas {
+            for (k, x) in stride(from: garland.span.start, through: garland.span.end, by: 1.5).enumerated() {
+                let at = CGPoint(x: x, y: garland.height(at: x))
+                var needle = Path()
+                needle.move(to: at)
+                let lean = Double(k % 5 - 2) * 0.5
+                needle.addLine(to: CGPoint(x: x + lean, y: at.y + (k.isMultiple(of: 2) ? 2.1 : -1.1)))
+                let green = SeasonArt.paint(0.16, 0.5 + Double(k % 3) * 0.07, 0.28)
+                c.stroke(needle, with: .color(green), style: StrokeStyle(lineWidth: 0.8, lineCap: .round))
+            }
+        }
+        c.stroke(line, with: .color(string(holiday).mix(with: SeasonArt.gold, by: 0.22)), lineWidth: 0.85)
+    }
+
+    /// The whole garland as a still.
+    static func garland(_ c: inout Context, _ occasion: SeasonalOccasion, span: SeasonalGarlandSpan, y: Double,
+                        sag: Double, size: Double, keepClear: ClosedRange<Double>? = nil) {
+        let garland = Garland(occasion.holiday, span: span, y: y, sag: sag, size: size, keepClear: keepClear)
+        drawCord(&c, occasion.holiday, garland)
+        for piece in garland.hangings { draw(&c, occasion, piece, size: size) }
     }
 
     // MARK: Centrepiece

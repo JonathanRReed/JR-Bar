@@ -64,29 +64,54 @@ struct SeasonalIslandMetrics: Equatable {
     var topPad: CGFloat
 }
 
-/// The garland that hangs from the Screen Bar under the closed notch. The
-/// view is exactly as wide as the strip (`SeasonalBandOverlay` sizes its
-/// window to it), so the string runs cap to cap. A still drawing: it
-/// redraws when the day changes, not on a clock.
+/// The garland that hangs from the Screen Bar under the closed notch: its
+/// string runs from one of the strip's caps to the other. `SeasonalGarlandView`
+/// moves it with the bar's light; this holds its measures, and draws it still
+/// for a picture.
 struct SeasonalGarland: View {
-    let occasion: SeasonalOccasion
-    /// The strip's cap radius; the string's ends sit this far in.
-    var capRadius: CGFloat = ScreenBarGeometry.bandCapRadius(CGRect(x: 0, y: 0, width: 200,
-                                                                    height: ScreenBarDesign.bandHeight))
+    let config: SeasonalGarlandView.Config
 
     /// How far below the band the garland hangs, in points.
-    static let hang: CGFloat = 18
+    static let hang: CGFloat = 20
+    /// Room past each end of the strip for the last lamps' glow.
+    static let bleed: CGFloat = 10
+
+    /// The garland under a strip `width` wide, in a view `bleed` wider at
+    /// each end.
+    static func config(_ occasion: SeasonalOccasion, stripWidth width: CGFloat, capRadius: CGFloat) -> SeasonalGarlandView.Config {
+        let band = Double(bleed)...Double(bleed + max(1, width))
+        return SeasonalGarlandView.Config(
+            occasion: occasion, band: band,
+            span: SeasonalGarlandSpan(start: band.lowerBound + Double(capRadius), end: band.upperBound - Double(capRadius)),
+            y: 0.5, sag: Double(hang) * 0.16, size: 11.5)
+    }
 
     var body: some View {
-        Canvas { context, size in
+        Canvas { context, _ in
             var c = context
-            let piece = min(11, max(6.5, Double(size.height) * 0.61))
-            let span = SeasonalGarlandSpan(start: Double(capRadius), end: Double(size.width - capRadius))
-            SeasonLook.garland(&c, occasion, span: span, y: 0.5, sag: Double(size.height) * 0.16,
-                               size: piece, phase: 0.4)
+            SeasonLook.garland(&c, config.occasion, span: config.span, y: config.y, sag: config.sag, size: config.size,
+                               keepClear: config.keepClear)
+            if let stand = config.centerpiece {
+                SeasonLook.centerpiece(&c, config.occasion, base: stand.base, size: stand.size, phase: 0.4)
+            }
         }
         .allowsHitTesting(false)
         .accessibilityHidden(true)
+    }
+}
+
+/// A garland in a SwiftUI tree: it moves, or stands still in a render proof.
+private struct SeasonalGarlandStage: View {
+    let config: SeasonalGarlandView.Config
+    let source: SeasonalMovingGarland.Source
+    @Environment(\.renderSnapshot) private var snapshot
+
+    var body: some View {
+        if snapshot {
+            SeasonalGarland(config: config)
+        } else {
+            SeasonalMovingGarland(config: config, source: source).allowsHitTesting(false).accessibilityHidden(true)
+        }
     }
 }
 
@@ -127,14 +152,11 @@ struct SeasonalCardStrip: View {
             let captionRoom = min(span.length * 0.46, occasion.caption.map { Double($0.count) * 7 + 12 } ?? 0)
             let clearFrom = centreX - piece * 0.62 - 6 - captionRoom
             ZStack(alignment: .bottomTrailing) {
-                Canvas { context, canvasSize in
-                    var c = context
-                    SeasonLook.garland(&c, occasion, span: span, y: 2, sag: Double(canvasSize.height) * 0.12,
-                                       size: min(12, Double(canvasSize.height) * 0.42), phase: 0.4,
-                                       keepClear: clearFrom...span.end)
-                    let base = CGPoint(x: centreX, y: Double(canvasSize.height) - 3)
-                    SeasonLook.centerpiece(&c, occasion, base: base, size: piece, phase: 0.4)
-                }
+                SeasonalGarlandStage(config: SeasonalGarlandView.Config(
+                    occasion: occasion, band: span.start...max(span.start, span.end), span: span, y: 2,
+                    sag: Double(size.height) * 0.12, size: min(12, Double(size.height) * 0.42),
+                    keepClear: clearFrom...max(clearFrom, span.end),
+                    centerpiece: .init(base: CGPoint(x: centreX, y: Double(size.height) - 3), size: piece)), source: .screenBar)
                 if let caption = occasion.caption {
                     // The island is black in both appearances; the ink
                     // goes inside the type style, which brings its own.
@@ -189,23 +211,46 @@ struct SeasonalOutfitPiece: View {
 
 // MARK: Settings
 
-/// The picker previews the notch without changing the active occasion.
+/// The picker previews the notch without changing the active occasion: the
+/// notch, a light running along the strip under it, and the garland keeping
+/// time with that light.
 struct SeasonalNotchPreview: View {
     let holiday: SeasonalHoliday
 
+    private static let strip: CGFloat = 200
+
     var body: some View {
+        let config = SeasonalGarland.config(SeasonalOccasion(holiday: holiday), stripWidth: Self.strip, capRadius: 2)
         VStack(spacing: 0) {
             UnevenRoundedRectangle(bottomLeadingRadius: 9, bottomTrailingRadius: 9)
                 .fill(.black)
-                .frame(height: 16)
-            SeasonalGarland(occasion: SeasonalOccasion(holiday: holiday))
-                .frame(width: 172, height: SeasonalGarland.hang)
+                .frame(width: Self.strip + 12, height: 18)
+                .overlay(alignment: .bottom) {
+                    SeasonalPreviewStrip(holiday: holiday).frame(width: Self.strip, height: 4)
+                }
+            SeasonalGarlandStage(config: config, source: .preview)
+                .frame(width: Self.strip + 2 * SeasonalGarland.bleed, height: SeasonalGarland.hang)
         }
-        .frame(width: 188)
         .padding(.horizontal, 12)
         .padding(.bottom, 6)
         .background(.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: JRBarTokens.Radius.control))
         .accessibilityHidden(true)
+    }
+}
+
+/// The preview's strip of light, from the same programme its garland follows.
+private struct SeasonalPreviewStrip: View {
+    let holiday: SeasonalHoliday
+    @Environment(\.renderSnapshot) private var snapshot
+    @Environment(\.ledPreviewsHeld) private var held
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        TimelineView(.animation(minimumInterval: 1.0 / 30, paused: snapshot || held || reduceMotion)) { _ in
+            let colors = SeasonLook.previewColors(holiday, at: snapshot ? nil : CACurrentMediaTime())
+            Capsule().fill(LinearGradient(colors: colors.map { Color(red: $0.r, green: $0.g, blue: $0.b) },
+                                          startPoint: .leading, endPoint: .trailing))
+        }
     }
 }
 
@@ -324,23 +369,35 @@ struct SeasonalSettingsSection: View {
 ///
 /// A click-through window of its own, placed under the band's panel and
 /// moved with it, so the notch and the band keep every size, shape and
-/// motion they had: the garland is an overlay only. It follows the panel
-/// by its window notifications (moved, resized, shown or hidden), never a
-/// timer, and stands down while the island is open (the card has its own
-/// strip) or nothing is in season.
+/// motion they had: the garland is an overlay only. The Screen Bar tells it
+/// when the strip moves or changes width (`ScreenBarLightFeed`: an ear that
+/// grows does so inside a window that keeps its frame), and the windows'
+/// own notifications say when either is shown or hidden. It stands down
+/// while the island is open (the card has its own strip) or nothing is in
+/// season.
 @MainActor
-final class SeasonalBandOverlay {
+final class SeasonalBandOverlay: ScreenBarLightFollower {
     private let seasonal: SeasonalStore
     private let center: NotificationCenter
+    private let feed: ScreenBarLightFeed
     private var window: NSPanel?
-    private var host: NSHostingView<AnyView>?
+    private(set) var garland: SeasonalGarlandView?
     private var observers: [NSObjectProtocol] = []
-    private var shown: SeasonalOccasion?
-    private var shownCap: CGFloat?
+    /// Where the strip and the island are; tests supply their own.
+    private let strip: () -> NSRect?
+    private let surroundings: () -> (island: NSRect?, notchDepth: CGFloat)
 
-    init(seasonal: SeasonalStore, center: NotificationCenter = .default) {
+    init(seasonal: SeasonalStore, center: NotificationCenter = .default, feed: ScreenBarLightFeed = .shared,
+         strip: @escaping () -> NSRect? = { SeasonalBandOverlay.stripScreenRect },
+         surroundings: @escaping () -> (island: NSRect?, notchDepth: CGFloat) = {
+             let depth = ScreenBarGeometry.preferredScreen().map { ScreenBarGeometry.notchDepth(of: $0) } ?? 0
+             return (ScreenBarGeometry.islandScreenRect, depth)
+         }) {
         self.seasonal = seasonal
         self.center = center
+        self.feed = feed
+        self.strip = strip
+        self.surroundings = surroundings
         track()
     }
 
@@ -375,6 +432,7 @@ final class SeasonalBandOverlay {
                     MainActor.assumeIsolated { self?.place() }
                 })
             }
+            feed.follow(self)
         }
         place()
     }
@@ -382,21 +440,26 @@ final class SeasonalBandOverlay {
     func stop() {
         for observer in observers { center.removeObserver(observer) }
         observers.removeAll()
+        feed.leave(self)
+        if let garland { feed.leave(garland) }
         window?.orderOut(nil)
         window = nil
-        host = nil
-        shown = nil
+        garland = nil
     }
 
-    /// Where the garland hangs: exactly the lit strip's width, under its
-    /// lower edge, or nil while there is no strip, the island is open, or
-    /// nothing is in season. `strip` is the Screen Bar's own band rect on
-    /// screen (`stripScreenRect`), so the string's ends meet its caps.
+    func screenBarLightChanged(_ light: ScreenBarLight) {}
+    func screenBarBandMoved() { place() }
+
+    /// Where the garland's window goes: under the lit strip's lower edge,
+    /// `SeasonalGarland.bleed` past each end of it, or nil while there is no
+    /// strip, the island is open, or nothing is in season. `strip` is the
+    /// Screen Bar's own band rect on screen (`stripScreenRect`), so the
+    /// string's ends meet its caps.
     static func frame(strip: NSRect?, island: NSRect?, notchDepth: CGFloat) -> NSRect? {
         guard let strip, strip.width > 1 else { return nil }
         if let island, island.height > notchDepth + 12 { return nil }
-        return NSRect(x: strip.minX, y: strip.minY - SeasonalGarland.hang, width: strip.width,
-                      height: SeasonalGarland.hang)
+        return NSRect(x: strip.minX - SeasonalGarland.bleed, y: strip.minY - SeasonalGarland.hang,
+                      width: strip.width + 2 * SeasonalGarland.bleed, height: SeasonalGarland.hang)
     }
 
     /// The Screen Bar's lit strip on screen, read off its view, or nil
@@ -412,22 +475,16 @@ final class SeasonalBandOverlay {
 
     private func place() {
         guard let occasion = seasonal.occasion else { return stop() }
-        let screen = ScreenBarGeometry.preferredScreen()
-        let depth = screen.map { ScreenBarGeometry.notchDepth(of: $0) } ?? 0
-        let strip = Self.stripScreenRect
-        guard let strip, let frame = Self.frame(strip: strip, island: ScreenBarGeometry.islandScreenRect,
-                                                notchDepth: depth) else {
+        let around = surroundings()
+        guard let strip = strip(),
+              let frame = Self.frame(strip: strip, island: around.island, notchDepth: around.notchDepth) else {
             window?.orderOut(nil)
             return
         }
         let panel = window ?? makeWindow()
-        let cap = ScreenBarGeometry.bandCapRadius(strip)
-        if shown != occasion || shownCap != cap {
-            shown = occasion
-            shownCap = cap
-            host?.rootView = AnyView(SeasonalGarland(occasion: occasion, capRadius: cap))
-        }
         if panel.frame != frame { panel.setFrame(frame, display: true) }
+        garland?.update(SeasonalGarland.config(occasion, stripWidth: strip.width,
+                                               capRadius: ScreenBarGeometry.bandCapRadius(strip)))
         // Through the guarded presenter, so a test process never orders
         // a real window in.
         if !panel.isVisible { WindowPresenter.automatic.order(panel) }
@@ -446,10 +503,11 @@ final class SeasonalBandOverlay {
         panel.animationBehavior = .none
         panel.title = "JR-Bar seasonal garland"
         panel.level = NSWindow.Level(rawValue: NSWindow.Level.statusBar.rawValue + 2)
-        let host = NSHostingView(rootView: AnyView(EmptyView()))
-        panel.contentView = host
-        self.host = host
+        let garland = SeasonalGarlandView(frame: .zero)
+        panel.contentView = garland
+        self.garland = garland
         window = panel
+        feed.follow(garland)
         return panel
     }
 }

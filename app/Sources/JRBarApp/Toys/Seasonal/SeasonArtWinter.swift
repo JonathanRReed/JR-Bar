@@ -119,23 +119,106 @@ extension SeasonArt {
                                                                    width: s * 0.2, height: s * 0.2), light: 0.4))
     }
 
+    /// A string-light bulb: a screw cap over glass that narrows to a point,
+    /// its filament showing through while it burns.
     static func bulb(_ c: inout Context, top: CGPoint, size s: Double, color: Color, glowing: Double = 1) {
-        let cap = CGRect(x: top.x - s * 0.16, y: top.y, width: s * 0.32, height: s * 0.22)
-        c.fill(Path(roundedRect: cap, cornerRadius: s * 0.06), with: .color(paint(0.25, 0.36, 0.24)))
-        let glass = CGRect(x: top.x - s * 0.22, y: top.y + s * 0.18, width: s * 0.44, height: s * 0.7)
+        let glass = CGRect(x: top.x - s * 0.25, y: top.y + s * 0.2, width: s * 0.5, height: s * 0.72)
+        let heart = CGPoint(x: glass.midX, y: glass.minY + glass.height * 0.42)
         if glowing > 0 {
-            glow(&c, at: CGPoint(x: glass.midX, y: glass.midY), radius: s * 0.75, color: color, strength: 0.42 * glowing)
+            glow(&c, at: heart, radius: s * 0.86, color: color, strength: 0.62 * glowing)
         }
-        c.fill(Path(ellipseIn: glass), with: lit(color, in: glass, light: 0.45, dark: 0.15))
-        gloss(&c, in: glass, opacity: 0.5)
+        var shape = Path()
+        shape.move(to: CGPoint(x: top.x - s * 0.12, y: glass.minY))
+        shape.addCurve(to: CGPoint(x: top.x, y: glass.maxY), control1: CGPoint(x: glass.minX - s * 0.1, y: glass.minY + s * 0.22),
+                       control2: CGPoint(x: top.x - s * 0.14, y: glass.maxY - s * 0.1))
+        shape.addCurve(to: CGPoint(x: top.x + s * 0.12, y: glass.minY), control1: CGPoint(x: top.x + s * 0.14, y: glass.maxY - s * 0.1),
+                       control2: CGPoint(x: glass.maxX + s * 0.1, y: glass.minY + s * 0.22))
+        shape.closeSubpath()
+        c.fill(shape, with: lit(color, in: glass, light: 0.4, dark: 0.2))
+        if glowing > 0 {
+            var inside = c
+            inside.clip(to: shape)
+            glow(&inside, at: heart, radius: s * 0.3, color: color.mix(with: .white, by: 0.8), strength: 0.75 * glowing)
+        }
+        gloss(&c, in: glass, opacity: 0.45)
+        let cap = CGRect(x: top.x - s * 0.13, y: top.y, width: s * 0.26, height: s * 0.22)
+        c.fill(Path(roundedRect: cap, cornerRadius: s * 0.05), with: fall(paint(0.3, 0.42, 0.3), in: cap))
     }
 
+    /// A glass bauble: a gold cap, a frosted band and light under its edge.
     static func bauble(_ c: inout Context, top: CGPoint, size s: Double, color: Color) {
-        let cap = CGRect(x: top.x - s * 0.12, y: top.y, width: s * 0.24, height: s * 0.14)
-        c.fill(Path(cap), with: .color(gold))
-        let ball = CGRect(x: top.x - s * 0.42, y: top.y + s * 0.1, width: s * 0.84, height: s * 0.84)
-        c.fill(Path(ellipseIn: ball), with: lit(color, in: ball))
-        gloss(&c, in: ball)
+        let ball = CGRect(x: top.x - s * 0.42, y: top.y + s * 0.12, width: s * 0.84, height: s * 0.84)
+        let shape = Path(ellipseIn: ball)
+        c.fill(shape, with: lit(color, in: ball, light: 0.3, dark: 0.42))
+        var inside = c
+        inside.clip(to: shape)
+        var band = Path()
+        band.move(to: CGPoint(x: ball.minX, y: ball.midY))
+        band.addQuadCurve(to: CGPoint(x: ball.maxX, y: ball.midY), control: CGPoint(x: ball.midX, y: ball.midY + s * 0.2))
+        inside.stroke(band, with: .color(.white.opacity(0.38)), lineWidth: s * 0.09)
+        let under = CGPoint(x: ball.midX + s * 0.14, y: ball.maxY - s * 0.06)
+        glow(&inside, at: under, radius: s * 0.3, color: color.mix(with: .white, by: 0.55), strength: 0.5)
+        gloss(&c, in: ball, opacity: 0.6)
+        let cap = CGRect(x: top.x - s * 0.13, y: top.y, width: s * 0.26, height: s * 0.17)
+        c.fill(Path(roundedRect: cap, cornerRadius: s * 0.04), with: lit(gold, in: cap))
+    }
+
+    /// A clock a breath before midnight.
+    static func midnightClock(_ c: inout Context, at p: CGPoint, size s: Double) {
+        let rim = CGRect(x: p.x - s / 2, y: p.y - s / 2, width: s, height: s)
+        c.fill(Path(ellipseIn: rim), with: lit(gold, in: rim, light: 0.45))
+        let face = rim.insetBy(dx: s * 0.1, dy: s * 0.1)
+        c.fill(Path(ellipseIn: face), with: lit(paint(0.99, 0.97, 0.9), in: face, light: 0.2, dark: 0.12))
+        var marks = Path()
+        for k in 0..<4 {
+            let a = Double(k) * .pi / 2
+            marks.move(to: CGPoint(x: p.x + cos(a) * s * 0.36, y: p.y + sin(a) * s * 0.36))
+            marks.addLine(to: CGPoint(x: p.x + cos(a) * s * 0.3, y: p.y + sin(a) * s * 0.3))
+        }
+        c.stroke(marks, with: .color(paint(0.5, 0.4, 0.2)), lineWidth: max(0.4, s * 0.05))
+        var hands = Path()
+        for (angle, length) in [(-1.62, 0.2), (-1.92, 0.31)] {
+            hands.move(to: p)
+            hands.addLine(to: CGPoint(x: p.x + cos(angle) * s * length, y: p.y + sin(angle) * s * length))
+        }
+        c.stroke(hands, with: .color(paint(0.14, 0.12, 0.2)), style: StrokeStyle(lineWidth: max(0.6, s * 0.075), lineCap: .round))
+    }
+
+    /// A mirror ball: rows of little facets, some of them catching light.
+    static func mirrorBall(_ c: inout Context, at p: CGPoint, size s: Double, lit on: Double = 1) {
+        let ball = CGRect(x: p.x - s / 2, y: p.y - s / 2, width: s, height: s)
+        let silver = paint(0.68, 0.74, 0.86)
+        glow(&c, at: p, radius: s * 0.85, color: paint(0.75, 0.85, 1), strength: 0.35 * on)
+        c.fill(Path(ellipseIn: ball), with: lit(silver, in: ball, light: 0.5, dark: 0.5))
+        var inside = c
+        inside.clip(to: Path(ellipseIn: ball))
+        let tile = s / 5
+        for row in 0..<5 {
+            for column in 0..<5 where (row * 3 + column * 2) % 5 < 2 {
+                let facet = CGRect(x: ball.minX + Double(column) * tile + tile * 0.12, y: ball.minY + Double(row) * tile + tile * 0.12,
+                                   width: tile * 0.76, height: tile * 0.76)
+                let tint = rainbow[(row * 2 + column) % rainbow.count].mix(with: .white, by: 0.62)
+                inside.fill(Path(facet), with: .color(tint.opacity(0.85)))
+            }
+        }
+        gloss(&c, in: ball, opacity: 0.7)
+    }
+
+    /// A balloon tied to the string by its knot.
+    static func balloon(_ c: inout Context, top: CGPoint, size s: Double, color: Color) {
+        var tie = Path()
+        tie.move(to: top)
+        tie.addQuadCurve(to: CGPoint(x: top.x, y: top.y + s * 0.22), control: CGPoint(x: top.x + s * 0.08, y: top.y + s * 0.12))
+        c.stroke(tie, with: .color(Color(white: 0.85).opacity(0.8)), lineWidth: 0.5)
+        let body = CGRect(x: top.x - s * 0.33, y: top.y + s * 0.26, width: s * 0.66, height: s * 0.76)
+        var knot = Path()
+        knot.move(to: CGPoint(x: top.x, y: body.minY + s * 0.04))
+        knot.addLine(to: CGPoint(x: top.x - s * 0.08, y: body.minY - s * 0.06))
+        knot.addLine(to: CGPoint(x: top.x + s * 0.08, y: body.minY - s * 0.06))
+        knot.closeSubpath()
+        c.fill(knot, with: .color(color.mix(with: .black, by: 0.2)))
+        c.fill(Path(ellipseIn: body), with: lit(color, in: body, light: 0.42, dark: 0.22))
+        gloss(&c, in: body, opacity: 0.6)
     }
 
     /// A snowflake: six arms, each with a pair of twigs.

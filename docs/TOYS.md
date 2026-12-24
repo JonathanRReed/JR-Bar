@@ -1387,9 +1387,9 @@ the notice sizes itself with `NotchIslandLayout.noticeSize(…,
 underHousing:)` and centres above `NotchIslandLayout.housingClimb`
 (`NotchToy.noticeClimb`), and the card reserves
 `NotchCardView.islandBottomContentInset`. The bar's click-through
-window never steals a hover. `sharingType = .none` so Fold's desktop
-capture never sees it (the `JRBAR_CAPTURE_CARD` env var is a dev-only
-escape so screenshots can). At rest its frame is exactly the drawn
+window never steals a hover. Screenshots and screen sharing show it like
+any window, and Fold leaves it out of its own capture by name
+(`FoldCapture.notchWindowIDs`). At rest its frame is exactly the drawn
 shape, so nothing invisible swallows a menu-bar click; while it moves the
 window is a stage around the shape for a fraction of a second
 ([docs/TOP-OF-SCREEN.md](TOP-OF-SCREEN.md), "Motion"). While Fold's
@@ -1482,12 +1482,13 @@ turned off alone.
   Day and daylight saving stay plain on purpose. When two fall on one day,
   a birthday wins, then a single day, then the shorter span.
 - **Where they show.** Closed, a garland hangs from the Screen Bar's lit
-  strip, in a click-through window of its own that follows the band's
-  panel by its window notifications. The window is exactly the strip's
-  width, read off the band's own view, and the string runs from the
-  centre of one rounded end cap to the other (`SeasonalGarlandSpan`, with
-  the cap radius the band layer itself uses), every piece hung inside
-  that span; the open card's strip finds the band under the card the way
+  strip, in a click-through window of its own. The Screen Bar tells it
+  when the strip moves or changes width (`ScreenBarLightFeed`), because an
+  ear can grow inside a window that keeps its frame. The window is the
+  strip's width and 10 points more at each end for the last lamps' glow,
+  and the string runs from the centre of one rounded end cap to the other
+  (`SeasonalGarlandSpan`, with the cap radius the band layer itself uses),
+  every piece hung inside that span; the open card's strip finds the band under the card the way
   the band seats itself there (`ScreenBarGeometry.coupledBand`), so both
   stay aligned at any notch width or display. Open, the strip under the
   Now · Shelf · Agent Overview row carries the garland, with the set's
@@ -1500,6 +1501,13 @@ turned off alone.
   seated like the beanie; on the crab a hat sits on the shell and a band
   with ears or boppers balances on its eye stalks. Settings shows the
   set's mark beside the Utilities & Toys header.
+- **How it moves.** The garland keeps time with the Screen Bar. The feed
+  hands over the programme the bar plays, and `SeasonalRhythm` works out
+  each lamp's brightness (quick to warm, slow to cool) and each piece's
+  swing, like a pendulum the light pushes. Core Animation plays the result
+  from the programme's own start, so nothing in the app ticks. Under Reduce
+  Motion, in Low Power Mode, out of sight, or under a steady light it holds
+  still. A dark bar leaves the garland softly lit.
 - **Dates.** From the person's calendars when they list the day: the
   holiday calendars (any calendar named for holidays) and Birthdays, read
   through the app's one EventKit store (`ShelfCalendarReader`), the same

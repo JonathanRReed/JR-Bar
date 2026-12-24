@@ -97,6 +97,8 @@ Open Options… from Notch & Tools or Toys to change how a feature works:
   fish keep swimming and the chip says Resting on battery.
 - **Holidays:** one switch, off by default. On a holiday the notch,
   the tank and the buddy dress for it, and each holiday has its own switch.
+  The garland under the notch brightens and sways with the Screen Bar's
+  light. It holds still with Reduce Motion and in Low Power Mode.
   Dates come from your holiday and Birthdays calendars when Calendar is on
   for the notch, and from JR-Bar's own rules otherwise. Birthdays come from
   the Birthdays calendar's list: tag the ones to celebrate, your own

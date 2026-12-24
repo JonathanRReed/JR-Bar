@@ -71,7 +71,12 @@ final class ScreenBarView: NSView {
     private let colorSpace = ScreenBarGradientFrames.colorSpace
     private var lastStops: [BandStop] = []
     private var lastBandWidth: CGFloat = -1
-    private(set) var bandRect: NSRect = .zero
+    private(set) var bandRect: NSRect = .zero {
+        didSet { if bandRect != oldValue { lightFeed?.bandMoved() } }
+    }
+    /// Told what the light shows and where the strip is. Only the app's own
+    /// Screen Bar has one.
+    var lightFeed: ScreenBarLightFeed?
     /// The width the window would have without the content wings' claim —
     /// the band hugs the notch (plus the glow wings) rather than growing
     /// into the flanks the slots widened the window for.
@@ -809,6 +814,7 @@ final class ScreenBarView: NSView {
                     return
                 }
                 self.keyframesInstalled = true
+                self.lightFeed?.publish(.playing(request.plan, anchor: request.anchor))
                 self.onKeyframesChanged?()
                 self.gradientWorker = nil
                 return
@@ -1099,6 +1105,7 @@ final class ScreenBarView: NSView {
         let width = bandRect.width
         guard width > 0 else { return }
         lastDisplayedColors = colors
+        lightFeed?.publish(.frame(colors))
         restingOpacity = Float(ScreenBarBlend.restingVisibility(peak: ScreenBarBlend.framePeak(colors)))
         setLightOpacity(animated: false)
         let stops = ScreenBarBlend.stops(colors: colors, bandWidth: width, alphaScale: ScreenBarBlend.coreAlpha,
