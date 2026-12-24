@@ -1,4 +1,4 @@
-import Foundation
+import AppKit
 import Testing
 @testable import JRBarApp
 @testable import JRBarCore
@@ -28,6 +28,7 @@ struct AgentWatchingReplyTests {
     private final class Harness {
         let core = CoreModel()
         let replies = Replies()
+        let appSwitches = NotificationCenter()
         let coordinator: EventCoordinator
         var frontPID: Int32 = 41
         var soundDecisions = 0
@@ -35,7 +36,7 @@ struct AgentWatchingReplyTests {
 
         init() {
             core.apply(.state(Self.state(request: "r1")))
-            coordinator = EventCoordinator(core: core, askNoticeHold: .zero, hudAnchor: { nil })
+            coordinator = EventCoordinator(core: core, askNoticeHold: .zero, appSwitches: appSwitches, hudAnchor: { nil })
             coordinator.frontmostApp = { [weak self] in ("dev.jr.synthetic-terminal", self?.frontPID) }
             coordinator.sessionInFront = { [replies] _ in await replies.read() }
             // Observe the decision only. No banner, sound, hardware or daemon.
@@ -95,6 +96,22 @@ struct AgentWatchingReplyTests {
         harness.replies.resolve(0, false)
         try await settle { harness.replies.returned == 1 }
         #expect(harness.stageDecisions == [false, true])
+    }
+
+    @Test("switching to another app while a stage stands decides its noise again")
+    func appSwitchDecidesAgain() async throws {
+        let harness = Harness()
+        harness.open()
+        try await settle { harness.replies.pending.count == 1 }
+        harness.coordinator.handle(CoreEvent(id: "stage", kind: "escalation_stage", session: Self.session, stage: 2))
+        harness.replies.resolve(0, true)
+        try await settle { harness.replies.returned == 1 }
+        #expect(harness.stageDecisions.last == false, "the person is looking at the ask")
+        harness.coordinator.frontmostApp = { ("dev.jr.synthetic-other", 42) }
+        harness.appSwitches.post(name: NSWorkspace.didActivateApplicationNotification, object: nil)
+        try await settle { harness.stageDecisions.last == true }
+        harness.replies.pending.dropFirst().forEach { $0.resume(returning: false) }
+        try await settle { harness.replies.returned == harness.replies.pending.count }
     }
 
     @Test("resolution discards the pending reply even before its next state arrives")

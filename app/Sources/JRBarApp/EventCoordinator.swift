@@ -129,6 +129,7 @@ final class EventCoordinator {
     init(core: CoreModel,
          scheduleSilenceTimer: @escaping (Timer) -> Void = { RunLoop.main.add($0, forMode: .default) },
          askNoticeHold: Duration = .milliseconds(1_500),
+         appSwitches: NotificationCenter? = nil,
          hudAnchor: @escaping @MainActor () -> NSRect?) {
         self.core = core
         self.scheduleSilenceTimer = scheduleSilenceTimer
@@ -169,7 +170,11 @@ final class EventCoordinator {
         // The coordinator lives for the app's lifetime; the observer's
         // weak self is cleanup enough (a nonisolated deinit could not
         // touch the isolated token anyway).
-        NSWorkspace.shared.notificationCenter.addObserver(
+        // A test hears only its own: the person switching apps while the suite
+        // runs must not add a decision to somebody's count.
+        let appSwitches = appSwitches
+            ?? (WindowPresenter.suppressesDesktop ? NotificationCenter() : NSWorkspace.shared.notificationCenter)
+        appSwitches.addObserver(
             forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main
         ) { [weak self] _ in
             MainActor.assumeIsolated { self?.reapplyEscalationNoise() }
