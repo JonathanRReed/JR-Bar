@@ -48,7 +48,7 @@ extension MenuBarUtility {
         let row = hider.rowRect()
         placesLeft.read(
             items: hider.listItems(), sections: liveSettings().sections, row: row,
-            otherRows: MenuBarItemLister.menuBarRows().filter { $0 != row },
+            otherRows: hider.menuBarRows().filter { $0 != row },
             icon: controls.hidden.flatMap { $0.intersects(row) ? $0.maxX - controls.hiddenGlyph : nil },
             hasSwitch: { self.hasSwitch($0) }, wasOnBar: { self.switches?.isAllowed($0.bundleID) == true })
     }

@@ -193,11 +193,13 @@ final class MenuBarReveal {
         // event stream the TCC service gets pinged for. Mouse-ups are
         // discrete like the downs — they end a ⌘-drag — so they bring
         // back no flood.
-        globalMonitor = NSEvent.addGlobalMonitorForEvents(
-            matching: [.leftMouseDown, .leftMouseUp, .scrollWheel],
-            handler: { [weak self] event in
-                self?.noteGlobalEvent(event.type, at: NSEvent.mouseLocation, flags: event.modifierFlags)
-            })
+        if !WindowPresenter.suppressesDesktop {
+            globalMonitor = NSEvent.addGlobalMonitorForEvents(
+                matching: [.leftMouseDown, .leftMouseUp, .scrollWheel],
+                handler: { [weak self] event in
+                    self?.noteGlobalEvent(event.type, at: NSEvent.mouseLocation, flags: event.modifierFlags)
+                })
+        }
         watchFocus()
         watchPresence()
         startHoverPoll(initialPresence: DesktopPresence.current())

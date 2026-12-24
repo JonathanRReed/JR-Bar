@@ -98,13 +98,24 @@ final class MenuBarSwitchFile: MenuBarSwitchStoring {
         try? data.write(to: bookmark, options: .atomic)
     }
 
-    static func isTheList(_ url: URL) -> Bool {
-        url.standardizedFileURL.path == file.standardizedFileURL.path
+    static func isTheList(_ url: URL, _ list: URL = file) -> Bool {
+        url.standardizedFileURL.path == list.standardizedFileURL.path
     }
 
-    /// Asks for the file in an Open panel that offers nothing else. True
-    /// once the person allowed it.
-    func askForAccess() -> Bool {
+    /// Asks the person for the list and keeps their permission. True once
+    /// they allowed it.
+    func askForAccess(to list: URL = MenuBarSwitchFile.file,
+                      choose: @MainActor () -> URL? = MenuBarSwitchFile.askInOpenPanel) -> Bool {
+        guard let url = choose(), Self.isTheList(url, list) else { return false }
+        allowed?.stopAccessingSecurityScopedResource()
+        _ = url.startAccessingSecurityScopedResource()
+        allowed = url
+        keep(url)
+        return true
+    }
+
+    /// An Open panel that offers nothing but the list.
+    static func askInOpenPanel() -> URL? {
         let panel = NSOpenPanel()
         let only = OnlyTheList()
         panel.delegate = only
@@ -116,12 +127,7 @@ final class MenuBarSwitchFile: MenuBarSwitchStoring {
             + "and the only file JR-Bar will use here."
         panel.prompt = "Allow"
         WindowPresenter.automatic.perform { NSApp.activate() }
-        guard WindowPresenter.automatic.runModal(panel) == .OK, let url = panel.url, Self.isTheList(url) else { return false }
-        allowed?.stopAccessingSecurityScopedResource()
-        _ = url.startAccessingSecurityScopedResource()
-        allowed = url
-        keep(url)
-        return true
+        return WindowPresenter.automatic.runModal(panel) == .OK ? panel.url : nil
     }
 
     private final class OnlyTheList: NSObject, NSOpenSavePanelDelegate {
