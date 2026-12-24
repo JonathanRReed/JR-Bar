@@ -363,14 +363,17 @@ def last_block(color: str, *, led_count: int) -> tuple[str, ...]:
 @lru_cache(maxsize=32)
 def cradle(color: str, *, led_count: int, cycle_ms: int, reserve: int = ALONE) -> tuple[str, ...]:
     """Newton's cradle: a ball swings out, falls back, and the knock comes
-    out of the other side. Two LEDs are the two end balls."""
+    out of the other side. Two LEDs are the two end balls. The loop begins
+    with a ball at the top of its swing, where it hardly moves, so a turn
+    that hands over there does not jump."""
     period = max(1.4, cycle_ms / 1000.0)
     resting = 0.34
 
     def motion(seconds: float) -> list[float]:
-        swing = math.sin(math.tau * seconds / period)
+        swing = math.cos(math.tau * seconds / period)
         right, left = max(0.0, swing), max(0.0, -swing)
-        knock = max(0.0, 1.0 - min(seconds % (period / 2.0), period / 2.0 - seconds % (period / 2.0)) / 0.09)
+        since = (seconds + period / 4.0) % (period / 2.0)
+        knock = max(0.0, 1.0 - min(since, period / 2.0 - since) / 0.09)
         if led_count == 2:
             return [max(resting + (1.0 - resting) * left**0.6, 0.62 * knock),
                     max(resting + (1.0 - resting) * right**0.6, 0.62 * knock)]
@@ -382,7 +385,7 @@ def cradle(color: str, *, led_count: int, cycle_ms: int, reserve: int = ALONE) -
         return levels
 
     return tuple(fit(motion, lambda _led, level: shade(color, level) if level > 0.1 else "#000000",
-                     span_ms=round(period * 1000), loop=True, must=(period / 2.0,), most_lines=12,
+                     span_ms=round(period * 1000), loop=True, must=(period / 4.0, period * 0.75), most_lines=12,
                      reserve_bytes=reserve))
 
 
@@ -433,8 +436,10 @@ def caterpillar(color: str, *, led_count: int, cycle_ms: int) -> tuple[str, ...]
     lines = []
     for start in range(0, led_count, 2):
         a, b, c, d = ((start + offset) % led_count for offset in range(4))
-        lines.append(f"{c}:{color} {_time(step * 1.6)}; {d}:{color} {_time(step * 1.6)} {_time(step)}")
-        lines.append(f"{a}:{dark} {_time(step * 1.6)}; {b}:{dark} {_time(step * 1.6)} {_time(step)}")
+        # No delays: a linked Dot plays this narrowed to two lights, where
+        # every delayed line would cost it two.
+        lines += [f"{c}:{color} {_time(step * 1.5)}", f"{d}:{color} {_time(step * 1.5)}",
+                  f"{a}:{dark} {b}:{dark} {_time(step * 2.2)}"]
     return tuple(lines)
 
 

@@ -8537,7 +8537,7 @@ class StatusBarController(NSObject):
                 lambda device, _snapshot: f"{device.name} Needs you (takeover)",
             ),
             LED_DISPLAY_COMPLETION: (
-                self.completion_program,
+                lambda brightness, led_count: self.completion_program(brightness, led_count),
                 LedDisplayState.DONE,
                 lambda device, _snapshot: f"{device.name} Completion sweep",
             ),

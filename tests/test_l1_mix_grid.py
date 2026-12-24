@@ -86,8 +86,7 @@ def expected_played(mix, animation, variant, providers, count):
         if animation in PHYSICS_MOTIONS and (
             providers >= (3 if count == 8 else 4)
             or (count == 8 and animation in {"blocks", "caterpillar"})
-        ) and not (count == 8 and animation == "cradle" and (  # an even beat needs fewer pictures
-            (variant == "low" and providers == 3) or variant == "high")):
+        ):
             return "alternate"
         over_budget = count == 8 and (
             animation in CYCLE_TOO_LARGE
