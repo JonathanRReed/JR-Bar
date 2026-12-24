@@ -406,11 +406,14 @@ final class ScreenBarView: NSView {
                 }
                 let progress = min(1, depth / ScreenBarGeometry.wingSeatHeight)
                 let blend = progress * progress * (3 - 2 * progress)
-                let startingWidth = max(body.width, tray.width)
-                let width = startingWidth + (body.width - startingWidth) * blend
+                // From the wings' own edges: they are seldom the same width,
+                // so the foot is not centred on the notch until it leaves them.
+                let wide = (left: min(body.minX, tray.minX), right: max(body.maxX, tray.maxX))
+                let left = wide.left + (body.minX - wide.left) * blend
+                let width = wide.right + (body.maxX - wide.right) * blend - left
                 let bottom = min(body.minY, tray.minY)
                 let top = max(body.maxY, tray.maxY)
-                let foot = CGRect(x: body.midX - width / 2, y: bottom,
+                let foot = CGRect(x: left, y: bottom,
                                   width: width, height: top - bottom)
                 let joiningBody = CGRect(x: foot.minX, y: body.minY, width: width, height: body.height)
                 shoulderPath = ScreenBarGeometry.shoulderConnector(tray: tray, body: joiningBody,
@@ -546,7 +549,7 @@ final class ScreenBarView: NSView {
     private func restingCoupling(in size: CGSize, under foot: CGRect? = nil) -> ScreenBarCoupling {
         let notch = ScreenBarGeometry.restingNotchRect(in: size, geometry: wingGeometry)
         let reach = foot ?? ScreenBarGeometry.restingLightSpan(under: notch, left: leftWingRect, right: rightWingRect)
-        return ScreenBarGeometry.restingBand(under: reach, scale: wingGeometry.backingScale,
+        return ScreenBarGeometry.restingBand(under: reach, scale: foot == nil ? wingGeometry.backingScale : nil,
                                              cornerRadius: min(notchCornerRadius, reach.width / 2))
     }
 

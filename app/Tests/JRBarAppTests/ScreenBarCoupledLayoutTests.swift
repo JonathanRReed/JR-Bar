@@ -215,16 +215,25 @@ struct ScreenBarCoupledLayoutTests {
         return view
     }
 
-    @Test("the light glides into its resting seat; nothing jumps as a card lands")
-    func landingHasNoStep() throws {
-        let resting = bar(height: 32).bandRect
-        var last = resting
+    @Test("the light glides into its resting seat; nothing jumps as a card lands", arguments: [
+        ScreenBarWings(left: ScreenBarWingSlot(text: "", provider: "claude"), right: ScreenBarWingSlot(text: "", provider: "codex", meter: 0.4)),
+        ScreenBarWings(left: nil, right: ScreenBarWingSlot(text: "", provider: "codex")),
+        ScreenBarWings(left: nil, right: nil),
+    ])
+    func landingHasNoStep(_ wings: ScreenBarWings) throws {
+        func band(_ height: CGFloat) -> CGRect {
+            let view = bar(height: height)
+            view.updateLayout { view.wings = wings }
+            return view.bandRect
+        }
+        var last = band(32)
         for height in stride(from: CGFloat(32.25), through: 90, by: 0.25) {
-            let band = bar(height: height).bandRect
+            let next = band(height)
             // The edge itself moves a quarter point; the light may gain on it, never leap.
-            #expect(abs(band.minY - last.minY) < 0.75 && abs(band.maxY - last.maxY) < 0.75, "at \(height): \(last) to \(band)")
-            #expect(abs(band.minX - last.minX) < 2 && abs(band.maxX - last.maxX) < 2, "at \(height): \(last) to \(band)")
-            last = band
+            #expect(abs(next.minY - last.minY) < 0.75 && abs(next.maxY - last.maxY) < 0.75, "at \(height): \(last) to \(next)")
+            let sideways = height < 36 ? 0.35 : 1.5
+            #expect(abs(next.minX - last.minX) < sideways && abs(next.maxX - last.maxX) < sideways, "at \(height): \(last) to \(next)")
+            last = next
         }
         #expect(last.height == ScreenBarDesign.bandHeight, "well open, the light has its own seat")
     }

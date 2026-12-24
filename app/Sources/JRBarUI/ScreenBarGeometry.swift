@@ -570,11 +570,15 @@ public enum ScreenBarGeometry {
     /// The light under the resting notch, or under the wings when they are
     /// drawn, and its black seat. The seat runs up behind the round corners
     /// (`cornerRadius`), where the light follows them (`footRibbon`).
-    public static func restingBand(under notch: CGRect, scale: CGFloat, cornerRadius: CGFloat) -> ScreenBarCoupling {
-        let scale = NotchPixelGrid.sanitized(scale)
-        let left = (notch.minX * scale - 1e-4).rounded(.up) / scale
-        let right = (notch.maxX * scale + 1e-4).rounded(.down) / scale
-        let floor = (notch.minY * scale - 1e-4).rounded(.up) / scale
+    /// It sits on whole pixels at `scale`; nil leaves it where it is, for a
+    /// foot still on the move, which rounding would make tick along.
+    public static func restingBand(under notch: CGRect, scale: CGFloat?, cornerRadius: CGFloat) -> ScreenBarCoupling {
+        var left = notch.minX, right = notch.maxX, floor = notch.minY
+        if let scale = scale.map(NotchPixelGrid.sanitized) {
+            left = (left * scale - 1e-4).rounded(.up) / scale
+            right = (right * scale + 1e-4).rounded(.down) / scale
+            floor = (floor * scale - 1e-4).rounded(.up) / scale
+        }
         let bottom = floor - restingLipDepth
         let inset = min(restingBandInset, max(0, right - left) / 2)
         return ScreenBarCoupling(
