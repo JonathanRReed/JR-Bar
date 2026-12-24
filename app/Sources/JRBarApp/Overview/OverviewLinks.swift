@@ -50,6 +50,18 @@ struct OverviewLink: Identifiable, Hashable, Sendable {
     var facts: [OverviewLinkFact]
     var usageStatus: UsageStatus? = nil
 
+    /// Something a person may want to put right. A device switched off, or a
+    /// provider with no quota to report, is as it should be.
+    var isNotConnected: Bool {
+        switch tone {
+        case .good: false
+        case .busy, .warn, .down: true
+        case .idle: group == .devices
+            ? subtitle != DeviceConnectionState.off.rawValue
+            : usageStatus == .needsSignIn || usageStatus == .unavailable
+        }
+    }
+
     /// The tooltip text: title, subtitle, then every fact on its own
     /// line — what `help()` says and VoiceOver repeats.
     var helpText: String {

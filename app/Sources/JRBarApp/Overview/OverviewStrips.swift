@@ -3,7 +3,7 @@ import JRBarCore
 import SwiftUI
 
 // The two strips over the Overview's roster: the counts of the rows in
-// view, and the connections the roster runs on.
+// view, and whatever is not connected.
 
 /// "2 live · 1 needs you · 1 failed · 1 unreviewed · 3 hidden" —
 /// over the filtered rows, so the strip and the table can never
@@ -14,8 +14,19 @@ struct OverviewSummaryStrip: View {
     @Bindable var store: OverviewStore
 
     var body: some View {
+        // The counts come first: a narrow window drops the time.
+        ViewThatFits(in: .horizontal) {
+            strip(showsTime: true)
+            strip(showsTime: false)
+        }
+        .padding(.horizontal, 12).padding(.top, 8).padding(.bottom, 6)
+        .font(.system(size: 11))
+        .accessibilityElement(children: .combine)
+    }
+
+    private func strip(showsTime: Bool) -> some View {
         let counts = store.stripCounts
-        HStack(spacing: 6) {
+        return HStack(spacing: 6) {
             OverviewCountPill(text: "\(counts.live) live", tint: counts.live > 0 ? Tone.done.color : .secondary)
             if counts.attention > 0 {
                 OverviewCountPill(text: "\(counts.attention) need\(counts.attention == 1 ? "s" : "") you", tint: Tone.ask.color)
@@ -36,20 +47,17 @@ struct OverviewSummaryStrip: View {
             Spacer()
             if store.loading {
                 DelayedWait(size: 12)
-            } else if let loadedAt = store.loadedAt {
+            } else if showsTime, let loadedAt = store.loadedAt {
                 Text("Updated \(loadedAt, style: .time)").foregroundStyle(JRBarTokens.Ink.tertiary).jrbarType(.caption)
+                    .fixedSize()
             }
         }
-        .padding(.horizontal, 12).padding(.top, 8).padding(.bottom, 6)
-        .font(.system(size: 11))
-        .accessibilityElement(children: .combine)
     }
 }
 
-/// The wiring row: core link, this Mac, each peer, each device,
-/// each provider — the live connections the roster runs on, visible
-/// even when no session is. A chip focuses the same link's facts in
-/// the inspector. The row scrolls sideways, and its edges fade so a
+/// What is not connected: the service, another Mac, a device or a
+/// provider. Nothing is drawn while everything is. A chip shows the same
+/// link's facts in the inspector. The row scrolls sideways, and its edges fade so a
 /// chip cut by the pane reads as "more", not as a clipped view.
 struct OverviewConnectionsStrip: View {
     @Bindable var store: OverviewStore
@@ -57,7 +65,7 @@ struct OverviewConnectionsStrip: View {
     var body: some View {
         SnapshotScrollView(axes: .horizontal, showsIndicators: false) {
             HStack(spacing: 6) {
-                ForEach(store.links) { link in
+                ForEach(store.troubledLinks) { link in
                     connectionChip(link)
                 }
             }
@@ -116,6 +124,6 @@ struct OverviewCountPill: View {
     var quiet = false
 
     var body: some View {
-        StatusBadge(text, tint: tint).monospacedDigit().opacity(quiet ? 0.6 : 1)
+        StatusBadge(text, tint: tint).monospacedDigit().fixedSize().opacity(quiet ? 0.6 : 1)
     }
 }

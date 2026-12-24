@@ -3,10 +3,8 @@ import JRBarCore
 import SwiftUI
 
 /// The Overview window: the professional Now/Needs You workspace (S7).
-/// A sidebar of presets and saved views, a sortable roster table whose
-/// counts are the daemon's own, and an inspector shell that shows the
-/// row's canonical facts — state, outcome, review, freshness — rather
-/// than a panel-only summary.
+/// A sidebar of presets and saved views, a sortable table that leads with
+/// each agent's state, and the selected agent's details beside it.
 struct OverviewView: View {
     @Bindable var store: OverviewStore
     /// `ViewState` not `@State`: the Command Line Tools ship no
@@ -20,18 +18,20 @@ struct OverviewView: View {
         NavigationSplitView {
             sidebar
                 .navigationSplitViewColumnWidth(min: 180, ideal: 200, max: 240)
-        } content: {
-            content
-                .frame(minHeight: 0, idealHeight: 0, maxHeight: .infinity)
-                .navigationSplitViewColumnWidth(min: 360, ideal: 480)
         } detail: {
-            inspector
-                .navigationSplitViewColumnWidth(min: 280, ideal: 320, max: 400)
+            content
+                .frame(minWidth: 360, minHeight: 0, idealHeight: 0, maxHeight: .infinity)
+                // The right side is there only while it has something to say.
+                .inspector(isPresented: WindowPresenter.presentation(column: store.showsInspector)) {
+                    inspector
+                        .inspectorColumnWidth(min: 280, ideal: 320, max: 400)
+                        .interactiveDismissDisabled()
+                }
         }
         .navigationSplitViewStyle(.balanced)
         .frame(minWidth: 960, minHeight: 480)
         .jrbarType(.body)
-        .searchable(text: $store.search, placement: .sidebar, prompt: "Search titles, projects, tools")
+        .searchable(text: $store.search, placement: .sidebar, prompt: "Search")
         .toolbar {
             if store.canCompare || store.comparing {
                 ToolbarItem(placement: .primaryAction) {
@@ -252,7 +252,7 @@ struct OverviewView: View {
     private var rosterContent: some View {
         VStack(spacing: 0) {
             OverviewSummaryStrip(store: store)
-            OverviewConnectionsStrip(store: store)
+            if !store.troubledLinks.isEmpty { OverviewConnectionsStrip(store: store) }
             if let error = store.error, !store.roster.isEmpty {
                 WindowNoticeRow(symbol: "exclamationmark.triangle.fill", tint: Tone.failure.color, text: error)
                     .padding(.horizontal, 10).padding(.bottom, 6)
@@ -370,6 +370,10 @@ struct OverviewView: View {
             get: { store.selectedIDs },
             set: { store.selectionChanged(to: $0) }
         ), sortOrder: $store.sortOrder) {
+                    TableColumn("State", value: \.stateSortKey) { entry in
+                        OverviewStateCell(entry: entry, store: store)
+                    }
+                    .width(min: 84, ideal: 110)
                     TableColumn("Task", value: \.labelSortKey) { entry in
                         HStack(spacing: 6) {
                             Text(entry.session.displayLabel)
@@ -399,7 +403,16 @@ struct OverviewView: View {
                             OverviewSnoozedTag(entry: entry, store: store)
                         }
                     }
-                    .width(min: 120, ideal: 180)
+                    .width(min: 140, ideal: 240)
+                    TableColumn("Current activity", value: \.activitySortKey) { entry in
+                        Text(entry.session.activityCaption)
+                            .foregroundStyle(JRBarTokens.Ink.secondary).lineLimit(1).truncationMode(.tail)
+                    }
+                    .width(min: 120, ideal: 200)
+                    TableColumn("Quiet", value: \.elapsedSortKey) { entry in
+                        OverviewQuietCell(entry: entry, store: store)
+                    }
+                    .width(min: 48, ideal: 64)
                     TableColumn("Project", value: \.projectSortKey) { entry in
                         HStack(spacing: 4) {
                             Text(entry.session.projectName ?? "—")
@@ -420,7 +433,7 @@ struct OverviewView: View {
                                 + (workspace.isLinkedWorktree ? " · linked worktree at \(workspace.root)" : "")
                         } ?? (entry.session.cwd ?? ""))
                     }
-                    .width(min: 70, ideal: 120)
+                    .width(min: 70, ideal: 110)
                     TableColumn("Provider", value: \.session.provider) { entry in
                         HStack(spacing: 5) {
                             ProviderTile(style: ProviderStyle.style(for: entry.session.provider), size: 14)
@@ -431,7 +444,7 @@ struct OverviewView: View {
                             }
                         }
                     }
-                    .width(min: 80, ideal: 100)
+                    .width(min: 80, ideal: 90)
                     TableColumn("Model", value: \.modelSortKey) { entry in
                         // The model the run's own transcript names; a row
                         // not read (or a provider whose transcripts are
@@ -455,27 +468,6 @@ struct OverviewView: View {
                         }
                     }
                     .width(min: 44, ideal: 58)
-                    TableColumn("State", value: \.stateSortKey) { entry in
-                        stateCell(entry)
-                    }
-                    .width(min: 76, ideal: 96)
-                    TableColumn("Current activity", value: \.activitySortKey) { entry in
-                        Text(entry.session.activityCaption)
-                            .foregroundStyle(JRBarTokens.Ink.secondary).lineLimit(1).truncationMode(.tail)
-                    }
-                    .width(min: 120, ideal: 200)
-                    TableColumn("Quiet", value: \.elapsedSortKey) { entry in
-                        OverviewQuietCell(entry: entry, store: store)
-                    }
-                    .width(min: 48, ideal: 56)
-                    TableColumn("Freshness", value: \.freshnessSortKey) { entry in
-                        freshnessCell(entry)
-                    }
-                    .width(min: 64, ideal: 80)
-                    TableColumn("Attention", value: \.attentionSortKey) { entry in
-                        OverviewAttentionCell(entry: entry, store: store)
-                    }
-                    .width(min: 44, ideal: 60)
                 }
                 .contextMenu(forSelectionType: String.self) { ids in
                     let entry = store.rows.first { ids.contains($0.id) }
@@ -557,45 +549,6 @@ struct OverviewView: View {
         return parts.joined(separator: ", ")
     }
 
-    @ViewBuilder
-    private func stateCell(_ entry: CoreRosterEntry) -> some View {
-        let activity = SessionActivity.reduce(entry.session)
-        HStack(spacing: 5) {
-            Circle().fill(activity.tint).frame(width: 7, height: 7)
-            Text(activity.word).foregroundStyle(activity.wordTextColor)
-        }
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel("State: \(activity.word)")
-    }
-
-
-    @ViewBuilder
-    private func freshnessCell(_ entry: CoreRosterEntry) -> some View {
-        let word = entry.axes?.freshness ?? (entry.session.stale ? "stale" : "live")
-        HStack(spacing: 4) {
-            if word != "live" {
-                Image(systemName: "clock.badge.exclamationmark").jrbarType(.caption)
-            }
-            Text(word.capitalized).foregroundStyle(word == "live" ? JRBarTokens.Ink.secondary : Tone.neutral.textColor)
-        }
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel("Freshness: \(word)")
-    }
-
-    /// The attention cell's spoken form — extracted so tests can assert
-    /// the exact string VoiceOver reads.
-    static func attentionLabel(_ entry: CoreRosterEntry, now: Date) -> String {
-        var parts: [String] = []
-        if entry.pinned || entry.session.ask != nil {
-            parts.append("Waiting on you")
-            if let waiting = OverviewStore.waitingText(entry, now: now) {
-                parts.append(waiting)
-            }
-        }
-        if entry.axes?.outcome == "failed" { parts.append("Failed") }
-        return parts.isEmpty ? "No attention needed" : parts.joined(separator: ", ")
-    }
-
     // MARK: Inspector
 
     @ViewBuilder
@@ -606,8 +559,6 @@ struct OverviewView: View {
             OverviewSessionInspector(store: store, entry: entry) { replyEntry = $0 }
         } else if let link = store.selectedLink {
             OverviewConnectionInspector(link: link)
-        } else {
-            OverviewConnectionsBrowser(store: store)
         }
     }
 }
@@ -647,32 +598,28 @@ struct OverviewQuietCell: View {
     }
 }
 
-/// The "Attention" column: an open ask, a failure, and how long the ask
-/// has waited.
-struct OverviewAttentionCell: View {
+/// The "State" column: a dot and a word. An open ask says how long it has
+/// waited in the tooltip and to VoiceOver.
+struct OverviewStateCell: View {
     let entry: CoreRosterEntry
     let store: OverviewStore
 
+    /// What VoiceOver reads for the cell.
+    static func label(_ entry: CoreRosterEntry, now: Date) -> String {
+        [OverviewRowState(entry).word, OverviewStore.waitingText(entry, now: now)]
+            .compactMap(\.self).joined(separator: ", ")
+    }
+
     var body: some View {
-        let now = store.readoutClock.now
+        let state = OverviewRowState(entry)
+        let label = Self.label(entry, now: store.readoutClock.now)
         HStack(spacing: 5) {
-            if entry.pinned || entry.session.ask != nil {
-                Image(systemName: "exclamationmark.bubble.fill").foregroundStyle(entry.session.ask != nil ? Tone.ask.textColor : Tone.neutral.textColor)
-                    .help(entry.session.ask?.summary ?? "Waiting on you")
-            }
-            if entry.axes?.outcome == "failed" {
-                Image(systemName: "xmark.octagon.fill").foregroundStyle(Tone.failure.textColor)
-                    .help("Run failed: outcome reported by the background service")
-            }
-            if let waiting = OverviewStore.waitingText(entry, now: now) {
-                Text(waiting)
-                    .foregroundStyle(Tone.neutral.textColor)
-                    .jrbarType(.caption)
-                    .lineLimit(1)
-            }
+            Circle().fill(state.tint).frame(width: 7, height: 7)
+            Text(state.word).foregroundStyle(state.textTint).lineLimit(1)
         }
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel(OverviewView.attentionLabel(entry, now: now))
+        .help(label)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(label)
     }
 }
 

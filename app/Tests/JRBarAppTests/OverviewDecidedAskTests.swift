@@ -128,30 +128,28 @@ struct OverviewDecidedAskTests {
         #expect(log.answers.isEmpty, "no verdict left the desk")
     }
 
-    @Test("a decided ask's chip and State row say Answered, not the loud Waiting on you")
-    func inspectorStateWord() {
+    private func waiting(_ ask: CoreAsk?) -> CoreRosterEntry {
+        CoreRosterEntry(session: CoreSession(id: "claude:s1", provider: "claude", mode: "waiting", ask: ask))
+    }
+
+    @Test("a decided ask's state says Answered, not the loud word")
+    func decidedStateWord() {
         for ask in [Fixture.decidedAsk(), Fixture.olderDaemonDecidedAsk()] {
-            #expect(OverviewSessionInspector.stateWord(.waiting, ask: ask) == Fixture.answered)
-            #expect(OverviewStatePill(activity: .waiting, answered: true).word == Fixture.answered)
+            #expect(OverviewRowState(waiting(ask)).word == Fixture.answered)
         }
     }
 
-    @Test("an open ask, a held question and a row with no ask read Waiting on you, as before")
-    func inspectorStateWordUnchanged() {
-        for ask in [Fixture.openAsk(), Fixture.heldQuestion()] {
-            #expect(OverviewSessionInspector.stateWord(.waiting, ask: ask) == "Waiting on you")
+    @Test("an open ask, a held question and a waiting row with no ask keep the loud word")
+    func openStateWord() {
+        for ask in [Fixture.openAsk(), Fixture.heldQuestion(), nil] {
+            #expect(OverviewRowState(waiting(ask)).word == SessionActivity.waiting.word)
         }
-        #expect(OverviewSessionInspector.stateWord(.waiting, ask: nil) == "Waiting on you")
-        #expect(OverviewStatePill(activity: .waiting).word == "Waiting on you")
-        #expect(OverviewStatePill(activity: .waiting, answered: false).word == "Waiting on you")
     }
 
     @Test("only a waiting row changes its word: a failed run with a decided ask is still Failed")
-    func inspectorOtherStatesKeepTheirWords() {
-        let decided = Fixture.decidedAsk()
-        for activity in SessionActivity.allCases where activity != .waiting {
-            #expect(OverviewSessionInspector.stateWord(activity, ask: decided) == activity.word)
-            #expect(OverviewStatePill(activity: activity, answered: true).word == activity.word)
-        }
+    func failedStateKeepsItsWord() {
+        var row = waiting(Fixture.decidedAsk())
+        row.session.lifecycle = "failed"
+        #expect(OverviewRowState(row).word == SessionActivity.failed.word)
     }
 }

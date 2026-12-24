@@ -3,9 +3,8 @@ import AppKit
 import JRBarCore
 import SwiftUI
 
-// The Overview's right-hand pane: a session's inspector, a connection's
-// facts, and — with nothing selected — every connection the roster runs
-// on. Each is a header, then sections in wells, the same shapes the rest
+// The Overview's right-hand pane: a session's inspector or a connection's
+// facts. Each is a header, then sections in wells, the same shapes the rest
 // of the windows use.
 
 struct OverviewInspectorSection<Trailing: View, Content: View>: View {
@@ -130,7 +129,7 @@ struct OverviewLinkGlyph: View {
 
 /// The "waiting Nm" trailing line of the ask section — its own view so
 /// the 1 s `now` tick re-reads this leaf and not the inspector around
-/// it, the same cut `OverviewQuietCell` and `OverviewAttentionCell`
+/// it, the same cut `OverviewQuietCell` and `OverviewStateCell`
 /// make on the roster's side.
 struct OverviewWaitingText: View {
     let entry: CoreRosterEntry
@@ -156,17 +155,6 @@ struct OverviewSessionInspector: View {
 
     private var style: ProviderStyle { ProviderStyle.style(for: entry.session.provider) }
     private var activity: SessionActivity { SessionActivity.reduce(entry.session) }
-    /// JR-Bar already answered this session's ask and the agent has not
-    /// moved on: the chip and the State row say so, as the ask card does.
-    private var answered: Bool { entry.session.ask?.isDecided ?? false }
-
-    /// The State fact and the chip's word. An ask already answered is
-    /// "Answered" — nothing is asked of the person any more — and never the
-    /// loud "Waiting on you" the ask card beneath it has dropped.
-    static func stateWord(_ activity: SessionActivity, ask: CoreAsk?) -> String {
-        activity == .waiting && (ask?.isDecided ?? false) ? OverviewStatePill.answeredWord : activity.word
-    }
-
     var body: some View {
         SnapshotScrollView {
             VStack(alignment: .leading, spacing: 18) {
@@ -224,7 +212,7 @@ struct OverviewSessionInspector: View {
                     .textSelection(.enabled)
                     .help("Session: \(entry.id)")
                 HStack(spacing: 6) {
-                    OverviewStatePill(activity: activity, answered: answered)
+                    OverviewStatePill(state: OverviewRowState(entry))
                     Text(subtitle)
                         .foregroundStyle(JRBarTokens.Ink.secondary)
                         .jrbarType(.caption)
@@ -251,7 +239,7 @@ struct OverviewSessionInspector: View {
         return Grid(alignment: .leading, horizontalSpacing: 14, verticalSpacing: 6) {
             // S7.3: every fact names its evidence class — what the provider
             // reported vs what the daemon derived vs what nobody can say.
-            OverviewFactRow(name: "State", value: Self.stateWord(activity, ask: session.ask), evidence: .derived)
+            OverviewFactRow(name: "State", value: OverviewRowState(entry).word, evidence: .derived)
             OverviewFactRow(name: "Outcome", value: entry.axes?.outcome?.capitalized ?? "—", evidence: .derived)
             OverviewFactRow(name: "Review", value: entry.axes?.review?.capitalized ?? "—", evidence: .derived)
             OverviewFactRow(name: "Freshness", value: (entry.axes?.freshness ?? (session.stale ? "stale" : "live")).capitalized, evidence: .derived)
@@ -643,22 +631,40 @@ struct OverviewSessionInspector: View {
     }
 }
 
-/// A session's state as a small tinted capsule: its dot and its word.
-struct OverviewStatePill: View {
-    let activity: SessionActivity
-    /// The ask under a waiting row was already answered through the agent's
-    /// hook: the chip is calm and says "Answered" instead of the loud
-    /// "Waiting on you".
-    var answered = false
-
+/// The word and dot an agent's row and its details show for its state. An
+/// ask already answered from here is "Answered", never the loud word the ask
+/// card has dropped; a run nobody has heard from says so instead of "Working".
+struct OverviewRowState: Equatable {
     static let answeredWord = "Answered"
 
-    private var shown: Bool { answered && activity == .waiting }
-    var word: String { shown ? Self.answeredWord : activity.word }
-    private var tint: Color { shown ? .secondary : activity.tint }
+    let word: String
+    let tint: Color
+    let textTint: Color
+
+    init(_ entry: CoreRosterEntry) {
+        let activity = SessionActivity.reduce(entry.session)
+        let failed = activity != .waiting && entry.axes?.outcome == "failed"
+        let shown: SessionActivity = failed ? .failed : activity
+        var calmWord: String?
+        if shown == .waiting, entry.session.ask?.isDecided == true {
+            calmWord = Self.answeredWord
+        } else if entry.session.quiet, shown == .idle {
+            calmWord = "Quiet"
+        } else if entry.session.stale, shown == .working || shown == .idle {
+            calmWord = "Stale"
+        }
+        word = calmWord ?? shown.word
+        tint = calmWord == nil ? shown.tint : JRBarTokens.Ink.decorative
+        textTint = calmWord == nil ? shown.wordTextColor : JRBarTokens.Ink.secondary
+    }
+}
+
+/// An agent's state as a small tinted capsule: its dot and its word.
+struct OverviewStatePill: View {
+    let state: OverviewRowState
 
     var body: some View {
-        StatusBadge(word, tint: tint).accessibilityLabel("State: \(word)")
+        StatusBadge(state.word, tint: state.tint).accessibilityLabel("State: \(state.word)")
     }
 }
 
@@ -704,81 +710,6 @@ struct OverviewConnectionInspector: View {
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .frame(minWidth: 220)
-    }
-}
-
-/// The inspector's idle state: the whole wiring, grouped — core, nodes,
-/// devices, providers — so an empty roster still answers "what is
-/// connected". A row focuses that link.
-struct OverviewConnectionsBrowser: View {
-    @Bindable var store: OverviewStore
-
-    var body: some View {
-        SnapshotScrollView {
-            VStack(alignment: .leading, spacing: 16) {
-                VStack(alignment: .leading, spacing: 3) {
-                    Text("Connections")
-                        .jrbarType(.title3).fontWeight(.semibold)
-                    Text("Select a session row for its inspector.")
-                        .foregroundStyle(JRBarTokens.Ink.secondary)
-                        .jrbarType(.caption)
-                }
-                ForEach(OverviewLink.Group.allCases, id: \.self) { group in
-                    let links = store.links.filter { $0.group == group }
-                    if !links.isEmpty {
-                        OverviewInspectorSection(group.title) {
-                            VStack(spacing: 0) {
-                                ForEach(Array(links.enumerated()), id: \.element.id) { index, link in
-                                    if index > 0 { Divider().padding(.leading, 34) }
-                                    OverviewConnectionRow(link: link) { store.selectLink(link.id) }
-                                }
-                            }
-                            .windowWell(padding: 4)
-                        }
-                    }
-                }
-            }
-            .padding(18)
-            .frame(maxWidth: .infinity, alignment: .leading)
-        }
-        .frame(minWidth: 220)
-    }
-}
-
-/// One connection in the browser: its mark, its name, what it says, and
-/// its status dot at the end.
-struct OverviewConnectionRow: View {
-    let link: OverviewLink
-    let action: () -> Void
-    @ViewState private var hovering = false
-
-    var body: some View {
-        Button(action: action) {
-            HStack(spacing: 9) {
-                OverviewLinkGlyph(link: link, size: 16)
-                    .frame(width: 18)
-                Text(link.title)
-                    .jrbarType(.callout).fontWeight(.medium)
-                    .lineLimit(1)
-                Spacer(minLength: 6)
-                if let subtitle = link.subtitle {
-                    Text(subtitle)
-                        .foregroundStyle(JRBarTokens.Ink.secondary)
-                        .jrbarType(.caption)
-                        .lineLimit(1)
-                }
-                Circle().fill(link.color).frame(width: 6, height: 6)
-            }
-            .padding(.horizontal, 8)
-            .padding(.vertical, 7)
-            .background(RoundedRectangle(cornerRadius: 7, style: .continuous)
-                .fill(Color.primary.opacity(hovering ? 0.05 : 0)))
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .onHover { hovering = $0 }
-        .help(link.helpText)
-        .accessibilityLabel(OverviewView.chipLabel(link))
     }
 }
 

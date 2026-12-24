@@ -316,9 +316,16 @@ final class OverviewStore {
     var selectedLinkID: String?
     var selectedLink: OverviewLink? { links.first { $0.id == selectedLinkID } }
 
+    /// The links worth a line over the table: only what is not connected.
+    /// With the service itself gone every device reads "Not connected", so
+    /// the service is the one thing said.
+    var troubledLinks: [OverviewLink] {
+        links.filter { isLive ? $0.isNotConnected : $0.group == .core }
+    }
+
     func selectLink(_ id: String?) {
         selectedLinkID = id
-        if id != nil { selectedID = nil; selectedIDs = [] }
+        if id != nil { selectedID = nil; selectedIDs = []; selectsWaitingOnLoad = false }
     }
 
     // MARK: Derived
@@ -472,7 +479,27 @@ final class OverviewStore {
         pane == .graph ? roster.first { $0.id == selectedID } : rows.first { $0.id == selectedID }
     }
 
+    /// The right side is up while a row or a connection is selected; the
+    /// Usage pane keeps its facts there always.
+    var showsInspector: Bool { pane == .usage || selected != nil || selectedLink != nil }
+
     // MARK: Lifecycle
+
+    /// Set when the window opens, spent by the first roster it reads: the
+    /// first agent that needs an answer is selected once. An ask that comes
+    /// in later never moves the selection.
+    @ObservationIgnored private var selectsWaitingOnLoad = false
+
+    private func selectWaitingOnce() {
+        guard selectsWaitingOnLoad else { return }
+        selectsWaitingOnLoad = false
+        func waits(_ entry: CoreRosterEntry) -> Bool {
+            entry.session.ask?.isDecided == false && SessionActivity.reduce(entry.session) == .waiting
+        }
+        guard pane == .roster, !rows.contains(where: { $0.id == selectedID && waits($0) }),
+              let first = rows.first(where: waits) else { return }
+        select(first.id)
+    }
 
     /// Whether the window is on screen — the Graph animates only then.
     private(set) var windowOpen = false
@@ -480,6 +507,8 @@ final class OverviewStore {
     isolated deinit { clock?.invalidate() }
 
     func windowDidOpen(selectingLink id: String? = nil) {
+        if !windowOpen { selectsWaitingOnLoad = !revealed }
+        revealed = false
         windowOpen = true
         now = Date()
         linksClock = now
@@ -634,6 +663,7 @@ final class OverviewStore {
             if let pending = pendingReveal, roster.contains(where: { $0.id == pending }) {
                 select(pending)
             }
+            selectWaitingOnce()
         } catch {
             guard mine == loadSerial else { return }
             self.error = Self.describe(error)
@@ -684,6 +714,8 @@ final class OverviewStore {
     /// A session another window pointed at; selected as soon as the
     /// roster that holds it has loaded.
     @ObservationIgnored private var pendingReveal: String?
+    /// The window is about to open on that session, not on who needs you.
+    @ObservationIgnored private var revealed = false
 
     /// Show every row and select `id` — now if the roster already holds
     /// it, else when the next load lands.
@@ -695,6 +727,8 @@ final class OverviewStore {
         filter = OverviewFilter(preset: .all)
         search = ""
         selectedLinkID = nil
+        revealed = true
+        selectsWaitingOnLoad = false
         if roster.contains(where: { $0.id == id }) {
             select(id)
         } else {
@@ -704,6 +738,7 @@ final class OverviewStore {
 
     private func select(_ id: String) {
         pendingReveal = nil
+        selectsWaitingOnLoad = false
         selectedID = id
         selectedIDs = [id]
     }
@@ -717,8 +752,7 @@ final class OverviewStore {
         guard !list.isEmpty else { selectedID = nil; selectedIDs = []; return }
         let index = list.firstIndex { $0.id == selectedID } ?? (delta > 0 ? -1 : list.count)
         let next = max(0, min(list.count - 1, index + delta))
-        selectedID = list[next].id
-        selectedIDs = [list[next].id]
+        select(list[next].id)
         selectedLinkID = nil
     }
 
@@ -726,8 +760,7 @@ final class OverviewStore {
     /// discipline as `moveSelection`, staying inside the filtered set.
     func selectEdge(first: Bool) {
         guard let target = first ? rows.first : rows.last else { return }
-        selectedID = target.id
-        selectedIDs = [target.id]
+        select(target.id)
         selectedLinkID = nil
     }
 
@@ -736,7 +769,7 @@ final class OverviewStore {
     func selectionChanged(to ids: Set<String>) {
         selectedIDs = ids
         selectedID = rows.first { ids.contains($0.id) }?.id
-        if !ids.isEmpty { selectedLinkID = nil }
+        if !ids.isEmpty { selectedLinkID = nil; selectsWaitingOnLoad = false }
     }
 
     // MARK: Compare
@@ -1971,6 +2004,4 @@ extension CoreRosterEntry {
     /// spoke. Negated so ascending puts the most recently heard-from
     /// first (quietest last), matching how a stale row should sink.
     var elapsedSortKey: Double { -(session.since ?? 0) }
-    var freshnessSortKey: String { axes?.freshness ?? (session.stale ? "stale" : "live") }
-    var attentionSortKey: Int { (pinned || session.ask != nil) ? 0 : 1 }
 }
