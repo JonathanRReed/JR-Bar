@@ -5613,6 +5613,7 @@ def build_headless_controller_class() -> type:
             self._core_supervisor_pid = None
             self._core_liveness_due = None
             self._core_liveness_watch = None
+            self._core_row_checker = None
             self._core_liveness_identities: dict[int, int] = {}
             self._core_liveness_watch_closed = False
             self._core_liveness_watch_lock = threading.Lock()
@@ -6115,8 +6116,31 @@ def build_headless_controller_class() -> type:
             try:
                 if self.reap_dead_agent_processes():
                     self.schedule_event_refresh(urgent=True)
+                self._core_check_rows()
             finally:
                 self._liveness_worker_sweep_at = self._runtime_worker_monotonic()
+
+        def _core_check_rows(self) -> None:
+            """Compare the published rows with the agents' own records. Log only."""
+            from .provider_homes import claude_project_roots, codex_session_roots
+            from .row_check import LOG_NAME, RowChecker
+
+            readings = getattr(getattr(self, "monitor", None), "t3_statuses", None)
+            snapshot = getattr(self, "last_snapshot", None)
+            if snapshot is None or not callable(readings):
+                return
+            if self._core_row_checker is None:
+                homes = self.settings.provider_extra_homes or {}
+                self._core_row_checker = RowChecker(
+                    default_state_dir() / LOG_NAME,
+                    lambda: claude_project_roots(extras=tuple(homes.get("claude", ()))),
+                    lambda: codex_session_roots(extras=tuple(homes.get("codex", ()))),
+                    log=legacy.log_status_bar,
+                )
+            try:
+                self._core_row_checker.run(snapshot.statuses, t3=readings(), now=time.time())
+            except Exception as exc:
+                legacy.log_status_bar(f"row check failed: {exc.__class__.__name__}")
 
         def _core_update_liveness_watches(self, identities) -> None:
             with self._core_liveness_watch_lock:
@@ -10305,6 +10329,7 @@ def build_headless_controller_class() -> type:
                 "memory": memory_report(),
                 "appkit_loaded": appkit_loaded(),
                 "performance": performance,
+                "row_checks": self._core_row_checker.report() if self._core_row_checker is not None else None,
             }
 
         def _core_performance_document(self) -> dict[str, Any]:

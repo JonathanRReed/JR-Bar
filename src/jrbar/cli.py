@@ -27,6 +27,7 @@ from .doctor import (
     encode_diagnostic_result,
     render_diagnostic_result,
     render_performance_section,
+    render_row_checks,
     write_diagnostic_export,
 )
 from .env import SERVE_ACCESS_TOKEN_ENV
@@ -1190,12 +1191,15 @@ def cmd_doctor(args: argparse.Namespace) -> int:
                     "pid": daemon.get("pid"),
                     "uptime_seconds": daemon.get("uptime_seconds"),
                     "performance": daemon.get("performance"),
+                    "row_checks": daemon.get("row_checks"),
                 }
             output = json.dumps(document, allow_nan=False, ensure_ascii=True, sort_keys=True) + "\n"
         else:
             output = render_diagnostic_result(result) + "\n"
             if isinstance(daemon, dict) and isinstance(daemon.get("performance"), dict):
                 output += "\n" + render_performance_section(daemon["performance"]) + "\n"
+            if isinstance(daemon, dict) and isinstance(daemon.get("row_checks"), dict):
+                output += "\n" + render_row_checks(daemon["row_checks"]) + "\n"
     except Exception:
         print(
             f"jrbar doctor: {PUBLIC_COLLECTION_ERROR_MESSAGE}",

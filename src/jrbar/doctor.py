@@ -782,6 +782,20 @@ def render_performance_section(performance: dict) -> str:
     return "\n".join(lines)
 
 
+def render_row_checks(report: dict) -> str:
+    """How often an agent's own record disagreed with its row (row_check)."""
+    def counts(key: str) -> str:
+        found = report.get(key)
+        return " ".join(f"{name}={count}" for name, count in sorted(found.items())) if found else "none"
+
+    return "\n".join([
+        "row checks (log only, nothing is changed):",
+        f"  checked: {report.get('checked', 0)} in {report.get('cpu_ms', 0)}ms cpu",
+        f"  would change: {counts('would')}",
+        f"  what those rows did later: {counts('later')}",
+    ])
+
+
 __all__ = [
     "DIAGNOSTIC_MANIFEST",
     "DOCTOR_DOCUMENT",
@@ -802,5 +816,6 @@ __all__ = [
     "encode_diagnostic_result",
     "render_diagnostic_result",
     "render_performance_section",
+    "render_row_checks",
     "write_diagnostic_export",
 ]

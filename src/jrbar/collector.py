@@ -2801,6 +2801,11 @@ class LiveAgentMonitor(LiveSessionMemory):
             return next((status for status in self._external_statuses_by_source.get("t3code", ())
                          if status.agent_id == agent_id and status.t3_thread_id), None)
 
+    def t3_statuses(self) -> dict[str, AgentStatus]:
+        """T3's last reading of its own threads, by agent id."""
+        with self.lock:
+            return {status.agent_id: status for status in self._external_statuses_by_source.get("t3code", ())}
+
     def _external_statuses_locked(self) -> tuple[AgentStatus, ...]:
         return tuple(
             status
