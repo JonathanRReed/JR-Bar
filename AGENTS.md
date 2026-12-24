@@ -4,7 +4,7 @@
 
 JR-Bar is a macOS menu-bar app: the SwiftUI app in `app/` owns every pixel, the Python daemon `jrbar-core` owns every fact, and the two talk newline-delimited JSON over `~/.local/state/jrbar/core.sock`.
 
-Use the latest GPT Sol model for code changes and reviews in this repository.
+Use Claude Opus 5.6 for code changes and reviews in this repository.
 
 ## Verification
 
