@@ -713,6 +713,52 @@ class _OrderEdits[K]:
 
 
 @dataclass(frozen=True, slots=True)
+class _RestingWorks:
+    """Works an ordinary batch does nothing to, and the limits of that.
+
+    A resting work was last heard more than ORDER_MARK_RETENTION_SECONDS ago,
+    has its order kept by its source's floor instead of a mark of its own, and
+    has no request and no timing doubt. The reducer's passes over every work
+    find nothing to do for it while ``rest_through`` holds. When that does not
+    hold the reducer passes over every work, as it always did. A clock that
+    steps back quarantines every source, and that passes over them all too.
+
+    A new pass, or a new rule in one, belongs in ``rest_through`` as well."""
+
+    keys: frozenset[WorkKey]
+    #: The others: what the short passes look at.
+    awake: frozenset[WorkKey]
+    oldest: float
+    conditions: Mapping[SourceKey, frozenset[tuple[SourceHealth, SourceFreshness]]]
+    #: The highest authority of a fresh resting work, for each source.
+    authority: Mapping[SourceKey, ObservationAuthority]
+
+    @classmethod
+    def of(cls, works: Mapping[WorkKey, CanonicalWorkTruth], keys: frozenset[WorkKey]) -> _RestingWorks:
+        conditions: dict[SourceKey, set] = {}
+        authority: dict[SourceKey, ObservationAuthority] = {}
+        oldest = math.inf
+        for key in keys:
+            work, source = works[key], key.source_key
+            conditions.setdefault(source, set()).add((work.source_health, work.source_freshness))
+            oldest = min(oldest, work.observed_at_epoch)
+            if work.source_freshness is SourceFreshness.FRESH:
+                authority[source] = max(work.observation_authority, authority.get(source, work.observation_authority))
+        return cls(keys, frozenset(key for key in works if key not in keys), oldest,
+                   {source: frozenset(found) for source, found in conditions.items()}, authority)
+
+    def rest_through(self, batch: ProviderFactBatch, clock: ClockSample) -> bool:
+        """Whether this batch, now, leaves every resting work alone."""
+        return (
+            clock.wall_epoch - self.oldest <= CANONICAL_WORK_RETENTION_SECONDS
+            and (batch.source_key not in self.conditions or (
+                batch.source_freshness is SourceFreshness.FRESH
+                and self.conditions[batch.source_key] == {(batch.source_health, SourceFreshness.FRESH)}
+            ))
+        )
+
+
+@dataclass(frozen=True, slots=True)
 class _ReducedTables:
     """Private indexes from validated rows keyed by the reducer."""
 
@@ -721,6 +767,8 @@ class _ReducedTables:
     work_marks: _OrderRows[WorkKey]
     request_marks: _OrderRows[RequestKey]
     floors: _OrderRows[SourceKey]
+    #: None until a reduction has passed over every work.
+    resting: _RestingWorks | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -1455,12 +1503,12 @@ def _floor_covers(floor: RetainedOrderMark | None, work: CanonicalWorkTruth) -> 
 
 
 def _source_authority(
-    works: Mapping[WorkKey, CanonicalWorkTruth],
+    works: Iterable[CanonicalWorkTruth],
     source: SourceKey,
 ) -> ObservationAuthority | None:
     authorities = [
         work.observation_authority
-        for work in works.values()
+        for work in works
         if work.key.source_key == source
         and work.source_freshness is SourceFreshness.FRESH
         and not work.timing_uncertain
@@ -1753,6 +1801,53 @@ def _source_freshness_for_request(
     return request.source_freshness
 
 
+def _ordered_works(
+    before: tuple[CanonicalWorkTruth, ...], works: Mapping[WorkKey, CanonicalWorkTruth], edited: set[WorkKey],
+) -> tuple[CanonicalWorkTruth, ...]:
+    """The works in canonical order, moving only what an edit moved."""
+    if not edited:
+        return before
+    if len(edited) > 8:
+        return tuple(works[key] for key in sorted(works, key=_work_sort_key))
+    rows = list(before)
+    for key in edited:
+        pos = bisect_left(rows, _work_sort_key(key), key=lambda row: _work_sort_key(row.key))
+        work = works.get(key)
+        if pos < len(rows) and rows[pos].key == key:
+            if work is None:
+                rows.pop(pos)
+            else:
+                rows[pos] = work
+        elif work is not None:
+            rows.insert(pos, work)
+    return tuple(rows)
+
+
+def _next_resting(
+    works: Mapping[WorkKey, CanonicalWorkTruth], resting: _RestingWorks | None, awake, edited: set[WorkKey],
+    marks: _OrderEdits[WorkKey], floors: _OrderEdits[SourceKey], clock: ClockSample,
+) -> _RestingWorks:
+    """Who rests after this reduction. Resting ends when a batch names or
+    edits the work. Only a work that was looked at can have come to rest,
+    unless a floor moved: then every work is held against it again."""
+    if floors.changed:
+        resting = None
+    keys = frozenset() if resting is None else resting.keys.difference(edited, awake)
+    looked_at = works if resting is None else [key for key in awake | edited if key in works]
+    now = keys.union(
+        key for key in looked_at
+        if key not in marks and not (work := works[key]).request_keys and not work.timing_uncertain
+        and work.source_freshness in {SourceFreshness.FRESH, SourceFreshness.RESTORED}
+        and clock.wall_epoch - work.observed_at_epoch > ORDER_MARK_RETENTION_SECONDS
+        and _floor_covers(floors.get(key.source_key), work)
+    )
+    if resting is not None and now == resting.keys and resting.keys.isdisjoint(edited):
+        # Only the set of the others can have moved: a new work, or one gone.
+        others = frozenset(key for key in looked_at if key not in now)
+        return resting if others == resting.awake else replace(resting, awake=others)
+    return _RestingWorks.of(works, now)
+
+
 def reduce_operator_state(
     previous: CanonicalOperatorState,
     batch: ProviderFactBatch,
@@ -1783,12 +1878,14 @@ def reduce_operator_state(
     diagnostics: dict[str, int] = {}
     previous_works = previous.works_by_key
     works = previous_works
+    edited: set[WorkKey] = set()
 
-    def edit_works() -> dict[WorkKey, CanonicalWorkTruth]:
+    def edit_works(key: WorkKey) -> dict[WorkKey, CanonicalWorkTruth]:
         nonlocal works
         if works is previous_works:
             works = dict(previous_works)
         assert isinstance(works, dict)
+        edited.add(key)
         return works
 
     previous_requests = previous._tables.requests
@@ -1802,7 +1899,19 @@ def reduce_operator_state(
     request_marks = _OrderEdits(previous._tables.request_marks)
     floors = _OrderEdits(previous._tables.floors)
     named_works = {fact.key for fact in batch.work_facts}
-    for work in previous.works:
+    resting = previous._tables.resting
+    if resting is not None and not resting.rest_through(batch, clock):
+        resting = None
+    awake = previous_works.keys() if resting is None else resting.awake | (named_works & resting.keys)
+
+    def works_to_check() -> list[tuple[WorkKey, CanonicalWorkTruth]]:
+        """Every work, or while the resting ones rest, only the others."""
+        if resting is None:
+            return list(works.items())
+        return [(key, works[key]) for key in awake | edited if key in works]
+
+    checked_before = previous.works if resting is None else [previous_works[key] for key in awake]
+    for work in checked_before:
         # A mark past its retention, already counted in the source's floor,
         # would be retired again below. Only a fact about that work reads it.
         if work.key not in work_marks and (
@@ -1824,6 +1933,9 @@ def reduce_operator_state(
         diagnostics,
         _startup_replay=_startup_replay,
     )
+    if resting is not None and (decision.clock_quarantine
+                                or not resting.conditions.keys().isdisjoint(decision.uncertain_sources)):
+        resting = None
     restored_batch = _restored(batch)
     batch_order = (
         WatermarkOrder.NEWER
@@ -1833,7 +1945,10 @@ def reduce_operator_state(
     replay_needs_coverage = replay and (
         retained_source_watermark is None or batch_order is WatermarkOrder.OLDER
     )
-    work_source_authority = _source_authority(previous_works, batch.source_key)
+    work_source_authority = _source_authority(
+        previous.works if resting is None else checked_before, batch.source_key)
+    if resting is not None and (at_rest := resting.authority.get(batch.source_key)) is not None:
+        work_source_authority = max(at_rest, work_source_authority or at_rest)
     request_source_authorities = [
         request._observation_authority
         for request in previous_requests.values()
@@ -1928,13 +2043,13 @@ def reduce_operator_state(
     if authority_blocked:
         metadata_applies = any(
             _is_degradation(work.source_health, batch.source_health)
-            for work in previous_works.values()
+            for _, work in works_to_check()
             if work.key.source_key == batch.source_key
         )
 
     health_events: list[CanonicalOperatorEvent] = []
     if metadata_applies:
-        for key, work in tuple(works.items()):
+        for key, work in works_to_check():
             if key.source_key != batch.source_key:
                 continue
             old_health = work.source_health
@@ -1946,7 +2061,7 @@ def reduce_operator_state(
             # Every batch touches every work of its source; rebuild only the
             # ones whose health or freshness actually moves.
             if old_health is not batch.source_health or work.source_freshness is not freshness:
-                edit_works()[key] = replace(
+                edit_works(key)[key] = replace(
                     work,
                     source_health=batch.source_health,
                     source_freshness=freshness,
@@ -1980,7 +2095,7 @@ def reduce_operator_state(
             existing = previous_works.get(fact.key)
             if stop_completes_recent_teardown(fact, existing):
                 assert existing is not None
-                edit_works()[fact.key] = replace(existing, teardown_after=None)
+                edit_works(fact.key)[fact.key] = replace(existing, teardown_after=None)
                 work_events[fact.key] = _event(
                     fact.key, TransitionKind.COMPLETED, fact.watermark, batch.source_freshness,
                     began_at_epoch=existing.turn_started_at_epoch,
@@ -2044,7 +2159,7 @@ def reduce_operator_state(
             ):
                 began_at = fact.watermark.occurred_at_epoch
             cursor_worker = fact.cursor_worker or (existing is not None and existing.cursor_worker)
-            edit_works()[fact.key] = CanonicalWorkTruth(
+            edit_works(fact.key)[fact.key] = CanonicalWorkTruth(
                 key=fact.key,
                 lifecycle=lifecycle,
                 watermark=fact.watermark,
@@ -2157,7 +2272,7 @@ def reduce_operator_state(
                             is WatermarkOrder.NEWER
                             else child.watermark
                         )
-                        edit_works()[child_key] = replace(
+                        edit_works(child_key)[child_key] = replace(
                             child,
                             lifecycle=WorkLifecycle.COMPLETED,
                             watermark=child_watermark,
@@ -2263,7 +2378,7 @@ def reduce_operator_state(
                     and not any(key.work_key == work_key and _retained_request_is_live(other)
                                 for key, other in requests.items())
                 ):
-                    edit_works()[work_key] = replace(
+                    edit_works(work_key)[work_key] = replace(
                         work, lifecycle=WorkLifecycle.ACTIVE, next_actor=NextActor.PROVIDER,
                     )
                     work_events[work_key] = _event(
@@ -2280,7 +2395,7 @@ def reduce_operator_state(
         source_watermarks[batch.source_key] = batch.watermark
 
     uncertain_sources = set(decision.uncertain_sources)
-    for key, work in tuple(works.items()):
+    for key, work in works_to_check():
         uncertain = key.source_key in uncertain_sources
         freshness = work.source_freshness
         if uncertain and decision.clock_quarantine:
@@ -2295,7 +2410,7 @@ def reduce_operator_state(
         ):
             freshness = SourceFreshness.FRESH
         if freshness is not work.source_freshness or uncertain is not work.timing_uncertain:
-            edit_works()[key] = replace(
+            edit_works(key)[key] = replace(
                 work,
                 source_freshness=freshness,
                 timing_uncertain=uncertain,
@@ -2442,7 +2557,7 @@ def reduce_operator_state(
 
     # Secondary resolutions and child retirement can update truth outside
     # the fact loops. Retain their accepted order before any truth eviction.
-    for work in works.values():
+    for _, work in works_to_check():
         mark = work_marks.get(work.key)
         if mark is None and work is previous_works.get(work.key):
             continue
@@ -2461,7 +2576,7 @@ def reduce_operator_state(
     if cycles:
         diagnostics["parent_cycle_removed"] = len(cycles)
         for key in cycles:
-            edit_works()[key] = replace(works[key], parent_key=None)
+            edit_works(key)[key] = replace(works[key], parent_key=None)
 
     # Gated on "no clock quarantine" (no discontinuity, no future-dated
     # facts) rather than global STABLE continuity: per-source timing
@@ -2484,7 +2599,7 @@ def reduce_operator_state(
         )
         expired = [
             key
-            for key, work in works.items()
+            for key, work in works_to_check()
             if work.observed_at_epoch < horizon
             and key not in asking_works
         ]
@@ -2492,7 +2607,7 @@ def reduce_operator_state(
             diagnostics["canonical_work_retired"] = len(expired)
             removed_works.update(expired)
             for key in expired:
-                del edit_works()[key]
+                del edit_works(key)[key]
             if requests:
                 requests = {key: request for key, request in requests.items() if key.work_key in works}
 
@@ -2515,7 +2630,7 @@ def reduce_operator_state(
         evicted = works.keys() - survivors
         removed_works.update(evicted)
         for key in evicted:
-            del edit_works()[key]
+            del edit_works(key)[key]
 
     # NOTE: requests are deliberately NOT filtered to surviving works --
     # a request-only truth (no canonical work yet) is a real state the
@@ -2543,10 +2658,11 @@ def reduce_operator_state(
     request_order = (request.key for request in previous.requests) if requests is previous_requests else sorted_request_keys
     for request_key in request_order:
         requests_by_work.setdefault(request_key.work_key, []).append(request_key)
-    for key, work in tuple(works.items()):
+    asked = [(key, works[key]) for key in requests_by_work if key in works and key not in awake and key not in edited]
+    for key, work in works_to_check() if resting is None else [*works_to_check(), *asked]:
         linked = tuple(requests_by_work.get(key, ()))
         if linked != work.request_keys:
-            edit_works()[key] = replace(work, request_keys=linked)
+            edit_works(key)[key] = replace(work, request_keys=linked)
 
     if len(source_watermarks) > MAX_CANONICAL_SOURCES:
         retained_sources = sorted(source_watermarks, key=_source_sort_key)[
@@ -2560,7 +2676,8 @@ def reduce_operator_state(
         }
     uncertain_sources.intersection_update(
         set(source_watermarks)
-        | {work.key.source_key for work in works.values()}
+        # A source with a resting work is not uncertain, so that work has no say here.
+        | {key.source_key for key, _ in works_to_check()}
         | {request.key.work_key.source_key for request in requests.values()}
         | {batch.source_key}
     )
@@ -2663,11 +2780,12 @@ def reduce_operator_state(
         work_marks.freeze(_work_sort_key),
         request_marks.freeze(_request_sort_key),
         floors.freeze(_source_sort_key),
+        _next_resting(works, resting, awake, edited, work_marks, floors, clock),
     )
     state = CanonicalOperatorState(
         schema_version=_STATE_SCHEMA_VERSION,
         generation=previous.generation if same_clock else previous.generation + 1,
-        works=previous.works if works is previous_works else tuple(works[key] for key in sorted(works, key=_work_sort_key)),
+        works=_ordered_works(previous.works, works, edited),
         requests=previous.requests if requests is previous_requests else tuple(requests[key] for key in sorted_request_keys),
         source_watermarks=tuple(source_watermarks.items()),
         timing_uncertain_sources=tuple(uncertain_sources),
@@ -2686,7 +2804,7 @@ def reduce_operator_state(
         )
 
     invalidations: set[InvalidationDomain] = set()
-    changed_works = removed_works & previous_works.keys()
+    changed_works = {key for key in removed_works if key in previous_works}
     if changed_works:
         invalidations.add(InvalidationDomain.LIFECYCLE)
     if previous.timing_uncertain_sources != state.timing_uncertain_sources:
@@ -2694,9 +2812,9 @@ def reduce_operator_state(
 
     if previous_requests != requests:
         invalidations.add(InvalidationDomain.MAILBOX)
-    for key, work in works.items():
-        old = previous_works.get(key)
-        if old is work:
+    for key in edited:
+        old, work = previous_works.get(key), works.get(key)
+        if work is None or old is work:
             continue
         changed_works.add(key)
         if old is None or old.lifecycle != work.lifecycle or old.parent_key != work.parent_key:
