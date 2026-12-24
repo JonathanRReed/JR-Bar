@@ -251,7 +251,7 @@ differently is a different app to macOS and asks again.
   <img src="media/settings-devices.png" alt="Settings › Lights: the SidePulse strip with display mode, brightness, auto-brightness, provider pin, asks-only and colour calibration; the PulseDot below it" width="720">
 </p>
 <p align="center">
-  <img src="media/effect-studio.png" alt="Studio: the effect library, the Beacon pack effect with its 8-LED preview, safety chips, cadence and colour parameters, and the assignment list by scope" width="720">
+  <img src="media/effect-studio.png" alt="Studio: the light playing now and why, one button for each agent, the effects as moving cards, and the chosen effect large beside its colour and speed" width="720">
 </p>
 <p align="center">
   <img src="media/control-center.png" alt="Creator Micro for the Creator Micro 2: the pad drawn with thirteen keys, dial and joystick, banks, and the session list beside it" width="720">
