@@ -14,6 +14,7 @@ final class FirmwareNotice {
     private let defaults: UserDefaults
     private let review: @MainActor (_ deviceID: String) -> Void
     private var connected: Set<String> = []
+    private var failedReads = 0
 
     init(firmware: FirmwareStore, notices: LaunchNotices = .shared, defaults: UserDefaults = .standard,
          review: @escaping @MainActor (_ deviceID: String) -> Void) {
@@ -23,18 +24,25 @@ final class FirmwareNotice {
         self.review = review
     }
 
-    /// Reads the firmware when a Pro or Dot appears, and at no other time.
+    /// Reads the firmware when a Pro or Dot appears, and at no other time. A
+    /// read that fails is tried again up to twice.
     @discardableResult
     func devicesChanged(_ devices: [CoreDevice], live: Bool) -> Task<Void, Never>? {
         guard live else { return nil }
         let now = Set(devices.filter {
             ($0.kind == "pro" || $0.kind == "dot") && $0.enabled != false && $0.connected == true
         }.map(\.id))
-        let appeared = !now.subtracting(connected).isEmpty
+        let appeared = now.subtracting(connected)
         connected = now
-        guard appeared else { return nil }
+        guard !appeared.isEmpty else { return nil }
         return Task {
             await firmware.refresh()
+            if firmware.statusFailure == nil {
+                failedReads = 0
+            } else if failedReads < 2 {
+                failedReads += 1
+                connected.subtract(appeared)
+            }
             offer()
         }
     }

@@ -38,6 +38,7 @@ final class FirmwareStore {
     /// The sentence for a failed `firmware_status`, nil after a good one.
     private(set) var statusFailure: String?
     private(set) var isRefreshing = false
+    @ObservationIgnored private var reading: Task<Void, Never>?
     /// The newest job document from the state frame or a reply.
     private(set) var job: FirmwareJob?
     /// A `firmware_update` is waiting on the daemon's reply.
@@ -66,9 +67,18 @@ final class FirmwareStore {
     /// compares with the releases the app pins. A second ask while one is
     /// out waits for that one.
     func refresh() async {
-        guard !isRefreshing else { return }
+        if let reading { return await reading.value }
         isRefreshing = true
-        defer { isRefreshing = false }
+        let task = Task { await readStatus() }
+        reading = task
+        await task.value
+    }
+
+    private func readStatus() async {
+        defer {
+            isRefreshing = false
+            reading = nil
+        }
         do {
             let reply = try await send("firmware_status", [:])
             guard reply.ok else {
