@@ -36,7 +36,6 @@ enum SettingsFormRows {
     nonisolated static let runOutTime = SettingsFormField(search: SettingsSearchEntry(.usage, "Usage", "Run-out time", keywords: ["forecast", "time left", "clock"]), path: "usage_run_out_style")
     nonisolated static let graphProviders = SettingsSearchEntry(.usage, "Usage", "Graph providers")
     nonisolated static let graphRange = SettingsFormField(search: SettingsSearchEntry(.usage, "Display", "Graph range"), path: "usage_graph_days")
-    nonisolated static let claudePlanLimits = SettingsSearchEntry(.usage, "Usage", "Read Claude's plan limits", subtitle: "Reads your subscription's official 5-hour and 7-day windows from Anthropic. Off until you opt in.", keywords: ["Read plan limits"])
     nonisolated static let usageCenter = SettingsSearchEntry(.usage, SurfaceWords.usageCenter, SurfaceWords.usageCenter, subtitle: "See provider history, token counts, cost and pace.",
               keywords: ["graphs", "dashboard", "history", "tokens", "cost", "pace"])
     nonisolated static let watch = SettingsSearchEntry(.agents, "Providers", "Watch", keywords: ["Track"])
@@ -200,8 +199,6 @@ enum SettingsFormRows {
     nonisolated static let alsoSend = SettingsSearchEntry(.notifications, "Webhook", "Also send", subtitle: "Extra events to post alongside escalations.")
     nonisolated static let watchTranscripts = SettingsSearchEntry(.agents, "Transcripts", "Watch transcripts", subtitle: "Agents whose transcripts are read.")
     nonisolated static let micAndCameraPresence = SettingsFormField(search: SettingsSearchEntry(.notifications, "Presence", "Mic and camera presence"), path: "presence_enabled")
-    nonisolated static let keepHistory = SettingsFormField(search: SettingsSearchEntry(.usage, SurfaceWords.history, "Keep history", subtitle: "Stores usage samples locally so graphs can look back."), path: "capacity_history_enabled")
-    nonisolated static let keepFor = SettingsFormField(search: SettingsSearchEntry(.usage, SurfaceWords.history, "Keep for"), path: "capacity_history_retention_days")
     nonisolated static let providerStatusPages = SettingsFormField(search: SettingsSearchEntry(.usage, "Incidents", "Provider status pages", subtitle: ProviderStatusPagesCopy.subtitle,
               keywords: ["incident", "outage", "status page", "statuspage", "anthropic", "openai", "cursor", "network"]), path: "provider_status_feeds_enabled")
     nonisolated static let closedLidGrace = SettingsFormField(search: SettingsSearchEntry(.utilities, "Keep Awake", "Closed-lid grace", card: "keepAwake"), path: "closed_lid_grace_minutes")
@@ -291,8 +288,6 @@ enum SettingsFormRows {
         phoneAlertsWhenAway,
         webhookURL,
         micAndCameraPresence,
-        keepHistory,
-        keepFor,
         providerStatusPages,
         closedLidGrace,
         keepAwakeOnBattery,

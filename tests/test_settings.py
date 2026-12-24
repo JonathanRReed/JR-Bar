@@ -7,7 +7,6 @@ from pathlib import Path
 import pytest
 
 from jrbar.settings import (
-    CLAUDE_PLAN_LIMITS_CONSENT_VERSION,
     CURRENT_SETTINGS_SCHEMA_VERSION,
     LED_DISPLAY_QUOTA_RUNWAY,
     AgentMonitorSettings,
@@ -63,14 +62,6 @@ def test_an_explicit_alert_choice_is_kept_on_load_and_save(tmp_path: Path) -> No
     assert payload["completion_notification_enabled"] is False
     assert payload["quota_alerts_enabled"] is False
     assert payload["escalation_tier"] == "light"
-
-
-def test_capacity_history_is_opt_in() -> None:
-    """New and migrated installations must not silently begin either retention stream."""
-    settings = AgentMonitorSettings()
-
-    assert settings.capacity_history_enabled is False
-    assert settings.capacity_history_retention_days == 7
 
 
 def test_sleep_dim_and_idle_auto_off_are_separate_persisted_choices(
@@ -130,76 +121,6 @@ def test_screen_bar_notch_shape_defaults_validate_and_round_trip(tmp_path: Path)
     assert AgentMonitorSettings().with_screen_bar_notch_profile("unknown").screen_bar_notch_profile == "auto"
     assert AgentMonitorSettings().with_screen_bar_notch_corner(2).screen_bar_notch_corner == 4.0
     assert AgentMonitorSettings().with_screen_bar_notch_corner(20).screen_bar_notch_corner == 16.0
-
-
-def test_capacity_history_settings_round_trip_only_supported_retention(tmp_path: Path) -> None:
-    """The persisted retention policy may only select 7, 30, or 90 days."""
-    target = tmp_path / "settings.json"
-    settings = replace(
-        AgentMonitorSettings(),
-        capacity_history_enabled=True,
-        capacity_history_retention_days=30,
-    )
-
-    save_settings(settings, target)
-    restored = load_settings(target)
-
-    assert restored.capacity_history_enabled is True
-    assert restored.capacity_history_retention_days == 30
-
-
-def test_legacy_settings_do_not_import_broad_usage_or_transcript_history(
-    tmp_path: Path,
-) -> None:
-    """Legacy usage windows and transcript flags are not consent to new history."""
-    target = tmp_path / "settings.json"
-    target.write_text(
-        json.dumps(
-            {
-                "usage_graph_days": 90,
-                "usage_history_enabled": True,
-                "transcript_monitoring": {"codex": True, "claude": True},
-                "transcript_aggregates": [{"prompt": "PRIVATE SENTINEL"}],
-            }
-        )
-    )
-
-    restored = load_settings(target)
-
-    assert restored.capacity_history_enabled is False
-    assert restored.capacity_history_retention_days == 7
-
-
-def test_invalid_or_boolean_retention_fails_closed_to_seven_days__and_1_more(tmp_path: Path) -> None:
-    # --- scenario: invalid_or_boolean_retention_fails_closed_to_seven_days
-    """Malformed settings cannot expand the privacy window or enable history."""
-    for value in (14, 365, True, "90"):
-        target = tmp_path / f"settings-{value}.json"
-        target.write_text(
-            json.dumps(
-                {
-                    "capacity_history_enabled": True,
-                    "capacity_history_retention_days": value,
-                }
-            )
-        )
-
-        restored = load_settings(target)
-
-        assert restored.capacity_history_enabled is True
-        assert restored.capacity_history_retention_days == 7
-
-    # --- scenario: invalid_programmatic_retention_is_not_serialized
-    """A non-UI caller cannot persist a privacy window outside 7, 30, or 90 days."""
-    target = tmp_path / "settings.json"
-
-    save_settings(
-        replace(AgentMonitorSettings(), capacity_history_retention_days=365),
-        target,
-    )
-
-    assert json.loads(target.read_text())["capacity_history_retention_days"] == 7
-
 
 
 def test_operator_history_retention_defaults_to_zero_and_off() -> None:
@@ -264,14 +185,6 @@ def test_operator_history_migration_and_malformed_values_fail_closed__and_2_more
     # --- scenario: settings_migration_disables_legacy_quota_authority_and_runway
     """Old quota preferences load safely but cannot remain active authority.
 
-    `claude_plan_limits_enabled` is back in this set, and for a sharper
-    reason than the others. 0.2.1 shipped a build that PERSISTED this key
-    while its own code documented the flag as inert, so a stored `true` may
-    never have been a decision about anything. Honouring it on upgrade starts
-    reading the user's Keychain and presenting an OAuth token to
-    api.anthropic.com on the 5-minute worker, from a value they were never
-    asked for. It needs fresh consent, stamped by this build.
-
     The quota webhooks still cannot load -- nothing consumes an
     authorised threshold crossing over a webhook. quota_alert_thresholds
     left this set on 2026-09-10: the native Settings window edits the two
@@ -286,7 +199,6 @@ def test_operator_history_migration_and_malformed_values_fail_closed__and_2_more
     target.write_text(
         json.dumps(
             {
-                "claude_plan_limits_enabled": True,
                 "quota_alerts_enabled": True,
                 "quota_alert_thresholds": [10, 50, 90],
                 "led_display": LED_DISPLAY_QUOTA_RUNWAY,
@@ -309,8 +221,6 @@ def test_operator_history_migration_and_malformed_values_fail_closed__and_2_more
 
     restored = load_settings(target)
 
-    assert restored.claude_plan_limits_enabled is False
-    assert restored.claude_plan_limits_consent_version == 0
     # quota_alerts_enabled is a REAL, consumed, UI-toggleable flag as of
     # 2026-08-26 (the quota blink claim, pace notifications). A stored
     # true now loads as true -- the old strip-on-load guarded a promise
@@ -326,8 +236,6 @@ def test_operator_history_migration_and_malformed_values_fail_closed__and_2_more
     save_settings(restored, target)
     migrated = json.loads(target.read_text())
     assert migrated["settings_schema_version"] == CURRENT_SETTINGS_SCHEMA_VERSION
-    assert migrated["claude_plan_limits_enabled"] is False
-    assert migrated["claude_plan_limits_consent_version"] == 0
     # Lossless persistence keeps unconsumed legacy keys on disk so a
     # downgrade loses nothing; what matters is that a reload can never
     # turn them back into active authority.
@@ -347,10 +255,6 @@ def test_settings_migration_programmatic_legacy_quota_controls_fail_closed(
 ) -> None:
     """No old mutator or direct legacy value can re-enable a capacity effect.
 
-    The Claude opt-in is the one mutator that honours its argument now: it
-    grants a READ, not an effect. It is still not reachable from a forged
-    dataclass, because the value alone is not consent -- only a stamp this
-    build wrote is, and `replace()` cannot forge one it does not set.
     Quota webhooks still grant an EFFECT with no authority-fed producer,
     so they stay unreachable from both the mutators and a hand-forged
     dataclass. The runway display gained its producer on 2026-08-26 (the
@@ -361,7 +265,6 @@ def test_settings_migration_programmatic_legacy_quota_controls_fail_closed(
     """
     settings = (
         AgentMonitorSettings()
-        .with_claude_plan_limits_enabled(True)
         .with_quota_alerts_enabled(True)
         .with_quota_alert_thresholds((25.0,))
         .with_led_display(LED_DISPLAY_QUOTA_RUNWAY)
@@ -372,7 +275,6 @@ def test_settings_migration_programmatic_legacy_quota_controls_fail_closed(
         )
     )
 
-    assert settings.claude_plan_limits_enabled is True
     # The alerts and thresholds mutators honour their argument now
     # (consumers exist); quota webhooks below still fail closed --
     # nothing feeds them authority yet. The runway mutators honour their
@@ -389,7 +291,6 @@ def test_settings_migration_programmatic_legacy_quota_controls_fail_closed(
     save_settings(
         replace(
             settings,
-            claude_plan_limits_enabled=True,
             quota_alerts_enabled=True,
             quota_alert_thresholds=(1.0,),
             led_display=LED_DISPLAY_QUOTA_RUNWAY,
@@ -407,7 +308,6 @@ def test_settings_migration_programmatic_legacy_quota_controls_fail_closed(
     )
 
     payload = json.loads(target.read_text())
-    assert payload["claude_plan_limits_enabled"] is True
     # The alerts flag and the thresholds are persisted now (real,
     # consumed preferences); a forged out-of-range tuple is normalised
     # on the way out, never dropped.
@@ -416,70 +316,6 @@ def test_settings_migration_programmatic_legacy_quota_controls_fail_closed(
     assert payload["led_display"] == LED_DISPLAY_QUOTA_RUNWAY
     assert payload["devices"][0]["led_display"] == LED_DISPLAY_QUOTA_RUNWAY
     assert payload["webhook_events"] == ["completion"]
-
-
-def test_a_forged_claude_opt_in_carries_no_consent_across_a_reload(
-    tmp_path: Path,
-) -> None:
-    """The value is not the consent; the stamp is, and `replace` has none.
-
-    This is the shape a settings file written by an older build is in: the
-    flag says true and nothing says the user was ever asked. It writes itself
-    out honestly and fails closed on the way back in, so no relaunch turns it
-    into a Keychain read and a call to api.anthropic.com.
-    """
-    target = tmp_path / "settings.json"
-    forged = replace(AgentMonitorSettings(), claude_plan_limits_enabled=True)
-    save_settings(forged, target)
-
-    payload = json.loads(target.read_text())
-    assert payload["claude_plan_limits_enabled"] is True
-    assert payload["claude_plan_limits_consent_version"] == 0
-    assert load_settings(target).claude_plan_limits_enabled is False
-
-
-def test_a_real_claude_opt_in_survives_a_save_and_reload(tmp_path: Path) -> None:
-    """Requiring a stamp must not also break the opt-in the user did give."""
-    target = tmp_path / "settings.json"
-    save_settings(AgentMonitorSettings().with_claude_plan_limits_enabled(True), target)
-
-    payload = json.loads(target.read_text())
-    assert payload["claude_plan_limits_enabled"] is True
-    assert payload["claude_plan_limits_consent_version"] == (
-        CLAUDE_PLAN_LIMITS_CONSENT_VERSION
-    )
-    assert load_settings(target).claude_plan_limits_enabled is True
-
-    # And turning it back off clears the stamp, so re-enabling it later is a
-    # fresh decision rather than a leftover one.
-    save_settings(load_settings(target).with_claude_plan_limits_enabled(False), target)
-    cleared = json.loads(target.read_text())
-    assert cleared["claude_plan_limits_enabled"] is False
-    assert cleared["claude_plan_limits_consent_version"] == 0
-
-
-def test_a_stamp_from_another_consent_generation_is_not_consent(
-    tmp_path: Path,
-) -> None:
-    """The stamp is a generation, not a checkbox: only this build's counts."""
-    target = tmp_path / "settings.json"
-    for stamp in (
-        CLAUDE_PLAN_LIMITS_CONSENT_VERSION - 1,
-        CLAUDE_PLAN_LIMITS_CONSENT_VERSION + 1,
-        # JSON `true` equals 1 numerically, which would pass a bare `==`.
-        True,
-        "1",
-        None,
-    ):
-        target.write_text(
-            json.dumps(
-                {
-                    "claude_plan_limits_enabled": True,
-                    "claude_plan_limits_consent_version": stamp,
-                }
-            )
-        )
-        assert load_settings(target).claude_plan_limits_enabled is False, stamp
 
 
 def test_removing_a_provider_animation_actually_persists(tmp_path: Path) -> None:

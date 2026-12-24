@@ -46,6 +46,13 @@ def test_balance_only_has_no_invented_allowance():
     assert result.lanes == ()
 
 
+def test_an_account_with_no_allowance_is_not_shown_as_used_up():
+    result = parse_kilo_usage(batch({"creditBlocks": [{"amount_mUsd": 0, "balance_mUsd": 0}]}), observed_at=100)
+    assert [lane.remaining_percent for lane in result.lanes] == [None]
+    spent = parse_kilo_usage(batch({"creditBlocks": [{"amount_mUsd": 5000000, "balance_mUsd": 0}]}), observed_at=100)
+    assert [lane.remaining_percent for lane in spent.lanes] == [0]
+
+
 def test_cli_auth_precedes_key_and_uses_fixed_host(tmp_path):
     path = tmp_path / ".local/share/kilo/auth.json"
     path.parent.mkdir(parents=True)

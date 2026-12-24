@@ -292,11 +292,10 @@ def test_status_reads_and_the_low_risk_verbs_are_open() -> None:
     [
         "serve_answer_enabled", "serve_enabled", "escalation_webhook_url", "webhook_events",
         "cloud_ingest_enabled", "remote_peers", "remote_peers.enabled", "usage_hooks",
-        "usage_event_hook_path", "claude_plan_limits_enabled", "claude_plan_limits_consent_version",
-        "claude_statusline_source", "closed_lid_awake_policy", "closed_lid_grace_minutes",
+        "usage_event_hook_path", "claude_statusline_source", "closed_lid_awake_policy", "closed_lid_grace_minutes",
         "global_action_shortcuts", "provider_extra_homes", "cliproxy_hub", "calendar_alerts_enabled",
         "reminder_alerts_enabled", "provider_status_feeds_enabled", "provider_update_checks_enabled",
-        "capacity_history_enabled", "transcript_monitoring.codex", "devices.0.path",
+        "operator_history_retention_days", "transcript_monitoring.codex", "devices.0.path",
         "devices.0.name", "devices.0.id", "devices.x.brightness", "devices.0", "devices", "",
         "pricing_overrides", "a_setting_added_next_year",
     ],

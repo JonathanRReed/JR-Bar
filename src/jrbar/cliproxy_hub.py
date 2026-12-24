@@ -13,6 +13,9 @@ What it will and will not do:
 - it runs only while ``cliproxy_hub.enabled`` is on, against a loopback
   URL (anything else is refused before a connection is made), at most
   once per ``min_interval_seconds`` (five minutes or more);
+- it reads only accounts of providers whose Read usage switch is on
+  (``usage_on``). The hub adds accounts to a provider the person already
+  reads; it is not a second way to ask Anthropic, OpenAI or Google;
 - the management key lives in the Keychain
   (``jrbar providers credential set cliproxy management --stdin``), never
   in settings; without it the hub says so and asks for nothing;
@@ -78,6 +81,8 @@ MAX_ACCOUNTS = 16
 _LOOPBACK_HOSTS = frozenset({"127.0.0.1", "localhost", "::1"})
 #: CLIProxyAPI's names for providers JR-Bar knows, for the quota API.
 _QUOTA_PROVIDER_IDS = {"antigravity": "antigravity"}
+#: Every provider the hub can ask about.
+HUB_PROVIDERS = frozenset({"claude", "codex", *_QUOTA_PROVIDER_IDS})
 
 
 class HubError(RuntimeError):
@@ -491,6 +496,7 @@ def collect_hub(
     *,
     now: float,
     key_reader: Callable[[], str | None],
+    usage_on: Callable[[str], bool],
     identities: LocalIdentities | None = None,
     transport=_default_transport,
     previous: Mapping[tuple[str, str], ProviderUsageSnapshot] | None = None,
@@ -499,6 +505,10 @@ def collect_hub(
 ) -> tuple[ProviderUsageSnapshot, ...]:
     """Every hub account's snapshot, or the hub's own trouble; () when off.
 
+    ``usage_on(provider_id)`` is that provider's Read usage switch. Accounts
+    of a provider that is off are not asked about or shown, and with all of
+    them off the proxy itself is not asked.
+
     The whole read stops at ``deadline_seconds``. An account it did not
     reach in time keeps its ``previous`` snapshot (which says how old it
     is), or says the proxy was too slow when there is none.
@@ -506,6 +516,10 @@ def collect_hub(
     config = normalize_cliproxy_hub(settings if isinstance(settings, Mapping) else getattr(settings, "cliproxy_hub", None))
     if not config["enabled"]:
         return ()
+    on = frozenset(provider for provider in HUB_PROVIDERS if usage_on(provider))
+    if not on:
+        return ()
+    previous = {key: kept for key, kept in (previous or {}).items() if kept.provider_id in on}
     base = validated_hub_url(config["url"])
     if base is None:
         return _hub_status(
@@ -522,7 +536,7 @@ def collect_hub(
         base, key, transport=transport, deadline=monotonic() + deadline_seconds, monotonic=monotonic
     )
     try:
-        accounts = client.accounts()
+        accounts = [account for account in client.accounts() if account.provider in on]
     except HubError as error:
         if error.status in (401, 403):
             return _hub_status(
@@ -678,11 +692,13 @@ class HubSource:
     def __init__(
         self,
         *,
+        usage_on: Callable[[str], bool],
         settings_loader: Callable[[], object] | None = None,
         key_reader: Callable[[], str | None] | None = None,
         transport=_default_transport,
         identities: Callable[[], LocalIdentities] | None = None,
     ) -> None:
+        self._usage_on = usage_on
         self._settings_loader = settings_loader
         self._key_reader = key_reader or keychain_key_reader()
         self._transport = transport
@@ -701,19 +717,22 @@ class HubSource:
     def __call__(self, now: float, *, force: bool = False) -> tuple[ProviderUsageSnapshot, ...]:
         settings = self._settings()
         config = normalize_cliproxy_hub(getattr(settings, "cliproxy_hub", settings if isinstance(settings, Mapping) else None))
-        if not config["enabled"]:
+        if not config["enabled"] or not any(map(self._usage_on, HUB_PROVIDERS)):
             with self._lock:
                 self._last, self._last_at = (), None
             return ()
         with self._lock:
             interval = HUB_FORCED_FLOOR_SECONDS if force else config["min_interval_seconds"]
             if self._last_at is not None and 0.0 <= now - self._last_at < interval:
+                # A provider turned off since then goes at once.
+                self._last = tuple(item for item in self._last if self._usage_on(item.provider_id))
                 return self._last
             previous = {snapshot.identity: snapshot for snapshot in self._last}
         snapshots = collect_hub(
             config,
             now=now,
             key_reader=self._key_reader,
+            usage_on=self._usage_on,
             identities=self._identities(),
             transport=self._transport,
             previous=previous,
@@ -727,6 +746,7 @@ __all__ = [
     "ALLOWED_PATHS",
     "HUB_DEADLINE_SECONDS",
     "HUB_FORCED_FLOOR_SECONDS",
+    "HUB_PROVIDERS",
     "HUB_SOURCE_ID",
     "HubAccount",
     "HubClient",

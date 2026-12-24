@@ -10,7 +10,7 @@ from tests.hook_sequence import HookSequence
     ("provider", "ask", "fields", "unmapped"),
     [
         ("claude", "PermissionRequest", {}, "StopCancelled"),
-        ("codex", "PermissionRequest", {}, "Elicitation"),
+        ("codex", "PermissionRequest", {}, "TeammateIdle"),
         ("devin", "PermissionRequest", {}, "PostToolUseFailure"),
         ("grok", "Notification", {"notification_type": "permission_prompt"}, "Elicitation"),
         ("opencode", "PermissionRequest", {}, "SubagentStop"),

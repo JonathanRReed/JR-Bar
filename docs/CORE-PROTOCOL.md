@@ -382,7 +382,7 @@ path is privileged, in particular the consent, egress and program-bearing
 ones: `serve_enabled`, `serve_answer_enabled`, the serve and access tokens,
 `escalation_webhook_url`, `webhook_events`, `ntfy_*`, `cloud_ingest_*`, `remote_peers`,
 `usage_hooks`, `usage_event_hook_path`, `cliproxy_hub`,
-`provider_extra_homes`, `claude_plan_limits_*`, `claude_statusline_source`,
+`provider_extra_homes`, `claude_statusline_source`,
 `closed_lid_*`, `global_action_shortcuts`, anything that names a path, and a
 setting added after this was written. A `reset_settings` whose `paths` include
 any privileged path is privileged.
@@ -437,8 +437,7 @@ capability are **sealed**.
   `serve_answer_enabled`, `dashboard_feed_privacy` (additive, 2026-12-03),
   `escalation_webhook_url`, `webhook_events`,
   `ntfy_enabled`, `ntfy_topic`, `ntfy_only_when_away`, `cloud_ingest_enabled`, `remote_peers`, `usage_hooks`,
-  `usage_event_hook_path`, `claude_plan_limits_enabled`,
-  `claude_plan_limits_consent_version`, `claude_statusline_source`,
+  `usage_event_hook_path`, `claude_statusline_source`,
   `provider_status_feeds_enabled`, `provider_update_checks_enabled`,
   `cliproxy_hub`, `provider_extra_homes`, `closed_lid_awake_policy`,
   `closed_lid_grace_minutes`, `focus_named_rules_enabled`, `global_action_shortcuts` and
@@ -889,8 +888,11 @@ Vocabulary:
   opening epoch. `dialog` is a form the agent draws that only the owner can
   fill -- Claude Code's MCP `Elicitation` hook (an MCP server asking for
   input, or for a link to be opened), keyed by its `elicitation_id` and
-  resolved by the matching `ElicitationResult` (or the turn ending). It
-  lights, escalates and holds a card like any ask, and is never
+  resolved by the matching `ElicitationResult` (or the turn ending). A
+  question Codex asks with `request_user_input` is one too, keyed by its
+  tool call and resolved by that call's result; one it asks with
+  `request_user_input_async` stays open until the next prompt or the end of
+  the turn, because that tool's result only says it was shown. It lights, escalates and holds a card like any ask, and is never
   `answerable` or `replyable`: the panel opens the session instead. Claude's
   `Notification` types `elicitation_dialog`, `elicitation_url_dialog` and
   `agent_needs_input` (a background agent or teammate blocked on the owner,
@@ -1082,8 +1084,11 @@ Vocabulary:
   such as Claude's Fable window is `7d Fable`; a lane with no short form
   keeps its label); `id` is the lane id (`five-hour`, `weekly`,
   `fable-only`, …). `used_pct` is `100 - remaining_percent` from the
-  provider usage lanes; `resets_at` is the lane's reset epoch whenever the
-  lane knows it; `bindable` is false for a lane the provider's own catalog
+  provider usage lanes. Codex sends 0% used with a reset one whole window
+  away for a window nobody has started; that is a placeholder, so the lane
+  is `null` until Codex states a number, or keeps the last reading with
+  the provider `stale` (`reading_evidence_missing`). `resets_at` is the
+  lane's reset epoch whenever the lane knows it; `bindable` is false for a lane the provider's own catalog
   does not know — evidence only, never an applicable constraint;
   `fidelity` is `stale` when the source is stale, else
   `official`; `state` is the `ProviderSourceState` value. `source`
@@ -1307,8 +1312,8 @@ Vocabulary:
   across a sleep. A new oldest ask, a Resume Escalation and a daemon
   restart each start a new episode.
 - `power` says why the Mac is (or is not) held awake. `keep_awake` is true
-  while anybody wants it awake -- the agents (working, or in the grace
-  after) or the person's lease -- and nothing has made the holds yield.
+  while anybody wants it awake -- the agents (any of them working, also
+  beside another that waits or failed, or in the grace after) or the person's lease -- and nothing has made the holds yield.
   `hold` is the one keep-awake hold: `state` is `off`, `agents` (the
   agents hold it; `agents` counts the main sessions working) or `manual`
   (a lease is in force; `lease` is `{kind: duration|agents|indefinite|process,
@@ -1806,15 +1811,14 @@ volatile fields: `lights` follows the same `doc_significant_equal` rule as
 - `device_receipts` (additive, 2026-09-24; absent when empty) is keyed by
   device id: `{foreign_write_at, foreign_writes, paused}`. At the reassert
   cadence (never faster) the daemon reads the device's `LEDS.LED` past the
-  host's cache and compares it with what it last wrote; a mismatch is
+  host's cache and compares it with what it last wrote. A match writes
+  nothing, because a rewrite would restart the program; a mismatch is
   another writer (upstream's app, a shell `echo`). The first is written
   over at that reassert and noted here; a second inside ten minutes sets
   `paused` and the daemon stops rewriting that device until its own next
-  change, so two apps never fight over the flash. The strip and a Dot
-  drawing its own display are checked. A linked Dot is not: it is only
-  written with a strip restart or by the closed loop, and reading it on the
-  write worker the strip shares would stall the strip, so its card never
-  carries this receipt.
+  change, so two apps never fight over the flash. Every device is
+  checked; a linked Dot on a thread of its own, because it shares its write
+  worker with the strip.
   `no_dot`/`no_strip`/`failed` are the states a settings toggle cannot
   express: unplugging the strip the Dot was extending forgets the strip's
   last program with it — the Dot's next request falls through to its own
@@ -1979,8 +1983,10 @@ Keys the app catalogued first and the daemon serves since 2026-09-10:
   `mark_numbers`. The daemon migrates a saved `meters` once and records
   that in its settings file so a later choice of `meters` sticks.
 - `quota_alert_thresholds`: a list of percentages (`[90.0, 95.0]` by
-  default) the crossing detector feeds `quota_threshold` activity rows
-  from. `set_setting` takes a list of numbers; it comes back normalised
+  default). When a fresh reading passes one, the daemon writes a
+  `quota_crossed` History row and event: `label` ends with the lane id,
+  `detail` is the percentage, and one read that passes several names only
+  the highest. `set_setting` takes a list of numbers; it comes back normalised
   (0 < x <= 100, sorted, deduplicated, at most four), and an empty or
   unusable list means the defaults.
 - `cloud_ingest_token_path`: the daemon's bearer-token file for cloud
@@ -2095,7 +2101,8 @@ never costs the rest of the file):
   readings stand in for OAuth; `statusline_text_enabled` (default true)
   keeps `statusline.txt` written while the source is on.
 - `cliproxy_hub`: `{enabled: false, url: "http://127.0.0.1:8317",
-  min_interval_seconds: 300}`. A non-loopback URL is kept but refused at
+  min_interval_seconds: 300}`. It asks only about providers whose
+  `usage_consent` is granted and that are enabled. A non-loopback URL is kept but refused at
   collection time; the interval is clamped to 300–3600. The management key
   is never here: it is the Keychain's (`providers credential set cliproxy
   management`).
@@ -2418,7 +2425,7 @@ profile's session and other accounts. Forget does not delete browser data.
 | `provider_sign_in` | provider, instance?, terminal? | The Usage Center's **Fix sign-in**: the best automatic thing for a provider whose card is not ready, tried in this order, always ending in one plain sentence the app shows verbatim. (0) A provider with a staged sign-in flow (Devin, Cursor, Antigravity, the OpenAI API) first runs the staged action behind its card's CURRENT action label, the one the card's old button ran (`handle_provider_usage_action`): "Reconnect Devin" or "Reconnect Cursor" clears the rejected stored token and re-reads the browser session, else names the token page; the Antigravity label says where to sign in; "Add OpenAI Admin key" reads the clipboard because the person just clicked. A token page it would open is returned as `sign_in_url` for the app to open (the daemon opens nothing), and the outcome is `staged`. A label that is not part of that flow falls through to (1), and so does a second account's. (1) Re-read what the provider's own tooling holds (the same re-pull as `provider_action` with `action: "resign_in"`). (2) Claude only, default instance: when that read does not find a current sign-in (Claude Code's Keychain copy expired, empty or missing) and `claude auth status` (JSON, bounded) says Claude Code is logged in, ask Claude Code to renew its own Keychain item with one tiny real call, `claude -p "reply with the single word ok" --max-turns 1`: an argv list and never a shell, the resolved absolute path of `claude`, a fresh private (0700) temporary directory as its working directory, the owner's environment with every `JRBAR_*` variable removed and `JRBAR_STATE_DIR` pointing inside that directory (the hook shim honours it, so the call spools there and registers no session with this daemon), stdin closed, a hard 90 s timeout, output read only to keep the pipe clear, capped at 4 KB and never logged or returned. The directory is removed afterwards. It counts as renewed when the credential source's fingerprint changed (the Keychain item's modification stamps and `~/.claude/.credentials.json`; no secret is read, and the 60 s attribute cache is bypassed for the check); JR-Bar never touches Claude Code's refresh token. A second renewal inside 60 s is refused. A hung call is killed and reported as failed; a CLI that says it is not logged in, or a call that exits without renewing, falls through to (3). (3) Otherwise open the owner's own terminal on the provider's sign-in command, through the same opener as `new_session` (`terminal` as there; else the terminal of the most recent session, else Ghostty when installed, else Terminal.app), in the home folder. The command comes from a table fixed in the daemon and the executable is the CLI's resolved absolute path (see `provider_update` for what makes a tool safe to run); the client sends neither: `claude auth login`, `grok login`, `codex login`, `opencode providers login`, `kiro-cli login`. Devin reads a browser session, so `devin auth login` would not change that sign-in. Fix sign-in routes Devin to session import or returns a `sign_in_url` to app.devin.ai. A provider whose sign-in the CLI cannot report on (Codex, OpenCode) is opened only when its card is signed out or unknown, never for a stale card whose problem is something else. (4) The outcome watch is armed and the provider's usage refresh is forced, as for `provider_action`, so the card recovers the moment the CLI saves its new sign-in. A second account (`instance` other than `default`) is only re-read: its sign-in is never the CLI's. `{provider, instance, outcome, message, command, sign_in_url}`: `outcome` is `renewed` (a stored or CLI-held sign-in is current again), `opened_terminal`, `already_ok` (the sign-in is current; `message` says what was refreshed), `staged` (the card's own staged action ran: `message` says what it did or what to do next, `sign_in_url` the token page to open or null), `unavailable` (nothing JR-Bar can do: `message` is the advice, `sign_in_url` a page to open or null, and a renewal inside 60 s of the last is refused this way) or `failed` (the call timed out, no private working folder could be made, or the terminal could not be opened). `command` is the command as the person would type it (`grok login`) when a terminal was opened, else null. `unknown_provider` and `invalid_args` as for `provider_action`. Explicit only: a click, never a timer. Queued on the action lane. |
 | `provider_update` | provider | Runs a provider updater or its proven global installation manager on a worker thread and returns at once. The argv comes from a table fixed in the daemon (`claude update`, `grok update`, `devin update`, `opencode upgrade`), or from the owning trusted npm/Homebrew installation for Codex. The client sends only a provider id; the executable is the resolved CLI or manager's absolute path, with the owner's environment plus the login shell's `PATH`, stdin closed and a hard 600 s timeout. A tool is run only if it holds the installed-agent inventory's line: relative and empty `PATH` entries are ignored, the file (after following any symlink, which npm and Homebrew use, so the link is judged by where it lands) is a regular executable owned by root or the person with no setuid or setgid bit and writable by nobody else, and the directory that holds the entry and the one that holds the file are owned by root or the person and not world-writable, nor group-writable except under `/opt/homebrew` and `/usr/local`, where Homebrew makes `bin` writable by the admin group. A path with a control character is refused. A match that fails is skipped as if it were not there, and the child's own `PATH` has the relative entries dropped too. One update per provider at a time and at most two at once. Codex reserves the owning npm prefix or Homebrew executable, preventing overlapping updates that share an installation manager. The CLI's `--version` is read before and after (bounded), the output is kept as its last 20 lines and 4 KB with anything that looks like a token removed, and the result lands in `state.provider_updates[provider]`: `updated` (old to new), `unchanged`, or `failed` with the exit code and the last lines. An updater that fails asking for a terminal (a `[y/N]` or `(yes/no)` prompt, "press enter", "not a tty", "not a terminal") returns `needs_terminal`. Native updaters open the terminal through the opener `provider_sign_in` uses. Managed npm/Homebrew updates instead give manual guidance, so no detached installer outlives its manager reservation. Only those specific phrases count; a plain failure is never re-run in a visible terminal. Devin's updater is never run blind: `devin update` checks and only optionally installs, and has no non-interactive flag, so with no input it could exit 0 having installed nothing and read as "already up to date"; its Update always opens the terminal (`needs_terminal`). `{provider, started, reason, message}`: `started: true` when the worker began; otherwise `started: false` with `reason` `no_updater` (the CLI has no supported updater or its installation manager cannot be established; `message` says to use the original installer), `not_installed`, or `busy` and a sentence. `unknown_provider` and `invalid_args` as for `provider_action`. Never run unless clicked: no timer and no setting starts an updater. |
 | `provider_update_check` | | The Settings › Agents & Usage refresh asks whether newer CLI versions exist. Does nothing at all unless `provider_update_checks_enabled` is exactly `true`: then, off the main thread and at most once a minute, it asks the npm registry (see that setting) and the answer lands in `state.provider_updates[provider].latest_version`. `{enabled, started}`; with the setting off `{enabled: false, started: false}` and no request is made. |
-| `firmware_status` | | What Settings › Devices & Lighting shows in each device's Firmware group, read fresh from each connected device's `STATUS.TXT` and compared offline with the releases pinned in the app. Makes no network request and writes nothing. `{catalog[{model, name, version, notes[], package{host, name, bytes, cached}, drive, image_bytes}], devices[{id, name, root, mounted, model, serial, version, active_slot, build, uptime_ms, latest, update_available, can_update, why_not{code, message}\|null, other_slot{name, has_image, valid, version}\|null, colour_note}], job, download_host}`. `update_available` is true when the device runs an older release than the catalog's, false when it is current, null when its version cannot be read. `can_update` is true only when an update would be accepted right now; `why_not` says why not (`not_mounted`, `model_unknown`, `model_mismatch`, `no_release`, `facts_unknown`, `device_busy`, `battery_low`) and is null for a device that is simply up to date. `colour_note` is true for a Pro whose firmware balances colour itself (1.1.0 and later). `package.cached` says whether the verified package is already on this Mac. Off the main thread. |
+| `firmware_status` | | What Settings › Devices & Lighting shows in each device's Firmware group, read fresh from each connected device's `STATUS.TXT` and compared offline with the releases pinned in the app. Makes no network request and writes nothing. `{catalog[{model, name, version, notes[], package{host, name, bytes, cached}, drive, image_bytes}], devices[{id, name, root, mounted, model, serial, version, active_slot, build, uptime_ms, latest, update_available, can_update, why_not{code, message}\|null, other_slot{name, has_image, valid, version}\|null, colour_note}], job, download_host}`. `update_available` is true when the device runs an older release than the catalog's, false when it is current, null when its version cannot be read or the release is not known to be for its hardware (a Dot whose hardware revision cannot be proved). `can_update` is true only when an update would be accepted right now; `why_not` says why not (`not_mounted`, `model_unknown`, `model_mismatch`, `no_release`, `revision_unknown`, `facts_unknown`, `device_busy`, `battery_low`) and is null for a device that is simply up to date. `colour_note` is true for a Pro whose firmware balances colour itself (1.1.0 and later). `package.cached` says whether the verified package is already on this Mac. Off the main thread. |
 | `firmware_update` | device (a `devices[].id`), confirm (must be exactly `true`), package? (path of a package zip on this Mac) | Starts the firmware update of one device and returns at once: `{started: true, job}`, the job being the document under "Firmware updates". Progress follows in `state.firmware`. `confirm` other than `true` is `invalid_args` (nothing happens), an unknown device is `not_found`, a second update while one runs is `busy`, and every other reason the device cannot be updated now is `refused` with the plain sentence `why_not.message` gives. Fetching the package is the only network request, it happens inside this command and only when the package is not already cached or named with `package`, and nothing else in the daemon ever asks for it. |
 | `ntfy_test` | | Settings › Remote's **Test** button: one fixed line, `JR-Bar test: your phone will hear from your agents here.`, to the saved `ntfy_topic`, now, because the person clicked. It needs a usable topic but not `ntfy_enabled` or the away condition, and waits (up to 8 s) for ntfy's answer. `{sent, reason, message}`: `reason` is `sent`, `no_topic`, `invalid_target`, `unreachable` or `rejected`, and `message` is the sentence the app shows verbatim. Off the main thread. Nothing else calls it, and no timer or event ever does. |
 | `install_hooks` / `uninstall_hooks` | providers[] | `install.py` per provider: install registers the hook command (with the compiled shim when available and the Codex trust hash recomputed); uninstall removes the managed hook blocks the installer wrote. Claude's `settings.json` and Codex's `config.toml` are the ones in the folder the daemon's environment names with `CLAUDE_CONFIG_DIR` / `CODEX_HOME` when it names a folder that exists, else in `~/.claude` / `~/.codex` — the same home the usage scans read (`provider_homes.py`); `refresh_hooks`, the detectors and `hooks_doctor` follow it too, and no other home is touched. The daemon reads the variables from the environment the app launched it with (the app passes its own through), so one exported only in a shell profile is not seen. `{providers, results{provider: {ok, detected, changed, config_path, codex_trust, warning, note}}}` — `note` (additive, 2026-11-14) is a sentence for the person when an install changed something the agent only reads at start ("Start a new Codex session to use them. A session that is already running keeps the hooks it started with."), empty otherwise and always empty on uninstall; `detected` is the installed-agent inventory's finding for that provider, `null` while the daemon has not finished looking (see `health.detected`), and an install then goes ahead: only an explicit `false`, a CLI that was looked for and never found, is a per-provider `{ok: false, detected: false, error}` row, not a silently claimed success (uninstall has no such gate: it removes what is there). |
@@ -2855,6 +2862,12 @@ last known flag, or conservatively reduces effects until the app reports
 the exact flag. A valid report stops native observations; losing that
 reporting connection restores them. The fallback loads neither AppKit nor
 PyObjC. The socket command and its ownership rules are unchanged.
+
+`sleep` also stops every write to a SidePulse until `wake` (`device_sleep`). After
+a wake each drive must answer one small read before it is written, and each
+strip is then painted once more, because the write before the sleep may have
+been lost. A drive that does not answer is not written, and a missed `wake`
+stops holding the lights after five awake minutes.
 
 ## Hook shim
 

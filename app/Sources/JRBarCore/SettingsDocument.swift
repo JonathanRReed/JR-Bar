@@ -178,13 +178,9 @@ public struct SettingsKey: Hashable, Sendable, Identifiable {
             SettingsKey(.usage, "usage_display_mode", .string),
             SettingsKey(.usage, "usage_run_out_style", .string),
             SettingsKey(.usage, "usage_graph_days", .number),
-            SettingsKey(.usage, "claude_plan_limits_enabled", .bool),
-            SettingsKey(.usage, "claude_plan_limits_consent_version", .number),
             SettingsKey(.usage, "quota_alerts_enabled", .bool),
             SettingsKey(.usage, "quota_alert_thresholds", .numberList),
             SettingsKey(.usage, "token_history_enabled", .bool),
-            SettingsKey(.usage, "capacity_history_enabled", .bool),
-            SettingsKey(.usage, "capacity_history_retention_days", .number),
             // Usage hooks' master switch; the rules are the person's own
             // work and stay out of a page reset (lane oss).
             SettingsKey(.usage, "usage_hooks.enabled", .bool),

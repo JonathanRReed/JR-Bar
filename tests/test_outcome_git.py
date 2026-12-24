@@ -88,6 +88,19 @@ def test_an_amended_commit_is_one_and_a_pull_is_none(repository, tmp_path):
     assert repository.evidence(clone) == ("ready", 0, None, None)
 
 
+def test_a_merge_finished_by_hand_is_not_a_new_commit(repository):
+    repository.git("checkout", "-q", "-b", "side")
+    repository.commit("theirs")
+    repository.git("checkout", "-q", "main")
+    repository.commit("ours")
+    start = repository.at + 1
+    repository.at += 100
+    repository.git("merge", "-q", "--no-commit", "side")
+    repository.git("commit", "-q", "-m", "merged")
+    assert repository.git("reflog", "-1", "--format=%gs").startswith("commit (merge)")
+    assert repository.evidence(start=start) == ("ready", 0, None, None)
+
+
 def test_a_main_branch_with_another_name_comes_from_origin(repository, tmp_path):
     repository.git("branch", "-m", "trunk")
     repository.commit("one")

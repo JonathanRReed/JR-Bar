@@ -427,6 +427,7 @@ def cmd_jrbar_write(args: argparse.Namespace) -> int:
             device_path=args.device,
             file_name=args.file_name,
             dry_run=args.dry_run,
+            preserve_existing_inode=not args.dry_run,
         )
     except DeviceWriteError as exc:
         print(f"jrbar write: {exc}", file=sys.stderr)

@@ -159,7 +159,9 @@ def test_burn_init_plans_per_device_and_writes_only_when_confirmed(
     )
     writes: list[tuple[str, object, str]] = []
 
-    def writer(program, *, device_path=None, file_name=None):
+    def writer(program, *, device_path=None, file_name=None, preserve_existing_inode=False):
+        # In place: a swap frees clusters, which can hang the drive after a wake.
+        assert preserve_existing_inode
         writes.append((program, device_path, file_name))
         return Path(device_path) / file_name
 

@@ -100,6 +100,7 @@ def make_release(
         image_magic=PRO_MAGIC if model == "pro" else DOT_MAGIC,
         drive_name=drive,
         notes=("Something got better.",),
+        board_revision=2 if model == "dot" else None,
     )
 
 
@@ -141,9 +142,12 @@ def dot_status(
     serial: str = "SPD-000902",
     ticks: int = 84_259_998,
     fw_state: str = "idle",
+    git: str = "bedb63ebd0bf",
 ) -> str:
+    """A rev2 Dot by default: version, git and build are those of a build only
+    ever made for that board. Another ``git`` makes a Dot nobody can identify."""
     return (
-        f"reads 12\nticks {ticks}\nserial {serial}\napp_version {version}\n"
+        f"reads 12\nticks {ticks}\nserial {serial}\napp_version {version}\napp_git {git}\n"
         f"app_build 2026-08-19T20:08:39Z\nfw_state {fw_state}\nfw_reboot 0\n"
     )
 

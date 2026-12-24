@@ -39,6 +39,7 @@ else:
         profile_session_action,
     )
     from .provider_usage_event_store import save_reset_delivery_state
+    from .provider_usage_feedback import record_quota_thresholds
     from .provider_usage_feedback_actions import (
         alert_connection_loss,
         alert_new_critical_pace,
@@ -49,7 +50,6 @@ else:
         confirm_reset_events,
         detect_reset_events,
         merged_edge_baseline,
-        threshold_crossings,
     )
     from .provider_usage_runtime import (
         ProviderUsageApply,
@@ -75,6 +75,17 @@ else:
     from .deck_status_bar import install_deck_status_bar
 
     _BaseStatusBarController = install_deck_status_bar(_host.JRStatusBarController)
+
+
+def provider_usage_is_on(provider_id: str, path: Path | None = None) -> bool:
+    """That provider's Read usage switch, as saved; off when it cannot be read."""
+    from .provider_usage_settings import load_provider_usage_settings
+
+    try:
+        preference = load_provider_usage_settings(path).settings.preference(provider_id)
+    except Exception:
+        return False
+    return preference.enabled and preference.usage_consented
 
 
 def _publish_reset_wire_events(controller, reset_events) -> None:
@@ -164,7 +175,7 @@ else:
                     return ()
                 from .cliproxy_hub import HubSource
 
-                source = HubSource(settings_loader=lambda: self.settings)
+                source = HubSource(usage_on=provider_usage_is_on, settings_loader=lambda: self.settings)
                 self._jrbar_cliproxy_hub_source = source
             return source(now, force=force)
 
@@ -329,12 +340,8 @@ else:
                 # not — a reset is a fact either way.
                 _publish_reset_wire_events(self, reset_events)
             self._deliver_pending_reset_events()
+            record_quota_thresholds(self, previous_state, state, log=self._provider_usage_log)
             thresholds = {preference.identity: preference.threshold_remaining for preference in settings.providers}
-            self._jrbar_provider_threshold_crossings = threshold_crossings(
-                previous_state.snapshots,
-                state.snapshots,
-                thresholds,
-            )
             # Usage hooks (usage_event_hooks): edges only, never states, run
             # by rule with a small environment and JSON on stdin. Their
             # quota_reset events are the confirmed ones above.

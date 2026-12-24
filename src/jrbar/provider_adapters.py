@@ -581,6 +581,10 @@ _PROVIDER_EVENT_RULES: Final[dict[str, dict[str, _EventRule]]] = {
         "StopFailure": _STOP_FAILURE,
         "Interrupt": _INTERRUPT,
         "SessionEnd": _SESSION_END,
+        # Codex sends neither: its question tool's calls are read as these
+        # (_codex_question_rule).
+        "Elicitation": _ELICITATION,
+        "ElicitationResult": _ELICITATION_RESULT,
     },
     "claude": {
         "ClaudeActivity": _CLAUDE_ACTIVITY,
@@ -1198,7 +1202,9 @@ def _derived_request_identifier(record: HookEvent) -> RequestIdentifier | None:
 def _record_request_identifier(record: HookEvent) -> RequestIdentifier | None:
     """The payload's own request id, else the derived turn-and-call one."""
     request_id = _request_identifier(_first_raw_value(record.raw, _REQUEST_ID_FIELDS))
-    if request_id is None and record.event_name in {"PermissionRequest", "PermissionDenied"}:
+    if request_id is None and (
+        record.event_name in {"PermissionRequest", "PermissionDenied"} or _codex_question_rule(record) is not None
+    ):
         request_id = tool_call_request_id(record)
     if record.provider in {"claude", "codex"} and record.event_name in {"PostToolUse", "PostToolUseFailure"}:
         return request_id
@@ -1451,8 +1457,13 @@ def _antigravity_event_rule(record: HookEvent) -> tuple[_EventRule | None, str |
     if error is not None and type(error) is not str:
         return None, "invalid_provider_outcome"
 
+    # The documentation writes the reasons in lower case; T3 Code's sessions
+    # report them in upper case (upstream SidePulse #111).
+    reason = reason.strip().lower() if reason else reason
     if reason == "error" or (not reason and error):
         return _STOP_FAILURE, None
+    if reason in {"user_canceled", "user_cancelled"}:
+        return _STOP_INTERRUPTED, None
     if fully_idle is False:
         return _STOP_INCOMPLETE, None
     if not reason or reason == "model_stop":
@@ -1543,6 +1554,35 @@ def _devin_event_rule(record: HookEvent) -> tuple[_EventRule | None, str | None]
     return _SUBAGENT_STOP, None
 
 
+def _codex_question_rule(record: HookEvent) -> _EventRule | None:
+    """A Codex question tool's call is an ask; its result is the answer.
+
+    Codex raises no other hook for a question. ``request_user_input`` blocks
+    until the person answers. ``request_user_input_async`` returns at once
+    with ``{"accepted": true}``, which only says the question is on screen:
+    it stays open until the next prompt or the end of the turn.
+    """
+    if record.provider != "codex" or type(record.tool_name) is not str:
+        return None
+    tool = record.tool_name.rsplit(".", 1)[-1]
+    if tool not in {"request_user_input", "request_user_input_async"}:
+        return None
+    if record.event_name == "PreToolUse":
+        return _ELICITATION
+    if record.event_name not in {"PostToolUse", "PostToolUseFailure"}:
+        return None
+    if tool == "request_user_input_async" and record.event_name == "PostToolUse":
+        response = record.raw.get("tool_response") if type(record.raw) is dict else None
+        if type(response) is str:
+            try:
+                response = json.loads(response)
+            except ValueError:
+                response = None
+        if type(response) is dict and response.get("accepted") is True:
+            return _ELICITATION
+    return _ELICITATION_RESULT
+
+
 def _provider_event_rule(record: HookEvent) -> tuple[_EventRule | None, str | None]:
     if record.provider == "cursor":
         return _cursor_event_rule(record)
@@ -1554,6 +1594,9 @@ def _provider_event_rule(record: HookEvent) -> tuple[_EventRule | None, str | No
         return _devin_event_rule(record)
     if record.provider == "claude" and record.event_name == "Stop" and running_background_tasks(record.raw):
         return _STOP_BACKGROUND, None
+    question = _codex_question_rule(record)
+    if question is not None:
+        return question, None
     if is_compaction_boundary(record):
         # The session Claude restarts after compacting is the same turn, or
         # the same finished one: not a new idle session.

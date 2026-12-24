@@ -866,8 +866,7 @@ three layers):
   toggles, sub-agent asks), Usage (providers shown, display mode, graph
   range with an "Open Usage Center" button beside it and "Graphs live in
   the Usage Center (⌘U). This range is what it opens on and what the
-  panel's sparklines cover." under it, Claude plan-limits consent (writes `claude_plan_limits_enabled`
-  and `…_consent_version` together), quota thresholds, capacity history),
+  panel's sparklines cover." under it, quota thresholds),
   Devices & Screen Bar (a card per `devices[]` entry with display mode,
   brightness, auto-brightness, provider pin, asks-only, Calibrate… sheet —
   a guided flow that holds a nominal patch on the device through

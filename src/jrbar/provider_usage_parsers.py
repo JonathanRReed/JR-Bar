@@ -121,6 +121,7 @@ def _snapshot(
     cache_savings_usd: float | None = None,
     credits_remaining: float | None = None,
     incident: str | None = None,
+    paid_usage_open: bool | None = None,
 ) -> ProviderUsageSnapshot:
     return ProviderUsageSnapshot(
         provider_id=provider_id,
@@ -142,6 +143,7 @@ def _snapshot(
         cache_savings_usd=cache_savings_usd,
         credits_remaining=credits_remaining,
         incident=incident,
+        paid_usage_open=paid_usage_open,
     )
 
 
@@ -360,8 +362,13 @@ def parse_claude_usage(
     no number. Only a stated number becomes a percentage.
     """
     lanes: list[UsageLane] = []
+    paid_usage_open: bool | None = None
     for index, entry in enumerate(tuple(windows)[:64]):
         if not isinstance(entry, dict):
+            continue
+        if "paid_usage_open" in entry:
+            # A fact about the account, not a window: no lane.
+            paid_usage_open = entry["paid_usage_open"]
             continue
         label = str(entry.get("label") or f"Limit {index + 1}").strip()
         normalized = label.lower().replace("_", "-")
@@ -396,6 +403,7 @@ def parse_claude_usage(
         lanes=_distinct_lanes(lanes),
         account_label=account_label,
         account_plan=account_plan,
+        paid_usage_open=paid_usage_open,
         account_discriminator=account_discriminator,
         input_tokens=input_tokens,
         cached_input_tokens=cached_input_tokens,

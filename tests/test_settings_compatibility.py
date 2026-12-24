@@ -350,7 +350,7 @@ def test_untracked_save_refuses_unreadable_existing_file(tmp_path: Path) -> None
     assert target.read_text(encoding="utf-8") == '{"x": NaN}'
 
 
-#: Settings 0.9.15 wrote that did nothing and are gone.
+#: Settings 0.9.15 wrote that did nothing and are gone (the last four since 0.15).
 RETIRED_SINCE_0_9_15 = {
     "screen_bar_bracket_style": "spatial",
     "screen_bar_gauges_enabled": True,
@@ -359,6 +359,10 @@ RETIRED_SINCE_0_9_15 = {
     "tips_enabled": False,
     "dismissed_tips": ["a synthetic tip"],
     "setup_screen_completed": True,
+    "claude_plan_limits_enabled": False,
+    "claude_plan_limits_consent_version": 0,
+    "capacity_history_enabled": False,
+    "capacity_history_retention_days": 7,
 }
 
 

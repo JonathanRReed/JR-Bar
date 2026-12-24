@@ -108,7 +108,7 @@ final class SettingsStore {
             "closed_lid_grace_minutes", "keep_awake_on_battery",
         ]
         private static let privacyPaths: Set<String> = [
-            "presence_enabled", "capacity_history_enabled", "capacity_history_retention_days",
+            "presence_enabled",
             "provider_status_feeds_enabled", "provider_update_checks_enabled",
         ]
         private static let devicePaths: Set<String> = [
@@ -722,7 +722,7 @@ final class SettingsStore {
             if row.usageConsent != nil {
                 rows.append(SettingsSearchEntry(.usage, "Provider usage", SettingsProviderDetail.readUsageTitle,
                                                 subtitle: row.usageConsent?.detail,
-                                                keywords: providerAliases + ["show", "quota", "subscription"], card: card))
+                                                keywords: providerAliases + ["show", "quota", "subscription", "plan limits"], card: card))
             }
             if ["factory", "kimi", "kilo"].contains(row.id) {
                 rows.append(SettingsSearchEntry(.usage, "Provider usage", ProviderCredentialControls.apiKeyTitle(row),
@@ -1828,51 +1828,6 @@ final class SettingsStore {
             } catch {
                 let words = MonitorWords.reason(error)
                 self.noteHook(provider, words, isError: true)
-            }
-        }
-    }
-
-    // MARK: Claude plan limits
-
-    /// `claude_plan_limits_enabled` is consent-gated: the daemon persists
-    /// it only together with this build's `claude_plan_limits_consent_version`
-    /// stamp (`settings._claude_plan_limits_consented`). The stamp is
-    /// written first so a consent-aware core sees it already in the
-    /// document; a core that applies the stamp itself answers with the
-    /// normalised `value`, and a bounce is said out loud instead of the
-    /// toggle flipping and quietly reverting.
-    @discardableResult
-    func setClaudePlanLimits(_ on: Bool) -> Task<Void, Never> {
-        pending["claude_plan_limits_enabled"] = .bool(on)
-        let token = UUID()
-        pendingTokens["claude_plan_limits_enabled"] = token
-        overlayChanged(at: "claude_plan_limits_enabled")
-        pendingWrites += 1
-        return Task { [weak self] in
-            guard let self else { return }
-            defer { self.pendingWrites -= 1 }
-            do {
-                if on {
-                    _ = try await self.writeSetting("claude_plan_limits_consent_version", value: .number(1))
-                }
-                guard self.pendingTokens["claude_plan_limits_enabled"] == token else { return }
-                let reply = try await self.writeSetting("claude_plan_limits_enabled", value: .bool(on))
-                guard self.pendingTokens["claude_plan_limits_enabled"] == token else { return }
-                if !reply.ok {
-                    self.dropPending("claude_plan_limits_enabled", ifStill: .bool(on))
-                    self.report(error: "Couldn't change plan limits. " + (reply.error?.sentence ?? "The background service refused it."))
-                    return
-                }
-                if on, reply.result?["value"]?.boolValue != true {
-                    self.dropPending("claude_plan_limits_enabled", ifStill: .bool(on))
-                    self.report(error: "Plan limits stayed off. The background service did not keep the change.")
-                    return
-                }
-                self.settlePending("claude_plan_limits_enabled", value: .bool(on), echoed: reply.result?["value"], token: token)
-            } catch {
-                guard self.pendingTokens["claude_plan_limits_enabled"] == token else { return }
-                self.dropPending("claude_plan_limits_enabled", ifStill: .bool(on))
-                self.report(error: "Couldn't change plan limits. " + MonitorWords.reason(error))
             }
         }
     }

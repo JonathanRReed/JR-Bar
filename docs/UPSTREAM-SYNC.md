@@ -42,9 +42,9 @@ The latest review covers the 44 upstream commits after `0445085`, all 43 pull
 requests and 15 issues with their comments, the new firmware packages, the
 bridge and iPhone repositories, the three non-default branches and every fork
 with commits of its own. Every item has a one-line disposition in
-[the dated note](archive/UPSTREAM-REFRESH-2026-10-07.md). It is the current
-reference; the [2026-08-30 refresh](UPSTREAM-REFRESH-2026-08-30.md) is
-superseded by it.
+[the dated note](archive/UPSTREAM-REFRESH-2026-10-07.md). It
+superseded the [2026-08-30 refresh](UPSTREAM-REFRESH-2026-08-30.md) and is
+itself superseded by the December review below.
 
 | Upstream work | JR-fork disposition |
 | --- | --- |
@@ -59,3 +59,22 @@ superseded by it.
 | Closed-lid display sleep (`48a04b8`) and the WindowServer crash (#51) | The crash came from private framebuffer calls JR-Bar does not make. Display behaviour under `disablesleep` with the lid shut is a hand check. |
 | Unanswered asks older than an hour | JR-Bar's monitor drops them. One owner decision across four modules; see the note's fork row for alex-fung. |
 | Trademark policy in `sidepulse-ios` | JR-Bar's references are nominative; the eject-guard name and the icon are open questions. |
+
+## December 23, 2026 review
+
+The current reference. It covers the 116 upstream commits after `6d55225f` up to
+`7e2eff915`, every issue and pull request opened since, the phone app and the
+bridge. Each has one line in
+[the dated note](archive/UPSTREAM-REFRESH-2026-12-23.md).
+
+| Upstream work | JR-fork disposition |
+| --- | --- |
+| Two Dot hardware revisions (`132117d`) | Adopted (`53b74778c`): a Dot gets an update only when it proves it is the board the package is for. |
+| Writes around sleep and the hanging FAT driver (#118) | Adopted (`c8308bd9a`): nothing is written from the sleep notice until the drive answers again, and every write is in place. |
+| Rewriting an unchanged program restarts it (#120) | Adopted (`6e936d7f8`, `eb3ca6ebb`): the daemon looks before it writes. |
+| Codex questions (`64c9274`) and Codex's own jobs (`4b5ad13`, #112) | Adopted (`2a5885184`, `199b31cfa`). |
+| One waiting agent ends the keep-awake hold (#110) | Adopted (`155145c47`). |
+| Antigravity stop reasons (#111) | Adopted (`5fa117607`). |
+| Firmware Pro 1.1.18, Dot 1.1.17 | Read and hashed, not offered: no device here has run them. |
+| USB control of a hidden, read-only or unmounted drive | Waiting for Jonathan: it needs a USB library and a second way to write. |
+| Phone links, bridge and relay | Rejected, as before. |

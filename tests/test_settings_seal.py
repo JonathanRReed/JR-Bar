@@ -159,7 +159,6 @@ def test_the_capabilities_the_gap_names_are_all_sealed() -> None:
         "remote_peers",
         "usage_hooks",
         "usage_event_hook_path",
-        "claude_plan_limits_enabled",
         "provider_status_feeds_enabled",
         "provider_update_checks_enabled",
         "cliproxy_hub",
@@ -835,3 +834,20 @@ def test_older_valid_seal_with_retired_key_still_verifies_and_rewrites(home: Pat
     assert loaded.serve_answer_enabled is True
     assert seal.notice() is None and logs.lines == []
     assert seal.needs_rewrite() is True
+
+
+def test_a_file_sealed_with_the_old_claude_switch_still_opens_without_a_warning(home: Path) -> None:
+    """0.15 sealed `claude_plan_limits_*`. Both are gone; the seal must still check out."""
+    old = {"claude_plan_limits_enabled": True, "claude_plan_limits_consent_version": 1}
+    _write_older_sealed_file(
+        home, covered=(*SEALED_KEYS, *old), values={"serve_answer_enabled": True, **old}
+    )
+
+    seal, logs = _restart(home)
+    loaded = load_settings(home / "settings.json")
+    save_settings(loaded, home / "settings.json")
+
+    assert seal.notice() is None and logs.lines == []
+    assert loaded.serve_answer_enabled is True
+    assert {key: _read(home)[key] for key in old} == old, "left in the file for an older version"
+    assert _read(home)[SEAL_FIELD]["keys"] == sorted(SEALED_KEYS)

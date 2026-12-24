@@ -22,7 +22,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from statistics import median
 
-from . import firmware_hold
+from . import device_sleep, firmware_hold
 
 DEFAULT_FILE_NAME = "LEDS.LED"
 POWER_UP_FILE_NAME = "INIT.LED"
@@ -908,6 +908,8 @@ def write_led_program(
         device_path=device_path,
         file_name=file_name,
     )
+    if not dry_run:
+        device_sleep.require_awake(target.parent)
     try:
         with nullcontext() if dry_run else firmware_hold.device_write():
             return _checked_write(

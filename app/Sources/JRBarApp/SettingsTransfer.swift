@@ -199,9 +199,7 @@ struct SettingsBundle: Equatable, Sendable {
 
     /// The background service keys an import writes, in order: only keys the running
     /// monitor knows (a newer file's extras are skipped, not forced) and
-    /// only values that differ. Sorted, so a consent stamp
-    /// (`…_consent_version`) lands before the switch it guards. A setting
-    /// that sends something off the Mac, runs a program or answers an
+    /// only values that differ, sorted. A setting that sends something off the Mac, runs a program or answers an
     /// agent is never switched on from a file: the live value stays and
     /// `needsYourOK` names it (see `Held`).
     func monitorWrites(against current: JSONValue?) -> (writes: [(key: String, value: JSONValue)], unknown: [String], needsYourOK: [String]) {
@@ -283,8 +281,6 @@ struct SettingsBundle: Equatable, Sendable {
     enum Held {
         /// Monitor document paths, with the name the summary uses.
         static let monitorPaths: [String: String] = [
-            "claude_plan_limits_enabled": "Claude plan limits",
-            "claude_plan_limits_consent_version": "Claude plan limits",
             "provider_update_checks_enabled": "Agent update checks",
             "provider_status_feeds_enabled": "Provider status pages",
             "remote_peers.enabled": "Remote machines",

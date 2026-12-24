@@ -417,6 +417,11 @@ class ProviderUsageSnapshot:
     #: only when an older reading is carried forward, and never invented.
     read_at: float | None = None
     token_history_state: str | None = None
+    #: Whether this account keeps working on paid usage once a plan window is
+    #: empty: True while that is on with room left, False when the provider
+    #: says it is off or used up, None when it said neither. Only a live
+    #: reading carries it; it is not saved or sent to another Mac.
+    paid_usage_open: bool | None = None
 
     def __post_init__(self) -> None:
         provider_descriptor(self.provider_id)
@@ -659,6 +664,66 @@ def select_authoritative_snapshot(
     return candidates[0]
 
 
+#: A Codex window with no turn in it yet: see ``without_codex_placeholder``.
+CODEX_PLACEHOLDER_REASON: Final = "reading_evidence_missing"
+#: How far short of a whole window a placeholder's reset may fall: the
+#: provider's clock, the request and the rounding of its timestamps.
+CODEX_PLACEHOLDER_TOLERANCE_SECONDS: Final = 120.0
+
+
+def without_codex_placeholder(
+    snapshot: ProviderUsageSnapshot,
+    previous: ProviderUsageSnapshot | None,
+) -> ProviderUsageSnapshot:
+    """Replace Codex's answer for a window nobody has started.
+
+    Until the first turn Codex sends "0% used" with a reset one whole window
+    from now, whatever the account really has left. That number counts only
+    when ``previous``, the last good reading of the same account, explains
+    it: the window it measured has run out its time, or was already full.
+    Otherwise the last reading of that window stays and the snapshot is
+    stale, or, with no such reading, the window has none.
+    """
+    if snapshot.provider_id != "codex":
+        return snapshot
+    read_at = snapshot.effective_read_at
+    before = {} if previous is None else {
+        lane.lane_id: lane
+        for lane in previous.lanes
+        if lane.remaining_percent is not None
+    }
+    lanes = []
+    held = False
+    for lane in snapshot.lanes:
+        minutes = lane_window_minutes(lane)
+        if (
+            lane.remaining_percent == 100.0
+            and lane.reset_at is not None
+            and minutes is not None
+            and lane.reset_at - read_at >= minutes * 60.0 - CODEX_PLACEHOLDER_TOLERANCE_SECONDS
+        ):
+            prior = before.get(lane.lane_id)
+            if prior is None:
+                lane = replace(lane, remaining_percent=None, reset_at=None)
+            elif prior.remaining_percent < 99.5 and (prior.reset_at is None or prior.reset_at > read_at):
+                lane = prior
+                held = True
+        lanes.append(lane)
+    if tuple(lanes) == snapshot.lanes:
+        return snapshot
+    if not held:
+        return replace(snapshot, lanes=tuple(lanes))
+    return replace(
+        snapshot,
+        lanes=tuple(lanes),
+        # One row is that old, so the card may not claim to be newer.
+        read_at=previous.effective_read_at,
+        state=ProviderSourceState.STALE,
+        reason_code=CODEX_PLACEHOLDER_REASON,
+        action_label="Retry",
+    )
+
+
 def most_constrained_lane(
     snapshot: ProviderUsageSnapshot,
     *,
@@ -771,6 +836,7 @@ def failure_snapshot(
 
 
 __all__ = [
+    "CODEX_PLACEHOLDER_REASON",
     "DEFAULT_SOURCE_INSTANCE_ID",
     "USAGE_OFF_REASON",
     "USAGE_OFF_WORDS",
@@ -794,4 +860,5 @@ __all__ = [
     "provider_usage_identity",
     "same_account",
     "select_authoritative_snapshot",
+    "without_codex_placeholder",
 ]

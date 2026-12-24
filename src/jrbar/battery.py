@@ -463,14 +463,12 @@ class BatteryLedController:
         self.last_error: str | None = None
         self.last_target: Path | None = None
         self.last_attempt_monotonic = 0.0
-        self.last_write_monotonic = 0.0
 
     def reset(self) -> None:
         self.last_program = None
         self.last_error = None
         self.last_target = None
         self.last_attempt_monotonic = 0.0
-        self.last_write_monotonic = 0.0
 
     def sync_snapshot(self, snapshot: BatterySnapshot) -> BatteryLedWrite:
         now = time.monotonic()
@@ -502,9 +500,10 @@ class BatteryLedController:
             )
 
         if (
+            # A charging program loops on the device by itself: writing it
+            # again would restart its pulse.
             program == self.last_program
             and self.last_error is None
-            and not should_rewrite_battery_program(snapshot, now - self.last_write_monotonic)
         ):
             return BatteryLedWrite(
                 target=self.last_target,
@@ -545,7 +544,6 @@ class BatteryLedController:
         self.last_program = program
         self.last_error = None
         self.last_target = written_target
-        self.last_write_monotonic = now
         return BatteryLedWrite(
             target=written_target,
             program=program,
@@ -606,17 +604,6 @@ def charging_pulse_length_ms(ratio: float) -> int:
     # rate), and a 61ms step is invisible inside a second-long pulse.
     speed = round(clamp(ratio) * 20.0) / 20.0
     return round(180 + (1220 * speed))
-
-
-def charging_update_interval_seconds(ratio: float) -> float:
-    speed = clamp(ratio)
-    return max(0.9, 3.0 - (2.1 * speed))
-
-
-def should_rewrite_battery_program(snapshot: BatterySnapshot, elapsed_seconds: float) -> bool:
-    if not snapshot.is_plugged or snapshot.is_charged:
-        return False
-    return elapsed_seconds >= charging_update_interval_seconds(snapshot.charge_speed_ratio())
 
 
 def parse_full_watts(value: str | float | None) -> float | None:

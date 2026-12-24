@@ -27,7 +27,11 @@ from .provider_reset_events import (
     ResetChannelOutcome,
     ResetChannelReceipt,
 )
-from .provider_usage_qol import quota_alert_baselines, quota_alert_window_matches
+from .provider_usage_qol import (
+    quota_alert_baselines,
+    quota_alert_window_matches,
+    threshold_crossings,
+)
 from .wording import quota_used_from_remaining
 
 # The first NSSound of a session starts the audio stack, which held the
@@ -360,6 +364,52 @@ def _pace_event_fields(state, key: str, provider_id: str, label: str, *, now: fl
         fields["detail"] = " · ".join(part for part in parts if part)
         return fields
     return fields
+
+
+def record_quota_thresholds(controller, previous_state, state, *, log) -> None:
+    """A History row, and the app's banner, when a window passes one of the
+    percentages the Alerts page offers.
+
+    One read that passes several says only the highest. The row is a fact:
+    whether it interrupts is for the app and "Quota alerts" to decide.
+    """
+    from .activity_ledger import MAX_ACTIVITY_LABEL_LENGTH, ActivityEntry, ActivityKind, safe_activity_text
+    from .provider_event_identity import controller_event_identity, instance_event_label
+    from .provider_usage_platform import provider_descriptor
+    from .signals import normalize_quota_thresholds
+
+    try:
+        bindable = {
+            (*snapshot.identity, lane.lane_id): snapshot.effective_read_at
+            for snapshot, lane in _bindable_lanes(state.snapshots)
+        }
+        identities = {snapshot.identity for snapshot in state.snapshots}
+        passed = {}
+        for used in normalize_quota_thresholds(getattr(controller.settings, "quota_alert_thresholds", None)):
+            for crossing in threshold_crossings(
+                previous_state.snapshots, state.snapshots, dict.fromkeys(identities, 100.0 - used),
+            ):
+                passed[(crossing.provider_id, crossing.source_instance_id, crossing.lane_id)] = used
+        visual, privacy = controller_event_identity(controller)
+        entries = tuple(
+            ActivityEntry(
+                ActivityKind.THRESHOLD_CROSSED,
+                bindable[key],
+                # The app finds the window by the lane id the label ends with.
+                safe_activity_text(f"{provider_descriptor(key[0]).label} {key[2]}", MAX_ACTIVITY_LABEL_LENGTH),
+                key[0],
+                None,
+                f"{used:g}%",
+                source_instance_id=key[1],
+                instance_label=instance_event_label(visual, key[0], key[1], privacy_mode=privacy),
+            )
+            for key, used in passed.items()
+            if key in bindable
+        )
+        if entries:
+            controller.record_activity_entries(entries)
+    except Exception as exc:
+        log(f"quota threshold: {exc}")
 
 
 def alert_new_critical_pace(

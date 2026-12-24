@@ -136,12 +136,12 @@ enum SettingsSearch {
         let oldDeviceBrightness = entry.chapter == .devices && entry.group == SettingsFormRows.screenBar.group
             && entry.title == SettingsFormRows.brightness.title
         let title = oldDeviceBrightness ? SettingsFormRows.adjustBrightness.title : newTitles[entry.title] ?? entry.title
-        if ["Watch transcripts", "Mic and camera presence", "Keep history", "Keep for", "Provider status pages"].contains(entry.title) { chapter = .privacy }
+        if ["Watch transcripts", "Mic and camera presence", "Provider status pages"].contains(entry.title) { chapter = .privacy }
         if entry.chapter == .general && entry.group == "Setup" { chapter = .advanced }
         if entry.group == "Power" { chapter = .general; group = "While agents work" }
         if entry.title == "T3 Code" { chapter = .integrations; group = "Connections" }
         if entry.title == "Provider status pages" { group = "Network requests" }
-        if [SurfaceWords.usageCenter, "Lead with", "Graph range", "Read plan limits"].contains(entry.title) { group = "Usage" }
+        if [SurfaceWords.usageCenter, "Lead with", "Graph range"].contains(entry.title) { group = "Usage" }
         if entry.title == SettingsFormRows.showThePanel.title { chapter = .general; group = "" }
         if entry.title == SettingsFormRows.openTheShelf.title { chapter = .notch; group = "Notch" }
         if entry.title == "Schedule" && entry.group == "Quiet hours" {
@@ -225,7 +225,6 @@ enum SettingsSearch {
         SettingsFormRows.runOutTime.search,
         SettingsFormRows.graphProviders,
         SettingsFormRows.usageCenter,
-        SettingsFormRows.claudePlanLimits,
         SettingsFormRows.alertAtThresholds.search,
         SettingsFormRows.thresholds,
         SettingsFormRows.providerStatusPages.search,
@@ -235,8 +234,6 @@ enum SettingsSearch {
         SettingsFormRows.runUsageHooks.search,
         .init(.privacy, "Outcomes", "Track outcomes",
               keywords: ["review", "kept", "reports", "retention", "delete outcomes"]),
-        SettingsFormRows.keepHistory.search,
-        SettingsFormRows.keepFor.search,
         .init(.devices, "Pro & Dot", "Role", subtitle: "What the linked Dot is for: extend the strip, or be a beacon.",
               keywords: ["dot role", "beacon", "extend", "mirror"]),
         .init(.devices, "Pro & Dot", "Also glow for finished runs", subtitle: "The beacon adds a slow green breath for a completion nobody has looked at yet.",

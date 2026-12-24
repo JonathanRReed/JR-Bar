@@ -10,7 +10,7 @@ from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
-from . import firmware_hold
+from . import device_sleep, firmware_hold
 from .device_writer import KNOWN_LED_FILE_NAMES
 from .models import AgentMode
 from .power_assertion import CaffeinateHold, PowerProcessStopError
@@ -1288,6 +1288,8 @@ class KeepAwakeController:
         status_path = keepalive_file_for_target(target)
         if firmware_hold.held_reason(status_path.parent) is not None:
             # A firmware update owns the drive; the keepalive waits for it.
+            return None
+        if not device_sleep.answered(status_path.parent):
             return None
         with self._status_read_lock:
             if not self.enabled or status_path in self._status_read_requests:

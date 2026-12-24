@@ -76,14 +76,15 @@ def test_ten_minute_ember_write_budget_tracks_base_reasserts(tmp_path, monkeypat
     writes, epochs = ember_writes(ambient, monkeypatch)
     band_starts = [index for index, epoch in enumerate(epochs)
                    if index == 0 or epoch != epochs[index - 1]]
-    assert base_writes == [0, 480]
-    band_changes = len(band_starts) - 1
-    assert len(writes) <= len(base_writes) + 2 * band_changes
+    # The base program never changes, so it is written once.
+    assert base_writes == [0]
+    # Each band puts its layer on once and takes it off once.
+    assert len(writes) <= 2 * len(band_starts)
     assert all(any(0 <= second - start <= LAYER_SECONDS for start in band_starts)
                for second in set(writes) - set(base_writes))
 
 
-def test_a_deferred_base_reassert_keeps_the_running_bytes_and_anchor(tmp_path, monkeypatch):
+def test_an_unchanged_base_keeps_the_running_bytes_and_anchor(tmp_path, monkeypatch):
     clock = [1000.0]
     monkeypatch.setattr("jrbar.led_status.time.monotonic", lambda: clock[0])
     controller = AgentLedController(device_path=tmp_path)
@@ -92,14 +93,16 @@ def test_a_deferred_base_reassert_keeps_the_running_bytes_and_anchor(tmp_path, m
     assert first.changed
     running = controller.last_program
     anchor = controller.last_applied_monotonic
-    clock[0] += 240
-    deferred = controller.sync_snapshot(statuses(1), colors)
-    assert not deferred.changed
-    assert controller.last_program == running
-    assert controller.last_applied_monotonic == anchor
-    assert first.target.read_text() == first.program
+    for _look in range(3):
+        clock[0] += 240
+        assert not controller.sync_snapshot(statuses(1), colors).changed
+        assert controller.last_program == running
+        assert controller.last_applied_monotonic == anchor
+        assert first.target.read_text() == first.program
+    first.target.write_text("")
     clock[0] += 240
     assert controller.sync_snapshot(statuses(1), colors).changed
+    assert first.target.read_text() == controller.last_program
 
 
 def test_automatic_reassert_jump_matches_base_and_breath_keeps_both_halves():
@@ -171,8 +174,14 @@ def test_one_at_a_time_turns_stay_four_seconds_across_reassert_attempts(tmp_path
         settings = settings.with_agent_animation(provider, animation)
     controller = AgentLedController(device_path=tmp_path)
     raw = RawSdLedWasmController(8)
+    write = None
     for second in (0, 240, 480):
         clock[0] = 1000.0 + second
+        if write is not None:
+            # Only a program the device lost is written again (and one lost
+            # twice in ten minutes is left to whoever is writing).
+            write.target.write_text("")
+            controller.foreign_writes.clear()
         previous = controller.last_program
         nominal = controller.last_nominal_program
         anchor = controller.last_applied_monotonic
@@ -186,7 +195,8 @@ def test_one_at_a_time_turns_stay_four_seconds_across_reassert_attempts(tmp_path
             with pytest.raises(PhaseRotationUnavailable):
                 apply_device_timing(previous, DeviceTiming(anchor=anchor, preserve_phase=True,
                     nominal_program=nominal), led_count=8, now=clock[0], latency_ms=0)
-        assert write.target.read_text() == controller.last_program
+        else:
+            assert write.target.read_text() == controller.last_program
         nominal = controller.last_nominal_program
         assert raw.parse(nominal, second * 1000).ok
         frames = raw.step_batch(second * 1000, 20, 1250)

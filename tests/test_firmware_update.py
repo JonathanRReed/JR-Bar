@@ -624,3 +624,13 @@ def test_the_background_start_reports_through_on_change(pro: Rig) -> None:
     assert pro.finished.wait(10.0)
     assert job.outcome == "updated"
     assert pro.phases[0] == "checking" and pro.phases[-1] == "done"
+
+
+def test_a_dot_swapped_for_an_unidentified_one_gets_nothing_written(dot: Rig) -> None:
+    job = dot.service.begin_update(dot.ref.id, confirm=True)
+    before = sorted(item.name for item in dot.root.iterdir())
+    dot.device.old_status = dot_status("1.0.4", git="0123456789ab")
+    dot.service.execute(job)
+    assert job.outcome == "failed" and job.code == "device_changed"
+    assert dot.ops.log == []
+    assert sorted(item.name for item in dot.root.iterdir()) == before
