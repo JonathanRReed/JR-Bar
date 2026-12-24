@@ -259,7 +259,7 @@ skipped.
    provider with no quota source says so, and the last good reading is kept
    and marked stale.
 6. **Fixtures.** Add synthetic fixtures under `tests/fixtures/` with an
-   entry in `src/jrbar/resources/provider_fixture_ownership.json`
+   entry in `tests/fixtures/provider_fixture_ownership.json`
    (`validate_provider_fixture_ownership()` wants exactly one per provider, a
    SHA-256, a review date and `synthetic: true`). Include negative cases:
    identity mismatch, unknown event, missing ids, unsupported capability,

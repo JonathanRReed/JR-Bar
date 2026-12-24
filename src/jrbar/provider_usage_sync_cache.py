@@ -6,10 +6,13 @@ import threading
 import time
 from collections.abc import Callable
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from .provider_feature_settings import ProviderInstanceSharingProjection
 from .provider_usage_runtime import ProviderUsageState
-from .provider_usage_sync import MergedProviderSync
+
+if TYPE_CHECKING:
+    from .provider_usage_sync import MergedProviderSync
 
 # Only the worker can revalidate signed packet timestamps. Keep the memory
 # lease short so an unchanged local snapshot cannot pin remote evidence.
@@ -107,7 +110,6 @@ def refresh_cached_merged_sync(
             from .provider_credential_store import ProviderCredentialStore
             from .provider_feature_settings import project_instance_policies
             from .provider_usage_settings import load_provider_usage_settings
-            from .provider_usage_sync_runtime import load_cached_merged_sync
             from .provider_usage_sync_settings import (
                 default_provider_sync_settings_path,
                 load_provider_sync_settings,
@@ -117,21 +119,28 @@ def refresh_cached_merged_sync(
                 load_provider_usage_settings().settings
             ).sharing
             resolved_signature = sharing_projection_signature(sharing)
-            merged = load_cached_merged_sync(
-                state,
-                settings_loader=lambda: load_provider_sync_settings(
-                    default_provider_sync_settings_path()
-                ),
-                sharing_loader=lambda: sharing,
-                credentials=ProviderCredentialStore(),
-                local_directory=default_provider_sync_directory(),
-            )
+            sync = load_provider_sync_settings(default_provider_sync_settings_path()).settings
+            merged = None
+            # With sync off or no other Mac set up, its code never loads.
+            if sync.enabled and sync.peers:
+                from .provider_usage_sync_runtime import load_cached_merged_sync
+
+                merged = load_cached_merged_sync(
+                    state,
+                    settings_loader=lambda: sync,
+                    sharing_loader=lambda: sharing,
+                    credentials=ProviderCredentialStore(),
+                    local_directory=default_provider_sync_directory(),
+                )
         else:
             merged = load(state)
     except Exception:
         merged = None
-    if merged is not None and type(merged) is not MergedProviderSync:
-        merged = None
+    if merged is not None:
+        from .provider_usage_sync import MergedProviderSync
+
+        if type(merged) is not MergedProviderSync:
+            merged = None
     global _memo
     observed_at = float(monotonic())
     with _memo_lock:

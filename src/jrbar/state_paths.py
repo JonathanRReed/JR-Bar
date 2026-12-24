@@ -20,6 +20,15 @@ def default_state_dir(home: Path | None = None) -> Path:
     return _state_home(home) / "jrbar"
 
 
+def default_user_data_dir(home: Path | None = None) -> Path:
+    if home is None:
+        xdg_data_home = os.environ.get("XDG_DATA_HOME")
+        if xdg_data_home:
+            return Path(xdg_data_home).expanduser()
+    base = home or Path.home()
+    return base / ".local" / "share"
+
+
 CLOUD_INGEST_TOKEN_FILE = "cloud-ingest.token"
 EFFECT_PACK_STORE_DIRECTORY = "effect-packs"
 

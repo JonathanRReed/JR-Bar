@@ -13,11 +13,11 @@ import json
 import re
 from dataclasses import dataclass
 from datetime import date
-from importlib.resources import files
 from pathlib import Path
 
-from .providers import PROVIDER_REGISTRY
+from jrbar.providers import PROVIDER_REGISTRY
 
+PROVIDER_FIXTURE_OWNERSHIP_PATH = Path(__file__).parent / "fixtures" / "provider_fixture_ownership.json"
 PROVIDER_FIXTURE_OWNERSHIP_SCHEMA_VERSION = 1
 PROVIDER_FIXTURE_OWNERSHIP_MAX_BYTES = 64 * 1024
 PROVIDER_FIXTURE_MAX_BYTES = 64 * 1024
@@ -72,9 +72,8 @@ class ProviderFixtureOwnershipManifest:
 
 
 def load_provider_fixture_ownership_manifest() -> ProviderFixtureOwnershipManifest:
-    """Load and validate the packaged ownership manifest, without file I/O on fixtures."""
-    resource = files("jrbar.resources").joinpath("provider_fixture_ownership.json")
-    raw = resource.read_bytes()
+    """Load and validate the ownership manifest, without file I/O on fixtures."""
+    raw = PROVIDER_FIXTURE_OWNERSHIP_PATH.read_bytes()
     if not raw or len(raw) > PROVIDER_FIXTURE_OWNERSHIP_MAX_BYTES:
         raise ValueError("invalid provider fixture ownership manifest")
     try:
@@ -122,7 +121,7 @@ def validate_provider_fixture_document(
     """Validate a manifest document, optionally validating its fixture files.
 
     This small pure entry point lets tests exercise an explicit cross-provider
-    allowlist without modifying the packaged resource.
+    allowlist without modifying the manifest.
     """
     manifest = _parse_manifest(document)
     if fixtures_root is not None:
@@ -315,11 +314,12 @@ def _fixture_path(root: Path, entry: ProviderFixtureEntry) -> Path:
 
 
 def _default_fixture_root() -> Path:
-    return Path(__file__).resolve().parents[2] / "tests" / "fixtures" / "providers"
+    return Path(__file__).resolve().parent / "fixtures" / "providers"
 
 
 __all__ = [
     "PROVIDER_FIXTURE_OWNERSHIP_MAX_BYTES",
+    "PROVIDER_FIXTURE_OWNERSHIP_PATH",
     "PROVIDER_FIXTURE_OWNERSHIP_SCHEMA_VERSION",
     "PROVIDER_FIXTURE_TYPES",
     "ProviderFixtureEntry",

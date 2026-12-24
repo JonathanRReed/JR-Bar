@@ -69,6 +69,7 @@ else:
         dispatch_usage_hooks,
     )
     from .usage_percent_history import record_state_observations
+    from .usage_source_settings import normalize_cliproxy_hub
 
     _legacy = getattr(_host, "_legacy", _host)
     from .deck_status_bar import install_deck_status_bar
@@ -123,7 +124,6 @@ else:
             service = getattr(self, "_jrbar_provider_usage_service", None)
             if type(service) is ProviderUsageService:
                 return service
-            from .cliproxy_hub import HubSource
             from .provider_usage_consent import migrate_usage_consent
 
             # Once per install: a provider that was on and already returning
@@ -144,7 +144,7 @@ else:
                 state_saver=save_provider_usage_state,
                 # The CLIProxyAPI hub's accounts (off unless cliproxy_hub
                 # is enabled; loopback only, every 5 min at most).
-                extra_source=HubSource(settings_loader=lambda: self.settings),
+                extra_source=self._cliproxy_hub_snapshots,
                 # Provider status pages: off until Settings > Agents & Usage turns
                 # them on, and read live on every refresh.
                 incident_lookup=status_feed_incident_lookup(
@@ -154,6 +154,19 @@ else:
             self._jrbar_provider_usage_service = service
             self._jrbar_provider_usage_state = service.snapshot()
             return service
+
+        def _cliproxy_hub_snapshots(self, now, *, force=False):
+            """The hub's accounts. Its reader loads the first time the hub is on."""
+            source = getattr(self, "_jrbar_cliproxy_hub_source", None)
+            if source is None:
+                hub = normalize_cliproxy_hub(getattr(self.settings, "cliproxy_hub", None))
+                if not hub["enabled"]:
+                    return ()
+                from .cliproxy_hub import HubSource
+
+                source = HubSource(settings_loader=lambda: self.settings)
+                self._jrbar_cliproxy_hub_source = source
+            return source(now, force=force)
 
         def _note_provider_usage_activity(self, service) -> None:
             snapshot = getattr(self, "last_snapshot", None)

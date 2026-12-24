@@ -51,7 +51,6 @@ KNOWN_UNWIRED: dict[str, str] = {
 }
 
 # Legitimate separate entry points -- not imported by the app by design.
-# Fixture ownership is a build/test provenance gate, not shipped runtime work.
 ENTRY_POINTS = {
     "__init__",
     "__main__",
@@ -59,7 +58,6 @@ ENTRY_POINTS = {
     "doctor",
     "hook",
     "hook_entry",
-    "provider_fixture_ownership",
     "token_history_build",  # Utility child launched with -m by token_history_index.
     "_packaging_probe",  # Run with -m by packaging/verify_daemon_runtime.py on the frozen daemon.
 }
