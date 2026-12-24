@@ -2443,6 +2443,9 @@ class StatusBarController(NSObject):
     def t3AskFollowUp_(self, _payload) -> None:
         """Read T3 again soon: a blocked agent sends no hook to refresh on."""
         self._t3_ask_follow_up = False
+        # T3's answer is outside everything a refresh compares, so an
+        # ordinary one would be skipped as "nothing changed".
+        self._production_force_refresh = True
         self.refresh_(None)
 
     def merged_ledger_for(self, snapshot) -> MergedLedger:
