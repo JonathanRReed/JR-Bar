@@ -1445,6 +1445,7 @@ def burn_power_up_animation(
             plan.program,
             device_path=device_path,
             file_name=POWER_UP_FILE_NAME,
+            preserve_existing_inode=True,
         )
     except DeviceWriteError as error:
         raise AnimationBurnError(str(error)) from error

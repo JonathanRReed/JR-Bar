@@ -29,7 +29,7 @@ from . import (
 )
 
 from . import colors as colors_module
-from . import firmware_hold
+from . import device_sleep, firmware_hold
 from . import signals as signals_module
 from .accessibility_display import (
     AccessibilityDisplayPreferences,
@@ -1739,21 +1739,23 @@ class StatusBarController(NSObject):
                 pass
 
     def dndWorkspaceDidWake_(self, _notification) -> None:
+        device_sleep.note_wake()
         self._refresh_dnd_environment("handle_wake")
-        # If the bus powered down over the sleep each strip rebooted into
-        # its stored program at t=0; if it stayed powered our anchor still
-        # holds. Either way the monotonic reassert clocks froze while the
-        # device clock did not, so the next write goes out as a reassert:
-        # the strip restarts at the program the anchor already describes
-        # and the published anchor moves to the write.
+        # The SD slot loses power in every sleep: each strip restarted, and
+        # the last write before the sleep may never have reached it. So each
+        # one is painted again, once, as soon as its drive answers.
         for controller in (self.agent_led_controllers_by_device or {}).values():
-            controller.last_attempt_monotonic = 0.0
+            controller.pending_reboot_repaint = True
         self.refresh_(None)
 
     def dndWorkspaceWillSleep_(self, _notification) -> None:
+        device_sleep.note_sleep()
         self._refresh_dnd_environment("handle_sleep")
 
     def dndScreensDidWake_(self, _notification) -> None:
+        if device_sleep.asleep():
+            # A lit screen is a wake, whichever notice comes first.
+            device_sleep.note_wake()
         self._refresh_dnd_environment("handle_screen_wake")
 
     def dndScreensDidSleep_(self, _notification) -> None:
@@ -8786,7 +8788,7 @@ class StatusBarController(NSObject):
         # a busy or slow card froze the whole UI ("clicked Devices, took
         # five seconds to register a scroll"). Worker thread, in-flight
         # guarded; the card can be as slow as it likes now.
-        if getattr(self, "_keepalive_poke_in_flight", False):
+        if getattr(self, "_keepalive_poke_in_flight", False) or device_sleep.asleep():
             return
         targets = self.status_keepalive_targets()
         controllers = tuple(

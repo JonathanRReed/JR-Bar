@@ -4,6 +4,7 @@ from __future__ import annotations
 import ctypes as c
 import time
 
+from . import device_sleep
 from .accessibility_display import AccessibilityDisplayPreferences
 from .core_environment import EVENTS
 from .native_apple_http import _call, _class, _string
@@ -89,6 +90,8 @@ class NativeWorkspace:
         # Never veto sleep or make powerd wait for Python's event loop.
         try:
             if message == WILL_SLEEP:
+                # Before the acknowledgement: the queue may only run after it.
+                device_sleep.note_sleep()
                 self.deliver("sleep")
             elif message == HAS_POWERED_ON:
                 self.deliver("wake")

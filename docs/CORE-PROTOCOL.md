@@ -2851,6 +2851,12 @@ the exact flag. A valid report stops native observations; losing that
 reporting connection restores them. The fallback loads neither AppKit nor
 PyObjC. The socket command and its ownership rules are unchanged.
 
+`sleep` also stops every write to a SidePulse until `wake` (`device_sleep`). After
+a wake each drive must answer one small read before it is written, and each
+strip is then painted once more, because the write before the sleep may have
+been lost. A drive that does not answer is not written, and a missed `wake`
+stops holding the lights after five awake minutes.
+
 ## Hook shim
 
 Hook install publishes its change to the provider's config atomically. JR-Bar records the

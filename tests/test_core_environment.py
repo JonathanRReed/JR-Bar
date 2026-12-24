@@ -34,7 +34,7 @@ def test_native_fallback_keeps_real_preferences_and_wake_reassertion(monkeypatch
     if old_client:
         server._clients = [_Client(SimpleNamespace(sendall=lambda _: None), 1)]
     flags = environment.AccessibilityDisplayPreferences()
-    led = SimpleNamespace(last_attempt_monotonic=42.0)
+    led = SimpleNamespace(pending_reboot_repaint=False)
     edges = []
     controller = SimpleNamespace(
         agent_led_controllers_by_device={"synthetic": led},
@@ -63,7 +63,7 @@ def test_native_fallback_keeps_real_preferences_and_wake_reassertion(monkeypatch
     assert edges == [flags]
     assert not edges[0].reduce_motion
     fallback.poll_(None)
-    assert led.last_attempt_monotonic == 0.0
+    assert led.pending_reboot_repaint is True
     assert edges[1:] == ["handle_wake", "refresh"]
     native = fallback.native
     fallback.app_reported()

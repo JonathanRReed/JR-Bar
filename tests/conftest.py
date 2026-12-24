@@ -176,6 +176,15 @@ def _stop_test_history_builders():
 
 
 @pytest.fixture(autouse=True)
+def the_mac_is_awake():
+    """A sleep or wake edge one test reports must not hold another's writes."""
+    from jrbar import device_sleep
+
+    yield
+    device_sleep.reset()
+
+
+@pytest.fixture(autouse=True)
 def close_test_history_indexes():
     """Stop builders even when a test replaces and discards the shared registry."""
     from jrbar.token_history_index import TokenHistoryIndex
