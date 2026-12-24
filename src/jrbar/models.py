@@ -3,7 +3,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from enum import Enum
-from functools import lru_cache
+from functools import cached_property, lru_cache
 from typing import TYPE_CHECKING, Any, Final
 
 from .provider_facts import (
@@ -222,7 +222,7 @@ class AgentStatus:
             and self.request_key is None
         )
 
-    @property
+    @cached_property
     def is_subagent(self) -> bool:
         """Sub-agents (Claude Task workers, Codex/Devin spawned agents)
         carry provider:agent:<id> keys; main sessions are
