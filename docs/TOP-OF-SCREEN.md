@@ -329,12 +329,12 @@ width is the first thing a person sees move, and agent state owns it.
 
 | Surface | Level | Mouse | Capture |
 | --- | --- | --- | --- |
-| Screen Bar band + wings, peek card | `statusBar + 2` | click-through (monitors do the hit-testing); the peek card is interactive | band: normal; peek card: `.none` |
+| Screen Bar band + wings, peek card | `statusBar + 2` | click-through (monitors do the hit-testing); the peek card is interactive | normal |
 | Menu bar covers | `statusBar + 1` | click-through | `.none` |
 | Menu bar appearance underlay | `statusBar - 1` | click-through | `.none` |
-| Notch island (idle/notice/card) | `statusBar` | interactive | `.none` (`JRBAR_CAPTURE_CARD` dev escape) |
-| Notch island's shadow | `statusBar`, ordered just under the island | click-through | `.none` |
-| Notch card panel | `statusBar + 1` | click-through until pinned | `.none` |
+| Notch island (idle/notice/card) | `statusBar` | interactive | normal |
+| Notch island's shadow | `statusBar`, ordered just under the island | click-through | normal |
+| Notch card panel | `statusBar + 1` | click-through until pinned | normal |
 | Item Bar | `statusBar + 1` | interactive | `.none` |
 | Dock preview panel | `statusBar` while it covers the Dock's name label (the default), otherwise one level under the Dock | interactive | normal |
 | Fold overlay | `screenSaver` | pass-through while unarmed | `.none` |

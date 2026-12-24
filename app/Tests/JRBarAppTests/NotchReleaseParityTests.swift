@@ -93,9 +93,15 @@ struct NotchReleaseParityTests {
             }
         }
         #expect(window.level == .statusBar)
-        if ProcessInfo.processInfo.environment["JRBAR_CAPTURE_CARD"] == nil {
-            #expect(window.sharingType == .none)
-        }
+        // A card a screenshot leaves out strands the Screen Bar's light and
+        // black foot in the middle of the picture. Fold leaves the notch's
+        // windows out of its own capture by name instead.
+        let shadow = NotchShadowPanel()
+        defer { shadow.close() }
+        #expect(window.sharingType != .none && shadow.sharingType != .none)
+        let plain = NSPanel()
+        #expect(FoldCapture.notchWindowIDs([window, shadow, plain])
+                == [CGWindowID(window.windowNumber), CGWindowID(shadow.windowNumber)])
     }
 
     @Test(.enabled(if: render))

@@ -13,10 +13,10 @@ import SwiftUI
 /// housing climbs up behind the island's bottom corners, so content
 /// keeps above that climb (the notice's `noticeClimb`, the card's
 /// `islandBottomContentInset`). The bar's window is click-through, so
-/// hover and swipes still land. `sharingType = .none` keeps it out of
-/// Fold's desktop capture so a warped screen never shows the island twice;
-/// `JRBAR_CAPTURE_CARD` is a dev-only escape that lifts the exclusion
-/// so screenshots can see it (it ships unset).
+/// hover and swipes still land. Screenshots and screen sharing show it
+/// like any window: hidden from them, an open card left the Screen Bar's
+/// light and black foot floating alone in the picture. Fold leaves it out
+/// of its own capture by name (`FoldCapture.ownBarWindows`).
 ///
 /// Unlike `FoldOverlayWindow` it takes mouse events — hover is what
 /// grows the card — so at rest its frame is exactly the drawn shape:
@@ -413,9 +413,6 @@ final class NotchIslandWindow: NSPanel {
         isMovable = false
         collectionBehavior = [.canJoinAllSpaces, .stationary, .fullScreenAuxiliary, .ignoresCycle]
         level = .statusBar
-        if ProcessInfo.processInfo.environment["JRBAR_CAPTURE_CARD"] == nil {
-            sharingType = .none
-        }
         hosting.acceptsClicks = { [weak toy] in !(toy?.foldEngaged ?? false) }
         hosting.onSwipe = { [weak toy] swipe in toy?.islandSwipe(swipe) }
         hosting.onPinch = { [weak toy] verdict in toy?.islandPinch(verdict) }

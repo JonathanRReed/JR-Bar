@@ -436,17 +436,28 @@ final class FoldCapture {
     /// JR-Bar's own windows that live in the menu bar — the Screen Bar and
     /// the covers — so the Duo's picture keeps the whole bar. The
     /// fold's own overlay never qualifies: it sits far above the bar
-    /// levels, and `sharingType = .none` keeps it out regardless.
+    /// levels, and `sharingType = .none` keeps it out regardless. The notch
+    /// island is left out by name: at rest it fits the bar's band, and the
+    /// notch the fold draws over is the real one.
     private static func ownBarWindows(in content: SCShareableContent,
                                       display: SCDisplay) -> [SCWindow] {
         let pid = ProcessInfo.processInfo.processIdentifier
-        let own = content.windows.filter { $0.owningApplication?.processID == pid }
+        let notch = notchWindowIDs(NSApp?.windows ?? [])
+        let own = content.windows.filter { $0.owningApplication?.processID == pid && !notch.contains($0.windowID) }
         let facts = own.map {
             BarWindowFacts(id: $0.windowID, frame: $0.frame, layer: $0.windowLayer)
         }
         let keep = Set(barWindowIDs(facts, displayFrame: CGDisplayBounds(display.displayID),
                                     barHeight: menuBarHeight()))
         return own.filter { keep.contains($0.windowID) }
+    }
+
+    /// The notch's own windows: the island, its shadow, the glass card and
+    /// the peek. Screenshots show them; the fold's picture does not.
+    static func notchWindowIDs(_ windows: [NSWindow]) -> Set<CGWindowID> {
+        Set(windows.filter {
+            $0 is NotchIslandWindow || $0 is NotchShadowPanel || $0 is NotchCardPanel || $0 is ScreenBarPeekPanel
+        }.map { CGWindowID(max(0, $0.windowNumber)) })
     }
 
     /// One window as the bar rule sees it: its id, its frame in global

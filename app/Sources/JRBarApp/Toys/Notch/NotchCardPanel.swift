@@ -139,13 +139,6 @@ final class NotchCardPanel: NSPanel {
         isMovable = false
         collectionBehavior = [.canJoinAllSpaces, .stationary, .fullScreenAuxiliary, .ignoresCycle]
         level = NSWindow.Level(rawValue: NSWindow.Level.statusBar.rawValue + 1)
-        // Fold's warp captures the desktop — the card must not be in it,
-        // the same exclusion the island's own panel claims.
-        // JRBAR_CAPTURE_CARD is a dev-only escape so screencapture can see
-        // the card in screenshots (it ships unset).
-        if ProcessInfo.processInfo.environment["JRBAR_CAPTURE_CARD"] == nil {
-            sharingType = .none
-        }
         alphaValue = 0
         hosting.onPullSlide = { [weak self] offset in
             guard let self, let restFrame = self.restFrame else { return }

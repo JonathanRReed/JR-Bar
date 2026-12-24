@@ -409,11 +409,6 @@ final class ScreenBarPeekPanel: NSPanel {
         collectionBehavior = [.canJoinAllSpaces, .stationary, .fullScreenAuxiliary, .ignoresCycle]
         title = "JR-Bar Screen Bar Peek"
         level = NSWindow.Level(rawValue: NSWindow.Level.statusBar.rawValue + 2)
-        // Fold's warp captures the desktop — the peek is not in it, the
-        // same exclusion the Item Bar and the notch card claim.
-        if ProcessInfo.processInfo.environment["JRBAR_CAPTURE_CARD"] == nil {
-            sharingType = .none
-        }
     }
 
     override var canBecomeKey: Bool { false }

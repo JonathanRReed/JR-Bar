@@ -15,6 +15,7 @@ All notable changes to JR-Bar are documented here.
 - A sub-agent launch, or an approval that the agent's own mode, a reviewer or T3 Code settles, no longer opens the notch or plays a sound. If a person has to answer, the ask alerts as before.
 - A failed agent's red mark leaves the notch after its five seconds.
 - When an ask's sentence and its command do not both fit on the notch, the command or file path is what you see beside Approve.
+- The open notch card shows in screenshots and screen recordings. It used to be left out, so a picture showed an empty bar floating below the notch. Anyone you share your screen with now sees the card too.
 
 ### Agents
 

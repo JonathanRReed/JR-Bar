@@ -721,7 +721,7 @@ final class MenuBarBarPanel: NSPanel {
         level = NSWindow.Level(rawValue: NSWindow.Level.statusBar.rawValue + 1)
         title = "JR-Bar Menu Bar"
         // Fold's warp captures the desktop — the bar must not be in it,
-        // the same exclusion the notch card claims. JRBAR_CAPTURE_CARD
+        // and its bar rule would keep it. JRBAR_CAPTURE_CARD
         // is the dev-only escape for screenshots.
         if ProcessInfo.processInfo.environment["JRBAR_CAPTURE_CARD"] == nil {
             sharingType = .none

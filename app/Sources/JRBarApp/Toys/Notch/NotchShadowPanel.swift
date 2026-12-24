@@ -4,9 +4,8 @@ import QuartzCore
 import SwiftUI
 
 /// The island's shadow, on a panel of its own: borderless, never takes a
-/// click (`ignoresMouseEvents`), excluded from screen capture like the
-/// island, laid immediately under it. It is drawn once per landed shape and
-/// faded in and out; nothing here ticks.
+/// click (`ignoresMouseEvents`), laid immediately under the island. It is
+/// drawn once per landed shape and faded in and out; nothing here ticks.
 @MainActor
 final class NotchShadowPanel: NSPanel {
     private let model = NotchShadowModel()
@@ -29,7 +28,6 @@ final class NotchShadowPanel: NSPanel {
         alphaValue = 0
         collectionBehavior = [.canJoinAllSpaces, .stationary, .fullScreenAuxiliary, .ignoresCycle]
         level = .statusBar
-        sharingType = .none
     }
 
     override var canBecomeKey: Bool { false }
