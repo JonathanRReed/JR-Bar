@@ -67,8 +67,6 @@ SEALED_KEYS: Final[tuple[str, ...]] = (
     "provider_extra_homes",
     "claude_statusline_source",
     # Consent to a provider request leaving the Mac or protected system reads.
-    "claude_plan_limits_enabled",
-    "claude_plan_limits_consent_version",
     "provider_status_feeds_enabled",
     "provider_update_checks_enabled",
     "closed_lid_awake_policy",
@@ -100,8 +98,6 @@ UNSEALED_PRIVILEGED: Final[Mapping[str, str]] = {
         (
             "transcript_monitoring",
             "token_history_enabled",
-            "capacity_history_enabled",
-            "capacity_history_retention_days",
             "operator_history_retention_days",
             "statusline_text_enabled",
             "pricing_overrides",

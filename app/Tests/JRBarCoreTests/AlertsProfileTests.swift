@@ -13,7 +13,6 @@ struct AlertsProfileTests {
         "serve_enabled", "serve_answer_enabled", "escalation_webhook_url", "webhook_events",
         "cloud_ingest_enabled", "remote_peers", "usage_hooks", "usage_event_hook_path",
         "global_action_shortcuts", "cliproxy_hub", "provider_extra_homes", "claude_statusline_source",
-        "claude_plan_limits_enabled", "claude_plan_limits_consent_version",
         "provider_status_feeds_enabled", "provider_update_checks_enabled",
         "closed_lid_awake_policy", "closed_lid_grace_minutes",
     ]

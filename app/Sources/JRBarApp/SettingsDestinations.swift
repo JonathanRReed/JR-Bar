@@ -61,7 +61,7 @@ enum SettingsAdvancedGroup: String, CaseIterable, Identifiable {
         case .sounds:
             return ["Play through the alert device", "Sounds folder"].contains(entry.title) ? .sound : nil
         case .agents, .usage:
-            if [SettingsFormRows.showThePanel.title, SettingsFormRows.claudePlanLimits.title, SettingsFormRows.keepTokenHistory.title, SettingsFormRows.checkForAgentUpdates.title].contains(entry.title) { return nil }
+            if [SettingsFormRows.showThePanel.title, SettingsFormRows.keepTokenHistory.title, SettingsFormRows.checkForAgentUpdates.title].contains(entry.title) { return nil }
             if SettingsFold.isAdvanced(chapter: entry.chapter, group: entry.group)
                 || ["Lead with", "Run-out time", "Graph providers", "Graph range", SurfaceWords.usageCenter, "Coming soon"].contains(entry.title) {
                 return .agents

@@ -73,10 +73,13 @@ struct SettingsProviderSearchTests {
         grok.label = "Grok"
         var reads = 0
         var writes = 0
-        settings.providerList.readRows = { reads += 1; return [factory, named, grok] }
+        var claude = factory
+        claude.id = "claude"
+        claude.label = "Claude"
+        settings.providerList.readRows = { reads += 1; return [factory, named, grok, claude] }
         settings.providerList.writeConsent = { _, _ in writes += 1; return factory }
         await settings.providerList.refresh()
-        #expect(settings.providerList.providers.count == 2)
+        #expect(settings.providerList.providers.count == 3)
         let entry = try #require(SettingsSearch.search("Factory API key", in: settings.searchEntries).first)
         #expect(entry.title == "API key")
         let droid = try #require(SettingsSearch.search("droid", in: settings.searchEntries).first)
@@ -84,6 +87,8 @@ struct SettingsProviderSearchTests {
         #expect(entry.chapter == .usage && entry.group == "Provider usage")
         #expect(settings.searchEntries.filter { $0.title == "API key" }.count == 1)
         #expect(SettingsSearch.search("Show Grok usage", in: settings.searchEntries).first?.title == "Read usage")
+        let limits = try #require(SettingsSearch.search("Claude plan limits", in: settings.searchEntries).first)
+        #expect(limits.title == "Read usage" && limits.providerID == "claude", "the one switch that allows the read")
         #expect(!settings.searchEntries.contains { $0.card == "provider:t3code" })
         let planned = try #require(SettingsSearch.search("copilot", in: settings.searchEntries).first)
         #expect(planned.title == "Coming soon" && planned.chapter == .usage)

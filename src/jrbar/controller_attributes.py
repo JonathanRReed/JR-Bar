@@ -213,7 +213,6 @@ UNDECLARED: Final[Mapping[str, str]] = MappingProxyType(
         "_keepalive_logged_targets": "a fresh set() per read",
         # Set by ``init``, but a getattr somewhere reads them with a mutable
         # or computed default, or with defaults that disagree.
-        "_activity_quota_percents": "a fresh {} per read",
         "_ambient_effect_dispatch_started_at_by_surface": "a fresh {} per read",
         "_ambient_turn_starts": "a fresh {} per read",
         "_attended_prompt_epoch": "read with None and with {}",

@@ -12,6 +12,7 @@ import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from types import SimpleNamespace
+from urllib.parse import urlparse
 
 import pytest
 
@@ -28,6 +29,12 @@ from jrbar.provider_usage_platform import ProviderSourceState
 
 NOW = 1_790_000_000.0
 KEY = "mgmt-key-synthetic-0000"
+
+
+def EVERY(_provider: str) -> bool:
+    """Read usage is on for every provider."""
+    return True
+
 
 AUTH_FILES = {
     "files": [
@@ -143,7 +150,7 @@ def settings(url: str, **changes) -> dict:
 
 
 def test_accounts_are_listed_and_read_without_ever_touching_a_reset(hub: FakeHub) -> None:
-    snapshots = collect_hub(settings(hub.url), now=NOW, key_reader=lambda: KEY, identities=LocalIdentities())
+    snapshots = collect_hub(settings(hub.url), now=NOW, key_reader=lambda: KEY, usage_on=EVERY, identities=LocalIdentities())
 
     by_instance = {snapshot.source_instance_id: snapshot for snapshot in snapshots}
     assert set(by_instance) == {instance_for("a1"), instance_for("a2"), instance_for("a3")}
@@ -167,7 +174,7 @@ def test_accounts_are_listed_and_read_without_ever_touching_a_reset(hub: FakeHub
 
 
 def test_lanes_bind_only_for_the_known_windows(hub: FakeHub) -> None:
-    snapshots = collect_hub(settings(hub.url), now=NOW, key_reader=lambda: KEY, identities=LocalIdentities())
+    snapshots = collect_hub(settings(hub.url), now=NOW, key_reader=lambda: KEY, usage_on=EVERY, identities=LocalIdentities())
     for snapshot in snapshots:
         for lane in snapshot.lanes:
             assert lane.bindable == (lane.lane_id in {"five-hour", "weekly"}), lane
@@ -176,7 +183,7 @@ def test_lanes_bind_only_for_the_known_windows(hub: FakeHub) -> None:
 def test_the_local_account_is_not_counted_twice(hub: FakeHub) -> None:
     mine = LocalIdentities(codex_account_id="acct-remote", claude_email="ME@example.com")
 
-    snapshots = collect_hub(settings(hub.url), now=NOW, key_reader=lambda: KEY, identities=mine)
+    snapshots = collect_hub(settings(hub.url), now=NOW, key_reader=lambda: KEY, usage_on=EVERY, identities=mine)
 
     assert {snapshot.source_instance_id for snapshot in snapshots} == {instance_for("a1")}
     assert all(call["auth_index"] == "a1" for call in hub.calls)
@@ -189,6 +196,7 @@ def test_a_non_loopback_url_is_refused_before_any_connection() -> None:
             settings(url),
             now=NOW,
             key_reader=lambda: pytest.fail("no key is read for a refused URL"),
+            usage_on=EVERY,
             transport=lambda *_a, **_k: pytest.fail("no request for a refused URL"),
         )
         assert status.state is ProviderSourceState.ERROR
@@ -197,7 +205,7 @@ def test_a_non_loopback_url_is_refused_before_any_connection() -> None:
 
 
 def test_a_missing_key_is_needs_consent_and_asks_nothing(hub: FakeHub) -> None:
-    [status] = collect_hub(settings(hub.url), now=NOW, key_reader=lambda: None)
+    [status] = collect_hub(settings(hub.url), now=NOW, key_reader=lambda: None, usage_on=EVERY)
 
     assert status.state is ProviderSourceState.NEEDS_CONSENT
     assert "credential set cliproxy" in status.action_label
@@ -207,7 +215,7 @@ def test_a_missing_key_is_needs_consent_and_asks_nothing(hub: FakeHub) -> None:
 def test_a_rejected_key_is_needs_sign_in() -> None:
     fake = FakeHub(auth_status=401)
     try:
-        [status] = collect_hub(settings(fake.url), now=NOW, key_reader=lambda: "wrong")
+        [status] = collect_hub(settings(fake.url), now=NOW, key_reader=lambda: "wrong", usage_on=EVERY)
     finally:
         fake.close()
     assert status.state is ProviderSourceState.NEEDS_SIGN_IN
@@ -217,7 +225,7 @@ def test_a_rejected_key_is_needs_sign_in() -> None:
 def test_a_signed_out_account_is_its_own_card() -> None:
     fake = FakeHub(account_status=401)
     try:
-        snapshots = collect_hub(settings(fake.url), now=NOW, key_reader=lambda: KEY, identities=LocalIdentities())
+        snapshots = collect_hub(settings(fake.url), now=NOW, key_reader=lambda: KEY, usage_on=EVERY, identities=LocalIdentities())
     finally:
         fake.close()
     assert {snapshot.state for snapshot in snapshots} == {ProviderSourceState.NEEDS_SIGN_IN}
@@ -237,13 +245,13 @@ def test_the_client_refuses_reset_and_consume_outright() -> None:
 
 
 def test_off_means_no_request_and_the_interval_holds(hub: FakeHub) -> None:
-    assert collect_hub({"enabled": False, "url": hub.url}, now=NOW, key_reader=lambda: KEY) == ()
+    assert collect_hub({"enabled": False, "url": hub.url}, now=NOW, key_reader=lambda: KEY, usage_on=EVERY) == ()
     assert hub.paths == []
 
     current = {"cliproxy_hub": settings(hub.url)}
     source = HubSource(
         settings_loader=lambda: type("S", (), current)(),
-        key_reader=lambda: KEY,
+        key_reader=lambda: KEY, usage_on=EVERY,
         identities=LocalIdentities,
     )
     first = source(NOW)
@@ -290,7 +298,7 @@ def test_the_usage_runtime_adds_hub_accounts_after_the_configured_ones(hub: Fake
 
     def extra(now: float, *, force: bool = False):
         calls.append(now)
-        return collect_hub(settings(hub.url), now=now, key_reader=lambda: KEY, identities=LocalIdentities())
+        return collect_hub(settings(hub.url), now=now, key_reader=lambda: KEY, usage_on=EVERY, identities=LocalIdentities())
 
     settings_document = default_provider_usage_settings()
     service = ProviderUsageService(
@@ -342,7 +350,7 @@ def test_a_slow_proxy_cannot_hold_the_refresh_past_the_deadline() -> None:
     seconds a call would hold every provider's numbers for minutes."""
     slow = _SlowTransport()
     snapshots = collect_hub(
-        settings("http://127.0.0.1:8317"), now=NOW, key_reader=lambda: KEY, identities=LocalIdentities(),
+        settings("http://127.0.0.1:8317"), now=NOW, key_reader=lambda: KEY, usage_on=EVERY, identities=LocalIdentities(),
         transport=slow, deadline_seconds=30.0, monotonic=slow.monotonic,
     )
 
@@ -356,13 +364,13 @@ def test_a_slow_proxy_cannot_hold_the_refresh_past_the_deadline() -> None:
 
 
 def test_an_account_the_deadline_missed_keeps_its_last_reading() -> None:
-    first = collect_hub(settings("http://127.0.0.1:8317"), now=NOW, key_reader=lambda: KEY,
+    first = collect_hub(settings("http://127.0.0.1:8317"), now=NOW, key_reader=lambda: KEY, usage_on=EVERY,
                         identities=LocalIdentities(), transport=_SlowTransport(), deadline_seconds=600.0)
     previous = {snapshot.identity: snapshot for snapshot in first}
 
     slow = _SlowTransport()
     again = collect_hub(
-        settings("http://127.0.0.1:8317"), now=NOW + 600, key_reader=lambda: KEY, identities=LocalIdentities(),
+        settings("http://127.0.0.1:8317"), now=NOW + 600, key_reader=lambda: KEY, usage_on=EVERY, identities=LocalIdentities(),
         transport=slow, deadline_seconds=30.0, monotonic=slow.monotonic, previous=previous,
     )
 
@@ -372,7 +380,7 @@ def test_an_account_the_deadline_missed_keeps_its_last_reading() -> None:
 
 def test_a_forced_refresh_still_waits_a_minute_after_the_last_hub_read(hub: FakeHub) -> None:
     current = {"cliproxy_hub": settings(hub.url)}
-    source = HubSource(settings_loader=lambda: type("S", (), current)(), key_reader=lambda: KEY, identities=LocalIdentities)
+    source = HubSource(settings_loader=lambda: type("S", (), current)(), key_reader=lambda: KEY, usage_on=EVERY, identities=LocalIdentities)
     source(NOW)
     asked = len(hub.paths)
 
@@ -429,12 +437,12 @@ def test_the_hub_call_never_goes_through_a_configured_proxy(monkeypatch) -> None
 
 
 def test_an_account_that_answers_429_keeps_its_last_reading_marked_stale(hub: FakeHub) -> None:
-    first = collect_hub(settings(hub.url), now=NOW, key_reader=lambda: KEY, identities=LocalIdentities())
+    first = collect_hub(settings(hub.url), now=NOW, key_reader=lambda: KEY, usage_on=EVERY, identities=LocalIdentities())
     previous = {snapshot.identity: snapshot for snapshot in first}
     limited = FakeHub(account_status=429)
     try:
         again = collect_hub(
-            settings(limited.url), now=NOW + 600, key_reader=lambda: KEY,
+            settings(limited.url), now=NOW + 600, key_reader=lambda: KEY, usage_on=EVERY,
             identities=LocalIdentities(), previous=previous,
         )
     finally:
@@ -449,14 +457,14 @@ def test_an_account_that_answers_429_keeps_its_last_reading_marked_stale(hub: Fa
 
 
 def test_a_hub_that_goes_quiet_keeps_every_account_it_last_read_as_stale(hub: FakeHub) -> None:
-    first = collect_hub(settings(hub.url), now=NOW, key_reader=lambda: KEY, identities=LocalIdentities())
+    first = collect_hub(settings(hub.url), now=NOW, key_reader=lambda: KEY, usage_on=EVERY, identities=LocalIdentities())
     previous = {snapshot.identity: snapshot for snapshot in first}
 
     def unreachable(*_args, **_kwargs):
         raise HubError(0, "network_error")
 
     again = collect_hub(
-        settings(hub.url), now=NOW + 600, key_reader=lambda: KEY, identities=LocalIdentities(),
+        settings(hub.url), now=NOW + 600, key_reader=lambda: KEY, usage_on=EVERY, identities=LocalIdentities(),
         transport=unreachable, previous=previous,
     )
 
@@ -471,7 +479,7 @@ def test_a_hub_that_goes_quiet_keeps_every_account_it_last_read_as_stale(hub: Fa
 
 def test_a_clock_set_back_does_not_freeze_the_hub(hub: FakeHub) -> None:
     current = {"cliproxy_hub": settings(hub.url)}
-    source = HubSource(settings_loader=lambda: type("S", (), current)(), key_reader=lambda: KEY, identities=LocalIdentities)
+    source = HubSource(settings_loader=lambda: type("S", (), current)(), key_reader=lambda: KEY, usage_on=EVERY, identities=LocalIdentities)
     source(NOW)
     asked = len(hub.paths)
 
@@ -486,7 +494,7 @@ def test_the_daemon_builds_the_hub_reader_once_and_only_while_the_hub_is_on(monk
     built, asked = [], []
 
     class Source:
-        def __init__(self, *, settings_loader):
+        def __init__(self, *, usage_on, settings_loader):
             built.append(settings_loader)
 
         def __call__(self, now, *, force=False):
@@ -508,3 +516,63 @@ def test_the_daemon_builds_the_hub_reader_once_and_only_while_the_hub_is_on(monk
     controller.settings = SimpleNamespace(cliproxy_hub={"enabled": False})
     read(controller, 4.0)
     assert asked == [(2.0, False), (3.0, True), (4.0, False)]
+
+
+@pytest.mark.parametrize(("on", "asked"), [
+    ((), set()),
+    (("codex",), {"chatgpt.com"}),
+    (("claude",), {"api.anthropic.com"}),
+    (("claude", "codex"), {"api.anthropic.com", "chatgpt.com"}),
+])
+def test_the_hub_asks_only_for_providers_whose_usage_is_on(hub: FakeHub, on: tuple, asked: set) -> None:
+    snapshots = collect_hub(
+        settings(hub.url), now=NOW, key_reader=lambda: KEY, identities=LocalIdentities(),
+        usage_on=lambda provider: provider in on,
+    )
+
+    assert {urlparse(call["url"]).hostname for call in hub.calls} == asked
+    assert {snapshot.provider_id for snapshot in snapshots} == set(on)
+    if not on:
+        assert hub.paths == [], "with everything off the proxy is not asked either"
+
+
+def test_turning_a_provider_off_drops_its_hub_accounts_at_once(hub: FakeHub) -> None:
+    on = {"claude", "codex"}
+    current = SimpleNamespace(cliproxy_hub=settings(hub.url))
+    source = HubSource(
+        settings_loader=lambda: current, key_reader=lambda: KEY, identities=LocalIdentities, usage_on=on.__contains__
+    )
+    assert {snapshot.provider_id for snapshot in source(NOW)} == {"claude", "codex"}
+
+    on.discard("claude")
+    assert {snapshot.provider_id for snapshot in source(NOW + 1.0)} == {"codex"}
+
+
+def test_the_daemon_hub_reader_follows_the_saved_read_usage_switch(tmp_path: Path) -> None:
+    from jrbar.provider_usage_settings import load_provider_usage_settings, save_provider_usage_settings
+    from jrbar.provider_usage_status_bar import provider_usage_is_on
+
+    target = tmp_path / "provider-usage-settings.json"
+    assert provider_usage_is_on("claude", target) is False
+    saved = load_provider_usage_settings(target).settings.with_usage_consent("claude", True, source="settings")
+    save_provider_usage_settings(saved, target)
+    assert (provider_usage_is_on("claude", target), provider_usage_is_on("codex", target)) == (True, False)
+    save_provider_usage_settings(saved.with_enabled("claude", False), target)
+    assert provider_usage_is_on("claude", target) is False
+
+
+def test_a_saved_hub_reading_does_not_come_back_for_a_provider_that_is_off(hub: FakeHub, tmp_path: Path) -> None:
+    from jrbar.provider_usage_runtime import ProviderUsageService, ProviderUsageState
+    from jrbar.provider_usage_settings import default_provider_usage_settings
+
+    saved = collect_hub(
+        settings(hub.url), now=NOW, key_reader=lambda: KEY, identities=LocalIdentities(), usage_on=EVERY
+    )
+    document = default_provider_usage_settings()
+    service = ProviderUsageService(
+        settings_loader=lambda: document, credentials=object(), home=tmp_path, clock=lambda: NOW,
+        state_loader=lambda: ProviderUsageState(saved, NOW, None, False), incident_lookup=lambda *_args: None,
+    )
+
+    shown = {item.provider_id for item in service.snapshot().snapshots if item.source_instance_id.startswith("cliproxy:")}
+    assert shown == set()

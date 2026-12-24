@@ -12,6 +12,8 @@ from jrbar import collector, ipc
 from jrbar.family_roster import roster_differences
 from jrbar.live_captions import current_captions
 from jrbar.models import AgentMode, AgentStatus, HookEvent, ParentLink
+from jrbar.operator_state import active_silence_seconds_for
+from jrbar.providers import PROVIDER_SPECS
 
 
 def assert_same(world, step):
@@ -117,6 +119,12 @@ def two_sessions(monkeypatch):
     world.offset = 1.0
     world.monitor.snapshot(check=False)
     return world
+
+
+def test_the_roster_knows_every_providers_silence_limit(monkeypatch):
+    """A limit missing here ends a row late, once something else touches it."""
+    roster = World(0, monkeypatch).monitor._family_roster(False)
+    assert {active_silence_seconds_for(spec.provider) for spec in PROVIDER_SPECS} <= set(roster._limits)
 
 
 def test_a_hook_recomputes_its_own_session_and_leaves_the_other_row_alone(monkeypatch):
