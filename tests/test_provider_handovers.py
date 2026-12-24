@@ -1,5 +1,6 @@
 """Provider changes stay smooth in the firmware, including fallback turns."""
 
+import itertools
 from dataclasses import replace
 
 import pytest
@@ -7,6 +8,7 @@ from light_audit import Firmware, catalogue, frame_error, settings_for, statuses
 
 from jrbar.colors import _active_agents
 from jrbar.light_mix import plan_agent_mix
+from tests.folded import check_every
 
 
 @pytest.fixture(scope="module")
@@ -16,25 +18,25 @@ def firmware():
 
 @pytest.mark.parametrize("motion", [v for v in catalogue() if v.name.endswith(".default")],
                          ids=lambda variant: variant.motion)
-@pytest.mark.parametrize("mix", ("cycle", "effect", "alternate", "relay", "round_robin"))
-@pytest.mark.parametrize("leds", (2, 8))
-@pytest.mark.parametrize("providers", (2, 3))
-def test_every_provider_boundary_fades(firmware, motion, mix, leds, providers):
-    settings = settings_for(motion, mix).with_fade_ceiling("working", 1)
-    for provider, color in zip(("codex", "claude", "devin"), ("#FF0000", "#00FF00", "#0000FF")):
-        settings = settings.with_agent_color(provider, color)
-    if mix == "effect":
-        settings = replace(settings, mix_effect={"effect_id": motion.motion, "parameters": {}})
-    rows = statuses((1,) * providers, "working")
-    plan = plan_agent_mix(_active_agents(rows, settings), settings, led_count=leds)
-    if plan.played not in {"cycle", "effect", "alternate", "relay"}:
-        return  # Simultaneous shares do not hand over the strip.
-    trace = firmware.trace(plan.program, leds)
-    # Include internal provider changes and the repeat into the first provider.
-    for provider in range(providers + 1):
-        index = round(trace.period * (1 + provider / providers) / trace.interval)
-        error = frame_error(trace.frames[index - 1:index], trace.frames[index + 1:index + 2])
-        assert error <= 41, (motion.name, mix, leds, plan.played, provider, error)
+def test_every_provider_boundary_fades(firmware, motion):
+    def check(mix, leds, providers):
+        settings = settings_for(motion, mix).with_fade_ceiling("working", 1)
+        for provider, color in zip(("codex", "claude", "devin"), ("#FF0000", "#00FF00", "#0000FF")):
+            settings = settings.with_agent_color(provider, color)
+        if mix == "effect":
+            settings = replace(settings, mix_effect={"effect_id": motion.motion, "parameters": {}})
+        rows = statuses((1,) * providers, "working")
+        plan = plan_agent_mix(_active_agents(rows, settings), settings, led_count=leds)
+        if plan.played not in {"cycle", "effect", "alternate", "relay"}:
+            return  # Simultaneous shares do not hand over the strip.
+        trace = firmware.trace(plan.program, leds)
+        # Include internal provider changes and the repeat into the first provider.
+        for provider in range(providers + 1):
+            index = round(trace.period * (1 + provider / providers) / trace.interval)
+            error = frame_error(trace.frames[index - 1:index], trace.frames[index + 1:index + 2])
+            assert error <= 41, (plan.played, provider, error)
+
+    check_every(itertools.product(("cycle", "effect", "alternate", "relay", "round_robin"), (2, 8), (2, 3)), check)
 
 
 @pytest.mark.parametrize("motion", ("scanner", "kitt", "pendulum"))

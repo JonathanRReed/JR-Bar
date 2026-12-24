@@ -1,5 +1,6 @@
 """A library Mix keeps provider turns, parameters and ask priority."""
 
+import itertools
 from dataclasses import replace
 
 import pytest
@@ -15,6 +16,7 @@ from jrbar.effect_registry import EFFECT_REGISTRY
 from jrbar.led_wasm import RawSdLedWasmController
 from jrbar.light_mix import explain_what_plays, plan_agent_mix, selected_agents
 from jrbar.models import AgentMode
+from tests.folded import check_every
 from tests.test_light_mix import statuses
 
 
@@ -111,19 +113,19 @@ def test_a_failed_session_wins_over_work_by_the_same_provider(projection):
 
 
 @pytest.mark.parametrize("animation", PROVIDER_ANIMATION_CHOICES)
-@pytest.mark.parametrize("mix", BLEND_MODE_CHOICES)
-@pytest.mark.parametrize("count", (2, 8))
-@pytest.mark.parametrize("providers", (1, 2))
-def test_session_count_does_not_change_any_mix_or_animation(animation, mix, count, providers):
-    settings = replace(ColorSettings.defaults().with_blend_mode(mix),
-        mix_effect={"effect_id": "marquee", "parameters": {}})
-    for provider in ("codex", "claude"):
-        settings = settings.with_agent_animation(provider, animation)
-    rows = statuses(providers)
-    expected = program_for_snapshot(rows, colors=settings, led_count=count)
-    for sessions in range(2, 7):
-        expanded = tuple(replace(rows[index % providers], agent_id=f"synthetic:{index}") for index in range(sessions))
-        assert program_for_snapshot(expanded, colors=settings, led_count=count) == expected
+def test_session_count_does_not_change_any_mix_or_animation(animation):
+    def check(mix, count, providers):
+        settings = replace(ColorSettings.defaults().with_blend_mode(mix),
+            mix_effect={"effect_id": "marquee", "parameters": {}})
+        for provider in ("codex", "claude"):
+            settings = settings.with_agent_animation(provider, animation)
+        rows = statuses(providers)
+        expected = program_for_snapshot(rows, colors=settings, led_count=count)
+        for sessions in range(2, 7):
+            expanded = tuple(replace(rows[index % providers], agent_id=f"synthetic:{index}") for index in range(sessions))
+            assert program_for_snapshot(expanded, colors=settings, led_count=count) == expected
+
+    check_every(itertools.product(BLEND_MODE_CHOICES, (2, 8), (1, 2)), check)
 
 
 @pytest.mark.parametrize("effect", EFFECT_REGISTRY.list(), ids=lambda effect: effect.identifier)
