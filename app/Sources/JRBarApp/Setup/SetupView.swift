@@ -1,6 +1,7 @@
 import AppKit
 import JRBarUI
 import JRBarCore
+import ServiceManagement
 import SwiftUI
 
 /// The first-run walkthrough.
@@ -309,11 +310,75 @@ struct SetupPermissionsStep: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: JRBarTokens.Space.md) {
+            if let settings = store.settings {
+                SetupKeepRunningRow(store: store, settings: settings)
+                Divider()
+            }
             SetupPermissionRow(store: store, permission: .notifications)
         }
         .padding(.horizontal, JRBarTokens.Space.xxl)
         .onAppear { _ = store.startPermissionUpdates() }
         .onDisappear { store.stopPermissionUpdates() }
+    }
+}
+
+/// "Keep JR-Bar running?": nothing is registered with macOS until "Yes".
+struct SetupKeepRunningRow: View {
+    @Bindable var store: SetupStore
+    @Bindable var settings: SettingsStore
+
+    private var login: LoginItemState { settings.loginItemState }
+
+    private var note: String? {
+        if let error = settings.launchAtLoginError { return error }
+        if login == .requiresApproval { return "macOS needs your OK in System Settings › General › Login Items." }
+        if store.keepRunningDeclined, !login.isRequested {
+            return "Off. \(SettingsPageNames.path(SettingsPageNames.general)) turns it on any time."
+        }
+        return nil
+    }
+
+    var body: some View {
+        HStack(alignment: .center, spacing: 12) {
+            Image(systemName: "power")
+                .font(JRBarTokens.TypeStyle.title3.font)
+                .foregroundStyle(JRBarTokens.Ink.secondary)
+                .frame(width: 24, alignment: .center)
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Keep JR-Bar running?")
+                Text("It opens when you log in, and again if it crashes. If you quit it, it stays closed.")
+                    .foregroundStyle(JRBarTokens.Ink.secondary)
+                    .jrbarType(.callout)
+                    .fixedSize(horizontal: false, vertical: true)
+                if let note {
+                    Text(note)
+                        .foregroundStyle(settings.launchAtLoginError == nil ? JRBarTokens.Ink.secondary : Tone.failure.textColor)
+                        .jrbarType(.caption)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            Spacer(minLength: 8)
+            answer.controlSize(.small).disabled(settings.launchAtLoginBusy)
+        }
+        .padding(.vertical, 7)
+    }
+
+    @ViewBuilder private var answer: some View {
+        if login == .requiresApproval {
+            Button("Open Login Items") { SMAppService.openSystemSettingsLoginItems() }
+        } else if login.isEnabled {
+            Label("On", systemImage: "checkmark.circle.fill")
+                .foregroundStyle(Tone.done.textColor)
+                .jrbarType(.caption).fontWeight(.semibold)
+            Button("Turn off") { store.answerKeepRunning(false) }
+                .accessibilityLabel("Stop keeping JR-Bar running")
+        } else {
+            if !store.keepRunningDeclined {
+                Button("Not now") { store.answerKeepRunning(false) }
+            }
+            Button("Yes") { store.answerKeepRunning(true) }
+                .accessibilityLabel("Yes, keep JR-Bar running")
+        }
     }
 }
 

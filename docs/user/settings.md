@@ -7,7 +7,7 @@ values and offers Restart background service.
 
 | Page | Controls |
 | --- | --- |
-| General | Open at login, menu bar icon, panel shortcut, automatic Keep Awake, the update channel and updates |
+| General | Keep JR-Bar running, menu bar icon, panel shortcut, automatic Keep Awake, the update channel and updates |
 | Agents | Watch, hook actions, provider details, demo asks and usage consent |
 | Alerts | Alert style, finish alerts, quotas, quiet hours, Focus, sounds and per-provider rules |
 | Lights | Screen Bar, brightness and dimming, connected devices and Studio |

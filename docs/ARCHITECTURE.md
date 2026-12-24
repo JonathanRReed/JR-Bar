@@ -111,7 +111,7 @@ Everything not in this list comes from a daemon document.
   socket is down.
 - A local usage pace from its own `state` samples until the daemon's
   forecast has enough spread to speak.
-- Login item, Screen Bar on/off, the hooks-installed stamp
+- Login item, whether a crash reopens the app (`app.lock`), Screen Bar on/off, the hooks-installed stamp
   (`app-state.json`), the Sparkle channel and window conveniences
   (`UserDefaults`).
 - The Lighting page's small previews of each blend mode (a reading, not the

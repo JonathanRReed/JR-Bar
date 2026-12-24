@@ -16,6 +16,28 @@ import Testing
         SingleInstanceLock.release(reacquired)
     }
 
+    /// The words the daemon reads after the app is gone
+    /// (tests/test_app_reopen.py holds the other half).
+    @Test func theLockSaysWhetherACrashShouldBringTheAppBack() throws {
+        let dir = (TestTemporaryDirectory.currentURL.path + "/") + "jrbar-lock-\(UUID().uuidString)"
+        let pid = ProcessInfo.processInfo.processIdentifier
+        func words() throws -> String { try String(contentsOfFile: dir + "/app.lock", encoding: .utf8) }
+        let first = try #require(SingleInstanceLock.acquire(stateDirectory: dir, environment: [:]))
+        #expect(try words() == "running \(pid)\n", "off until macOS says the person turned it on")
+        SingleInstanceLock.setReopens(true, first)
+        #expect(try words() == "running \(pid) reopen\n")
+        SingleInstanceLock.markQuitting(first)
+        #expect(try words() == "quitting \(pid) reopen\n")
+        #expect(SingleInstanceLock.holderState(stateDirectory: dir) == .quitting)
+        SingleInstanceLock.setReopens(false, first)
+        #expect(try words() == "quitting \(pid)\n", "a late answer never turns a quit back into a run")
+        SingleInstanceLock.setReopens(true, first)
+        SingleInstanceLock.release(first)
+        let next = try #require(SingleInstanceLock.acquire(stateDirectory: dir, environment: [:]))
+        #expect(try words() == "running \(pid) reopen\n", "the last choice holds from the first moment")
+        SingleInstanceLock.release(next)
+    }
+
     @Test func unopenableStateDirectoryDoesNotYield() throws {
         // A regular file where the state directory's parent should be: the
         // directory cannot be made and the lock file cannot be opened.

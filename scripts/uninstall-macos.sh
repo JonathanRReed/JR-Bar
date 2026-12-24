@@ -202,6 +202,9 @@ quit_process() {
     while /usr/bin/pgrep -U "$TARGET_UID" -x "$name" >/dev/null 2>&1; do
         waited=$((waited + 1))
         if [ "$waited" -gt 12 ]; then
+            # The daemon opens the app again when it dies without quitting, so
+            # it goes before an app that has to be killed.
+            /usr/bin/pkill -KILL -U "$TARGET_UID" -x jrbar-core >/dev/null 2>&1 || true
             /usr/bin/pkill -KILL -U "$TARGET_UID" -x "$name" >/dev/null 2>&1 || true
             break
         fi
