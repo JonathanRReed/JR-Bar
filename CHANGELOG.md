@@ -23,6 +23,7 @@ All notable changes to JR-Bar are documented here.
 - A row says which tool runs, when the agent is compacting and when it waits for a background job.
 - An agent with no signal for ten minutes and no running tool reads Silent and leaves the working count. A Hermes turn gets 15 minutes, because Hermes reports only the start and the end.
 - Asks that arrive together, or that T3 Code shows late, are no longer lost or delayed.
+- When you stop sharing your agent list with your other Macs, JR-Bar deletes the shared file. It used to leave the last one behind.
 - History says when JR-Bar was not running and keeps the turns that finished meanwhile.
 
 ### Usage
@@ -51,7 +52,7 @@ All notable changes to JR-Bar are documented here.
 - Setup asks whether to keep JR-Bar running. If you say yes, it opens at login and comes back after a crash. Quit still quits.
 - The Mac stays awake while any agent works, and Keep Awake lets go when the working agents have no quota left.
 - JR-Bar does much less work while agents run. In our test with synthetic sessions, the background service used about 70% fewer instructions for each agent event, and the app used about two thirds fewer with the panel closed.
-- Removed about 14,000 lines of code that nothing used, and ten settings that did nothing. Your settings file still loads.
+- Removed about 19,000 lines of code that nothing used, and ten settings that did nothing. Your settings file still loads.
 
 ### Outcomes
 

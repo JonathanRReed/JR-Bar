@@ -2607,7 +2607,7 @@ class StatusBarController(NSObject):
         """
         remote = self.settings.remote_peers
         if not remote.publish_enabled:
-            self._published_ledger_signature = None
+            self.remove_published_ledger()
             return None
         signature = local_ledger_signature(statuses)
         now = time.monotonic()
@@ -2636,9 +2636,8 @@ class StatusBarController(NSObject):
     def remove_published_ledger(self) -> bool:
         """Take this desk's published ledger file back down.
 
-        Nothing in the daemon calls this yet: switching publishing off
-        through ``set_setting`` leaves the last file where it was until a
-        peer marks it stale.
+        Asked on every pass while publishing is off, so a file left by an
+        earlier version, or by a write that was just finishing, goes too.
         """
         self._published_ledger_signature = None
         self._published_ledger_at = None

@@ -442,6 +442,7 @@ else:
                 self._ledger_publish_pending_signature = None
             self._ledger_publish_policy = policy
             if not remote.publish_enabled:
+                self.remove_published_ledger()
                 return None
             normalized_statuses = tuple(statuses)
             signature = (

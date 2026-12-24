@@ -400,8 +400,7 @@ class RemotePublishWiringTests(unittest.TestCase):
         self.controller.settings = self.controller.settings.with_remote_peers(
             replace(
                 self.controller.settings.remote_peers,
-                publish_enabled=True,
-                **changes,
+                **{"publish_enabled": True, **changes},
             )
         )
 
@@ -483,9 +482,13 @@ class RemotePublishWiringTests(unittest.TestCase):
         self._enable_publishing()
         self.controller.publish_local_ledger_now((status("codex:session:here"),))
         self.assertTrue(self.ledger_path.exists())
-        self.assertTrue(self.controller.remove_published_ledger())
+        self._enable_publishing(publish_enabled=False)
+        self.controller.publish_local_ledger_now((status("codex:session:here"),))
         self.assertFalse(self.ledger_path.exists())
-        self.assertFalse(self.controller.remove_published_ledger())
+        # A write that was already under way when it was turned off goes too.
+        self.ledger_path.write_text("{}", encoding="utf-8")
+        self.controller.publish_local_ledger_now((status("codex:session:here"),))
+        self.assertFalse(self.ledger_path.exists())
 
 
 class CloudIngestWiringTests(unittest.TestCase):
