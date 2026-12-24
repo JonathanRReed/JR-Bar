@@ -8066,11 +8066,14 @@ def build_headless_controller_class() -> type:
             return None
 
         def _core_deck_live_ask(self, status) -> str | None:
-            """The exact ask a press on this session's key would approve."""
+            """The exact ask a press on this session's key would approve. A
+            quieted ask is not on the key: that press opens the session."""
             from .core_projection import _request_for_status, ask_request_identity
 
             request = _request_for_status(getattr(self, "current_operator_state", None), status)
-            return ask_request_identity(request) if request is not None else None
+            if request is None or getattr(request, "quieted", False):
+                return None
+            return ask_request_identity(request)
 
         def _core_deck_note_shown_asks(self, statuses) -> None:
             """Remember which ask each key shows and since when (main thread).

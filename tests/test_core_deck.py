@@ -169,13 +169,14 @@ def _board_with(controller, statuses) -> None:
     controller.last_snapshot = SimpleNamespace(statuses=tuple(statuses), stale_statuses=(), aggregate=None)
 
 
-def _open_ask(controller, status, request_id: str) -> None:
+def _open_ask(controller, status, request_id: str, *, quieted: bool = False) -> None:
     """The operator state holds one live ask for this session."""
     controller.current_operator_state = SimpleNamespace(
         requests=(
             SimpleNamespace(
                 key=RequestKey(status.work_key, RequestIdentifier(request_id)),
                 phase=SimpleNamespace(value="live_unacknowledged"),
+                quieted=quieted,
             ),
         )
     )
@@ -442,6 +443,30 @@ def test_a_press_approves_only_the_ask_its_key_has_been_showing(headless, monkey
     clock[0] += core_deck.ASK_SETTLE_SECONDS
     controller._core_dispatch("deck_press", {"index": slot})
     assert answers[-1]["request"] == controller._core_deck_live_ask(status) != first
+
+
+def test_an_ask_that_opened_quiet_never_holds_the_key(headless, monkeypatch: pytest.MonkeyPatch) -> None:  # noqa: F811
+    """An approval the agent settles by itself is not on the key: a press opens
+    the session at once, and time spent quiet is not time spent on show."""
+    from jrbar import deck_control_center
+
+    controller = headless
+    controller.applicationDidFinishLaunching_(None)
+    status = _status("session-a", AgentMode.WAITING_FOR_INPUT)
+    _board_with(controller, [status])
+    clock = [1_000.0]
+    monkeypatch.setattr(core_runtime.time, "monotonic", lambda: clock[0])
+    monkeypatch.setattr(core_runtime, "_cmd_answer_ask", lambda self, args: pytest.fail("a quiet ask was answered"))
+    monkeypatch.setattr(deck_control_center, "reveal_deck_session",
+                        lambda target, identity, revision: DeckActionReceipt("navigation_requested", True))
+    _open_ask(controller, status, "first", quieted=True)
+    slot = next(row["index"] for row in controller._core_build_state()["deck"]["slots"] if row["session"])
+    assert controller._core_dispatch("deck_press", {"index": slot})["action"] == "reveal_session"
+    clock[0] += 10 * core_deck.ASK_SETTLE_SECONDS
+    _open_ask(controller, status, "first")
+    with pytest.raises(CommandError) as changed:
+        controller._core_dispatch("deck_press", {"index": slot})
+    assert changed.value.code == "stale_request"
 
 
 def test_an_ask_replaced_between_the_look_and_the_answer_is_refused(headless, monkeypatch: pytest.MonkeyPatch) -> None:  # noqa: F811
