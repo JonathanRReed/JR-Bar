@@ -70,6 +70,45 @@ def test_tests_run_for_pull_requests_and_pushes_on_hosted_macos__and_2_more() ->
 
 
 
+def _job(text: str, name: str) -> str:
+    """One job of tests.yml, from its id to the next line at that depth."""
+    body = text.split(f"\n  {name}:\n", 1)[1]
+    return re.split(r"\n  (?=\S)", body, maxsplit=1)[0]
+
+
+def test_every_push_to_main_runs_the_full_suite() -> None:
+    """A release needs green tests on its exact commit, so pushes to main,
+    release branches and version tags may not be filtered or path-skipped."""
+    text = (WORKFLOWS / "tests.yml").read_text(encoding="utf-8")
+    triggers = text.split("\non:\n", 1)[1].split("\npermissions:", 1)[0]
+
+    assert 'branches: [main, "release/**"]' in triggers
+    assert 'tags: ["v*"]' in triggers
+    assert "paths" not in triggers
+
+
+def test_the_swift_parts_stay_serial_and_are_added_up() -> None:
+    """The Swift tests run in parts on several machines. Within one machine
+    they stay serial (the tests share the main actor), and the last job
+    compares what the parts ran with the list of every test."""
+    text = (WORKFLOWS / "tests.yml").read_text(encoding="utf-8")
+    parts = _job(text, "swift-tests")
+
+    # One part skips exactly the letters the other parts select, so a new
+    # suite cannot fall between the filters.
+    selected = re.findall(r"select: '\^JRBarAppTests\\\.\[([^\]]+)\]'", parts)
+    assert selected == ["A-L", "MN", "O-Q"]
+    assert r"--skip '^JRBarAppTests\.[A-Q]|ScreenBarPlanQueueTests|ScreenBarAsynchronousPlanningTests'" in parts
+    assert "--no-parallel \"${choose[@]}\"" in parts
+    assert "--filter 'ScreenBarPlanQueueTests|ScreenBarAsynchronousPlanningTests'" in parts
+    assert "releaseCardRenderProofs" in parts
+
+    total = _job(text, "swift")
+    assert "needs: [swift-build, swift-tests]" in total
+    assert "if: always()" in total
+    assert "scripts/swift_test_parts.py check" in total
+
+
 def test_fork_workflow_does_not_publish_upstream_pypi_name__and_2_more() -> None:
     # --- scenario: fork_workflow_does_not_publish_upstream_pypi_name
     text = (WORKFLOWS / "publish.yml").read_text(encoding="utf-8")

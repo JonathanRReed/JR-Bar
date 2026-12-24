@@ -1,6 +1,7 @@
 name: Tests
 
-# Every push and pull request: the three checks a contributor runs locally
+# Every pull request and every push to main, a release branch or a version tag:
+# the three checks a contributor runs locally
 # (make fast, the full pytest suite, swift build && swift test), on a hosted
 # macOS 26 runner. Packaging, signing, notarization, hardware and TCC only
 # happen on the owner's Mac (docs/PRODUCTION-RELEASE.md).
@@ -12,7 +13,12 @@ name: Tests
 on:
   workflow_dispatch:
   pull_request:
+  # A topic branch is tested by its pull request, which checks it merged with
+  # main. Main keeps its own full run on every push: a release needs green
+  # tests on its exact commit. Without a pull request, start a run by hand.
   push:
+    branches: [main, "release/**"]
+    tags: ["v*"]
 
 permissions:
   contents: read
@@ -103,10 +109,63 @@ jobs:
         # One file per worker, as `make test-full` runs it.
         run: .venv/bin/python -m pytest tests -q -n auto --dist loadfile --durations=25
 
-  swift:
-    name: Swift build and test
+  # The Swift checks are three steps: build once, run the tests in parts on
+  # several machines, then prove that the parts together ran every test.
+  swift-build:
+    name: Swift build
     runs-on: macos-latest
     timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Toolchain
+        # The runner has Xcode, so Package.swift takes its plain path (the
+        # Command Line Tools-only flags for swift-testing are skipped).
+        run: |
+          xcode-select -p
+          swift --version
+      - name: swift build
+        # The app and all test targets in one pass. The index is for editors.
+        working-directory: app
+        run: swift build --build-tests --disable-index-store
+      - name: List every test
+        working-directory: app
+        run: |
+          swift test list --skip-build > "$RUNNER_TEMP/swift-tests.txt"
+          wc -l < "$RUNNER_TEMP/swift-tests.txt"
+      - name: Pack the build
+        # Object files and module caches are only needed to compile again.
+        run: |
+          tar --zstd --exclude '*.o' --exclude ModuleCache --exclude index \
+            -cf "$RUNNER_TEMP/swift-build.tar.zst" -C app .build
+          ls -lh "$RUNNER_TEMP/swift-build.tar.zst"
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: swift-build
+          path: |
+            ${{ runner.temp }}/swift-build.tar.zst
+            ${{ runner.temp }}/swift-tests.txt
+          compression-level: 0
+          retention-days: 1
+          if-no-files-found: error
+
+  swift-tests:
+    name: Swift tests (${{ matrix.part }})
+    needs: swift-build
+    runs-on: macos-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        # Parts of about equal time, cut by the first letter of the suite's
+        # type. "rest" skips what the others select, so a new suite always
+        # lands in exactly one part.
+        include:
+          - { part: app A-L, select: '^JRBarAppTests\.[A-L]' }
+          - { part: app M-N, select: '^JRBarAppTests\.[MN]' }
+          - { part: app O-Q, select: '^JRBarAppTests\.[O-Q]' }
+          - { part: rest }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -116,29 +175,74 @@ jobs:
         # put a 3.12 ahead of the system 3.9 on PATH.
         with:
           python-version: "3.12"
-      - name: Toolchain
-        # The runner has Xcode, so Package.swift takes its plain path (the
-        # Command Line Tools-only flags for swift-testing are skipped).
-        run: |
-          xcode-select -p
-          swift --version
-          python3 --version
-      - name: swift build
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: swift-build
+          path: ${{ runner.temp }}
+      - name: Unpack the build
+        run: tar -xf "$RUNNER_TEMP/swift-build.tar.zst" -C app
+      # The protocol round trips spawn app/scripts/mock-core.py on a socket of
+      # their own; the runner's python3 is enough for it. Tests stay serial
+      # inside a machine, so hosted main-actor work does not starve timed tests.
+      - name: swift test, planning contracts first
+        if: matrix.part == 'rest'
         working-directory: app
-        run: swift build
+        run: |
+          set -o pipefail
+          swift test --skip-build --filter 'ScreenBarPlanQueueTests|ScreenBarAsynchronousPlanningTests' \
+            | tee "$RUNNER_TEMP/planning.log"
       - name: swift test
-        # The protocol round trips spawn app/scripts/mock-core.py on a
-        # socket of their own; the runner's python3 is enough for it.
-        # Run the planning contracts first, then keep the remaining tests
-        # serial so hosted main-actor work does not starve timed tests.
-        # Both commands together cover every suite.
         working-directory: app
+        env:
+          SELECT: ${{ matrix.select }}
         run: |
-          swift test --filter 'ScreenBarPlanQueueTests|ScreenBarAsynchronousPlanningTests'
-          swift test --no-parallel --skip 'ScreenBarPlanQueueTests|ScreenBarAsynchronousPlanningTests'
+          set -o pipefail
+          if [ -n "$SELECT" ]; then
+            choose=(--filter "$SELECT")
+          else
+            choose=(--skip '^JRBarAppTests\.[A-Q]|ScreenBarPlanQueueTests|ScreenBarAsynchronousPlanningTests')
+          fi
+          swift test --skip-build --no-parallel "${choose[@]}" | tee "$RUNNER_TEMP/tests.log"
       - name: Release card and compact-wing render proofs
+        if: matrix.part == 'rest'
         working-directory: app
         env:
           JRBAR_RENDER_PROOF: "1"
           JRBAR_RENDER_PROOF_DIR: ${{ runner.temp }}/jrbar-render-proofs
         run: swift test --skip-build --no-parallel --filter 'releaseCardRenderProofs'
+      - name: Count what ran
+        env:
+          PART: ${{ matrix.part }}
+        run: |
+          python3 scripts/swift_test_parts.py count "$RUNNER_TEMP"/*.log > "$RUNNER_TEMP/count.txt"
+          echo "$PART: $(cat "$RUNNER_TEMP/count.txt") tests"
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: swift-count-${{ strategy.job-index }}
+          path: ${{ runner.temp }}/count.txt
+          retention-days: 1
+          if-no-files-found: error
+
+  swift:
+    name: Swift build and test
+    # Runs even after a failure, so a failed part shows here as red, not skipped.
+    if: always()
+    needs: [swift-build, swift-tests]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Require the build and every part to pass
+        env:
+          RESULTS: ${{ needs.swift-build.result }} ${{ needs.swift-tests.result }}
+        run: |
+          echo "$RESULTS"
+          test "$RESULTS" = "success success"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          pattern: swift-*
+          path: counts
+      - name: Prove the parts ran every test
+        run: python3 scripts/swift_test_parts.py check counts/swift-build/swift-tests.txt counts/swift-count-*/count.txt
