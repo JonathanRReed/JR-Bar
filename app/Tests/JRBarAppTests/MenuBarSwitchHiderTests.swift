@@ -1,5 +1,6 @@
 import Foundation
 import JRBarCore
+import JRBarTestSupport
 import Testing
 @testable import JRBarApp
 
@@ -156,7 +157,7 @@ import Testing
         #expect(!rig.hider.standing && rig.hider.outcome?.off == ["net.example.chat"])
     }
 
-    @Test(.timeLimit(.minutes(1))) func theWatchFollowsTheFileWhenItIsReplaced() async throws {
+    @Test(.hangGuard) func theWatchFollowsTheFileWhenItIsReplaced() async throws {
         let url = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
         try Data("a".utf8).write(to: url)
         defer { try? FileManager.default.removeItem(at: url) }

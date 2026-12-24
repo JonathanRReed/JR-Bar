@@ -39,8 +39,8 @@ final class MenuBarSwitchTrial {
         let alert = NSAlert()
         alert.messageText = "Menu bar switch trial"
         alert.informativeText = text
-        NSApp.activate()
-        alert.runModal()
+        WindowPresenter.automatic.perform { NSApp.activate() }
+        _ = WindowPresenter.automatic.runModal(alert)
         exit(0)
     }
 

@@ -115,8 +115,8 @@ final class MenuBarSwitchFile: MenuBarSwitchStoring {
         panel.message = "Choose \(Self.file.lastPathComponent). It is macOS's list of menu bar switches, "
             + "and the only file JR-Bar will use here."
         panel.prompt = "Allow"
-        NSApp.activate()
-        guard panel.runModal() == .OK, let url = panel.url, Self.isTheList(url) else { return false }
+        WindowPresenter.automatic.perform { NSApp.activate() }
+        guard WindowPresenter.automatic.runModal(panel) == .OK, let url = panel.url, Self.isTheList(url) else { return false }
         allowed?.stopAccessingSecurityScopedResource()
         _ = url.startAccessingSecurityScopedResource()
         allowed = url
