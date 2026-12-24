@@ -15,7 +15,7 @@ from pathlib import Path
 import pytest
 
 from jrbar import firmware_hold
-from jrbar.device_firmware import FirmwareRelease
+from jrbar.device_firmware import LATEST_KNOWN_VERSIONS, FirmwareRelease
 from jrbar.firmware_drive import DriveError
 from jrbar.firmware_update import (
     FINISHED_JOB_SECONDS,
@@ -477,7 +477,7 @@ def test_a_device_reporting_a_restart_or_transfer_is_refused_as_busy(pro: Rig) -
 
 
 def test_a_device_that_is_up_to_date_is_not_updated(pro: Rig) -> None:
-    pro.device.old_status = pro_status("1.1.0", slot="B")
+    pro.device.old_status = pro_status(LATEST_KNOWN_VERSIONS["pro"], slot="B")
     refusal = _refusal(pro)
     assert refusal.code == "up_to_date"
     [device] = pro.service.status_document()["devices"]

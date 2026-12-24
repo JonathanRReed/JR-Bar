@@ -168,7 +168,7 @@ jrbar firmware version         # which firmware each mounted Pro or Dot runs
 jrbar firmware version --json  # one document per device, for scripts
 jrbar firmware upgrade         # update the device that has an update
 jrbar firmware upgrade --device SPP-000067 --yes
-jrbar firmware upgrade --from ~/Downloads/sidepulse-pro-1.1.0-ota.zip
+jrbar firmware upgrade --from ~/Downloads/sidepulse-pro-1.1.18-ota.zip
 ```
 
 `jrbar firmware version` reads each device's own `STATUS.TXT` and says

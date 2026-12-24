@@ -45,8 +45,8 @@ SERIAL_PREFIXES: Final[Mapping[str, str]] = {"pro": "SPP-", "dot": "SPD-"}
 #: for any scheme but https, and when the server redirects.
 PACKAGE_HOST: Final = "raw.githubusercontent.com"
 #: The upstream commit the pinned packages were taken from
-#: (inteliwear/sidepulse ``firmware/README.md`` at 6d55225, 2026-09-30).
-PACKAGE_COMMIT: Final = "6d55225fed20a82521b23d86a4df2c4a15dff295"
+#: (inteliwear/sidepulse ``firmware/README.md`` at 7e2eff9, 2026-12-23).
+PACKAGE_COMMIT: Final = "7e2eff91587ea7e4ca1af8f1e5dfcdfb9afc6228"
 #: The file the device applies, and the only one JR-Bar ever copies to it.
 IMAGE_FILE_NAME: Final = "FIRMWARE.BIN"
 #: The files a package holds, and no others.
@@ -93,26 +93,27 @@ class FirmwareRelease:
         return self.package_name.removesuffix(".zip")
 
 
-#: The newest firmware published for each model when this table was last
-#: reviewed (upstream firmware/README.md at 6d55225, 2026-09-30). The hashes
-#: were taken from the downloaded packages on 2026-10-07. Pro 1.1.18 and Dot
-#: 1.1.17 are published but not offered: no device here has run them. Their
-#: hashes are in docs/archive/UPSTREAM-REFRESH-2026-12-23.md.
+#: The firmware offered for each model (upstream firmware/README.md at
+#: 7e2eff9, 2026-12-23), with hashes taken from the downloaded packages. Dot
+#: 1.1.17 is published but not offered: it only adds hiding the drive, and a
+#: hidden drive hides the Dot from JR-Bar. Its hashes are in
+#: docs/archive/UPSTREAM-REFRESH-2026-12-23.md.
 RELEASES: Final[tuple[FirmwareRelease, ...]] = (
     FirmwareRelease(
         model="pro",
-        version="1.1.0",
-        package_name="sidepulse-pro-1.1.0-ota.zip",
-        package_dir="firmware/v1.1.0",
-        package_sha256="1efc35498f837932938aaf1b3e4f2889549d09cfbf974ae1132cafb7768b6fac",
-        package_size=137875,
-        image_sha256="3104ed5b9ebb4e0bd35b2fba3083fe931f5e23d42a322f019a556c31f1a4a1ce",
-        image_size=136992,
+        version="1.1.18",
+        package_name="sidepulse-pro-1.1.18-ota.zip",
+        package_dir="firmware/v1.1.18",
+        package_sha256="73a53c66fef45aa00e8ec68461b7820319a9b44125340386b6e8f84b39bc6d23",
+        package_size=148235,
+        image_sha256="5acd211953a3e81bcbd1d9cc422706faa6390778ed65971dcb40ca1fbf15d083",
+        image_size=147608,
         image_magic=b"SDUP",
         drive_name="SidePulse",
         notes=(
+            "More reliable when the Mac wakes from sleep or hibernation (since 1.1.17).",
             "Better white balance and mixed colours through the diffuser: the "
-            "firmware now applies calibrated red, green and blue gains.",
+            "firmware applies calibrated red, green and blue gains (since 1.1.0).",
             "Dim colours keep more of their detail: brightness and colour "
             "balance are applied together, with one rounding at the end.",
             "Animations and startup programs work as before, and can also be "

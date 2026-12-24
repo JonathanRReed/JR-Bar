@@ -21,7 +21,7 @@ from jrbar.device_firmware import (
 )
 
 PRO_OLD = "release_version 1.0.2\nserial SPP-000001\nfirmware_version 27251.50806\nfirmware_slot A\nuptime_ms 5\n"
-PRO_NEW = "release_version 1.1.0\nserial SPP-000002\nfirmware_version 1.1.0\nfirmware_slot B\n"
+PRO_NEW = "release_version 1.1.18\nserial SPP-000002\nfirmware_version 1.1.18\nfirmware_slot B\n"
 DOT_OLD = "reads 4\nticks 9\nserial SPD-000003\napp_version 1.0.4\napp_git bedb63ebd0bf\napp_build 2026-08-19T20:08:39Z\nfw_state idle\n"
 DOT_NEW = "serial SPD-000004\napp_version 1.1.14\napp_git 1e20afc0965f\napp_build 2026-09-30T17:27:03Z\nfw_state idle\n"
 
@@ -95,7 +95,7 @@ def test_the_json_document_is_stable() -> None:
         "version": "1.0.2",
         "serial": "SPP-000001",
         "board_revision": None,
-        "latest_known": "1.1.0",
+        "latest_known": "1.1.18",
         "behind": True,
         "device": "/Volumes/SidePulse",
         "color_balance_in_firmware": False,
@@ -117,7 +117,7 @@ def test_firmware_version_names_the_device_and_changes_nothing(
     before = sorted(path.name for path in tmp_path.iterdir())
     code, out, _err = _run(["firmware", "version", "--device", str(tmp_path)], capsys)
     assert code == 0
-    assert "SidePulse Pro" in out and "1.0.2" in out and "1.1.0" in out
+    assert "SidePulse Pro" in out and "1.0.2" in out and "1.1.18" in out
     assert sorted(path.name for path in tmp_path.iterdir()) == before
 
 
@@ -166,7 +166,7 @@ def test_no_mounted_sidepulse_is_a_plain_message(
 
 
 def test_the_latest_versions_come_from_the_catalog() -> None:
-    assert firmware.LATEST_KNOWN_VERSIONS == {"pro": "1.1.0", "dot": "1.1.14"}
+    assert firmware.LATEST_KNOWN_VERSIONS == {"pro": "1.1.18", "dot": "1.1.14"}
     for release in firmware.RELEASES:
         assert firmware.release_for(release.model) is release
         assert release.package_url.startswith(f"https://{firmware.PACKAGE_HOST}/")

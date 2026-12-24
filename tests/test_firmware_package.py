@@ -180,15 +180,15 @@ def test_the_real_catalog_pins_what_the_hand_update_verified() -> None:
 
     pro = next(item for item in RELEASES if item.model == "pro")
     dot = next(item for item in RELEASES if item.model == "dot")
-    assert pro.package_sha256 == "1efc35498f837932938aaf1b3e4f2889549d09cfbf974ae1132cafb7768b6fac"
-    assert pro.image_sha256 == "3104ed5b9ebb4e0bd35b2fba3083fe931f5e23d42a322f019a556c31f1a4a1ce"
-    assert (pro.image_size, pro.image_magic) == (136_992, b"SDUP")
+    assert pro.package_sha256 == "73a53c66fef45aa00e8ec68461b7820319a9b44125340386b6e8f84b39bc6d23"
+    assert pro.image_sha256 == "5acd211953a3e81bcbd1d9cc422706faa6390778ed65971dcb40ca1fbf15d083"
+    assert (pro.image_size, pro.image_magic) == (147_608, b"SDUP")
     assert dot.package_sha256 == "1d82c907dfb945f8714e9021afaf793a161eff13182967bcc5d63ebbc212cdb7"
     assert dot.image_sha256 == "f377f28e90f419ef83e67e352c3b7bd706e33c7e25ae925008c97a93b8afeb05"
     assert (dot.image_size, dot.image_magic) == (57_344, b"UF2\n")
     assert pro.package_url == (
         "https://raw.githubusercontent.com/inteliwear/sidepulse/"
-        "6d55225fed20a82521b23d86a4df2c4a15dff295/firmware/v1.1.0/sidepulse-pro-1.1.0-ota.zip"
+        "7e2eff91587ea7e4ca1af8f1e5dfcdfb9afc6228/firmware/v1.1.18/sidepulse-pro-1.1.18-ota.zip"
     )
     for release in RELEASES:
         assert release.member_folder == release.package_name.removesuffix(".zip")

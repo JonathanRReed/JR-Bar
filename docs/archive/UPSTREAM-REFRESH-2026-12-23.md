@@ -77,13 +77,11 @@ The packages were read as data. Their notes, and the hashes to pin:
 | Pro 1.1.17 | The wake fix | `cce5eed47886ecaff8b77a54cdd8c84cde46790c10e5ef72c72f4b4fd9e1e10d`, 146833 | `7008b7828588c03c9ed05eaac928ddba25236d70ca877c45a21f095c223247f0`, 146240 |
 | Dot 1.1.17, revision 2 only | Hiding the USB drive | `52897608decf9fec79e7f4a89affa4359df070a6d7f653cfa379ee3004a59130`, 31499 | `373ed28bdb8e5dfb13aee204a581a9d99d63685dc8902c4a64948f8120d5347a`, 57344 |
 
-**Not offered yet.** JR-Bar's catalog stays at Pro 1.1.0 and Dot 1.1.14, because
-nobody here has run the new ones. Recommendation: try Pro 1.1.18 on the Pro on
-this desk (it keeps the old firmware in its other slot), and pin it in
-`device_firmware.RELEASES` once the lights and a sleep and wake look right. The
-upstream files are at the `main` commit above; Dot 1.1.14 has the same hash
-there. Leave the Dot alone: 1.1.17 only adds hiding the drive, and a hidden
-drive hides the Dot from JR-Bar.
+**Pro 1.1.18 is offered since 2026-12-24**, on Jonathan's word, and goes on this
+desk's Pro first (it keeps the old firmware in its other slot). The upstream files
+are at the `main` commit above; Dot 1.1.14 has the same hash there. The Dot stays
+at 1.1.14: 1.1.17 only adds hiding the drive, and a hidden drive hides the Dot
+from JR-Bar.
 
 ## Closer look
 
@@ -119,7 +117,7 @@ drive hides the Dot from JR-Bar.
 
 | Question | Recommendation |
 | --- | --- |
-| Try Pro firmware 1.1.18, then offer it | Yes, on this desk's Pro first |
+| Try Pro firmware 1.1.18, then offer it | Yes, on this desk's Pro first (Jonathan said yes on 2026-12-24) |
 | Dot firmware 1.1.17 | No |
 | USB control for a hidden, read-only or unmounted drive | No, until it is needed |
 | A browser call that takes 10 seconds becomes an ask (#93) | No: a slow page would raise a false ask |

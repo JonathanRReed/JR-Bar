@@ -15,6 +15,7 @@ import pytest
 
 from jrbar import core_runtime, daemon_controller, firmware_hold
 from jrbar.core_server import CommandError
+from jrbar.device_firmware import LATEST_KNOWN_VERSIONS
 from tests.firmware_fakes import pro_status
 from tests.test_core_runtime import headless  # noqa: F401  (the headless daemon fixture)
 from tests.test_firmware_update import Rig
@@ -86,7 +87,7 @@ def test_the_service_is_built_from_the_daemons_own_devices(daemon, tmp_path: Pat
     [device] = reply["devices"]  # the Screen Bar is not a device with firmware
     assert device["id"] == "SPP-000901" and device["model"] == "pro" and device["serial"] == "SPP-000901"
     assert device["version"] == "1.0.2" and device["root"] == str(root)
-    assert device["active_slot"] == "A" and device["latest"] == "1.1.0"
+    assert device["active_slot"] == "A" and device["latest"] == LATEST_KNOWN_VERSIONS["pro"]
 
 
 def test_an_update_needs_the_explicit_confirmation(daemon) -> None:
@@ -111,7 +112,7 @@ def test_refusals_use_the_protocols_error_codes(daemon) -> None:
     with pytest.raises(CommandError) as caught:
         controller._core_dispatch("firmware_update", {"device": rig.ref.id, "confirm": True, "package": 7})
     assert caught.value.code == "invalid_args"
-    rig.device.old_status = pro_status("1.1.0", slot="B")
+    rig.device.old_status = pro_status(LATEST_KNOWN_VERSIONS["pro"], slot="B")
     with pytest.raises(CommandError) as caught:
         controller._core_dispatch("firmware_update", {"device": rig.ref.id, "confirm": True})
     assert caught.value.code == "refused" and "already runs" in str(caught.value)
