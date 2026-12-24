@@ -2929,7 +2929,7 @@ class LiveAgentMonitor(LiveSessionMemory):
         held = apply_ask_dismissals(state, dismissed)
         with self._roster_lock:
             roster = self._family_roster(retain_liveness_candidates)
-            inputs = RosterInputs(held.works, held.requests_by_key, overlays, supplemental, dismissed, now)
+            inputs = RosterInputs(held.works_by_key, held.requests_by_key, overlays, supplemental, dismissed, now)
             rows = roster.rows(inputs)
             if check:
                 reference = self._full_rows(inputs, held, retain_liveness_candidates)

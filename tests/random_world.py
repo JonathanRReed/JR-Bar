@@ -53,7 +53,7 @@ class World:
         provider = pick(["claude"] * 5 + ["codex", "codex", "grok", "hermes", "openclaw", "devin", "cursor"])
         session = f"s{self.random.randrange(24)}"
         agent = pick([None, None, None, "w1", "w2"]) if provider in {"claude", "codex", "devin"} else None
-        name = pick(["SubagentStart", "SubagentStop", "PreToolUse", "PostToolUse"]) if agent else pick([
+        name = pick(["SubagentStart", "SubagentStop", "PreToolUse", "PostToolUse", "PermissionRequest"]) if agent else pick([
             "SessionStart", "UserPromptSubmit", "PreToolUse", "PostToolUse", "PostToolUse", "Stop", "Stop",
             "Notification", "PermissionRequest", "PermissionRequest", "SessionEnd", "StopFailure"])
         raw = {"hook_event_name": name, "session_id": session, "cwd": f"/synthetic/p{int(session[1:]) % 3}"}

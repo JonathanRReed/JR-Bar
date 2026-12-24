@@ -96,7 +96,7 @@ class _Family:
 class RosterInputs:
     """Everything a roster is computed from, read at one moment."""
 
-    works: tuple
+    works: Mapping
     requests: Mapping
     overlays: Mapping
     supplemental: tuple[AgentStatus, ...]
@@ -122,9 +122,10 @@ class FamilyRoster:
     def clear(self, adopt: tuple[AgentStatus, ...] = ()) -> None:
         """Forget everything. Rows equal to ``adopt`` come back as those objects."""
         self._by_token: dict[str, _Family] = {}
-        self._works: dict[int, Any] = {}
-        self._overlays: dict[int, tuple[Any, Any]] = {}
-        self._requests: dict[int, Any] = {}
+        self._listed: list[_Family] | None = None
+        self._works: Mapping = {}
+        self._overlays: Mapping = {}
+        self._requests: Mapping = {}
         self._supplemental: tuple[AgentStatus, ...] = ()
         self._dismissed: frozenset = frozenset()
         self._now = -math.inf
@@ -156,11 +157,13 @@ class FamilyRoster:
                 family.supplemental.update(other.supplemental)
                 family.rows += other.rows
                 self._by_token.update(dict.fromkeys(other.tokens, family))
+                self._listed = None
                 dirty.pop(id(other), None)
                 dirty[id(family)] = family
         for token in tokens - family.tokens:
             family.tokens.add(token)
             self._by_token[token] = family
+            self._listed = None
         return family
 
     def _take_changes(self, inputs: RosterInputs) -> dict[int, _Family]:
@@ -170,57 +173,61 @@ class FamilyRoster:
             dirty[id(family)] = family
 
         # A family is found through its ids, so take what is gone first.
-        works = _by_identity(inputs.works, inputs.works)
-        for identity in self._works.keys() - works.keys():
-            key = self._works[identity].key
+        gone, came = _moved(self._works, inputs.works)
+        for key, _ in gone:
             family = self._by_token[_work_token(key)]
             del family.works[key]
             touch(family)
-        for identity in works.keys() - self._works.keys():
-            work = works[identity]
+        for _, work in came:
             tokens = {_work_token(work.key)}
             if work.parent_key is not None:
                 tokens.add(_work_token(work.parent_key))
             family = self._join(tokens, dirty)
             family.works[work.key] = work
             touch(family)
-        self._works = works
+        self._works = inputs.works
 
-        overlays = _by_identity(inputs.overlays.values(), inputs.overlays.items())
-        for identity in self._overlays.keys() - overlays.keys():
-            key, _ = self._overlays[identity]
+        gone, came = _moved(self._overlays, inputs.overlays)
+        for key, _ in gone:
             family = self._by_token[_work_token(key)]
             del family.overlays[key]
             touch(family)
-        for identity in overlays.keys() - self._overlays.keys():
-            key, overlay = overlays[identity]
+        for key, overlay in came:
             family = self._join({_work_token(key), *_status_tokens(overlay.status)}, dirty)
             family.overlays[key] = overlay
             touch(family)
-        self._overlays = overlays
+        self._overlays = inputs.overlays
 
-        requests = _by_identity(inputs.requests.values(), inputs.requests.values())
-        for identity in self._requests.keys() ^ requests.keys():
-            request = requests.get(identity) or self._requests[identity]
+        gone, came = _moved(self._requests, inputs.requests)
+        for _, request in (*gone, *came):
             family = self._by_token.get(_work_token(request.key.work_key))
             if family is not None:
                 touch(family)
-        self._requests = requests
+        self._requests = inputs.requests
 
         rows = inputs.supplemental
-        if len(rows) != len(self._supplemental) or any(map(_is_not, rows, self._supplemental)):
+        if len(rows) == len(self._supplemental):
+            for index, (row, old) in enumerate(zip(rows, self._supplemental, strict=True)):
+                if row is not old:
+                    family = self._by_token[_token(old.agent_id)]
+                    del family.supplemental[index]
+                    touch(family)
+                    family = self._join(_status_tokens(row), dirty)
+                    family.supplemental[index] = row
+                    touch(family)
+        else:
             before = {id(family): (family, family.supplemental) for family in self._by_token.values()
                       if family.supplemental}
             for family, _ in before.values():
                 family.supplemental = {}
             for index, row in enumerate(rows):
                 self._join(_status_tokens(row), dirty).supplemental[index] = row
-            for family in {id(family): family for family in self._by_token.values()}.values():
+            for family in self._families():
                 _, old = before.get(id(family), (family, {}))
                 new = family.supplemental
-                if len(old) != len(new) or any(map(_is_not, old.values(), new.values())):
+                if len(old) != len(new) or any(old[was] is not new[now] for was, now in zip(sorted(old), sorted(new), strict=True)):
                     touch(family)
-            self._supplemental = rows
+        self._supplemental = rows
         return dirty
 
     # -- rows ------------------------------------------------------------
@@ -276,13 +283,16 @@ class FamilyRoster:
         return kept[1]
 
     def _families(self) -> list[_Family]:
-        return list({id(family): family for family in self._by_token.values()}.values())
+        if self._listed is None:
+            self._listed = list({id(family): family for family in self._by_token.values()}.values())
+        return self._listed
 
     def _drop_empty(self, dirty: dict[int, _Family]) -> None:
         for family in dirty.values():
             if not (family.works or family.overlays or family.supplemental):
                 for token in family.tokens:
                     del self._by_token[token]
+                self._listed = None
 
     def _recompute(self, family: _Family, inputs: RosterInputs, now: float) -> None:
         from .operator_state import _work_sort_key
@@ -333,12 +343,16 @@ class FamilyRoster:
                     if stamp + limit >= now - _DEADLINE_SLACK), default=math.inf)
 
 
-def _by_identity(objects, entries) -> dict[int, Any]:
-    return dict(zip(map(id, objects), entries, strict=True))
-
-
-def _is_not(left: object, right: object) -> bool:
-    return left is not right
+def _moved(before: Mapping, after: Mapping) -> tuple[list[tuple[Any, Any]], list[tuple[Any, Any]]]:
+    """The entries that left and the ones that came. A replaced object is both."""
+    if len(before) == len(after):
+        pairs = [(old, new) for old, new in zip(before.items(), after.items(), strict=True)
+                 if old[1] is not new[1] or old[0] is not new[0]]
+        if len(pairs) <= 8:
+            return [old for old, _ in pairs], [new for _, new in pairs]
+    was = dict(zip(map(id, before.values()), before.items(), strict=True))
+    now = dict(zip(map(id, after.values()), after.items(), strict=True))
+    return [was[found] for found in was.keys() - now.keys()], [now[found] for found in now.keys() - was.keys()]
 
 
 def _by_agent_id(row: AgentStatus) -> str:
