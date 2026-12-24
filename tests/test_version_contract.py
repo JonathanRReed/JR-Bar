@@ -32,12 +32,12 @@ def test_package_versions_match__and_2_more() -> None:
     assert urls["Upstream"].endswith("inteliwear/sidepulse")
 
     # --- scenario: declared_pyobjc_frameworks_match_reachable_features
-    dependencies = "\n".join(_project()["dependencies"])
-
+    # The daemon has no GUI, so nobody who installs it gets PyObjC. The tests
+    # and the logo generator still use these four.
+    assert "pyobjc" not in "\n".join(_project()["dependencies"])
+    development = "\n".join(_project()["optional-dependencies"]["dev"])
     for framework in ("Cocoa", "EventKit", "Quartz", "WebKit"):
-        assert f"pyobjc-framework-{framework}" in dependencies
-    assert "pyobjc-framework-ScriptingBridge" not in dependencies
-
+        assert f"pyobjc-framework-{framework}" in development
 
 
 def test_compatibility_packages_are_included() -> None:

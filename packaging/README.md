@@ -46,7 +46,8 @@ already owns.
    (`app/scripts/build-app.sh` with `JRBAR_SPARKLE_FRAMEWORK_DIR`, unsigned,
    framework not embedded), the shim (`hook/build.sh`) and the daemon
    (`pyinstaller --onedir --windowed`, entry `packaging/jrbar_entry.py`).
-   The daemon excludes PyObjC and its GUI framework wrappers.
+   The daemon excludes PyObjC, its GUI framework wrappers, setuptools and
+   packaging. Their metadata stays, because the notices and the SBOM read it.
 4. Assembles the bundle, embeds the Sparkle framework, writes the
    Info.plist keys.
 5. Signs inside out (`packaging/sign_macos_app.py`): every Mach-O, then the

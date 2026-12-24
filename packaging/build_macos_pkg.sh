@@ -471,6 +471,9 @@ echo "==> daemon (PyInstaller $PINNED_PYINSTALLER, onedir app bundle)"
     --exclude-module ensurepip \
     --exclude-module venv \
     --exclude-module test \
+    --exclude-module setuptools \
+    --exclude-module pkg_resources \
+    --exclude-module packaging \
     --collect-data jrbar.resources \
     --recursive-copy-metadata jrbar \
     --copy-metadata setuptools \
