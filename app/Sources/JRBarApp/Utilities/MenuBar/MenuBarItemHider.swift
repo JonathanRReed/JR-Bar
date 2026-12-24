@@ -297,6 +297,9 @@ final class MenuBarItemHider {
     /// The lengths last handed to `setControlLength`.
     private(set) var assignedLengths: [MenuBarItemSection: CGFloat] = [:]
     private var writtenHiddenRevealed: Bool?
+    /// Whether a reveal is on the bar: one nobody asked for by hand waits
+    /// for the bar to hold still first.
+    var revealLanded: Bool { !revealed.contains(.hidden) || writtenHiddenRevealed == true }
     /// The listing generation at the last length write — frames from
     /// that generation predate the reflow the write caused.
     private var lengthWrittenAtGeneration = -1

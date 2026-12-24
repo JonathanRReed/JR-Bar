@@ -82,6 +82,30 @@ struct MenuBarStartTests {
         await bar.end()
     }
 
+    @Test("an icon that changed is shown for the seconds the person chose, then folds back, every time",
+          arguments: [1.0, 4.0])
+    func shownForAnUpdate(seconds: Double) async {
+        let bar = StartedBar()
+        bar.settings.showForUpdates = true
+        bar.settings.rehideSeconds = seconds
+        bar.bar.left = [app("Alpha", title: "1 message"), app("Beta")]
+        await bar.start()
+        for count in 2...3 {
+            bar.bar.left[0].title = "\(count) messages"
+            var shown = 0.0
+            for _ in 0..<40 {
+                await bar.run(0.5)
+                if bar.inSight("Alpha") { shown += 0.5 }
+            }
+            print("START | change \(count), \(seconds) s chosen | in sight for \(shown) s")
+            #expect(shown >= seconds && shown <= seconds + 1.5, "change \(count) was in sight for \(shown) s")
+            #expect(bar.utility.hider.revealed.isEmpty, "change \(count) stays out")
+            #expect(!bar.inSight("Alpha") && bar.listed.contains("Alpha"))
+        }
+        check(bar, "shown for two updates", writes: 4)
+        await bar.end()
+    }
+
     // MARK: Moments
 
     @Test("ten icons come and go within two seconds")

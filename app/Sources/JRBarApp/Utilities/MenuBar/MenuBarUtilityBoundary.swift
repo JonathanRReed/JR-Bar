@@ -496,6 +496,8 @@ extension MenuBarUtility {
         hider.reveal(sections, by: .automatic)
         updateHideTask?.cancel()
         updateHideTask = Task { [weak self, sleep] in
+            // The seconds count from when the item can be seen.
+            for _ in 0..<40 where !Task.isCancelled && self?.hider.revealLanded == false { await sleep(0.25) }
             await sleep(seconds)
             guard !Task.isCancelled else { return }
             self?.hider.hide(by: .automatic)
