@@ -89,7 +89,6 @@ def _request(
         acknowledgement_eligibility=eligibility,
         semantic_event_key=event_key,
         opened_at_epoch=NOW - 120.0,
-        eligible_elapsed_seconds=90.0,
     )
 
 

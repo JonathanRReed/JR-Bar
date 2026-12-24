@@ -215,3 +215,42 @@ def test_transcript_worker_recovers_after_a_fatal_callback(monkeypatch, already_
     finally:
         service.close()
 
+
+
+def test_routine_scans_rest_and_the_newest_waits_while_a_forced_one_does_not(monkeypatch) -> None:
+    """Every refresh asks for a scan. With many agents writing they took half the daemon's work."""
+    from jrbar import transcript_runtime
+
+    now, spent = [100.0], [0.0]
+
+    class Clock:
+        monotonic = staticmethod(lambda: now[0])
+
+        @staticmethod
+        def thread_time():
+            spent[0] += 0.02
+            return spent[0]
+
+    monkeypatch.setattr(transcript_runtime, "time", Clock)
+    service = TranscriptFallbackService(rests=True, clock=Clock.monotonic)
+    seen: list[str] = []
+
+    def ask(name, *, known="old", force=False):
+        done = threading.Event()
+        service.request(_Monitor(name, []), known_signature=known, force=force,
+                        callback=lambda batch: (seen.append(batch.signature), done.set()))
+        return done
+
+    assert ask("cold", known=None).wait(5.0)
+    # 20 ms of scanning buys half a second of rest.
+    waiting = ask("one")
+    with service._condition:
+        assert service._condition.wait_for(lambda: service._rest_until == pytest.approx(100.5), 5.0)
+    ask("two")
+    assert not waiting.is_set() and seen == ["cold"]
+    assert ask("forced", force=True).wait(5.0)
+    assert seen == ["cold", "forced"]
+    now[0] += 0.6
+    assert ask("three").wait(5.0)
+    assert seen == ["cold", "forced", "three"]
+    service.close()

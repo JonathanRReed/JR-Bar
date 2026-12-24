@@ -138,3 +138,34 @@ def test_short_and_whole_passes_agree_on_any_facts(monkeypatch, seed):
         batch, clock = facts.step()
         state = reduce(state, batch, clock=clock).state
     assert passes["short"] > 500 and passes["whole"] > 100, passes
+
+
+def test_a_tool_event_leaves_every_other_question_alone():
+    """Hundreds of open and answered questions cost one session's event nothing."""
+    source, start = SOURCES[0], 1_800_000_000.0
+
+    def step(state, count, at, name, *, asked=None):
+        mark = ProviderWatermark(source, WatermarkBasis.PROVIDER_EVENT_ID, at, EventToken(f"event:{count:06}"), None, 10)
+        key = WorkKey(source, WorkIdentifier(name))
+        batch = ProviderFactBatch(
+            source_key=source, observation_authority=ObservationAuthority.DIRECT_PROVIDER_OBSERVATION,
+            source_health=SourceHealth.HEALTHY, source_freshness=SourceFreshness.FRESH, observed_at_epoch=at, watermark=mark,
+            work_facts=(ProviderWorkFact(key, WorkLifecycle.WAITING if asked else WorkLifecycle.ACTIVE, mark, f"Claude {name}", None,
+                                         NextActor.USER if asked else NextActor.PROVIDER),),
+            request_facts=(ProviderRequestFact(RequestKey(key, RequestIdentifier("request:1")), asked,
+                                               RequestKind.PERMISSION, NextActor.USER, mark),) if asked else (),
+            diagnostics=())
+        return reduce_operator_state(state, batch, clock=ClockSample(at, at - start + 100.0, BootIdentifier("boot:01"))).state
+
+    state = empty_operator_state()
+    for index in range(20):
+        state = step(state, index, start + index, f"work:{index:02}", asked=ProviderRequestState.LIVE)
+    # Past the retention of an order mark, with one session still working.
+    for index in range(20, 23):
+        state = step(state, index, start + 4000.0 + index, "work:busy")
+    before = state
+    state = step(state, 23, start + 4100.0, "work:busy")
+    assert len(state.requests) == 20
+    assert all(new is old for new, old in zip(state.requests, before.requests, strict=True))
+    assert state.request_order_marks is before.request_order_marks
+    assert sum(new is not old for new, old in zip(state.works, before.works, strict=True)) == 1

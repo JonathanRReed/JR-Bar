@@ -360,7 +360,6 @@ def test_replayed_request_age_starts_at_arrival():
     incoming = batch(NOW - 600, request=ProviderRequestState.LIVE)
     state = replay(empty_operator_state(), incoming)
     assert state.requests[0].opened_at_epoch == NOW
-    assert state.requests[0].eligible_elapsed_seconds == 0
     assert state.requests[0].observed_at_epoch == NOW
 
 

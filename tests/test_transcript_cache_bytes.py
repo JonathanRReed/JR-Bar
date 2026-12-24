@@ -92,8 +92,8 @@ def test_incremental_byte_estimates_match_full_estimates_and_retire_old_records(
         assert set(previous) == {id(record) for record in records}
 
 
-def test_four_busy_transcripts_fit_the_cache_with_long_provider_paths(tmp_path):
-    from jrbar.collector import iter_claude_transcript_file
+def test_every_busy_transcript_keeps_its_place_in_the_cache_with_long_provider_paths(tmp_path):
+    from jrbar.collector import _TRANSCRIPT_FILE_LIMITS, iter_claude_transcript_file
 
     root = tmp_path / ("x" * 120)
     root.mkdir()
@@ -110,7 +110,8 @@ def test_four_busy_transcripts_fit_the_cache_with_long_provider_paths(tmp_path):
         path.write_text("\n".join(rows) + "\n")
         monitor._cached_transcript_records("claude", path, iter_claude_transcript_file)
     assert len(monitor._transcript_records_cache) == 4
-    assert sum(entry.retained_bytes for entry in monitor._transcript_records_cache.values()) <= 8 * 1024 * 1024
+    counted = sum(entry.retained_bytes for entry in monitor._transcript_records_cache.values())
+    assert counted / 4 * sum(_TRANSCRIPT_FILE_LIMITS.values()) <= monitor.transcript_records_cache_max_bytes
 
 
 def test_deeply_nested_tool_arguments_and_pi_rows_do_not_abort_sizing(tmp_path):

@@ -8090,12 +8090,12 @@ def build_headless_controller_class() -> type:
                     return status
             return None
 
-        def _core_deck_live_ask(self, status) -> str | None:
+        def _core_deck_live_ask(self, status, index=None) -> str | None:
             """The exact ask a press on this session's key would approve. A
             quieted ask is not on the key: that press opens the session."""
             from .core_projection import _request_for_status, ask_request_identity
 
-            request = _request_for_status(getattr(self, "current_operator_state", None), status)
+            request = _request_for_status(getattr(self, "current_operator_state", None), status, index)
             if request is None or getattr(request, "quieted", False):
                 return None
             return ask_request_identity(request)
@@ -8103,10 +8103,13 @@ def build_headless_controller_class() -> type:
         def _core_deck_note_shown_asks(self, statuses) -> None:
             """Remember which ask each key shows and since when (main thread).
             A key that left the bank is forgotten: coming back is a new look."""
+            from .core_projection import _OperatorIndex
+
             now, before = time.monotonic(), self._core_deck_shown_asks
             shown: dict[str, tuple[str, float]] = {}
+            index = _OperatorIndex(getattr(self, "current_operator_state", None))
             for status in statuses:
-                ask = self._core_deck_live_ask(status)
+                ask = self._core_deck_live_ask(status, index)
                 if ask is not None:
                     known = before.get(status.agent_id)
                     shown[status.agent_id] = known if known is not None and known[0] == ask else (ask, now)

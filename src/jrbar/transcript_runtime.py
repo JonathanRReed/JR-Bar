@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import heapq
 import threading
+import time
 from collections.abc import Callable
 from dataclasses import dataclass, replace
 from datetime import datetime
@@ -12,6 +13,10 @@ from operator import attrgetter
 MAX_TRANSCRIPT_BATCH_RECORDS = 4_000
 MAX_TRANSCRIPT_SCAN_RECORDS = 100_000
 MAX_TRANSCRIPT_CALLBACKS = 16
+#: With many agents writing, a scan follows every refresh. It may take this
+#: share of the time at most, and waits no longer than this for it.
+TRANSCRIPT_SCAN_SHARE = 0.04
+TRANSCRIPT_REST_MAX_SECONDS = 1.0
 TRANSCRIPT_REASON_SCAN_FAILED = "transcript_scan_failed"
 TRANSCRIPT_REASON_INVALID_MONITOR = "transcript_monitor_invalid"
 TRANSCRIPT_REASON_SCAN_BUDGET = "transcript_scan_budget_exceeded"
@@ -81,7 +86,12 @@ class TranscriptFallbackService:
         *,
         maximum_records: int = MAX_TRANSCRIPT_BATCH_RECORDS,
         maximum_scanned_records: int = MAX_TRANSCRIPT_SCAN_RECORDS,
+        rests: bool = False,
+        clock: Callable[[], float] = time.monotonic,
     ) -> None:
+        self._rests = rests
+        self._clock = clock
+        self._rest_until = 0.0
         self._maximum_records = max(1, int(maximum_records))
         self._maximum_scanned_records = max(
             self._maximum_records,
@@ -128,6 +138,7 @@ class TranscriptFallbackService:
                 self._start_locked(request)
             else:
                 self._pending = request
+                self._condition.notify()
             return request.generation
 
     def close(self) -> None:
@@ -156,13 +167,19 @@ class TranscriptFallbackService:
             while True:
                 with self._condition:
                     self._condition.wait_for(lambda: self._closed or self._in_flight is not None)
+                    self._rest_locked()
                     if self._closed:
                         return
                     request = self._in_flight
+                began = time.thread_time()
                 try:
                     self._run(request)
                 finally:
                     del request
+                    if self._rests:
+                        cost = time.thread_time() - began
+                        self._rest_until = self._clock() + min(
+                            TRANSCRIPT_REST_MAX_SECONDS, cost / TRANSCRIPT_SCAN_SHARE)
         finally:
             with self._condition:
                 self._worker = None
@@ -170,6 +187,18 @@ class TranscriptFallbackService:
                     self._in_flight = None
                 elif self._in_flight is not None:
                     self._start_locked(self._in_flight)
+
+    def _rest_locked(self) -> None:
+        """Wait out the last scan's rest. A first or forced scan never waits,
+        and the newest request takes the place of the one that waited."""
+        while not self._closed:
+            if self._pending is not None:
+                self._in_flight, self._pending = self._pending, None
+            request = self._in_flight
+            left = self._rest_until - self._clock()
+            if request is None or left <= 0 or request.force or request.known_signature is None:
+                return
+            self._condition.wait(left)
 
     def _latest_records(self, records, cutoff: datetime | None) -> tuple[object, ...]:
         scanned = 0

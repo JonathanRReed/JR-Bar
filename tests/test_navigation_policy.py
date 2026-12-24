@@ -102,7 +102,6 @@ def _request_truth(
             provider_watermark=watermark,
         ),
         opened_at_epoch=1_800_000_000.0,
-        eligible_elapsed_seconds=30.0,
     )
 
 
