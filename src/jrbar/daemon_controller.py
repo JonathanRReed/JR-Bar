@@ -1379,7 +1379,6 @@ class StatusBarController(NSObject):
         # when both ends of the stint were seen here, never guessed from the
         # provider's own clock.
         self._session_active_since: dict[str, float] = {}
-        self._activity_quota_percents: dict[str, float] = {}
         self.operator_history_store = OperatorHistoryStore(
             default_operator_history_path(),
             retention_days=self.settings.operator_history_retention_days,
