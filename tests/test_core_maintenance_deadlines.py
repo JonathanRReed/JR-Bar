@@ -199,6 +199,10 @@ def test_quiet_recovery_reads_inputs_without_stepping_live_clocks(monkeypatch):
     controller._refresh_dnd_environment = lambda _: calls.append("focus")
     assert controller._core_recover_quiet_inputs()
     assert calls == ["transcripts", "t3", "battery", "focus"]
+    # An empty roster nobody compared with a full rebuild is not proof of quiet.
+    controller.monitor = SimpleNamespace(roster_unchecked=True)
+    assert not controller._core_recover_quiet_inputs()
+    controller.monitor.roster_unchecked = False
     controller.last_snapshot.statuses = ("fixture session",)
     assert not controller._core_recover_quiet_inputs()
     assert len(calls) == 4

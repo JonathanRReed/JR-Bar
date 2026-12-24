@@ -6420,6 +6420,9 @@ def build_headless_controller_class() -> type:
                 snapshot is None
                 or snapshot.statuses
                 or snapshot.stale_statuses
+                # Rows not yet checked against a full rebuild get their check,
+                # even when they say there is nothing to show.
+                or getattr(getattr(self, "monitor", None), "roster_unchecked", False)
                 or self._lid_observation_has_power_demand()
                 or self.closed_lid_awake.active()
                 or self._core_time_driven_state_live()
@@ -10286,7 +10289,8 @@ def build_headless_controller_class() -> type:
             CPU consumed between doctor calls: ``null`` on the first call,
             which has nothing to divide by. ``frames`` counts state/lights
             documents actually broadcast, per-minute over a rolling 60 s
-            window of publish stamps.
+            window of publish stamps. ``roster_checks`` counts the full
+            rebuilds the changed-only roster was compared with.
             """
             import resource
 
@@ -10329,6 +10333,7 @@ def build_headless_controller_class() -> type:
                     "state_per_minute": len(self._core_state_frame_times),
                     "lights_per_minute": len(self._core_lights_frame_times),
                 },
+                "roster_checks": self.monitor.roster_check_counts(),
             }
 
     # Attribute reads on this NSObject subclass walk four classes and the

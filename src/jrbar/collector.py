@@ -16,7 +16,7 @@ import sys
 import threading
 import time
 import weakref
-from bisect import bisect_left, bisect_right
+from bisect import bisect_left
 from collections import Counter
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field, replace
@@ -36,6 +36,7 @@ from .completion_visibility import (
     COMPLETED_VISIBLE_SECONDS as _COMPLETED_VISIBLE_SECONDS,
 )
 from .delegation import _reconcile_delegating_parents, status_counts_active
+from .family_roster import FamilyRoster, RosterInputs, roster_differences
 from .freshness import bounded_age_seconds, is_recent
 from .latest_state_timing import (
     clock_continuity_from_payload,
@@ -244,6 +245,9 @@ MAX_PENDING_OPERATOR_EVENTS = 2_000
 MAX_EXTERNAL_STATUS_SOURCES = 16
 #: How long after a settled ask T3 is read every second, in case it asks a person.
 T3_ASK_WATCH_SECONDS = 6.0
+# The live roster is recomputed only where something changed. This often, the
+# next snapshot also rebuilds all of it and uses that.
+ROSTER_CHECK_SECONDS = 15.0
 MAX_EXTERNAL_STATUSES_PER_SOURCE = 1_024
 MAX_EXTERNAL_STATUSES_TOTAL = 4_096
 _EXTERNAL_SOURCE_ID = re.compile(r"[a-z][a-z0-9._-]{0,63}\Z")
@@ -731,45 +735,9 @@ class _CanonicalProjection:
         self.finished: list[tuple[datetime, CanonicalWorkTruth]] = []
         self.renamed: set[WorkKey] = set()
         self.children: dict[WorkKey, set[WorkKey]] = {}
-        self.sources: Counter[SourceKey] = Counter()
+        self.sources: set[SourceKey] = set()
         self.memo: dict[WorkKey, tuple[CanonicalWorkTruth, CanonicalStatusOverlay | None, AgentStatus]] = {}
         self.memo_lock = threading.Lock()
-
-    def _remove(self, work: CanonicalWorkTruth) -> None:
-        source = work.key.source_key
-        self.sources[source] -= 1
-        if self.sources[source] == 0:
-            del self.sources[source]
-        self.renamed.discard(work.key)
-        if work.parent_key is not None:
-            siblings = self.children[work.parent_key]
-            siblings.discard(work.key)
-            if not siblings:
-                del self.children[work.parent_key]
-        if work.key in self.unfiltered:
-            del self.unfiltered[work.key]
-        else:
-            stamp = _canonical_datetime(work.observed_at_epoch)
-            pos = bisect_left(self.finished, stamp, key=lambda entry: entry[0])
-            while self.finished[pos][1] is not work:
-                pos += 1
-            self.finished.pop(pos)
-
-    def _add(self, work: CanonicalWorkTruth, *, sorting: bool = False) -> None:
-        self.sources[work.key.source_key] += 1
-        if canonical_provider_id(work.key.source_key.provider_id) in RENAMED_ROW_PROVIDERS:
-            self.renamed.add(work.key)
-        if work.parent_key is not None:
-            self.children.setdefault(work.parent_key, set()).add(work.key)
-        if work.lifecycle is WorkLifecycle.COMPLETED and not work.request_keys:
-            entry = (_canonical_datetime(work.observed_at_epoch), work)
-            if sorting:
-                self.finished.append(entry)
-            else:
-                pos = bisect_right(self.finished, entry[0], key=lambda row: row[0])
-                self.finished.insert(pos, entry)
-        else:
-            self.unfiltered[work.key] = work
 
     def _rebuild(self, works: tuple[CanonicalWorkTruth, ...]) -> None:
         self.unfiltered.clear()
@@ -778,29 +746,17 @@ class _CanonicalProjection:
         self.children.clear()
         self.sources.clear()
         for work in works:
-            self._add(work, sorting=True)
+            self.sources.add(work.key.source_key)
+            if canonical_provider_id(work.key.source_key.provider_id) in RENAMED_ROW_PROVIDERS:
+                self.renamed.add(work.key)
+            if work.parent_key is not None:
+                self.children.setdefault(work.parent_key, set()).add(work.key)
+            if work.lifecycle is WorkLifecycle.COMPLETED and not work.request_keys:
+                self.finished.append((_canonical_datetime(work.observed_at_epoch), work))
+            else:
+                self.unfiltered[work.key] = work
         self.finished.sort(key=lambda row: row[0])
         self.indexed = works
-
-    def advance(self, previous: CanonicalOperatorState, current: CanonicalOperatorState,
-                changed: frozenset[WorkKey]) -> None:
-        # The first reader builds the index. A large restore or a change in
-        # source health can replace many rows at once.
-        if self.indexed is not previous.works:
-            return
-        if len(changed) > 32:
-            self._rebuild(current.works)
-            return
-        for key in changed:
-            old = previous.works_by_key.get(key)
-            new = current.works_by_key.get(key)
-            if old is new:
-                continue
-            if old is not None:
-                self._remove(old)
-            if new is not None:
-                self._add(new)
-        self.indexed = current.works
 
     def select(
         self,
@@ -954,6 +910,47 @@ def _snapshot_from_operator_state(
         )
         for work in state.works
     )
+    rows = _roster_rows(
+        projected,
+        supplemental_statuses,
+        requests_by_key=requests_by_key,
+        dismissed_asks=dismissed_asks,
+        collected_at=collected_at,
+        stale_after_seconds=stale_after_seconds,
+        tool_running_timeout_seconds=tool_running_timeout_seconds,
+        completed_visible_seconds=completed_visible_seconds,
+        idle_visible_seconds=idle_visible_seconds,
+        post_tool_working_visible_seconds=post_tool_working_visible_seconds,
+        canonical_projected_uses_age_windows=canonical_projected_uses_age_windows,
+        session_is_live=session_is_live,
+        retain_liveness_candidates=retain_liveness_candidates,
+    )
+    return _snapshot_from_rows(
+        rows, state, events=events, sources=sources, collected_at=collected_at, restore_health=restore_health,
+    )
+
+
+def _roster_rows(
+    projected: tuple[AgentStatus, ...],
+    supplemental_statuses: tuple[AgentStatus, ...],
+    *,
+    requests_by_key: Mapping[RequestKey, CanonicalRequestTruth],
+    dismissed_asks: frozenset[tuple[str, int]],
+    collected_at: datetime,
+    stale_after_seconds: float,
+    tool_running_timeout_seconds: float,
+    completed_visible_seconds: float,
+    idle_visible_seconds: float,
+    post_tool_working_visible_seconds: float,
+    canonical_projected_uses_age_windows: bool = False,
+    session_is_live: Callable[[AgentStatus], bool] | None = None,
+    retain_liveness_candidates: bool = False,
+    name_rows: Callable[..., dict[str, str]] | None = None,
+) -> tuple[AgentStatus, ...]:
+    """The present rows of any set of sessions no other session can change.
+
+    ``FamilyRoster`` runs this on one family at a time. A rule added here that
+    reads the clock needs its limit in ``LiveAgentMonitor._family_roster``."""
     projected_by_agent_id = {status.agent_id: status for status in projected}
     merged = _merged_status_candidates(
         (
@@ -986,7 +983,8 @@ def _snapshot_from_operator_state(
                 )
             ),
             *(replace(status, event_name="LineageObserved") for status in supplemental_statuses if status.parent_links or status.session_title or status.t3_thread_id),
-        )
+        ),
+        now=collected_at.timestamp(), name_rows=name_rows,
     )
     merged = _reconcile_delegating_parents(merged, collected_at)
     if dismissed_asks:
@@ -994,22 +992,17 @@ def _snapshot_from_operator_state(
             _status_without_dismissed_ask(status, requests_by_key, dismissed_asks)
             for status in merged
         )
-    live_request_keys = frozenset(
-        request.key
-        for request in state.requests
-        if request.phase
-        in {RequestPhase.LIVE_UNACKNOWLEDGED, RequestPhase.LIVE_ACKNOWLEDGED}
-    )
     # Hour-silent rows are history, not presence.
     presence_horizon = max(PRESENCE_HORIZON_SECONDS, float(stale_after_seconds or 0.0))
-    fresh: list[AgentStatus] = []
-    stale: list[AgentStatus] = []
+    rows: list[AgentStatus] = []
     for status in merged:
         # An ask nobody has answered is not history, however long ago it
         # was heard: it stays present until it is settled or its session
         # ends (``ask_lifetime``).
         asking = status_is_unanswered_ask(status) and (
-            status.request_key is None or status.request_key in live_request_keys
+            status.request_key is None
+            or ((request := requests_by_key.get(status.request_key)) is not None
+                and request.phase in {RequestPhase.LIVE_UNACKNOWLEDGED, RequestPhase.LIVE_ACKNOWLEDGED})
         )
         working_shaped = status.mode in {
             AgentMode.WORKING, AgentMode.TOOL_RUNNING, AgentMode.LONG_TASK_PROGRESS,
@@ -1058,16 +1051,27 @@ def _snapshot_from_operator_state(
         )
         if process_vouched:
             is_stale = False
-        current = _replace_stale(effective, is_stale)
-        if is_stale:
-            stale.append(current)
-        else:
-            fresh.append(current)
+        rows.append(_replace_stale(effective, is_stale))
+    return tuple(rows)
 
+
+def _snapshot_from_rows(
+    rows: tuple[AgentStatus, ...],
+    state: CanonicalOperatorState,
+    *,
+    events: tuple[CanonicalOperatorEvent, ...],
+    sources: tuple[SourceSpec, ...],
+    collected_at: datetime,
+    restore_health: RestoreHealth,
+    demote: Callable[[AgentStatus], AgentStatus] | None = None,
+) -> MonitorSnapshot:
+    """Order the rows and set the quiet ones aside while anything runs."""
+    fresh = [status for status in rows if not status.stale]
+    stale = [status for status in rows if status.stale]
     if any(status_counts_active(status) for status in fresh):
         inactive = [status for status in fresh if not status_counts_active(status)]
         fresh = [status for status in fresh if status_counts_active(status)]
-        stale.extend(_replace_stale(status, True) for status in inactive)
+        stale.extend((demote or partial(_replace_stale, stale=True))(status) for status in inactive)
 
     fresh.sort(key=lambda status: (status.priority, -status.updated_at.timestamp()))
     stale.sort(key=lambda status: (status.priority, -status.updated_at.timestamp()))
@@ -2140,6 +2144,14 @@ class LiveAgentMonitor(LiveSessionMemory):
         self._permission_admissions: dict[tuple[WorkKey, EventToken], _PermissionAdmission] = {}
         self.operator_state = empty_operator_state()
         self._canonical_projection = _CanonicalProjection()
+        self._rosters: dict[bool, FamilyRoster] = {}
+        self._roster_lock = threading.Lock()
+        self._roster_checked_at: float | None = None
+        #: Whether rows were shown since the last full rebuild.
+        self.roster_unchecked = False
+        #: Full rebuilds compared with the roster, those that differed, and in
+        #: which fields: names and counts, no content.
+        self.roster_checks: Counter[str] = Counter()
         self._pending_operator_events: tuple[CanonicalOperatorEvent, ...] = ()
         self._startup_events: dict[SemanticEventKey, CanonicalOperatorEvent] | None = None
         self._unusable_hooks: dict[str, int] = {}
@@ -2425,7 +2437,6 @@ class LiveAgentMonitor(LiveSessionMemory):
                 _replay=_replay,
                 _startup_replay=_startup_replay,
             )
-            self._canonical_projection.advance(self.operator_state, reduced.state, reduced.changed_works)
             self.operator_state = reduced.state
             self._acknowledged_applied = acknowledged
             startup_events = self._startup_events
@@ -2780,6 +2791,9 @@ class LiveAgentMonitor(LiveSessionMemory):
             ):
                 raise ValueError("too many external status sources")
             previous = self._external_statuses_by_source.get(source_id, ())
+            known = {status.agent_id: status for status in previous}
+            normalized = tuple(kept if (kept := known.get(status.agent_id)) == status else status
+                               for status in normalized)
             if source_id == "t3code" and not normalized:
                 normalized = tuple(replace(status, event_name="LineageObserved", stale=True)
                                    for status in previous if status.t3_thread_id)
@@ -2843,17 +2857,98 @@ class LiveAgentMonitor(LiveSessionMemory):
             self._latest_state_dirty = True
             self.revision += 1
 
-    def _snapshot_inputs_locked(self, state: CanonicalOperatorState, now: datetime):
-        overlays = MappingProxyType(dict(self._status_overlays_by_work_key))
-        supplemental = self._supplemental_statuses_locked(state)
-        works, supplemental = self._canonical_projection.select(
-            state, overlays, supplemental, now,
-            max(PRESENCE_HORIZON_SECONDS, float(self.stale_after_seconds or 0.0)),
-        )
-        return supplemental, partial(self._canonical_projection.project, works, overlays)
+    def _family_roster(self, retain_liveness_candidates: bool) -> FamilyRoster:
+        roster = self._rosters.get(retain_liveness_candidates)
+        if roster is not None:
+            return roster
+        horizon = max(PRESENCE_HORIZON_SECONDS, float(self.stale_after_seconds or 0.0))
+        windows = {
+            "stale_after_seconds": self.stale_after_seconds,
+            "tool_running_timeout_seconds": self.tool_running_timeout_seconds,
+            "completed_visible_seconds": self.completed_visible_seconds,
+            "idle_visible_seconds": self.idle_visible_seconds,
+            "post_tool_working_visible_seconds": self.post_tool_working_visible_seconds,
+        }
 
-    def snapshot(self) -> MonitorSnapshot:
-        now = _canonical_datetime(self._clock_sampler().wall_epoch)
+        def compute(projected, supplemental, inputs, *, session_is_live, name_rows):
+            return _roster_rows(
+                projected, supplemental, requests_by_key=inputs.requests, dismissed_asks=inputs.dismissed,
+                collected_at=inputs.now, session_is_live=session_is_live, name_rows=name_rows,
+                retain_liveness_candidates=retain_liveness_candidates, **windows,
+            )
+
+        roster = self._rosters[retain_liveness_candidates] = FamilyRoster(
+            select=lambda *family: _CanonicalProjection().select(*family, horizon),
+            project=self._canonical_projection.project,
+            compute=compute,
+            windows=(horizon, WORKING_SILENCE_SECONDS, *windows.values()),
+            session_is_live=lambda status: self.session_is_live(status),
+        )
+        return roster
+
+    def _roster_check_due(self, monotonic: float) -> bool:
+        last = self._roster_checked_at
+        return last is None or not 0 <= monotonic - last < ROSTER_CHECK_SECONDS
+
+    def _roster_snapshot(
+        self, state: CanonicalOperatorState, overlays: Mapping, supplemental: tuple[AgentStatus, ...],
+        now: datetime, *, events: tuple[CanonicalOperatorEvent, ...] = (), health: RestoreHealth,
+        retain_liveness_candidates: bool = False, check: bool = False,
+    ) -> MonitorSnapshot:
+        """Recompute the families something touched. ``check`` also rebuilds
+        every row the long way, counts what differs, and uses the rebuild."""
+        dismissed = self._dismissed_ask_keys()
+        held = apply_ask_dismissals(state, dismissed)
+        with self._roster_lock:
+            roster = self._family_roster(retain_liveness_candidates)
+            inputs = RosterInputs(held.works, held.requests_by_key, overlays, supplemental, dismissed, now)
+            rows = roster.rows(inputs)
+            if check:
+                reference = self._full_rows(inputs, held, retain_liveness_candidates)
+                differences = roster_differences(reference, rows)
+                self.roster_checks.update(differences)
+                self.roster_checks["checks"] += 1
+                self.roster_checks["checks_that_differed"] += bool(differences)
+                for other in self._rosters.values():
+                    other.clear()
+                roster.clear(adopt=reference)
+                rows = reference
+                if not retain_liveness_candidates:
+                    self._roster_checked_at = self._clock_sampler().monotonic_seconds
+            if not retain_liveness_candidates:
+                self.roster_unchecked = not check
+            return _snapshot_from_rows(
+                rows, held, events=events, sources=self.sources, collected_at=now, restore_health=health,
+                demote=roster.demoted,
+            )
+
+    def roster_check_counts(self) -> dict[str, object]:
+        """For ``jrbar doctor``: field names and counts, never a row's content."""
+        with self._roster_lock:
+            counts = dict(self.roster_checks)
+        return {"checks": counts.pop("checks", 0), "differed": counts.pop("checks_that_differed", 0),
+                "fields": counts}
+
+    def _full_rows(self, inputs: RosterInputs, state: CanonicalOperatorState,
+                   retain_liveness_candidates: bool) -> tuple[AgentStatus, ...]:
+        """The reference: every row from every session."""
+        horizon = max(PRESENCE_HORIZON_SECONDS, float(self.stale_after_seconds or 0.0))
+        works, supplemental = _CanonicalProjection().select(state, inputs.overlays, inputs.supplemental, inputs.now, horizon)
+        return _roster_rows(
+            self._canonical_projection.project(works, inputs.overlays, inputs.requests), supplemental,
+            requests_by_key=inputs.requests, dismissed_asks=inputs.dismissed, collected_at=inputs.now,
+            stale_after_seconds=self.stale_after_seconds,
+            tool_running_timeout_seconds=self.tool_running_timeout_seconds,
+            completed_visible_seconds=self.completed_visible_seconds,
+            idle_visible_seconds=self.idle_visible_seconds,
+            post_tool_working_visible_seconds=self.post_tool_working_visible_seconds,
+            session_is_live=self.session_is_live,
+            retain_liveness_candidates=retain_liveness_candidates,
+        )
+
+    def snapshot(self, *, check: bool | None = None) -> MonitorSnapshot:
+        clock = self._clock_sampler()
+        now = _canonical_datetime(clock.wall_epoch)
         with self.lock:
             self._expire_restored_asks_locked(now)
             self._reapply_acknowledgements_locked()
@@ -2881,23 +2976,11 @@ class LiveAgentMonitor(LiveSessionMemory):
                 events += tuple(live_events)
             unusable_hooks = tuple(sorted(self._unusable_hooks.items()))
             health = self.restore_health
-            supplemental, project_works = self._snapshot_inputs_locked(state, now)
-        snapshot = _snapshot_from_operator_state(
-            state,
-            events=events,
-            sources=self.sources,
-            collected_at=now,
-            restore_health=health,
-            supplemental_statuses=supplemental,
-            stale_after_seconds=self.stale_after_seconds,
-            tool_running_timeout_seconds=self.tool_running_timeout_seconds,
-            completed_visible_seconds=self.completed_visible_seconds,
-            idle_visible_seconds=self.idle_visible_seconds,
-            post_tool_working_visible_seconds=self.post_tool_working_visible_seconds,
-            canonical_projected_uses_age_windows=False,
-            session_is_live=self.session_is_live,
-            dismissed_asks=self._dismissed_ask_keys(),
-            project_works=project_works,
+            overlays = dict(self._status_overlays_by_work_key)
+            supplemental = self._supplemental_statuses_locked(state)
+        snapshot = self._roster_snapshot(
+            state, overlays, supplemental, now, events=events, health=health,
+            check=self._roster_check_due(clock.monotonic_seconds) if check is None else check,
         )
         import logging
 
@@ -2995,24 +3078,11 @@ class LiveAgentMonitor(LiveSessionMemory):
             self._reapply_acknowledgements_locked()
             state = self.operator_state
             health = self.restore_health
-            supplemental, project_works = self._snapshot_inputs_locked(state, now)
-        snapshot = _snapshot_from_operator_state(
-            state,
-            events=(),
-            sources=self.sources,
-            collected_at=now,
-            restore_health=health,
-            supplemental_statuses=supplemental,
-            stale_after_seconds=self.stale_after_seconds,
-            tool_running_timeout_seconds=self.tool_running_timeout_seconds,
-            completed_visible_seconds=self.completed_visible_seconds,
-            idle_visible_seconds=self.idle_visible_seconds,
-            post_tool_working_visible_seconds=self.post_tool_working_visible_seconds,
-            canonical_projected_uses_age_windows=False,
-            session_is_live=self.session_is_live,
-            dismissed_asks=self._dismissed_ask_keys(),
+            overlays = dict(self._status_overlays_by_work_key)
+            supplemental = self._supplemental_statuses_locked(state)
+        snapshot = self._roster_snapshot(
+            state, overlays, supplemental, now, health=health,
             retain_liveness_candidates=retain_liveness_candidates,
-            project_works=project_works,
         )
         return {
             status.agent_id: status
@@ -5069,6 +5139,9 @@ def _status_merge_key(status: AgentStatus) -> tuple[int, datetime, bool, bool, s
 
 def _merged_status_candidates(
     statuses: Iterable[AgentStatus],
+    *,
+    now: float | None = None,
+    name_rows: Callable[..., dict[str, str]] | None = None,
 ) -> tuple[AgentStatus, ...]:
     merged: dict[str, AgentStatus] = {}
     links_by_id: dict[str, set] = {}
@@ -5129,7 +5202,7 @@ def _merged_status_candidates(
     # Facts retain their provider title separately so future refreshes never
     # mistake a generated worker label for a task.
     from .core_projection import session_names
-    names = session_names(result)
+    names = (name_rows or session_names)(result, now=now)
     return tuple(replace(status, display_name=names[status.agent_id]) for status in result)
 
 

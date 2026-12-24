@@ -11,9 +11,11 @@ from __future__ import annotations
 
 import math
 import re
+from collections import Counter
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from datetime import datetime
+from functools import partial
 from typing import Any, Final
 
 from .activity_model import session_axes
@@ -426,6 +428,16 @@ def session_label(
 
 def session_names(statuses, *, extras_by_id=None, group_resolution=None, now=None) -> dict[str, str]:
     """Resolve names once for a complete roster, including ended group heads."""
+    names, dated = session_name_parts(
+        statuses, extras_by_id=extras_by_id, group_resolution=group_resolution, now=now)
+    counts = Counter(names.values())
+    return {key: dated[key]() if counts[name] > 1 and key in dated else name for key, name in names.items()}
+
+
+def session_name_parts(statuses, *, extras_by_id=None, group_resolution=None, now=None):
+    """Each row's name, and for a generated one the name with its start time.
+
+    The second is used only when another row of the roster has the same name."""
     from .agent_groups import resolve_agent_groups
 
     statuses = tuple(statuses)
@@ -448,9 +460,7 @@ def session_names(statuses, *, extras_by_id=None, group_resolution=None, now=Non
             worker_ordinal=ordinals.get(key, 1),
             title=getattr(status, "session_title", None), project=getattr(status, "project", None),
         )
-    counts = {}
-    for name in names.values():
-        counts[name] = counts.get(name, 0) + 1
+    dated = {}
     for status in statuses:
         key = str(getattr(status, "agent_id", ""))
         provider = str(getattr(status, "provider", "unknown"))
@@ -458,13 +468,14 @@ def session_names(statuses, *, extras_by_id=None, group_resolution=None, now=Non
         began = getattr(status, "started_at", None) or (extras.started_at if extras else None)
         fallback_prefix = PROVIDER_LABELS.get(provider, provider.title()) + " session"
         generated = names[key] == fallback_prefix or names[key].startswith((fallback_prefix + " in ", fallback_prefix + " · "))
-        if counts[names[key]] > 1 and began is not None and generated:
-            names[key] = session_label(
+        if began is not None and generated:
+            dated[key] = partial(
+                session_label,
                 provider=provider, session_id=getattr(status, "session_id", None), agent_id=key,
                 display_name=None, cwd=getattr(status, "cwd", None), extras=extras,
                 project=getattr(status, "project", None), started_at=began,
             )
-    return names
+    return names, dated
 
 
 def usage_window_name(lane_id: str | None, label: str | None, model: str | None = None) -> str:

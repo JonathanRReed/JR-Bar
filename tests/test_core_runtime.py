@@ -4792,7 +4792,9 @@ def test_the_daemon_doctor_has_no_alcove_line(headless) -> None:
     the daemon's doctor does not list a line for them."""
     controller = headless
     controller.applicationDidFinishLaunching_(None)
-    checks = {check["name"]: check["detail"] for check in controller._core_doctor_document()["checks"]}
+    document = controller._core_doctor_document()
+    checks = {check["name"]: check["detail"] for check in document["checks"]}
+    assert document["performance"]["roster_checks"]["differed"] == 0
     assert "alcove_follow_state" not in checks
     assert "long individual callbacks" in checks["run loop watchdog"]
 

@@ -779,6 +779,14 @@ def render_performance_section(performance: dict) -> str:
             f"lights={frames.get('lights_per_minute', 0)}/min "
             f"(gen {frames.get('lights_generation', 0)})"
         )
+    roster = performance.get("roster_checks")
+    if isinstance(roster, dict):
+        fields = roster.get("fields") or {}
+        differing = ", ".join(f"{name}={count}" for name, count in sorted(fields.items()))
+        lines.append(
+            f"  roster: {roster.get('checks', 0)} full rebuilds compared, "
+            f"{roster.get('differed', 0)} differed" + (f" ({differing})" if differing else "")
+        )
     return "\n".join(lines)
 
 
