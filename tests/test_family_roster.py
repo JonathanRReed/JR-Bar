@@ -11,6 +11,7 @@ import pytest
 from jrbar import collector, lineage_adapters
 from jrbar.ask_lifetime import ask_dismissal_key
 from jrbar.collector import LiveAgentMonitor, _default_clock_sample
+from jrbar.family_roster import roster_differences
 from jrbar.models import AgentMode, AgentStatus, HookEvent, ParentLink
 from jrbar.operator_state import request_opened_epoch
 
@@ -178,6 +179,8 @@ def assert_same(world, step):
             project_works=lambda requests, works=works: projection.project(works, inputs[1], requests))
         for name in ("statuses", "stale_statuses", "aggregate"):
             assert getattr(quick, name) == getattr(whole, name), (step, retain, name)
+        for name in ("statuses", "stale_statuses"):
+            assert not roster_differences(getattr(whole, name), getattr(quick, name)), (step, retain, name)
     return len(whole.statuses) + len(whole.stale_statuses)
 
 
@@ -266,3 +269,21 @@ def test_a_missed_change_is_corrected_and_counted_without_its_content(monkeypatc
     assert not sweep._families()  # The process sweep's rows start over too.
     assert world.monitor.roster_check_counts() == {"checks": 2, "differed": 1, "fields": {"message": 1}}
     assert not any(row.message for row in world.monitor.snapshot(check=False).statuses)
+
+
+def test_rows_t3_no_longer_reports_are_not_recomputed(monkeypatch):
+    """T3 Code closed: its rows stay for their links, and stay the same objects."""
+    world = two_sessions(monkeypatch)
+    row = AgentStatus(
+        provider="claude", agent_id="claude:session:one", display_name="", mode=AgentMode.WORKING, session_id="one",
+        updated_at=world.stamp(world.now), event_name="T3", t3_thread_id="th-1")
+    world.monitor.replace_external_statuses("t3code", [row])
+    world.monitor.replace_external_statuses("t3code", ())
+    world.offset = 2.0
+    world.monitor.snapshot(check=False)
+    roster = world.monitor._family_roster(False)
+    counted, revision = roster.recomputed, world.monitor.revision
+    for _ in range(3):
+        world.monitor.replace_external_statuses("t3code", ())
+        world.monitor.snapshot(check=False)
+    assert (roster.recomputed, world.monitor.revision) == (counted, revision)

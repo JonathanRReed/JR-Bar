@@ -352,10 +352,10 @@ def roster_differences(reference: tuple[AgentStatus, ...], rows: tuple[AgentStat
     differences = Counter({"missing_row": len(wanted.keys() - found.keys()),
                            "extra_row": len(found.keys() - wanted.keys())})
     for agent_id in wanted.keys() & found.keys():
+        # Every field, also those ``AgentStatus`` leaves out of its equality.
         left, right = wanted[agent_id], found[agent_id]
-        if left != right:
-            differences.update(name for name in AgentStatus.__dataclass_fields__
-                               if getattr(left, name) != getattr(right, name))
+        differences.update(name for name in AgentStatus.__dataclass_fields__
+                           if getattr(left, name) != getattr(right, name))
     if not +differences and [*wanted] != [*found]:
         differences["order"] = 1
     return +differences

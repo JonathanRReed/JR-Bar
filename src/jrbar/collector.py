@@ -2192,6 +2192,8 @@ class LiveAgentMonitor(LiveSessionMemory):
 
         atexit.register(_exit_flush)
         self.load_latest_state()
+        # Rows kept only for their links, each beside the row it was made from.
+        self._lineage_copies: dict[int, tuple[AgentStatus, AgentStatus]] = {}
         self._external_statuses_by_source: dict[str, tuple[AgentStatus, ...]] = {}
 
     def transcript_requests(self) -> tuple[tuple[CanonicalRequestTruth, frozenset[str]], ...]:
@@ -2791,12 +2793,13 @@ class LiveAgentMonitor(LiveSessionMemory):
             ):
                 raise ValueError("too many external status sources")
             previous = self._external_statuses_by_source.get(source_id, ())
-            known = {status.agent_id: status for status in previous}
-            normalized = tuple(kept if (kept := known.get(status.agent_id)) == status else status
-                               for status in normalized)
             if source_id == "t3code" and not normalized:
                 normalized = tuple(replace(status, event_name="LineageObserved", stale=True)
                                    for status in previous if status.t3_thread_id)
+            # The roster knows a changed row by its identity.
+            known = {status.agent_id: status for status in previous}
+            normalized = tuple(kept if (kept := known.get(status.agent_id)) == status else status
+                               for status in normalized)
             previous_count = len(previous)
             current_total = sum(
                 len(rows) for rows in self._external_statuses_by_source.values()
@@ -2839,10 +2842,19 @@ class LiveAgentMonitor(LiveSessionMemory):
             status.agent_id for status in external if not status.stale
         )
         protected_agent_ids.update(_canonical_agent_id(work) for work in state.works)
+        copies, self._lineage_copies = self._lineage_copies, {}
+
+        def lineage_only(status: AgentStatus) -> AgentStatus:
+            kept = copies.get(id(status))
+            if kept is None or kept[0] is not status:
+                kept = status, replace(status, event_name="LineageObserved")
+            self._lineage_copies[id(status)] = kept
+            return kept[1]
+
         return (
             *compatibility,
             *(
-                replace(status, event_name="LineageObserved")
+                lineage_only(status)
                 if status.stale and status.t3_thread_id and status.agent_id in protected_agent_ids else status
                 for status in external
                 if status.parent_links or status.t3_thread_id or not (status.stale and status.agent_id in protected_agent_ids)
