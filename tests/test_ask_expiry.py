@@ -15,7 +15,7 @@ from pathlib import Path
 
 import pytest
 
-from jrbar.activity_ledger import ACTIVITY_PHRASES, ActivityKind
+from jrbar.activity_ledger import ActivityKind
 from jrbar.ask_lifetime import ASK_EXPIRED_REASON, ASK_EXPIRES_UNANSWERED_SECONDS
 from jrbar.core_projection import lifecycle_for_mode
 from jrbar.liveness_sweep import expired_ask_payloads, reap_dead_agents
@@ -179,5 +179,4 @@ def test_history_names_an_expiry_in_words() -> None:
 
     assert ActivityKind.EXPIRED.value == "expired"
     assert _LEDGER_KINDS["expired"] == "ask_expired"
-    assert ACTIVITY_PHRASES[ActivityKind.EXPIRED] == "ask expired unanswered"
     assert ASK_EXPIRES_UNANSWERED_SECONDS == 7 * DAY

@@ -64,7 +64,6 @@ from .usage_source_settings import (
     normalize_usage_hooks,
 )
 
-HOOK_TIMEOUT_SECONDS = 15.0
 HOOK_THROTTLE_SECONDS = 600.0
 THROTTLED_EVENTS = frozenset({"usage_updated", "refresh_failed", "provider_unavailable"})
 MAX_RULES = 32
@@ -817,7 +816,6 @@ def hook_path_message(hook_path: str) -> str:
 __all__ = [
     "ENVIRONMENT_ALLOWLIST",
     "HOOK_THROTTLE_SECONDS",
-    "HOOK_TIMEOUT_SECONDS",
     "MAX_ARGUMENTS",
     "MAX_PAYLOAD_BYTES",
     "MAX_RULES",

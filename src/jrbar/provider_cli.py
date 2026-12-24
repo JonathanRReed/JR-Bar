@@ -68,11 +68,6 @@ class ProviderCli:
             return None
         return " ".join((self.binary, *self.sign_in))
 
-    def update_display(self) -> str | None:
-        if self.update is None:
-            return None
-        return " ".join((self.binary, *self.update))
-
 
 #: Checked against each CLI's own ``--help`` (2026-10-01): ``claude auth
 #: login``, ``grok login``, ``codex login`` and ``opencode providers login``. A CLI with

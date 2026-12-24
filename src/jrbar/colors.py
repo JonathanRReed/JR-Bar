@@ -565,19 +565,6 @@ BLEND_MODE_CHOICES: tuple[str, ...] = (
 # One mixed colour stays one calm light no matter how many agents report.
 DEFAULT_BLEND_MODE = BLEND_MODE_COLOR
 
-# What each blend mode looks like, in words. The app draws the mode names.
-BLEND_MODE_DESCRIPTIONS: dict[str, str] = {
-    BLEND_MODE_ROUND_ROBIN: "Every agent is lit at once, each in its own colour.",
-    BLEND_MODE_RELAY: "One agent flares bright at a time; the rest stay dim.",
-    BLEND_MODE_SPATIAL: "Each agent gets its own section, sized by how much it needs you.",
-    BLEND_MODE_COLOR: "One seamless light. Everyone's colours blend across the strip.",
-    BLEND_MODE_CYCLE: "The whole strip shows one agent, then the next.",
-    BLEND_MODE_CLASSIC: "One colour for whatever needs you most. Agents are not shown.",
-    BLEND_MODE_ALTERNATE: "Provider colours crossfade across the whole strip on a beat.",
-    BLEND_MODE_WEAVE: "Provider colours interleave and drift along the strip.",
-    BLEND_MODE_TIDE: "Provider colours flow in from both ends and meet.",
-    "effect": "A library effect takes turns in the active providers' colours.",
-}
 
 # NOTE on layout crossfades: every program swap already eases instead of
 # jump-cutting -- the firmware resumes from the current visible color and

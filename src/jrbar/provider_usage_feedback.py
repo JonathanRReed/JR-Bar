@@ -39,7 +39,6 @@ from .wording import quota_used_from_remaining
 # naming this very call). The default player runs on its own thread and the
 # run loop waits only this long for its answer.
 SOUND_HANDOFF_SECONDS = 0.25
-_reset_sound = None
 
 
 def _play_reset_sound() -> bool:

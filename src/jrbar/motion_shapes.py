@@ -385,13 +385,6 @@ def fill(
     return ["; ".join(segments), f"{floor_color} {_time(drain)} cosine"]
 
 
-#: A step that is co-prime with 8 and is neither 1 nor 7, so walking the strip
-#: by it visits every LED in an order that reads as scattered rather than as a
-#: diagonal. (An offset of the form ``index * k mod room`` looks random in a
-#: table and renders as a SWEEP -- which is what the old twinkle was.)
-SCATTER_STEPS: tuple[int, ...] = (3, 5)
-
-
 def _scattered_slots(count: int, step: int) -> list[int]:
     """A frozen permutation of 0..count-1 that no two LEDs share.
 
@@ -1739,11 +1732,6 @@ def _rotated_bands(line: str, peak: str, degrees: float, *, crests: int, led_cou
     return " ".join([*painted, *timing])
 
 
-def raised_cosine(fraction: float) -> float:
-    """The firmware's own ``pulse`` envelope, for tests and previews."""
-    return (1.0 - math.cos(2.0 * math.pi * max(0.0, min(1.0, fraction)))) / 2.0
-
-
 def program_bytes(lines: list[str]) -> int:
     return len("\n".join(lines).encode("utf-8"))
 
@@ -1766,7 +1754,6 @@ __all__ = (
     "MIN_POSITIONAL_LEDS",
     "MIN_STEP_MS",
     "PROFILE_LEAD_MS",
-    "SCATTER_STEPS",
     "TIDE_TAIL",
     "bloom",
     "bounce",
@@ -1784,7 +1771,6 @@ __all__ = (
     "mix",
     "positional",
     "program_bytes",
-    "raised_cosine",
     "scatter",
     "shade",
     "step_ms_for",

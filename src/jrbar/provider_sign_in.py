@@ -46,8 +46,6 @@ from .provider_cli import (
 )
 from .provider_reconnect import RepairOutcome, ResignInResult, credential_fingerprint, reconnect_provider
 
-OUTCOMES: Final = ("renewed", "opened_terminal", "already_ok", "staged", "unavailable", "failed")
-
 #: The one tiny real call that makes Claude Code renew its own Keychain item.
 #: A fixed argv: nothing in a client's request reaches it.
 RENEWAL_PROMPT: Final = "reply with the single word ok"
@@ -423,7 +421,6 @@ def _logged_in(status: RunResult) -> bool:
 
 __all__ = [
     "AUTH_STATUS_TIMEOUT_SECONDS",
-    "OUTCOMES",
     "RENEWAL_COOLDOWN_SECONDS",
     "RENEWAL_PROMPT",
     "RENEWAL_TIMEOUT_SECONDS",

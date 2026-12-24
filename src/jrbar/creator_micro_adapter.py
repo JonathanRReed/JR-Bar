@@ -84,10 +84,6 @@ class DeviceCapability:
     def can_light(self) -> bool:
         return "lights.preview" in self.methods
 
-    @property
-    def can_agent_status(self) -> bool:
-        return "v.oai.thstatus" in self.methods
-
 
 @dataclass
 class DeviceConflict:

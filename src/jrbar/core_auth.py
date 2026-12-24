@@ -330,10 +330,6 @@ def auth_proof(secret: bytes, nonce: str) -> str:
     return hmac.new(secret, AUTH_CONTEXT + nonce.encode("ascii"), hashlib.sha256).hexdigest()
 
 
-def new_secret() -> bytes:
-    return secrets.token_bytes(SECRET_BYTES)
-
-
 def loggable_name(name: object) -> str:
     """A command name safe to put in a log line (the sender chose it)."""
     return name if isinstance(name, str) and _LOGGABLE_NAME.fullmatch(name) else "(unnamed)"
@@ -591,7 +587,6 @@ __all__ = [
     "auth_proof",
     "authority_from_process",
     "loggable_name",
-    "new_secret",
     "privilege_of",
     "requires_app",
     "setting_path_is_open",

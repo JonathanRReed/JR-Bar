@@ -36,7 +36,6 @@ _PARAMETER_TYPES = frozenset(
     {"boolean", "integer", "number", "choice", "color", "palette"}
 )
 _HEX_COLOR = re.compile(r"#[0-9a-fA-F]{6}\Z")
-MAX_SAFE_BLINK_HZ = 1000.0 / colors_module.MIN_FLASH_CYCLE_MS
 
 
 @dataclass(frozen=True, slots=True)
@@ -890,7 +889,6 @@ def provider_animation_effects() -> tuple[EffectDefinition, ...]:
 
 __all__ = [
     "EFFECT_REGISTRY",
-    "MAX_SAFE_BLINK_HZ",
     "PROVIDER_ANIMATION_EFFECTS",
     "PROVIDER_ANIMATION_EFFECT_IDS",
     "SAFE_BLINK_CADENCES",

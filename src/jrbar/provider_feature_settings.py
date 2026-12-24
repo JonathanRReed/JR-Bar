@@ -509,17 +509,6 @@ class ProviderFeatureSettingsProjection:
             raise ValueError("invalid provider feature settings projection")
 
 
-# Descriptive aliases make the projections convenient to import without
-# duplicating data classes or introducing a second vocabulary.
-CollectionSettingsProjection = ProviderCollectionSettings
-PresentationSettingsProjection = ProviderPresentationSettings
-SyncSettingsProjection = ProviderSyncSettingsProjection
-ProviderCollectionSettingsProjection = ProviderCollectionSettings
-ProviderPresentationSettingsProjection = ProviderPresentationSettings
-ProviderSyncFeatureSettingsProjection = ProviderSyncSettingsProjection
-ProviderFeatureSettings = ProviderFeatureSettingsProjection
-
-
 def project_collection_settings(settings: ProviderUsageSettings) -> ProviderCollectionSettings:
     if type(settings) is not ProviderUsageSettings:
         raise TypeError("expected ProviderUsageSettings")
@@ -630,11 +619,6 @@ def project_sync_settings(settings: ProviderSyncSettings) -> ProviderSyncSetting
         categories=settings.categories,
         peers=settings.peers,
     )
-
-
-project_provider_collection_settings = project_collection_settings
-project_provider_presentation_settings = project_presentation_settings
-project_provider_sync_settings = project_sync_settings
 
 
 def _feature_ids(
@@ -826,12 +810,8 @@ class ProviderSettingsChangeTracker:
 __all__ = [
     "MAX_FEATURE_IDS",
     "MAX_FEATURE_ID_LENGTH",
-    "CollectionSettingsProjection",
-    "PresentationSettingsProjection",
     "ProviderCollectionFeature",
     "ProviderCollectionSettings",
-    "ProviderCollectionSettingsProjection",
-    "ProviderFeatureSettings",
     "ProviderFeatureSettingsProjection",
     "ProviderInstancePolicyProjection",
     "ProviderInstanceRetentionPolicy",
@@ -845,18 +825,12 @@ __all__ = [
     "ProviderMenuPresentation",
     "ProviderPresentationFeature",
     "ProviderPresentationSettings",
-    "ProviderPresentationSettingsProjection",
     "ProviderSettingsChangeReceipt",
     "ProviderSettingsChangeTracker",
-    "ProviderSyncFeatureSettingsProjection",
     "ProviderSyncSettingsProjection",
-    "SyncSettingsProjection",
     "project_collection_settings",
     "project_instance_policies",
     "project_presentation_settings",
-    "project_provider_collection_settings",
     "project_provider_feature_settings",
-    "project_provider_presentation_settings",
-    "project_provider_sync_settings",
     "project_sync_settings",
 ]

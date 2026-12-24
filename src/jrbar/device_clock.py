@@ -51,8 +51,6 @@ CLOCK_WINDOW_SECONDS: Final = 600.0
 #: Pairs of samples closer together than this say more about read jitter
 #: than about the clock.
 _MIN_PAIR_SECONDS: Final = 4.0
-#: Where the measured rates live between runs.
-CLOCKS_FILE_NAME: Final = "device-clocks.json"
 
 _MS_INVALIDATE: Final = 0x0002
 _PROT_READ: Final = 0x01
@@ -332,12 +330,6 @@ def _clamp_rate(value: object) -> float:
     return min(MAX_CLOCK_RATE, max(MIN_CLOCK_RATE, rate))
 
 
-def default_clocks_path() -> Path:
-    from .providers import default_state_dir
-
-    return default_state_dir() / CLOCKS_FILE_NAME
-
-
 def load_rates(path: Path) -> dict[str, float]:
     """``{device_id: rate}`` from ``device-clocks.json``; a missing,
     unreadable or hand-mangled file is an empty one."""
@@ -431,7 +423,6 @@ class DeviceClocks:
 
 
 __all__ = [
-    "CLOCKS_FILE_NAME",
     "CLOCK_WINDOW_SECONDS",
     "FRESH_READ_TIMEOUT_SECONDS",
     "ClockEstimate",
@@ -439,7 +430,6 @@ __all__ = [
     "DeviceClocks",
     "DeviceStatus",
     "bounded",
-    "default_clocks_path",
     "fresh_read_bytes",
     "load_rates",
     "parse_status",

@@ -17,46 +17,6 @@ from .models import AgentMode
 
 
 @dataclass(frozen=True, slots=True)
-class CreatorMicroDiscoveryReceipt:
-    available: bool
-    matching_collections: int = 0
-    reason: str | None = None
-
-
-class CreatorMicroDiscoveryService:
-    """Run one read-only HID enumeration from an existing background worker."""
-
-    def __init__(
-        self,
-        *,
-        transport_factory: Callable[[], Any] | None = None,
-        callback: Callable[[CreatorMicroDiscoveryReceipt], None] | None = None,
-    ) -> None:
-        self._transport_factory = transport_factory
-        self._callback = callback
-        self.receipt: CreatorMicroDiscoveryReceipt | None = None
-
-    def start(self) -> bool:
-        try:
-            factory = self._transport_factory
-            if factory is None:
-                from .creator_micro_hidapi import HidApiTransport
-
-                factory = HidApiTransport
-            count = len(factory().enumerate())
-            result = CreatorMicroDiscoveryReceipt(count > 0, count, None if count else "no_device")
-        except Exception:
-            result = CreatorMicroDiscoveryReceipt(False, reason="transport_unavailable")
-        self.receipt = result
-        if self._callback is not None:
-            self._callback(result)
-        return True
-
-    def close(self) -> None:
-        return None
-
-
-@dataclass(frozen=True, slots=True)
 class CreatorMicroOutputReceipt:
     available: bool
     reason: str
@@ -775,8 +735,6 @@ def set_creator_micro_output_enabled_async(target: object, enabled: bool) -> Non
 
 
 __all__ = [
-    "CreatorMicroDiscoveryReceipt",
-    "CreatorMicroDiscoveryService",
     "CreatorMicroOutputReceipt",
     "CreatorMicroOutputService",
     "OptionalIntegrationRuntime",

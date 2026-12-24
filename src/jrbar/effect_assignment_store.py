@@ -397,19 +397,6 @@ def save_effect_assignments(
         raise EffectAssignmentStoreError("effect assignments could not be saved") from error
 
 
-class EffectAssignmentStore:
-    """Explicit I/O owner used by user actions, never preview refresh."""
-
-    def __init__(self, path: Path | None = None) -> None:
-        self.path = default_effect_assignment_path() if path is None else Path(path)
-
-    def load(self) -> EffectAssignmentRestore:
-        return load_effect_assignments(self.path)
-
-    def save(self, document: EffectAssignmentDocument) -> Path:
-        return save_effect_assignments(self.path, document)
-
-
 class EffectAssignmentCache:
     """Thread-safe in-memory runtime authority refreshed after explicit saves."""
 
@@ -468,7 +455,6 @@ __all__ = [
     "EffectAssignmentDocument",
     "EffectAssignmentRecord",
     "EffectAssignmentRestore",
-    "EffectAssignmentStore",
     "EffectAssignmentStoreError",
     "default_effect_assignment_path",
     "load_effect_assignments",

@@ -80,19 +80,6 @@ class ActivityRestoreHealth(str, Enum):
     UNAVAILABLE = "unavailable"
 
 
-# One phrase per kind, in the owner's words rather than the state machine's.
-# "became_idle" is a transition name; "finished" is what he wants to read at
-# a glance three hours later.
-ACTIVITY_PHRASES: Final[dict[ActivityKind, str]] = {
-    ActivityKind.COMPLETED: "finished",
-    ActivityKind.ASKED: "asked you",
-    ActivityKind.BLOCKED: "hit an error",
-    ActivityKind.CAPACITY_LIMITED: "reached a usage limit",
-    ActivityKind.THRESHOLD_CROSSED: "passed",
-    ActivityKind.EXPIRED: "ask expired unanswered",
-}
-
-
 def _finite_nonnegative(value: object) -> bool:
     return (
         type(value) in {int, float}
@@ -328,37 +315,7 @@ def mark_activity_seen(ledger: ActivityLedger, epoch: float) -> ActivityLedger:
     return ActivityLedger(ledger.entries, advanced)
 
 
-def relative_age_label(seconds: float) -> str:
-    """"just now" / "4m ago" / "2h ago" / "3d ago".
-
-    Same buckets as the capacity row's ``updated ...`` text two lines further
-    down the same menu -- one dropdown should not measure time two ways.
-    """
-    if not _finite_nonnegative(seconds):
-        return "just now"
-    age = float(seconds)
-    if age < 60.0:
-        return "just now"
-    if age < 3_600.0:
-        return f"{max(1, int(age // 60.0))}m ago"
-    if age < 24 * 3_600.0:
-        return f"{max(1, int(age // 3_600.0))}h ago"
-    return f"{max(1, int(age // (24 * 3_600.0)))}d ago"
-
-
-def activity_row_text(entry: ActivityEntry, now_epoch: float) -> str:
-    """One menu row: what it was, what happened, how long ago."""
-    if type(entry) is not ActivityEntry:
-        raise ActivityValidationError("invalid activity entry")
-    phrase = ACTIVITY_PHRASES[entry.kind]
-    if entry.detail:
-        phrase = f"{phrase} {entry.detail}"
-    age = relative_age_label(max(0.0, float(now_epoch) - entry.occurred_at_epoch))
-    return f"{entry.label} · {phrase} · {age}"
-
-
 __all__ = [
-    "ACTIVITY_PHRASES",
     "MAX_ACTIVITY_DETAIL_LENGTH",
     "MAX_ACTIVITY_ENTRIES",
     "MAX_ACTIVITY_LABEL_LENGTH",
@@ -369,12 +326,10 @@ __all__ = [
     "ActivityRestoreHealth",
     "ActivityValidationError",
     "activity_entry_to_payload",
-    "activity_row_text",
     "bounded_activity_entries",
     "entry_encoded_bytes",
     "mark_activity_seen",
     "record_activities",
     "record_activity",
-    "relative_age_label",
     "safe_activity_text",
 ]

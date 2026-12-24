@@ -19,8 +19,6 @@ import sys
 from pathlib import Path
 
 APP_BUNDLE_NAME = "JR-Bar.app"
-APP_BUNDLE_IDENTIFIER = "com.jonathanreed.jrbar"
-APP_EXECUTABLE_NAME = "JR-Bar"
 
 
 def containing_app_bundle(executable: str | Path | None = None) -> Path | None:

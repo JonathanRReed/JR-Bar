@@ -97,8 +97,6 @@ def accessibility_refusal_message(app_name: str | None = None) -> str:
     )
 
 
-ACCESSIBILITY_REFUSAL_MESSAGE: Final = accessibility_refusal_message()
-
 #: How long a delivery may take from preflight to posted key. A keystroke that
 #: has waited longer than this is stale by definition: the prompt it was aimed
 #: at may already be gone.
@@ -210,9 +208,6 @@ ANSWER_KEYS: Final[Mapping[str, ProviderAnswerKeys]] = {
         deny_meaning='select "3. No, and tell Codex what to do differently"',
     ),
 }
-
-#: Providers whose contracts may declare ``ProductCapability.ANSWERING``.
-ANSWERABLE_PROVIDERS: Final = frozenset(ANSWER_KEYS)
 
 
 def answer_keys_for_provider(provider: object) -> ProviderAnswerKeys | None:
@@ -1479,10 +1474,8 @@ def _decision_for(answer_kind: object) -> str | None:
 
 
 __all__ = [
-    "ACCESSIBILITY_REFUSAL_MESSAGE",
     "ACCESSIBILITY_SETTINGS_PANE",
     "ACCESSIBILITY_SETTINGS_PATH",
-    "ANSWERABLE_PROVIDERS",
     "ANSWER_KEYS",
     "ANSWER_REFUSAL_CODES",
     "DEFAULT_ACCESSIBILITY_APP_NAME",

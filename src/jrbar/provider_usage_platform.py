@@ -775,13 +775,6 @@ def is_invented_antigravity_reading(snapshot: ProviderUsageSnapshot) -> bool:
     )
 
 
-def provider_usage_identity(snapshot: ProviderUsageSnapshot) -> tuple[str, str]:
-    """Return the composite identity used by stores, sync, and projections."""
-    if type(snapshot) is not ProviderUsageSnapshot:
-        raise ValueError("invalid provider usage snapshot")
-    return snapshot.identity
-
-
 def provider_status_line(snapshot: ProviderUsageSnapshot) -> str:
     label = provider_descriptor(snapshot.provider_id).label
     state_text = {
@@ -857,7 +850,6 @@ __all__ = [
     "provider_descriptor",
     "provider_descriptors",
     "provider_status_line",
-    "provider_usage_identity",
     "same_account",
     "select_authoritative_snapshot",
     "without_codex_placeholder",

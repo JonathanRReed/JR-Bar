@@ -256,11 +256,6 @@ def effective_policy_for_scene(
     )
 
 
-def scene_options() -> tuple[Scene, ...]:
-    """Return scenes in stable menu order."""
-    return tuple(Scene)
-
-
 __all__ = [
     "DEFAULT_SCENE",
     "SCENE_POLICIES",
@@ -273,5 +268,4 @@ __all__ = [
     "effective_policy_for_scene",
     "policy_for_scene",
     "scene_from_value",
-    "scene_options",
 ]

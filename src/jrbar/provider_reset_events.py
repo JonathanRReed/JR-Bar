@@ -29,15 +29,6 @@ APP_RECEIPT_TERMINAL = frozenset({"delivered", "dropped"})
 #: App receipts are advisory bookkeeping; the cap only guards the file
 #: against a client that reports without end.
 MAX_APP_RECEIPTS = 16
-RESET_DELIVERY_PRIORITY = {
-    "idle": 10,
-    "quota_warning": 20,
-    "completion": 30,
-    "reset": 40,
-    "quota_exhaustion": 50,
-    "failure": 60,
-    "input": 70,
-}
 
 
 class ResetChannel(str, Enum):
@@ -523,7 +514,6 @@ __all__ = [
     "MAX_RESET_CANDIDATES",
     "MAX_SETTLED_RESET_EVENTS",
     "RESET_APP_FRESHNESS_SECONDS",
-    "RESET_DELIVERY_PRIORITY",
     "RESET_DELIVERY_WINDOW_SECONDS",
     "AppDeliveryReceipt",
     "ResetChannel",

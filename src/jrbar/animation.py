@@ -1236,12 +1236,6 @@ def parse_animation(
     return animation
 
 
-def describe_problems(problems: tuple[AnimationProblem, ...]) -> str:
-    """Every problem as one printable block, errors first."""
-    ordered = list(errors_only(problems)) + list(warnings_only(problems))
-    return "\n".join(problem.message for problem in ordered)
-
-
 class AnimationBurnError(RuntimeError):
     """The bytes were fine and the write still could not happen."""
 
@@ -1488,7 +1482,6 @@ __all__ = [
     "animation_duration_ms",
     "burn_power_up_animation",
     "compile_animation",
-    "describe_problems",
     "errors_only",
     "firmware_parse_error",
     "format_time",

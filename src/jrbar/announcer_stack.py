@@ -648,13 +648,6 @@ def reduce_announcer_stack_intent(
     )
 
 
-# Explicit aliases keep the identity operation discoverable to adapters while
-# retaining one implementation and one canonical wire format.
-alert_identity_for_request = announcer_alert_identity
-canonical_alert_identity = announcer_alert_identity
-legacy_alert_identity = legacy_announcer_alert_identity
-
-
 def _visible_count(value: int) -> str:
     return "99+" if value > 99 else str(value)
 
@@ -754,13 +747,10 @@ __all__ = [
     "AnnouncerStackPlan",
     "AnnouncerStackState",
     "AnnouncerStackVisibility",
-    "alert_identity_for_request",
     "announcer_alert_identity",
-    "canonical_alert_identity",
     "collapse_announcer_stack",
     "empty_announcer_stack_state",
     "expand_announcer_stack",
-    "legacy_alert_identity",
     "legacy_announcer_alert_identity",
     "mark_selected_announcer_alert_seen",
     "project_announcer_stack",

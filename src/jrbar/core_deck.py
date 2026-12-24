@@ -59,7 +59,6 @@ SLOT_STATES: Final = (
     "ended_unconfirmed",
 )
 KEYMAP_STATES: Final = ("stock", "applied", "recovering", "unknown")
-INPUT_KINDS: Final = ("press", "dial", "joystick", "analog")
 
 SETUP_RECEIPT_MESSAGES: Final = {
     "keymap_verified": "Creator Micro 2 stored keymap verified. Reconnect if needed, then check inputs.",
@@ -466,7 +465,6 @@ __all__ = [
     "DARK_COLOR",
     "DECK_NAME",
     "INPUT_CHECK_MESSAGE",
-    "INPUT_KINDS",
     "KEYMAP_STATES",
     "NO_DEVICE_MESSAGE",
     "NO_SESSION_MESSAGE",

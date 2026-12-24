@@ -9,9 +9,7 @@ from pathlib import Path
 
 from .native_libproc import read_bsd_info
 
-ANTIGRAVITY_BUNDLE_ID = "com.google.antigravity"
 ANTIGRAVITY_TEAM_ID = "EQHXZ8M8AV"
-ANTIGRAVITY_APP = Path("/Applications/Antigravity.app")
 ANTIGRAVITY_LANGUAGE_SERVER = Path(
     "/Applications/Antigravity.app/Contents/Resources/bin/language_server"
 )
@@ -159,8 +157,6 @@ def verified_antigravity_process_identity(
 
 
 __all__ = [
-    "ANTIGRAVITY_APP",
-    "ANTIGRAVITY_BUNDLE_ID",
     "ANTIGRAVITY_LANGUAGE_SERVER",
     "ANTIGRAVITY_TEAM_ID",
     "AntigravityProcessIdentity",

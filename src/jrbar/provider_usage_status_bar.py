@@ -503,13 +503,6 @@ else:
         def _alert_connection_loss(self, previous_state, state) -> None:
             alert_connection_loss(self, previous_state, state, legacy=_legacy)
 
-        def _active_usage_providers(self) -> frozenset[str]:
-            """Providers with a MAIN session actually working right now --
-            they own the menu-bar glance while they run."""
-            from .provider_usage_status_projection import active_usage_providers
-
-            return active_usage_providers(self, _legacy)
-
         def open_session(self, status, action: str | None, *, remember: bool) -> None:
             _BaseStatusBarController.open_session(
                 self,

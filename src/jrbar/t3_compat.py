@@ -59,12 +59,8 @@ T3_MAX_TITLE_LENGTH = 160
 # the owner's 0.0.46-nightly.20261006 install found every required column
 # in both files. Stable 0.0.45 still writes state.sqlite.
 T3_SOURCE_COMMIT = "611132c171f3a821bd2e32f22261135cef6330ac"
-T3_LAST_TESTED_SOURCE_COMMIT = "611132c171f3a821bd2e32f22261135cef6330ac"
 T3_MINIMUM_VERSION = "0.0.33"
 T3_MAXIMUM_TESTED_VERSION = "0.0.46"
-# Source review is not a claimed live application or test-suite verification.
-# Request contracts reviewed separately; this is not a live compatibility claim.
-T3_SOURCE_REVIEW_COMMIT = "11fd54fcbbfb39f824bb4c908d428c20d801267c"
 T3_REASON_MISSING = "t3_database_missing"
 T3_REASON_UNSUPPORTED = "t3_schema_unsupported"
 T3_REASON_BUSY = "t3_database_busy"
@@ -152,13 +148,6 @@ _V2_REQUIRED_COLUMNS = {
     ),
     "orchestration_v2_projection_plans": frozenset({"thread_id", "kind", "status"}),
 }
-T3_V2_PROTOCOL_FINGERPRINT = "sha256:" + hashlib.sha256(
-    json.dumps(
-        {table: sorted(columns) for table, columns in sorted(_V2_REQUIRED_COLUMNS.items())},
-        separators=(",", ":"),
-        sort_keys=True,
-    ).encode("utf-8")
-).hexdigest()
 
 _SAFE_IDENTIFIER = re.compile(r"[A-Za-z0-9][A-Za-z0-9._~:-]{0,255}\Z")
 

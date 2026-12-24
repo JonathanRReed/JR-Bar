@@ -160,10 +160,6 @@ def incidents_from_documents(
     return incidents
 
 
-def incident_row_title(incident: ProviderIncident) -> str:
-    return f"⚠ {incident.vendor}: {incident.description} — status page…"
-
-
 @dataclass(frozen=True, slots=True)
 class _FeedWorker:
     thread: threading.Thread
@@ -389,7 +385,6 @@ __all__ = [
     "FeedState",
     "ProviderIncident",
     "StatusFeedPoller",
-    "incident_row_title",
     "incidents_from_documents",
     "parse_statuspage_indicator",
     "shared_status_feed_poller",

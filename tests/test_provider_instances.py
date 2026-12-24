@@ -14,7 +14,6 @@ from jrbar.provider_instances import (
     default_provider_instance_key,
     default_provider_instance_profile,
     deserialize_provider_instance_profile,
-    migrate_legacy_provider_document,
     provider_instance_profile_document,
     serialize_provider_instance_profile,
 )
@@ -201,18 +200,7 @@ def test_nested_secret_like_values_are_removed_from_unknown_fields__and_2_more()
 
 
 
-def test_legacy_provider_document_gets_explicit_default_instance_without_losing_fields() -> None:
-    migrated = migrate_legacy_provider_document(
-        {
-            "provider_id": "codex",
-            "label": "Codex",
-            "legacy_setting": {"keep": True},
-        }
-    )
-
-    assert migrated["provider_id"] == "codex"
-    assert migrated["source_instance_id"] == "default"
-    assert migrated["legacy_setting"] == {"keep": True}
+def test_the_default_instance_key_names_the_default_source() -> None:
     assert default_provider_instance_key("codex") == ProviderInstanceKey(
         "codex", "default"
     )
