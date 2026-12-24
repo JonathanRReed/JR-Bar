@@ -26,7 +26,8 @@ From a terminal the same thing is `jrbar firmware upgrade` (see
 1. **Checking the device.** It reads the device's own status. It will not go
    on if the device is not the model it says (a Pro image is never written to a
    Dot's drive, nor the other way round), if its serial or firmware slot is
-   unknown, if it looks busy, if it already runs the newest release, if another
+   unknown, if a Dot's hardware revision is unknown or not the one the package
+   is for, if it looks busy, if it already runs the newest release, if another
    update is running, or if the Mac is on battery below 30%.
 2. **Downloading and checking.** If the package is not already on this Mac, it
    is fetched once from `raw.githubusercontent.com` over https (no redirects,
@@ -71,6 +72,11 @@ check its firmware (`jrbar firmware version`).
 - **Colour.** Pro firmware 1.1.0 balances colour inside the device. After an
   update that crosses it, JR-Bar suggests re-checking colour calibration, because
   a channel gain tuned for the old firmware now stacks on the device's own.
+- **A Dot must prove which board it is.** There are two Dots, hardware revision 2
+  and revision 5, and each needs its own firmware. Every Dot package JR-Bar
+  knows is for revision 2, so it offers an update only to a Dot whose status
+  proves it is one. A revision 5 Dot, or one JR-Bar cannot identify, is told so
+  and gets no update. `jrbar firmware version` prints the revision.
 - **The Dot always shows a `FIRMWARE.BIN`.** Its drive serves a fixed file
   before and after an update, so the file being there proves nothing; the
   version in `STATUS.TXT` is what counts.
