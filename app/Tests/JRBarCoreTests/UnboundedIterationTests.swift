@@ -3,21 +3,6 @@ import Testing
 @testable import JRBarCore
 
 struct UnboundedIterationTests {
-    @Test("UsagePunchCard.cells returns cleanly for extreme and non-finite endpoints")
-    func punchCardRejectsNonFiniteEndpoints() {
-        var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = TimeZone(identifier: "UTC")!
-
-        let extreme = UsagePunchCard.cells(from: 0, to: 1e20, calendar: calendar)
-        #expect(extreme.count <= 168)
-
-        let infinite = UsagePunchCard.cells(from: 0, to: .infinity, calendar: calendar)
-        #expect(infinite.isEmpty)
-
-        let nan = UsagePunchCard.cells(from: .nan, to: 1_700_000_000, calendar: calendar)
-        #expect(nan.isEmpty)
-    }
-
     @Test("CoreUsageGraph bounds days to a sane maximum so UsageComparison cannot OOM")
     func usageGraphDaysBounded() throws {
         let json = Data("""

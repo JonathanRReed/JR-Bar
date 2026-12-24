@@ -80,13 +80,6 @@ public struct FirmwarePrevious: Codable, Hashable, Sendable {
     public var valid: Bool
     public var firmware: String?
 
-    public init(version: String? = nil, slot: String? = nil, valid: Bool = true, firmware: String? = nil) {
-        self.version = version
-        self.slot = slot
-        self.valid = valid
-        self.firmware = firmware
-    }
-
     init?(_ value: JSONValue?) {
         guard let value, value.objectValue != nil else { return nil }
         version = firmwareText(value, "version")

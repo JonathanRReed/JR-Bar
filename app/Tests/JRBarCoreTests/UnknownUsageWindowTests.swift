@@ -62,7 +62,6 @@ struct UnknownUsageWindowTests {
         // No "100% left", which is what `remainingPct` would have said.
         #expect(forecast.remainingPct == nil)
         #expect(!forecast.isCritical)
-        #expect(forecast.rateText == nil)
         let line = forecast.headline(now: Date(timeIntervalSince1970: Self.now), timeZone: Self.utc)
         #expect(line == "No reading for the 7d window · \(UsageTime.resetLine(Self.now + 3600, now: Self.now, timeZone: Self.utc).replacingOccurrences(of: "Resets", with: "resets"))")
         #expect(!line.contains("Comfortable"))

@@ -133,28 +133,6 @@ public enum NotchProfile: String, CaseIterable, Sendable {
 
     /// The measured notch bottom corner, shared by every notched MacBook.
     public static let standardCornerRadius: CGFloat = 8
-
-    /// `hw.model` — "Mac16,8" on this MacBook Pro — for the settings
-    /// row's detected-model note.
-    public static var machineModel: String {
-        var size = 0
-        sysctlbyname("hw.model", nil, &size, nil, 0)
-        guard size > 0 else { return "" }
-        var name = [CChar](repeating: 0, count: size)
-        sysctlbyname("hw.model", &name, &size, nil, 0)
-        return String(decoding: name.prefix(while: { $0 != 0 }).map { UInt8(bitPattern: $0) },
-                      as: UTF8.self)
-    }
-
-    /// A friendlier family name for `machineModel` in settings copy —
-    /// "MacBook Pro" for MacBookPro18,3, the raw identifier for a VM or
-    /// a desktop (whose "notch" is drawn, not machined).
-    public static var machineFamily: String {
-        let model = machineModel
-        if model.hasPrefix("MacBookPro") { return "MacBook Pro" }
-        if model.hasPrefix("MacBookAir") { return "MacBook Air" }
-        return model.isEmpty ? "this Mac" : model
-    }
 }
 
 public enum ScreenBarGeometry {

@@ -16,11 +16,3 @@ public extension UsageStatus {
         }
     }
 }
-
-public extension StateDot {
-    init(hookStatus: HookStatus) { self.init(tone: hookStatus.tone, label: hookStatus.word) }
-}
-
-public extension StatusBadge {
-    init(_ status: UsageStatus) { self.init(status.word, tone: status.tone) }
-}

@@ -223,12 +223,6 @@ public enum UsageTime {
         }
     }
 
-    public static func dayPeriods(locale: Locale = .current, timeZone: TimeZone = .current) -> [String] {
-        UsageDateFormatters.shared.withFormatter(locale: locale, timeZone: timeZone, format: .template("jm")) {
-            [$0.amSymbol, $0.pmSymbol].filter { !$0.isEmpty }
-        }
-    }
-
     public static func shortClock(_ date: Date, calendar: Calendar) -> String {
         UsageDateFormatters.shared.withFormatter(locale: .current, timeZone: calendar.timeZone,
                                                 calendar: calendar, format: .shortTime) {

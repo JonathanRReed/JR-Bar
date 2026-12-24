@@ -41,11 +41,6 @@ public struct StateDot: View {
         self.state = state
         self.overrideLabel = label
     }
-    public init(tone: Tone, label: String) {
-        self.state = .stale
-        self.overrideTone = tone
-        self.overrideLabel = label
-    }
 
     public var body: some View {
         Group {

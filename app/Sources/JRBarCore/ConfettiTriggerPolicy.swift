@@ -54,17 +54,6 @@ public enum ConfettiTriggerDrop: String, Equatable, Sendable {
     case missingProvider = "no_provider"
     /// The trigger row that would cover this event is off.
     case triggerOff = "trigger_off"
-
-    /// The app's own words for the log line.
-    public var text: String {
-        switch self {
-        case .stale: return "too old to celebrate"
-        case .alreadyFired: return "already celebrated"
-        case .missingLane: return "the event names no quota window"
-        case .missingProvider: return "the event names no provider"
-        case .triggerOff: return "its trigger is off"
-        }
-    }
 }
 
 /// What one daemon event means to the burst.

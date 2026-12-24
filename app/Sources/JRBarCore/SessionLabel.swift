@@ -23,17 +23,6 @@ public enum SessionLabel {
         return hexRunPattern.firstMatch(in: trimmed, range: range) != nil
     }
 
-    /// Every UUID inside `text` shortened to its first eight characters.
-    public static func shorteningUUIDs(_ text: String) -> String {
-        let range = NSRange(text.startIndex..., in: text)
-        var result = text
-        for match in uuidPattern.matches(in: text, range: range).reversed() {
-            guard let swiftRange = Range(match.range, in: result) else { continue }
-            result.replaceSubrange(swiftRange, with: result[swiftRange].prefix(8))
-        }
-        return result
-    }
-
     /// Compatibility for saved labels. Current labels come from the daemon.
     public static func display(label: String?, shortId: String?, id: String, provider: String,
                                cwd: String? = nil, project: String? = nil, detail: String? = nil) -> String {

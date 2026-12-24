@@ -19,15 +19,6 @@ public struct AutoDimSettings: Hashable, Sendable {
             case .ambient: return "Ambient light"
             }
         }
-
-        public var detail: String {
-            switch self {
-            case .off: return "The lights keep their full brightness at every hour."
-            case .schedule: return "Dim to a fraction inside a daily window; the window may wrap midnight."
-            case .display: return "Follow the built-in display's brightness, never below the floor. An external or sleeping display leaves the lights alone."
-            case .ambient: return "Follow the ambient light sensor: the floor at the low lux mark, full at the high one. Without a sensor this follows the display instead."
-            }
-        }
     }
 
     public var mode: Mode

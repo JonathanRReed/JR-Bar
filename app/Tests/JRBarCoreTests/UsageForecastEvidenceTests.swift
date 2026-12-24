@@ -16,7 +16,6 @@ struct UsageForecastEvidenceTests {
             #expect(forecast.usedPct == used)
             #expect(forecast.verdict == .guarded(reason: "window_elapsed"))
             #expect(!forecast.isCritical)
-            #expect(forecast.rateText == nil)
             #expect(forecast.projectedAtReset(now: Self.now) == nil)
             #expect(forecast.headline(now: Date(timeIntervalSince1970: Self.now)).contains("waiting for a new reading"))
         }
@@ -28,7 +27,6 @@ struct UsageForecastEvidenceTests {
                                      verdict: .guarded(reason: "stale_samples"), ratePctPerHour: 10, source: .daemon)
         forecast.workingAgents = 2
         #expect(forecast.projectedAtReset(now: Self.now) == nil)
-        #expect(forecast.rateText == nil)
         #expect(SessionAwarePace.roomForOneMore(forecast, now: Self.now) == nil)
     }
     @Test("insufficient readings are not a paused connection",

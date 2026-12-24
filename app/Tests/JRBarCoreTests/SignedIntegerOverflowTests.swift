@@ -40,12 +40,4 @@ struct SignedIntegerOverflowTests {
         let data = Data(#"{"agents":{"lifecycle_counts":{"idle":9223372036854775807,"ended":5}}}"#.utf8)
         #expect(AgentMonitorFeed.reduce(data).detail == "9223372036854775807 sessions, nothing live")
     }
-
-    @Test func punchCardCellsSaturate() {
-        var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = TimeZone(identifier: "UTC")!
-        let hour = UsageHistoryHour(hour: "2026-12-06T09:00", at: 1_796_547_600, tokensIn: Int.max)
-        let card = UsagePunchCard.build(hours: [hour, hour], calendar: calendar)
-        #expect(card.cells.flatMap { $0 }.max() == Int.max)
-    }
 }

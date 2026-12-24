@@ -58,22 +58,6 @@ public enum LEDSPresentationCompiler {
         return segments.contains { segmentColors($0).contains(where: isSaturatedRed) }
     }
 
-    /// Python `animation.step_duration_ms`: the editor's estimate of one step,
-    /// counting every segment (including ones that only name ignored LEDs).
-    public static func stepDurationMs(_ step: LEDSStep) -> Int {
-        switch step {
-        case .paint(let segments): return segments.map(\.timing.spanMs).max() ?? 0
-        case .roll(let roll): return max(0, roll.durationMs)
-        default: return 0
-        }
-    }
-
-    /// Python `animation.loop_duration_ms`.
-    public static func loopDurationMs(_ steps: [LEDSStep]) -> Int? {
-        guard let repeatAt = steps.firstIndex(where: { if case .repeat = $0 { return true } else { return false } }) else { return nil }
-        return steps[..<repeatAt].map(stepDurationMs).reduce(0, +)
-    }
-
     static func safeTiming(_ timing: LEDSTiming, saturatedRed: Bool, forceTimed: Bool) throws(SafetyError) -> (LEDSTiming, Bool) {
         let minimum = saturatedRed ? minSaturatedRedPhaseMs : minPresentationPhaseMs
         var duration = timing.durationMs

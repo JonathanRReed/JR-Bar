@@ -243,14 +243,6 @@ extension NotchFrameSpring.Motion {
         return CGFloat(exp(-Double.pi * zeta / (1 - zeta * zeta).squareRoot()))
     }
 
-    /// Seconds for a unit step to stay within `tolerance` of its target
-    /// (the decay envelope's bound, so a little generous).
-    public func settlingTime(tolerance: Double = 0.02) -> TimeInterval {
-        let decay = max(min(zeta, 1), 0.05) * omega
-        let damped = zeta < 1 ? (1 - zeta * zeta).squareRoot() : 1
-        return log(1 / (tolerance * damped)) / decay
-    }
-
     /// The closed-form position of a unit step `t` seconds in: 0 at the
     /// start, 1 at rest. The integrator in `NotchFrameSpring` is held to
     /// this by test, and the render proofs read frames off it.

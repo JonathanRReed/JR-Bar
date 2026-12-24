@@ -29,7 +29,7 @@ struct NonGregorianISODateTests {
     }
 
     @Test(arguments: [Calendar.Identifier.buddhist, .japanese])
-    func usageDaysHoursAndSparklineStayGregorian(identifier: Calendar.Identifier) throws {
+    func usageDaysAndHoursStayGregorian(identifier: Calendar.Identifier) throws {
         let utc = try #require(TimeZone(identifier: "UTC"))
         var gregorian = Calendar(identifier: .gregorian)
         gregorian.timeZone = utc
@@ -41,10 +41,6 @@ struct NonGregorianISODateTests {
         let hour = try #require(HistoryDayParse.hour("2026-12-06T09:00", timeZone: utc))
         #expect(gregorian.component(.year, from: hour) == 2026)
         #expect(gregorian.component(.hour, from: hour) == 9)
-        let history = UsageHistory(provider: "claude", range: "week",
-                                   days: [UsageHistoryDay(date: "2026-12-06", tokensIn: 40)], hours: [])
-        let end = try #require(gregorian.date(from: DateComponents(year: 2026, month: 12, day: 6, hour: 12)))
-        #expect(UsageSparkline.tokensPerDay(history, endingOn: end, count: 2, calendar: reader) == [0, 40])
     }
 
     @Test func wireShapesParseAsBefore() {

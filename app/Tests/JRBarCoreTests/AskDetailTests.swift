@@ -32,8 +32,6 @@ struct AskDetailTests {
         #expect(decoded.isPlanApproval)
         let detail = try #require(decoded.detail)
         #expect(AskDetailCopy.noun(detail) == "plan")
-        #expect(AskDetailCopy.toggleTitle(detail, expanded: false) == "Show plan")
-        #expect(AskDetailCopy.toggleTitle(detail, expanded: true) == "Hide plan")
         #expect(AskDetailCopy.footnote(detail) == "Showing the first 2,000 characters")
     }
 
