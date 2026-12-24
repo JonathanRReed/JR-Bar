@@ -806,7 +806,7 @@ enum DockInstalledApps {
         return apps.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
     }
 
-    private static let installedApps = BackgroundLookupCache<Int, [App]>(load: { _ in scan(directories) })
+    private static let installedApps = BackgroundLookupCache<Int, [App]>(keepsLateResults: true, load: { _ in scan(directories) })
 
     static func load() async -> [App] {
         await installedApps.resolve(0) ?? []

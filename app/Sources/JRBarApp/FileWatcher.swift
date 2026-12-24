@@ -73,7 +73,9 @@ final class FileWatcher {
         }
     }
 
-    private static let opens = BackgroundLookupCache<OpenRequest, Opened>(load: { request in
+    /// Nothing asks again when a watch does not start, so a busy Mac gets
+    /// far longer than a lookup a person is waiting on.
+    private static let opens = BackgroundLookupCache<OpenRequest, Opened>(timeout: 30, load: { request in
         let fd = open(request.path, O_EVTONLY | O_CLOEXEC | O_NOFOLLOW)
         return fd >= 0 ? Opened(fd) : nil
     })

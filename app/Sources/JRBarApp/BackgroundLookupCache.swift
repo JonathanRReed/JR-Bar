@@ -1,7 +1,7 @@
 import Foundation
 
 /// Cache reads never execute the loader or wait for it. A deadline discards late
-/// results, unless `keepsLateResults` says a late one is still worth having (an icon);
+/// results, unless `keepsLateResults` says a late one is still worth having (an icon, a list, a name);
 /// a blocked syscall keeps its lane until it actually returns.
 final class BackgroundLookupCache<Key: Hashable & Sendable, Value: Sendable>: @unchecked Sendable {
     private struct Entry {

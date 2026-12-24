@@ -11,6 +11,7 @@ final class MenuBarAppNames {
     @ObservationIgnored var lookup: @Sendable (String) -> String = MenuBarAppNames.lookupName
     @ObservationIgnored private lazy var cache = BackgroundLookupCache<String, String>(
         lifetime: 300,
+        keepsLateResults: true,
         changed: { [weak self] in _ = Task { @MainActor in self?.version += 1 } },
         load: lookup)
 

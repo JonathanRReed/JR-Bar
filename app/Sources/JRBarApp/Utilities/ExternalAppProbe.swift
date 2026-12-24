@@ -81,7 +81,7 @@ final class ApplicationsFolderIndex: @unchecked Sendable {
                 return (try? FileManager.default.contentsOfDirectory(at: url, includingPropertiesForKeys: nil)) ?? []
             }
         }, now: @escaping @Sendable () -> TimeInterval = { ProcessInfo.processInfo.systemUptime }) {
-        cache = BackgroundLookupCache(lifetime: Self.lifetime, now: now,
+        cache = BackgroundLookupCache(lifetime: Self.lifetime, keepsLateResults: true, now: now,
             changed: { Task { @MainActor in ExternalFileMetadata.shared.invalidateViews() } }, load: { _ in list() })
     }
 

@@ -198,7 +198,7 @@ final class SoundPlayer {
         return (system, custom)
     }
 
-    private static let choices = BackgroundLookupCache<Int, SoundChoices>(load: { _ in
+    private static let choices = BackgroundLookupCache<Int, SoundChoices>(keepsLateResults: true, load: { _ in
         let result = availableSounds()
         return SoundChoices(system: result.system, custom: result.custom)
     })
@@ -358,7 +358,7 @@ final class SoundPlayer {
         let file: AVAudioFile?
     }
 
-    private static let assets = BackgroundLookupCache<String, Asset>(load: { name in
+    private static let assets = BackgroundLookupCache<String, Asset>(keepsLateResults: true, load: { name in
         guard let url = resolveURL(for: name),
               let size = (try? url.resourceValues(forKeys: [.fileSizeKey]))?.fileSize,
               size <= 16 * 1024 * 1024,
