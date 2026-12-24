@@ -319,7 +319,6 @@ class T3ThreadView:
             event_name=event_name,
             session_id=session_id,
             cwd=self.worktree_path or self.workspace_root,
-            tool_name=self.model,
             message=message,
             origin=origin,
             stale=stale,
@@ -1270,7 +1269,9 @@ def _read_v2_snapshot(
                 # Current v2 provider columns contain user-defined instance IDs.
                 # The bound provider thread owns the actual driver identity.
                 binding = bindings_by_thread.get(provider_thread, ())
-                provider = binding[0]["driver"] if len(binding) == 1 else "other"
+                # A task that has not started has none yet and keeps T3's choice.
+                if binding:
+                    provider = binding[0]["driver"] if len(binding) == 1 else "other"
                 if len(binding) == 1 and binding[0]["provider_instance_id"]:
                     bound_instance_id = binding[0]["provider_instance_id"]
                     if provider_instance != bound_instance_id:

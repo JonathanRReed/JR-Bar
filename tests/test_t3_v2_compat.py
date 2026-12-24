@@ -1069,3 +1069,24 @@ def test_a_read_that_waits_for_a_busy_mac_finishes(monkeypatch, waited, worked, 
                 connection.execute(query).fetchone()
     finally:
         connection.close()
+
+
+def test_a_running_thread_sends_no_model_as_its_tool(tmp_path):
+    database = _v2(tmp_path)
+    _thread(database)
+    _run(database, "thread-1", 1, "running")
+    thread = _only(read_t3_snapshot(base_dir=tmp_path))
+    assert thread.model == "synthetic-model"
+    assert thread.to_agent_status().tool_name is None
+
+
+@pytest.mark.parametrize("bindings, expected", [(0, "claude"), (1, "codex"), (2, "other")])
+def test_a_task_that_has_not_started_keeps_its_chosen_provider(tmp_path, bindings, expected):
+    database = _v2(tmp_path)
+    _thread(database, active_provider_thread_id="handle" if bindings else None)
+    with sqlite3.connect(database) as connection:
+        connection.execute("CREATE TABLE orchestration_v2_projection_provider_threads "
+                           "(provider_thread_id TEXT, thread_id TEXT, driver TEXT, payload_json TEXT)")
+        for _ in range(bindings):
+            connection.execute("INSERT INTO orchestration_v2_projection_provider_threads VALUES ('handle','thread-1','codex','{}')")
+    assert _only(read_t3_snapshot(base_dir=tmp_path)).provider == expected
