@@ -19,7 +19,7 @@ All notable changes to JR-Bar are documented here.
 ### Agents
 
 - The Agents window shows state first and selects the first agent that needs you. The panel says how many agents are out of view and shows them on a click.
-- Every screen says Needs you, and Approve, Deny and Always Allow sit in the same order everywhere. A new ask never takes the selection, so a shortcut cannot approve one you have not chosen.
+- The panel, the Agents window, the Dock and the Creator Micro rail all say Needs you, and their Approve, Deny and Always Allow sit in the same order. A new ask never takes the selection from the one you are on, so a shortcut answers the one you see selected.
 - A question Codex asks shows as an ask. Codex's own background jobs are no longer listed as agents.
 - A row says which tool runs, when the agent is compacting and when it waits for a background job.
 - An agent with no signal for ten minutes and no running tool reads Silent and leaves the working count. A Hermes turn gets 15 minutes, because Hermes reports only the start and the end.
@@ -40,7 +40,7 @@ All notable changes to JR-Bar are documented here.
 
 ### Lights
 
-- Quiet turns every light off, the Dot included. You can also choose quiet that keeps the lights on, or quiet until a macOS Focus ends. Quiet always ends within twelve hours.
+- Quiet turns every light off, the Dot included. You can also choose quiet that keeps the lights on, or quiet until a macOS Focus ends. That one waits up to twelve hours for the Focus to start, then lasts twelve hours at most.
 - Five new effects: Water fills as an agent works and sloshes when you move the lid, Falling Blocks drops pieces until the row is full, and Newton's Cradle, Rain and Caterpillar join them.
 - The older effects fade evenly, keep their hue when dim and no longer blink at each repeat. On the Dot, each motion has its own look.
 - Studio opens on the light playing now and says why. Every effect moves in your agent's colour. One click uses it, and Undo puts the old one back.

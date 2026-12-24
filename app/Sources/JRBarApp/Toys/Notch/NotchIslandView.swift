@@ -584,7 +584,9 @@ struct NotchIslandView: View {
         let refusal = toy.cardModel.openRefusals[session] ?? deskNote.flatMap { $0.refused ? $0.text : nil }
         let local = verbs.answers
         let lines = toy.askSummaryLines
-        let copy = NotchAskCopy.shown(toy.askSummary(notice), of: live, width: toy.askCopyWidth(for: notice),
+        let sentence = toy.askSummary(notice)
+        let spoken = live?.previewLine.map { "\(sentence). \($0)" } ?? sentence
+        let copy = NotchAskCopy.shown(sentence, of: live, width: toy.askCopyWidth(for: notice),
                                       lines: lines)
         let plan = toy.askKeyVerbs(for: notice)
         let engaged = toy.askKeyboardEngaged
@@ -691,7 +693,7 @@ struct NotchIslandView: View {
         .onTapGesture { toy.islandTapped() }
         .accessibilityElement(children: .contain)
         .accessibilityLabel("\(notice.title) needs you")
-        .accessibilityValue([toy.askSummary(notice), live?.previewLine].compactMap { $0 }.joined(separator: ". "))
+        .accessibilityValue(spoken)
         .accessibilityActions { askActions(plan, for: notice, request: request) }
     }
 
