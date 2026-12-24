@@ -6,8 +6,7 @@ exactly this reason). The jobs, all AppKit-free enough to test:
   * `alert_connection_loss` -- one attention cue when a provider that
     WAS healthy stops being healthy, through the same interrupt gates
     as every other courtesy signal.
-  * `alert_new_critical_pace` and `celebrate_quota_resets` -- the pace
-    and refill cues.
+  * `alert_new_critical_pace` -- the pace cue.
   * `report_reconnect_outcome` -- what a reconnect actually achieved.
   * `deliver_reset_channels` -- each requested reset channel's own
     outcome.
@@ -490,59 +489,6 @@ def alert_new_critical_pace(
             pass
 
 
-def celebrate_quota_resets(controller, events, *, log, signal_kind) -> None:
-    """Confetti + one notification when a rate limit refills.
-
-    The audit found every reset in the product's history passed in
-    silence: the only renderer of the blink timer sat behind a flag
-    hard-wired False. This path does not touch that flag -- a refilled
-    meter is good news, gated only by the courtesy budget (a Focus or
-    Quiet Hour refuses it like any other courtesy moment)."""
-    try:
-        may_interrupt = getattr(controller, "may_interrupt", None)
-        if callable(may_interrupt) and signal_kind is not None:
-            if not may_interrupt(signal_kind):
-                return
-        quiet = getattr(controller, "quiet_active", None)
-        if callable(quiet) and quiet():
-            return
-        from .celebrations import RESET_CELEBRATION_SECONDS
-
-        try:
-            controller.quota_reset_celebration_provider = events[0].provider_id
-        except Exception:
-            controller.quota_reset_celebration_provider = None
-        controller.quota_reset_celebration_until = max(
-            float(
-                getattr(controller, "quota_reset_celebration_until", 0.0) or 0.0
-            ),
-            time.monotonic() + RESET_CELEBRATION_SECONDS,
-        )
-        try:
-            controller.schedule_event_refresh(urgent=True)
-        except Exception:
-            pass
-        try:
-            from .provider_usage_platform import provider_descriptor
-
-            client = controller._notification_client_for_use()
-            for event in tuple(events)[:2]:
-                label = provider_descriptor(event.provider_id).label
-                client.deliver(
-                    "quota.reset." + event.event_id.replace(":", "-"),
-                    PRODUCT_DISPLAY_NAME,
-                    f"🎉 {label} {event.label} — fresh window",
-                    {},
-                )
-        except Exception:
-            pass
-    except Exception as exc:
-        try:
-            log(f"reset celebration: {exc}")
-        except Exception:
-            pass
-
-
 def report_reconnect_outcome(controller, state, *, log) -> None:
     """One-shot truth about what a reconnect click actually achieved.
 
@@ -614,7 +560,6 @@ def report_reconnect_outcome(controller, state, *, log) -> None:
 __all__ = [
     "alert_connection_loss",
     "alert_new_critical_pace",
-    "celebrate_quota_resets",
     "critical_pace_transitions",
     "deliver_reset_channels",
     "pace_window_key",

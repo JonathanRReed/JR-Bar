@@ -780,33 +780,6 @@ def project_provider_feature_settings(
     return ProviderFeatureSettingsProjection(collection, presentation, sync, receipt)
 
 
-class ProviderSettingsChangeTracker:
-    """Stateful convenience wrapper that advances revisions on each update."""
-
-    __slots__ = ("_projection",)
-
-    def __init__(self) -> None:
-        self._projection: ProviderFeatureSettingsProjection | None = None
-
-    @property
-    def projection(self) -> ProviderFeatureSettingsProjection | None:
-        return self._projection
-
-    def update(
-        self,
-        usage_settings: ProviderUsageSettings,
-        sync_settings: ProviderSyncSettings,
-    ) -> ProviderFeatureSettingsProjection:
-        self._projection = project_provider_feature_settings(
-            usage_settings,
-            sync_settings,
-            previous=self._projection,
-        )
-        return self._projection
-
-    observe = update
-
-
 __all__ = [
     "MAX_FEATURE_IDS",
     "MAX_FEATURE_ID_LENGTH",
@@ -826,7 +799,6 @@ __all__ = [
     "ProviderPresentationFeature",
     "ProviderPresentationSettings",
     "ProviderSettingsChangeReceipt",
-    "ProviderSettingsChangeTracker",
     "ProviderSyncSettingsProjection",
     "project_collection_settings",
     "project_instance_policies",

@@ -16,7 +16,6 @@ from typing import Final
 from .capacity_types import (
     CapacityValidationError,
     HashedOnce,
-    QuotaLaneKey,
     SourceKey,
     _is_finite_number,
 )
@@ -728,41 +727,3 @@ class ProviderFactBatch:
             "diagnostics",
             tuple(sorted(self.diagnostics, key=lambda diagnostic: diagnostic.identifier.value)),
         )
-
-
-@dataclass(frozen=True, slots=True)
-class ProviderQuotaWindow:
-    lane_key: QuotaLaneKey
-    used_percent: float | None
-    window_minutes: int | None
-    reset_epoch: float | None
-    watermark: ProviderWatermark
-    source_health: SourceHealth
-    partial: bool
-
-    def __post_init__(self) -> None:
-        used_percent_valid = self.used_percent is None or (
-            type(self.used_percent) in {int, float}
-            and 0.0 <= self.used_percent <= 100.0
-        )
-        window_valid = self.window_minutes is None or (
-            type(self.window_minutes) is int and self.window_minutes > 0
-        )
-        reset_valid = self.reset_epoch is None or _is_finite_nonnegative_number(
-            self.reset_epoch
-        )
-        if not (
-            type(self.lane_key) is QuotaLaneKey
-            and used_percent_valid
-            and window_valid
-            and reset_valid
-            and type(self.watermark) is ProviderWatermark
-            and self.lane_key.source == self.watermark.source_key
-            and type(self.source_health) is SourceHealth
-            and type(self.partial) is bool
-        ):
-            raise ProviderFactValidationError("invalid quota window")
-        if self.used_percent is not None:
-            object.__setattr__(self, "used_percent", float(self.used_percent))
-        if self.reset_epoch is not None:
-            object.__setattr__(self, "reset_epoch", float(self.reset_epoch))

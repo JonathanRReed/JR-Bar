@@ -335,24 +335,6 @@ def _default_collectors() -> dict[str, Collector]:
     return dict(consent_gated_collectors(live_probe=codex_app_server_probe))
 
 
-def _interval_for(
-    snapshots: tuple[ProviderUsageSnapshot, ...],
-    observed_at: float,
-    *,
-    menu_last_opened_at: float | None = None,
-    constrained: bool = False,
-    ambient_usage_visible: bool = False,
-) -> float:
-    """Compatibility projection of the observable adaptive cadence plan."""
-    return plan_adaptive_refresh_cadence(
-        snapshots,
-        observed_at=observed_at,
-        menu_last_opened_at=menu_last_opened_at,
-        constrained=constrained,
-        ambient_usage_visible=ambient_usage_visible,
-    ).interval_seconds
-
-
 def _machine_is_constrained() -> bool:
     """Low Power Mode or serious thermal pressure, best effort."""
     try:

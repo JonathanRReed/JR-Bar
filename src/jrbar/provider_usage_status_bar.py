@@ -43,7 +43,6 @@ else:
     from .provider_usage_feedback_actions import (
         alert_connection_loss,
         alert_new_critical_pace,
-        celebrate_quota_resets,
         report_reconnect_outcome,
     )
     from .provider_usage_qol import (
@@ -401,9 +400,6 @@ else:
 
         def _report_reconnect_outcome(self, state) -> None:
             report_reconnect_outcome(self, state, legacy=_legacy)
-
-        def _celebrate_quota_resets(self, events) -> None:
-            celebrate_quota_resets(self, events, legacy=_legacy)
 
         def _reset_persistence(self):
             from .reset_persistence import ResetPersistence

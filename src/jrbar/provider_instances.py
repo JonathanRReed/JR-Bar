@@ -342,20 +342,6 @@ def _validate_bounded_choice(
         raise ProviderInstanceError(f"invalid {description}")
 
 
-def default_provider_instance_key(provider_id: ProviderIdentifier | str) -> ProviderInstanceKey:
-    """Return the explicit instance identity for a legacy provider-only record."""
-    return ProviderInstanceKey(provider_id, DEFAULT_PROVIDER_INSTANCE_SOURCE_ID)
-
-
-def default_provider_instance_profile(
-    provider_id: ProviderIdentifier | str,
-    *,
-    label: str | None = None,
-) -> ProviderInstanceProfile:
-    key = default_provider_instance_key(provider_id)
-    return ProviderInstanceProfile(key, label or key.provider_id.value.title())
-
-
 def _is_sensitive_field(name: str) -> bool:
     normalized = re.sub(r"[^a-z0-9]+", "_", name.lower()).strip("_")
     return normalized in _SECRET_WORDS or any(
@@ -548,8 +534,6 @@ __all__ = [
     "ProviderInstanceFutureSchemaError",
     "ProviderInstanceKey",
     "ProviderInstanceProfile",
-    "default_provider_instance_key",
-    "default_provider_instance_profile",
     "deserialize_provider_instance_profile",
     "provider_instance_profile_document",
     "serialize_provider_instance_profile",

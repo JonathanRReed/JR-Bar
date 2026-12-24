@@ -185,12 +185,6 @@ def quote_cost(
     return (input_side + output_side) / 1_000_000.0
 
 
-def record_cost(
-    provider: str, model: str, inp: int, cached_in: int, cache_create: int, out: int, *, codex_default_model: str | None = None
-) -> float:
-    return quote_cost(provider, price_quote(provider, model, codex_default_model=codex_default_model), inp, cached_in, cache_create, out)
-
-
 def _empty_row() -> dict[str, Any]:
     return {"tokens_in": 0, "tokens_out": 0, "cache_read": 0, "cost_usd": 0.0}
 
@@ -823,7 +817,6 @@ __all__ = [
     "quote_cost",
     "quote_write_rate",
     "range_days",
-    "record_cost",
     "scan_provider_pass",
     "scan_provider_records",
     "usage_history_document",

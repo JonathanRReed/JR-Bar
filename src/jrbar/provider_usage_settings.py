@@ -452,29 +452,6 @@ class ProviderUsageSettings:
             )
         )
 
-    def with_reset_channel(
-        self,
-        provider_id: str,
-        channel: str,
-        enabled: bool,
-        *,
-        source_instance_id: str = DEFAULT_PROVIDER_INSTANCE_SOURCE_ID,
-    ) -> ProviderUsageSettings:
-        field = f"reset_{channel}"
-        if field not in {
-            "reset_overlay",
-            "reset_hardware",
-            "reset_notification",
-            "reset_sound",
-        } or type(enabled) is not bool:
-            raise ProviderUsageSettingsError("invalid reset channel setting")
-        return self._replace(
-            replace(
-                self.preference(provider_id, source_instance_id),
-                **{field: enabled},
-            )
-        )
-
     def with_threshold_remaining(
         self,
         provider_id: str,

@@ -4,7 +4,6 @@ import pytest
 
 import jrbar.provider_feature_settings as feature_settings
 from jrbar.provider_feature_settings import (
-    ProviderSettingsChangeTracker,
     project_provider_feature_settings,
 )
 from jrbar.provider_usage_settings import default_provider_usage_settings
@@ -48,7 +47,6 @@ def test_projection_separates_collection_presentation_and_sync_settings__and_2_m
     assert feature.reset_hardware is True
     assert feature.reset_notification is True
     assert feature.reset_sound is True
-
 
 
 def test_change_receipt_is_exact_bounded_and_monotonic__and_2_more() -> None:
@@ -102,21 +100,7 @@ def test_change_receipt_is_exact_bounded_and_monotonic__and_2_more() -> None:
         )
 
 
-
-def test_tracker_advances_revision_and_reports_empty_receipt_for_unchanged_values__and_2_more() -> None:
-    # --- scenario: tracker_advances_revision_and_reports_empty_receipt_for_unchanged_values
-    tracker = ProviderSettingsChangeTracker()
-    settings = default_provider_usage_settings()
-    sync = default_provider_sync_settings()
-
-    first = tracker.update(settings, sync)
-    second = tracker.observe(settings, sync)
-
-    assert first.receipt.revision == 0
-    assert second.receipt.revision == 1
-    assert second.receipt.changed_feature_ids == frozenset()
-    assert tracker.projection is second
-
+def test_collection_options_and_sync_changes_have_domain_ids__and_1_more() -> None:
     # --- scenario: collection_options_and_sync_changes_have_domain_ids
     before = project_provider_feature_settings(
         default_provider_usage_settings(),
@@ -142,7 +126,6 @@ def test_tracker_advances_revision_and_reports_empty_receipt_for_unchanged_value
     assert not hasattr(projection.visual.provider("claude"), "credential_account_reference")
     assert not hasattr(projection.retention.provider("claude"), "consent_reference")
     assert not hasattr(projection.sharing.provider("claude"), "credential_account_reference")
-
 
 
 def test_the_retired_meter_switch_is_not_projected_or_announced() -> None:
