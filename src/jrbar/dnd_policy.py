@@ -16,6 +16,9 @@ DEFAULT_DND_SCHEDULE_END_MINUTES = 7 * 60
 DEFAULT_DND_DIM_FRACTION = 0.15
 INDEFINITE_DND_OVERRIDE_EPOCH = 253_402_214_400.0
 MAX_DND_OVERRIDE_SECONDS = 7 * 24 * 60 * 60
+#: ``DndOverride.focus`` for "whichever Focus is on", when names are unreadable.
+ANY_FOCUS = "any"
+MAX_DND_FOCUS_TEXT_LENGTH = 256
 # One per source: manual, schedule, macOS Focus, named Focus, a call, a
 # calendar meeting, an empty desk.
 MAX_DND_CONTRIBUTIONS = 7
@@ -109,8 +112,21 @@ class DndOverride:
     resume: bool
     created_epoch: float
     until_epoch: float
+    #: The macOS Focus this quiet ends with (its mode identifier, or
+    #: ``ANY_FOCUS``); ``until_epoch`` is then only the latest it can run.
+    focus: str | None = None
+    focus_name: str | None = None
+    #: The Focus has been seen on since this quiet began.
+    focus_started: bool = False
 
     def __post_init__(self) -> None:
+        if type(self.focus_started) is not bool or not all(
+            value is None or (type(value) is str and 0 < len(value) <= MAX_DND_FOCUS_TEXT_LENGTH)
+            for value in (self.focus, self.focus_name)
+        ):
+            raise ValueError("DND override Focus must be bounded text")
+        if self.focus is None and (self.focus_name is not None or self.focus_started):
+            raise ValueError("DND override Focus details need a Focus")
         if type(self.resume) is not bool:
             raise ValueError("DND override resume must be a boolean")
         if self.resume:
@@ -614,7 +630,7 @@ def evaluate_dnd_policy(
 
 
 def parse_dnd_settings(raw: object) -> ParsedDndSettings:
-    """Parse the nine bounded persisted scalars, refusing bad fields separately."""
+    """Parse the bounded persisted scalars, refusing bad fields separately."""
     mapping = raw if isinstance(raw, Mapping) else {}
     refusals: list[DndPersistedRefusal] = []
 
@@ -684,25 +700,35 @@ def serialize_dnd_settings(parsed: ParsedDndSettings) -> dict[str, object]:
     """Serialize only the bounded, canonical DND scalar contract."""
     if type(parsed) is not ParsedDndSettings:
         raise ValueError("DND settings must be parsed and canonical")
-    override = parsed.override
     return {
         "dnd_schedule_enabled": parsed.schedule.enabled,
         "dnd_schedule_start_minutes": parsed.schedule.start_minutes,
         "dnd_schedule_end_minutes": parsed.schedule.end_minutes,
         "dnd_schedule_mode": parsed.schedule.mode.value,
         "dnd_dim_fraction": parsed.dim_fraction,
-        "dnd_override_mode": (
-            None
-            if override is None
-            else "resume"
-            if override.resume
-            else override.mode.value  # type: ignore[union-attr]
-        ),
-        "dnd_override_created_epoch": (
-            None if override is None else override.created_epoch
-        ),
-        "dnd_override_until_epoch": None if override is None else override.until_epoch,
+        **dnd_override_fields(parsed.override),
         "dnd_focus_mode": parsed.focus_mode.value,
+    }
+
+
+def dnd_override_fields(override: DndOverride | None) -> dict[str, object]:
+    """The override slot as the scalars settings keep it in."""
+    if override is None:
+        return {
+            "dnd_override_mode": None,
+            "dnd_override_created_epoch": None,
+            "dnd_override_until_epoch": None,
+            "dnd_override_focus": None,
+            "dnd_override_focus_name": None,
+            "dnd_override_focus_started": False,
+        }
+    return {
+        "dnd_override_mode": "resume" if override.resume else override.mode.value,  # type: ignore[union-attr]
+        "dnd_override_created_epoch": override.created_epoch,
+        "dnd_override_until_epoch": override.until_epoch,
+        "dnd_override_focus": override.focus,
+        "dnd_override_focus_name": override.focus_name,
+        "dnd_override_focus_started": override.focus_started,
     }
 
 
@@ -873,7 +899,16 @@ def _parsed_override(
             DndRefusalCode.OVERRIDE_TOO_LONG,
         )
         return None
-    return DndOverride(mode, mode_value == "resume", created, until)
+    try:
+        return DndOverride(
+            mode, mode_value == "resume", created, until,
+            mapping.get("dnd_override_focus"),  # type: ignore[arg-type]
+            mapping.get("dnd_override_focus_name"),  # type: ignore[arg-type]
+            mapping.get("dnd_override_focus_started", False),  # type: ignore[arg-type]
+        )
+    except ValueError:
+        _record_refusal(refusals, "dnd_override", DndRefusalCode.INVALID_OVERRIDE)
+        return None
 
 
 def _valid_minute(value: object) -> bool:

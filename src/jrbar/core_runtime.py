@@ -3641,6 +3641,39 @@ def _cmd_set_closed_lid_policy(self, args):
     return {"policy": self.settings.closed_lid_awake_policy}
 
 
+def _quiet_until_focus(self, mode, wanted):
+    from . import focus_sync
+    from .dnd_policy import ANY_FOCUS
+
+    if not isinstance(wanted, str) or not wanted:
+        raise CommandError("invalid_args", "until_focus must be a Focus name or 'any'")
+    focus, name = ANY_FOCUS, None
+    if wanted != ANY_FOCUS:
+        if not self.settings.focus_named_rules_enabled:
+            raise CommandError("unsupported", "Focus names are off")
+        try:
+            modes = focus_sync.configured_focus_modes()
+        except focus_sync.FocusSyncUnavailableError as error:
+            raise CommandError("unsupported", "Focus names cannot be read") from error
+        found = [row for row in modes if row[0] == wanted] or [
+            row for row in modes if row[1].casefold() == wanted.casefold()
+        ]
+        if not found:
+            raise CommandError("not_found", "no such Focus")
+        focus, name = found[0]
+    if not self._finish_dnd_change(
+        self.dnd_controller.quiet_until_focus(mode, focus, name),
+        success_message=f"Quiet until {name or 'Focus'} ends.",
+    ):
+        raise CommandError("refused", "Quiet was not applied")
+    self._core_publish_state()
+    hold = self.dnd_controller.focus_hold
+    return {
+        "until": hold.until_epoch if hold is not None else None, "mode": mode.value,
+        "until_focus": {"id": focus, "name": name, "started": hold is not None and hold.focus_started},
+    }
+
+
 @command("quiet")
 def _cmd_quiet(self, args):
     from math import isfinite
@@ -3658,6 +3691,8 @@ def _cmd_quiet(self, args):
     }.get(raw)
     if mode is None:
         raise CommandError("invalid_args", f"unknown quiet mode {raw!r}")
+    if args.get("until_focus") is not None:
+        return _quiet_until_focus(self, mode, args["until_focus"])
     try:
         raw_seconds = args.get("seconds", 1800)
         if isinstance(raw_seconds, bool):
@@ -5571,6 +5606,7 @@ def build_headless_controller_class() -> type:
             # unchanged (an editor's save may still be in progress).
             self._core_settings_unsettled: tuple[int, int] | None = None
             self._core_settings_watcher = None
+            self._core_focus_watcher = None
             # The last refusal logged, so one that can never succeed is said
             # once, not on every refresh.
             self._core_settings_refusal: str | None = None
@@ -6627,7 +6663,37 @@ def build_headless_controller_class() -> type:
 
         def _dnd_projection_changed(self, projection) -> None:
             super()._dnd_projection_changed(projection)
+            self._core_sync_focus_watch()
             self._core_publish_state()
+
+        def _core_sync_focus_watch(self) -> None:
+            """Watch the Focus files only while a quiet waits on a Focus and
+            the person allowed names; the ordinary refresh covers the rest."""
+            wanted = (
+                self.settings.focus_named_rules_enabled
+                and getattr(getattr(self, "dnd_controller", None), "focus_hold", None) is not None
+            )
+            watcher = self._core_focus_watcher
+            if wanted == (watcher is not None):
+                return
+            if watcher is not None:
+                watcher.close()
+                self._core_focus_watcher = None
+                return
+            from .focus_sync import ASSERTIONS_PATH, MODE_CONFIGURATIONS_PATH
+            from .settings_watch import SettingsWatcher
+
+            self._core_focus_watcher = SettingsWatcher(
+                (ASSERTIONS_PATH, MODE_CONFIGURATIONS_PATH),
+                on_change=lambda: self.performSelectorOnMainThread_withObject_waitUntilDone_(
+                    "coreFocusFilesChanged:", None, False),
+            )
+            self._core_focus_watcher.changed()
+
+        def coreFocusFilesChanged_(self, _payload):
+            watcher = self._core_focus_watcher
+            if watcher is not None and watcher.changed():
+                self.dnd_controller.refresh()
 
         # -- power: the lease, the thermal governor, sleep on release -----------
 
@@ -8391,6 +8457,10 @@ def build_headless_controller_class() -> type:
             self._core_settings_watcher = None
             if watcher is not None:
                 watcher.close()
+            focus_watcher = self._core_focus_watcher
+            self._core_focus_watcher = None
+            if focus_watcher is not None:
+                focus_watcher.close()
             watchdog = getattr(self, "_core_watchdog", None)
             self._core_watchdog = None
             if watchdog is not None:
@@ -9623,6 +9693,7 @@ def build_headless_controller_class() -> type:
                 ),
                 dnd_override_until=getattr(self.settings, "dnd_override_until_epoch", None),
                 dnd_override_revision=getattr(getattr(self, "dnd_controller", None), "override_revision", None),
+                dnd_until_focus=getattr(getattr(self, "dnd_controller", None), "focus_hold", None),
                 answer_contracts=getattr(self, "_answer_contracts_by_source", None),
                 has_answer_handler=getattr(
                     getattr(self, "answer_handler_registry", None), "has_handler", None

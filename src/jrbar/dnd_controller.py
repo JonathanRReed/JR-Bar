@@ -14,6 +14,7 @@ from itertools import islice
 from typing import Protocol
 
 from .dnd_policy import (
+    ANY_FOCUS,
     DisplayAdmission,
     DndContribution,
     DndMode,
@@ -26,6 +27,7 @@ from .dnd_policy import (
     contribution_for_presence,
     evaluate_dnd_policy,
 )
+from .focus_hold import FOCUS_UNREADABLE_SECONDS, advance_focus_hold, start_focus_hold
 from .focus_status import (
     FocusActivity,
     FocusAuthorization,
@@ -115,6 +117,7 @@ class DndController:
         on_projection: Callable[[DndProjection], None],
         focus_client: _FocusClient | None = None,
         named_focus_reader: Callable[[], Iterable[str]] | None = None,
+        focus_over_reader: Callable[[str | None, float], bool] | None = None,
         observes_focus: Callable[[], bool] = lambda: True,
         wall_clock: Callable[[], float] = time.time,
         timezone_getter: Callable[[float], object] = system_local_timezone,
@@ -161,6 +164,11 @@ class DndController:
         self._focus_client = effective_focus
         self._observes_focus = observes_focus
         self._named_focus_reader = named_focus_reader
+        self._focus_over_reader = focus_over_reader
+        #: When the held Focus first stopped being readable, and a hold that
+        #: ended while settings refused the save.
+        self._focus_unreadable_since: float | None = None
+        self._ended_hold: DndOverride | None = None
         self._wall_clock = wall_clock
         self._timezone_getter = timezone_getter
         self._timer_factory = timer_factory or _default_timer_factory
@@ -369,7 +377,8 @@ class DndController:
         observation = FocusStatusObservation(
             FocusAuthorization.UNAVAILABLE, FocusActivity.UNAVAILABLE
         )
-        if self._observes_focus():
+        hold = self.focus_hold
+        if self._observes_focus() or hold is not None:
             try:
                 reading = self._focus_client.observe()
             except Exception:
@@ -379,6 +388,10 @@ class DndController:
                     observation = reading
         self._sync_override()
         settings = self._settings_getter()
+        if hold is not None:
+            changed = self._advance_focus_hold(hold, settings, observation)
+            if changed is not None:
+                return changed
         named = ()
         if (settings.focus_named_rules_enabled
                 and self._public_focus_active(settings, observation, self._finite_now())):
@@ -386,6 +399,87 @@ class DndController:
         if not self._accept_focus_observation(generation, observation, named):
             return self._result(False, DndChangeFailure.STALE_CALLBACK)
         return self._result(True)
+
+    @property
+    def focus_hold(self) -> DndOverride | None:
+        """The quiet in effect that ends with a Focus, if that is what is on."""
+        override = self._live_override(self._settings_getter().dnd_settings().override)
+        if override is None or override.focus is None or not override.active_at(self._finite_now()):
+            return None
+        return override
+
+    def _live_override(self, override: DndOverride | None) -> DndOverride | None:
+        return None if override is not None and override == self._ended_hold else override
+
+    def _advance_focus_hold(
+        self, hold: DndOverride, settings: object, observation: FocusStatusObservation
+    ) -> DndChangeResult | None:
+        """Move the hold on by one reading. A result means the override was
+        rewritten and the projection already refreshed from it."""
+        now = self._finite_now()
+        focus_on = self._held_focus_on(hold, settings, observation, now)
+        if focus_on is None:
+            if self._focus_unreadable_since is None:
+                self._focus_unreadable_since = now
+            if now - self._focus_unreadable_since < FOCUS_UNREADABLE_SECONDS:
+                return None
+            after = None
+        else:
+            self._focus_unreadable_since = None
+            after = advance_focus_hold(hold, focus_on, now=now)
+            if not focus_on and after is not None and self._focus_is_over(hold, settings):
+                after = None
+        if after == hold:
+            return None
+        self._focus_unreadable_since = None
+        if after is None:
+            # Ends now even if the save below is refused.
+            self._ended_hold = hold
+        try:
+            result = self._persist_candidate(
+                settings.with_dnd_override(after),  # type: ignore[attr-defined]
+                override_revision=uuid.uuid4().hex,
+            )
+        except Exception:
+            _log.warning("quiet until Focus could not be saved", exc_info=True)
+            return None
+        return result if result.applied else None
+
+    def _held_focus_on(
+        self, hold: DndOverride, settings: object, observation: FocusStatusObservation, now: float
+    ) -> bool | None:
+        """Whether the held Focus is on, or None when nothing here can say."""
+        names: tuple[str, ...] | None = None
+        if getattr(settings, "focus_named_rules_enabled", False) and self._named_focus_reader is not None:
+            try:
+                names = tuple(self._named_focus_reader())
+            except Exception:
+                names = None
+        if names is not None:
+            return bool(names) if hold.focus == ANY_FOCUS else hold.focus in names
+        some_focus = (
+            {FocusActivity.ACTIVE: True, FocusActivity.INACTIVE: False}.get(observation.activity)
+            if observation.authorization is FocusAuthorization.AUTHORIZED
+            else self._focus_hint(now)
+        )
+        # Without names, "none is on" still answers for one of them.
+        return some_focus if hold.focus == ANY_FOCUS or some_focus is False else None
+
+    def _focus_is_over(self, hold: DndOverride, settings: object) -> bool:
+        """The Focus this quiet still waits for has come and gone unseen (the
+        Mac slept), or was deleted and cannot start."""
+        if self._focus_over_reader is None or not getattr(settings, "focus_named_rules_enabled", False):
+            return False
+        try:
+            return self._focus_over_reader(
+                None if hold.focus == ANY_FOCUS else hold.focus, hold.created_epoch
+            )
+        except Exception:
+            return False
+
+    def quiet_until_focus(self, mode: DndMode, focus: str, name: str | None) -> DndChangeResult:
+        self._focus_unreadable_since = None
+        return self.set_override(start_focus_hold(mode, focus, name, now=self._finite_now()))
 
     def _read_named_focus_identifiers(self) -> tuple[str, ...]:
         reader = self._named_focus_reader
@@ -430,7 +524,7 @@ class DndController:
         )
         projection = evaluate_dnd_policy(
             schedule=parsed.schedule,
-            override=parsed.override,
+            override=self._live_override(parsed.override),
             dim_fraction=parsed.dim_fraction,
             focus_mode=parsed.focus_mode,
             now=now,
@@ -722,7 +816,7 @@ class DndController:
             )
             projection = evaluate_dnd_policy(
                 schedule=parsed.schedule,
-                override=parsed.override,
+                override=self._live_override(parsed.override),
                 dim_fraction=parsed.dim_fraction,
                 focus_mode=parsed.focus_mode,
                 now=now,

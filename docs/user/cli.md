@@ -76,8 +76,9 @@ format](../OUTCOMES-EXPORT.md) lists every flag and field.
 ## Driving the app
 
 ```sh
-jrbar quiet 1h --mode dim      # quiet JR-Bar; `jrbar quiet off` ends it
-jrbar quiet --until 8am        # or until a time of day; modes: pause, dim, mute, asks-only, dark
+jrbar quiet 1h                 # no sound, banner or light; `jrbar quiet off` ends it
+jrbar quiet --until 8am        # or until a time of day; --mode mute keeps the lights on (also pause, dim, asks-only)
+jrbar quiet --until-focus Sleep # or until that Focus ends (`any` for whichever is on)
 jrbar snooze all 30m           # snooze the alerts of every asking session; a session id works too, `off` ends it
 jrbar deepwork 50m             # asks-only quiet (25m by default), then what the agents did; `deepwork off` ends it
 jrbar awake 2h                 # keep the Mac awake; `--until 8am` works, `awake off` lets go

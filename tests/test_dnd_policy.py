@@ -434,6 +434,9 @@ def test_named_focus_detail_cannot_activate_dnd_without_public_active_truth__and
         "dnd_override_mode": "pause",
         "dnd_override_created_epoch": 1_800_000_000.0,
         "dnd_override_until_epoch": 1_800_003_600.0,
+        "dnd_override_focus": "com.example.focus.reading",
+        "dnd_override_focus_name": "Reading",
+        "dnd_override_focus_started": True,
         "dnd_focus_mode": "dim",
     }
 

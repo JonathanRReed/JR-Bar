@@ -212,3 +212,10 @@ def test_the_lights_document_says_quiet_for_every_surface(desk) -> None:
         "hardware": 0, "dot": 0, "screen_bar": 0,
     }, surfaces
     assert surfaces["dot"]["role"] == "asks"
+
+
+@pytest.mark.parametrize("mode", list(DndMode))
+def test_quiet_with_the_lights_off_holds_the_same_alerts_as_mute(desk, mode) -> None:
+    scene = desk("dot", "asks", "asking")
+    scene.quiet(mode)
+    assert scene.controller.quiet_active() is (mode in (DndMode.MUTE, DndMode.DARK))

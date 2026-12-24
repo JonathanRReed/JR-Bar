@@ -520,7 +520,8 @@ def _apply_presence(controller: Any, facts: PresenceFacts | None) -> None:
     settings = getattr(controller, "settings", None)
     if facts is not None and getattr(settings, "presence_enabled", True) is False:
         facts = replace(facts, mic=False, camera=False, screen_shared=False, call_since=None)
-        if not getattr(settings, "focus_sync_enabled", False):
+        waiting = getattr(getattr(controller, "dnd_controller", None), "focus_hold", None)
+        if not getattr(settings, "focus_sync_enabled", False) and waiting is None:
             facts = replace(facts, focus=None)
         if (facts.focus is None and facts.meeting_until is None
                 and not facts.locked and facts.idle_seconds is None):

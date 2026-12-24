@@ -126,6 +126,8 @@ from .dnd_policy import (
     DndMode,
     DndOverride,
     DndProjection,
+    DndSource,
+    OutboundAdmission,
     compose_dnd_contributions,
 )
 from .focus_status import (
@@ -1671,6 +1673,7 @@ class StatusBarController(NSObject):
             settings_saver=lambda candidate: save_settings(candidate),
             on_projection=self._dnd_projection_changed,
             named_focus_reader=focus_sync.active_focus_mode_identifiers,
+            focus_over_reader=focus_sync.focus_is_over,
             observes_focus=lambda: self.settings.focus_sync_enabled,
         )
         self.notification_client = HeadlessNotificationClient()
@@ -5507,13 +5510,10 @@ class StatusBarController(NSObject):
         return released_events
 
     def quiet_active(self) -> bool:
-        """Compatibility read for the durable one-hour Mute override."""
-        override = self.settings.dnd_settings().override
-        return bool(
-            override is not None
-            and not override.resume
-            and override.mode is DndMode.MUTE
-            and override.active_at(time.time())
+        """Whether a quiet set by hand lets nothing out, lights on or off."""
+        return any(
+            row.source is DndSource.MANUAL and row.outbound_admission is OutboundAdmission.NONE
+            for row in self.current_dnd_projection().contributions
         )
 
     def active_focus_policy(self) -> str:

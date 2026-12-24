@@ -96,8 +96,8 @@ covers the first useful checks.
   screen.
 - **Lighting that knows the room.** Auto-dim by schedule, by display
   brightness, or by the ambient light sensor; idle and sleep dimming; quiet
-  hours; macOS Focus following with a dim rule per Focus; Mute, Dim, Pause,
-  Asks-only and Dark modes for a while from the panel's Quiet… menu.
+  hours; macOS Focus following with a dim rule per Focus; and the panel's
+  Quiet menu, for an hour, until tomorrow or until a Focus ends.
 - **Keeps the Mac awake for agents, and only for them.** While agents work
   the background service holds a sleep assertion and lets go when they finish. With the
   closed-lid policy on `agents`, a small `pmset` helper (one sudoers rule)
@@ -192,7 +192,7 @@ jrbar usage           # every provider's windows: "Claude  5h 42% used · resets
 jrbar hooks doctor    # what each provider's config runs today, and the sockets
 jrbar doctor          # background service commit, memory, checks
 jrbar status          # sessions and asks right now (--json for scripts)
-jrbar quiet 1h --mode dim   # quiet JR-Bar; `jrbar quiet off` ends it
+jrbar quiet 1h              # no sound, banner or light; `jrbar quiet off` ends it
 jrbar set global_brightness_scale 0.6   # any setting by dot-path (`jrbar get` reads one)
 jrbar toggle dark     # a quick toggle in the app; `jrbar awake 2h` keeps the Mac up
 ```

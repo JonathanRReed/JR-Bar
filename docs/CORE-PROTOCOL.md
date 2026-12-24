@@ -1223,6 +1223,9 @@ Vocabulary:
   own job. `mode` is only the first contribution's word, so a client
   gates on `banner_allowed`, `audible_allowed` and `outbound`, and falls
   back to `mode` only when the axes are absent.
+  `until_focus` is `{id, name, started}` while the override in effect ends
+  with a macOS Focus, else null; `id` is `any` and `name` null for "whichever
+  Focus is on". `until` is then the latest it can run, not a promise.
 - `escalation.stage`: `none`, `ramp`, `menu_bar`, `final` (0…3);
   `since` is when the oldest unanswered ask started blocking, a wall-clock
   epoch fixed for the episode: it does not move from build to build or
@@ -2349,7 +2352,7 @@ profile's session and other accounts. Forget does not delete browser data.
 | `install_hooks` / `uninstall_hooks` | providers[] | `install.py` per provider: install registers the hook command (with the compiled shim when available and the Codex trust hash recomputed); uninstall removes the managed hook blocks the installer wrote. Claude's `settings.json` and Codex's `config.toml` are the ones in the folder the daemon's environment names with `CLAUDE_CONFIG_DIR` / `CODEX_HOME` when it names a folder that exists, else in `~/.claude` / `~/.codex` — the same home the usage scans read (`provider_homes.py`); `refresh_hooks`, the detectors and `hooks_doctor` follow it too, and no other home is touched. The daemon reads the variables from the environment the app launched it with (the app passes its own through), so one exported only in a shell profile is not seen. `{providers, results{provider: {ok, detected, changed, config_path, codex_trust, warning, note}}}` — `note` (additive, 2026-11-14) is a sentence for the person when an install changed something the agent only reads at start ("Start a new Codex session to use them. A session that is already running keeps the hooks it started with."), empty otherwise and always empty on uninstall; `detected` is the installed-agent inventory's finding for that provider, `null` while the daemon has not finished looking (see `health.detected`), and an install then goes ahead: only an explicit `false`, a CLI that was looked for and never found, is a per-provider `{ok: false, detected: false, error}` row, not a silently claimed success (uninstall has no such gate: it removes what is there). |
 | `refresh_hooks` | | Refreshes only integrations still owned by JR-Bar when the command executes. The daemon detects ownership and updates under the same cross-process mutation lock used by app and CLI installs/removals. It preserves provider-level disabled flags and leaves foreign hooks and removed integrations alone. Returns `{providers, results{provider: {ok, changed, config_path, codex_trust, warning}}}`. Per-provider failures remain failures; the app advances its build stamp only after the selected batch succeeds. No caller-supplied provider snapshot authorizes a refresh. |
 | `set_closed_lid_policy` | policy | `never`, `agents`, `always`. |
-| `quiet` | mode (`dnd`/`pause`, `dim`, `mute`, `dark`, `asks_only`), seconds, indefinite? (boolean, default false) | With `indefinite: true`, applies until the person ends it and returns `{until: null, mode, indefinite: true}`. Persistence uses the named indefinite deadline in `dnd_policy`; `state.focus.until` is null. Otherwise a DND override for a finite duration, clamped to 60 seconds through seven days. A finite nonpositive duration ends the override. Booleans and non-finite or overflowing durations are `invalid_args`. Returns `{until, mode}` when applied or `{until: null}` when ended; a refused save returns `refused` for either action. |
+| `quiet` | mode (`dnd`/`pause`, `dim`, `mute`, `dark`, `asks_only`), seconds, indefinite? (boolean, default false), until_focus? (a Focus id or its exact name from `list_focuses`, or `any`) | With `indefinite: true`, applies until the person ends it and returns `{until: null, mode, indefinite: true}`. Persistence uses the named indefinite deadline in `dnd_policy`; `state.focus.until` is null. Otherwise a DND override for a finite duration, clamped to 60 seconds through seven days. A finite nonpositive duration ends the override. Booleans and non-finite or overflowing durations are `invalid_args`. Returns `{until, mode}` when applied or `{until: null}` when ended; a refused save returns `refused` for either action. With `until_focus`, quiet starts now and ends when that Focus turns off ("Quiet until a Focus ends" below); `seconds` and `indefinite` are ignored, and it returns `{until, mode, until_focus}`. A name this Mac does not have is `not_found`; a named Focus while names cannot be read is `unsupported`. |
 | `confetti` | session?, provider?, reason? | A burst asked for from outside JR-Bar -- `jrbar confetti [--session ID \| --provider NAME \| --from-hook] [--why TEXT]`, a Stop hook, `make test && …`, CI (`confetti_requests.py`). `session` is the daemon's id (`claude:session:…`) or the agent's own (`session_id` from its hook payload, which names the session's main row before any worker); `provider` (`[a-z][a-z0-9._-]{0,31}`) wins over the session's own; `reason` is one printable line, at most 80 chars. Journals one `confetti` event (see event) and replies `{sent: true, coalesced: false, event, cursor, session, provider, unmatched}`. The daemon only states the fact: the app's Confetti toy fires it when the toy is on and the room is clear, with its own cooldown. A second ask inside 3 s (the app's cooldown) is answered `{sent: false, coalesced: true}` and never journaled, so a loop in a hook cannot evict the events a reconnecting app replays. A named session nobody watches still celebrates, in the Toys colour: `session: null`, `unmatched: <the id>`. Bad args are `invalid_args`. |
 | `quiet_lease` | action (`acquire` or `release`), lease_id (1 to 128 ASCII characters), expected_revision (required for acquire) | A rule's daemon-owned 900-second Pause lease. Acquire compares the override revision before writing. Repeating the same lease ID with its latest receipt revision renews it. An active manual override ending more than 900 seconds later returns `{status: "deferred", revision, until}` without writing or claiming ownership. Successful acquire returns `{status: "acquired", revision, until}`. Release requires the owned lease ID and restores the displaced override's exact original deadline if still active, otherwise clears it; returns `{status: "released", revision, until}`. Every accepted manual override edit invalidates ownership, including identical edits and cancellation. A stale revision, foreign lease, or release after restart returns `conflict` without writing. Save failure returns `refused` and retains ownership and settings. Lease IDs are unique per rule activation. The daemon forgets leases at restart; their persisted overrides expire normally. |
 | `scene_lease` | action (`acquire` or `release`), lease_id, expected_revision and scene for acquire | Holds a temporary scene over the person's saved choice. IDs are 1 to 128 ASCII characters. Acquisition compares the manual-selection revision and rejects another owner with `conflict`. The same ID and scene can renew for 30 seconds using the original revision. Expiry uses a monotonic clock and leaves the saved scene unchanged. Release retires only that ID, so a delayed acquisition cannot revive it or release a replacement. Returns `{status: acquired\|released, revision, scene, until}` with the effective scene and a finite epoch deadline or null. Manual scene or pack writes supersede the overlay, including same-value writes. Daemon restart forgets overlays; the app renews live rules every 10 seconds. Retired IDs are bounded to 256; eviction advances the revision conservatively. No automatic scene is saved to the settings file. |
@@ -3691,6 +3694,37 @@ It permits the background helper to look up names and identifiers in macOS's
 protected Focus database. When off, the helper skips those reads, including
 `list_focuses`, and keeps any saved per-mode rules for later. Public Focus
 Status and the general Focus quiet policy can run independently.
+
+### Quiet until a Focus ends
+
+`quiet {mode, until_focus}` is the manual override with one more way to end.
+Quiet starts at once. If the Focus is on, it ends when the Focus turns off. If
+the Focus is not on yet, it waits for it to turn on and then off.
+`state.focus.until_focus.started` says which. `any` means whichever Focus is
+on, and it lasts until none is.
+
+- It cannot get stuck. The Focus has 12 hours to start, and 12 hours to end
+  once it has (`focus_hold.FOCUS_HOLD_SECONDS`). `state.focus.until` carries
+  that latest end. `quiet {seconds: 0}` ends it like any other override.
+- When the daemon is unsure, quiet ends. A Focus that has started and reads as
+  off ends it, including a change straight to another Focus. A Focus this Mac
+  no longer has ends it. A reading that stays unavailable for two minutes
+  ends it.
+- It is saved with the override, so a daemon restart or a Mac that slept reads
+  the Focus again and carries on or ends.
+- A schedule, a followed Focus, a call or a meeting that is also quieting
+  JR-Bar keeps doing so after this ends.
+- The daemon watches the Focus files while such a quiet is on and reads them
+  again on its ordinary refresh. Names need `focus_named_rules_enabled` and Full
+  Disk Access; without them `any` uses the public Focus Status reading, which
+  the app reports while `until_focus` is set even with Follow Focus off.
+
+### Lights while quiet
+
+`dark` shows nothing on any device or on the Screen Bar: asks, call lights,
+Dot roles, plug-in and lid animations included. `lights` surfaces read
+`why: "quiet"`. A light the person starts by hand (a preview, a sync check)
+still plays. `mute` keeps every light.
 
 ### Optional feature lifecycle
 

@@ -371,14 +371,22 @@ def cmd_status(args: argparse.Namespace, connect: Callable[[], CoreConnection]) 
 
 
 def cmd_quiet(args: argparse.Namespace, connect: Callable[[], CoreConnection]) -> int:
-    seconds = _length(args.duration, args.until, "quiet")
-    if seconds is None:
-        raise ControlError("say how long: a duration (1h, 30m, off) or --until 8am", 2)
-    if seconds > MAX_SECONDS:
-        raise ControlError("quiet lasts at most a day", 2)
     mode = QUIET_MODES.get(args.mode.lower())
     if mode is None:
-        raise ControlError(f"unknown quiet mode {args.mode!r} (pause, dim, mute, asks-only, dark)", 2)
+        raise ControlError(f"unknown quiet mode {args.mode!r} (dark, mute, pause, dim, asks-only)", 2)
+    if args.until_focus is not None:
+        if args.duration is not None or args.until is not None:
+            raise ControlError("give a length or --until-focus, not both", 2)
+        with connect() as core:
+            result = core.command("quiet", {"mode": mode, "until_focus": args.until_focus})
+        name = (result.get("until_focus") or {}).get("name") or "Focus"
+        print(f"quiet ({mode}) until {name} ends")
+        return 0
+    seconds = _length(args.duration, args.until, "quiet")
+    if seconds is None:
+        raise ControlError("say how long: a duration (1h, 30m, off), --until 8am or --until-focus Sleep", 2)
+    if seconds > MAX_SECONDS:
+        raise ControlError("quiet lasts at most a day", 2)
     with connect() as core:
         core.command("quiet", {"mode": mode, "seconds": seconds})
     print("quiet ended" if seconds == 0 else f"quiet ({mode}) for {describe_seconds(seconds)}")
@@ -666,7 +674,11 @@ def build_parser() -> argparse.ArgumentParser:
     quiet = commands.add_parser("quiet", help="Quiet JR-Bar for a while (off ends it).")
     quiet.add_argument("duration", nargs="?", help="90s, 15m, 1h, 1h30m, or off")
     quiet.add_argument("--until", help="a time of day instead: 8am, 20:30")
-    quiet.add_argument("--mode", default="pause", help="pause (default), dim, mute, asks-only, dark")
+    quiet.add_argument("--until-focus", metavar="NAME", help="until that Focus ends: Sleep, Work, or any")
+    quiet.add_argument(
+        "--mode", default="dark",
+        help="dark (default: no sound, banner or light), mute (keeps the lights on), pause, dim, asks-only",
+    )
 
     snooze = commands.add_parser("snooze", help="Snooze a session's alerts (0 unsnoozes).")
     snooze.add_argument("session", help="a session id, or all")
