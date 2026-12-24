@@ -1493,3 +1493,27 @@ def test_native_partial_transcripts_retry_with_unchanged_fingerprint(monkeypatch
     usage_graph_worker.usage_graph_document(settings, provider_ids=("codex",))
     usage_graph_worker.usage_graph_document(settings, provider_ids=("codex",))
     assert builds == [1, 1]
+
+
+def test_a_new_session_of_an_agent_with_its_own_history_refreshes_the_graph(monkeypatch, tmp_path):
+    from jrbar import local_token_history
+
+    monkeypatch.setattr(local_token_history, "roots", lambda: {"pi": tmp_path})
+    snapshot = usage_graph_worker._UsageGraphSettingsSnapshot(
+        usage_graph_days=7, usage_display_mode="tokens", usage_graph_providers=("pi",))
+    before = usage_graph_worker._corpus_fingerprint(snapshot, t3_policy=None)
+    (tmp_path / "session.jsonl").write_text("{}\n", encoding="utf-8")
+    assert usage_graph_worker._corpus_fingerprint(snapshot, t3_policy=None) != before
+
+
+@pytest.mark.parametrize("largest,top", [(0, 1), (0.4, 0.5), (3, 5), (5, 10), (180, 200), (5_200, 10_000), (4_900, 5_000)])
+def test_the_graph_tops_out_at_the_next_round_1_2_or_5(largest, top):
+    from jrbar.usage_stats import nice_usage_scale
+
+    assert nice_usage_scale(largest) == pytest.approx(top)
+
+
+def test_an_agent_missing_from_the_file_listing_adds_nothing_to_the_totals(tmp_path):
+    from jrbar.usage_stats import LocalUsageInventory, UsageTotals, scan_usage
+
+    assert scan_usage(tmp_path, inventory=LocalUsageInventory(())) == UsageTotals()

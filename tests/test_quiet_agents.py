@@ -172,3 +172,11 @@ def test_real_hook_lines_open_and_close_the_call(tmp_path, provider):
 
         hooks.event(provider, "UserPromptSubmit", prompt="synthetic")
         assert quiet(hooks) is False
+
+
+def test_an_agent_waiting_on_an_open_ask_spends_no_quota_but_a_quieted_ask_does_not_stop_it():
+    def row(ask):
+        return {"provider": "codex", "kind": "worker", "mode": AgentMode.WORKING.value, "ask": ask}
+
+    assert working_by_provider([row({"quieted": False})]) == {}
+    assert working_by_provider([row({"quieted": True}), row(None)]) == {"codex": 2}

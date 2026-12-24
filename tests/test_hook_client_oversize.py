@@ -12,13 +12,16 @@ from __future__ import annotations
 
 import io
 import json
+import os
 import shutil
+import threading
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
 from jrbar import hook_client
-from jrbar.hook_ingress_protocol import MAX_HOOK_INGRESS_PAYLOAD_BYTES
+from jrbar.hook_ingress_protocol import MAX_HOOK_INGRESS_PAYLOAD_BYTES, OVERSIZE_SCAN_TIMEOUT_RECORD
 from tests.test_hook_shim_oversize import (
     MIB,
     TRANSCRIPT,
@@ -369,3 +372,16 @@ def test_cursor_conflicting_oversize_aliases_report_unreadable(shim, state_dir, 
     assert hook_client.oversize_payload_record(payload.encode(), 'cursor') is None
     record = _spooled_record(shim, state_dir, 'cursor', payload)
     assert json.loads(record) == {"payload_unreadable": "oversize_identity_unreadable"}
+
+
+def test_an_oversize_payload_that_stops_arriving_still_leaves_a_record(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The agent keeps the pipe open and sends no more: the hook must not hang or drop the event."""
+    reader, writer = os.pipe()
+    sender = threading.Thread(target=os.write, args=(writer, b"{" + b" " * (MAX_HOOK_INGRESS_PAYLOAD_BYTES - 1)), daemon=True)
+    monkeypatch.setattr(hook_client, "HOOK_DECISION_ADMISSION_SECONDS", 0.0)
+    with open(reader, "rb") as stream, open(writer, "wb"):
+        monkeypatch.setattr(hook_client.sys, "stdin", SimpleNamespace(buffer=stream))
+        sender.start()
+        assert hook_client._read_bounded_payload("claude") == (OVERSIZE_SCAN_TIMEOUT_RECORD, True)
+        sender.join(10)
+        assert not sender.is_alive()

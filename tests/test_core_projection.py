@@ -660,6 +660,8 @@ def test_lights_and_settings_documents__and_2_more() -> None:
     # --- scenario: small_helpers
     assert strip_session_short_id("jr-bar-b7 (fca1eb06)", CLAUDE_SID) == "jr-bar-b7"
     assert strip_session_short_id("plain", None) == "plain"
+    assert strip_session_short_id("fix the (parsing step", None) == "fix the (parsing step"
+    assert strip_session_short_id("step 2)", None) == "step 2)"
     assert lifecycle_for_mode(AgentMode.BLOCKED_ERROR, stale=False) == "failed"
     assert lifecycle_for_mode(AgentMode.IDLE_READY, stale=True) == "stale"
     assert aggregate_mode({"needs_you": 0, "failed": 0, "active": 0, "ready": 2}) == "done"

@@ -14,6 +14,7 @@ from jrbar.settings import (
     DeviceDisplaySetting,
     load_settings,
     save_settings,
+    settings_from_data,
 )
 
 
@@ -615,3 +616,21 @@ def test_alerts_profile_keys_in_the_app_are_local_unsealed_settings() -> None:
         assert key not in SEALED_KEYS, key
         assert key in UNSEALED_PRIVILEGED, key
         assert hasattr(AgentMonitorSettings(), key), key
+
+
+def test_a_consent_stamp_is_never_saved_while_plan_limits_are_off():
+    allowed = AgentMonitorSettings().with_claude_plan_limits_enabled(True)
+    assert allowed.to_dict()["claude_plan_limits_consent_version"] > 0
+    off = replace(allowed, claude_plan_limits_enabled=False)
+    assert off.to_dict()["claude_plan_limits_consent_version"] == 0
+
+
+@pytest.mark.parametrize("value", ["soon", None, [], float("nan")])
+def test_an_unreadable_screen_bar_nudge_means_no_nudge(value):
+    assert settings_from_data({"screen_bar_phase_offset_ms": value}).screen_bar_phase_offset_ms == 0.0
+
+
+def test_an_unreadable_notch_corner_is_the_standard_one():
+    settings = AgentMonitorSettings().with_screen_bar_notch_corner(12)
+    assert settings.screen_bar_notch_corner == 12.0
+    assert settings.with_screen_bar_notch_corner("round").screen_bar_notch_corner == 8.0
