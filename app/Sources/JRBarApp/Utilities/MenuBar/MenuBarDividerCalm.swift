@@ -111,6 +111,8 @@ struct MenuBarDividerReadout: Equatable, Sendable {
         var fitEdgeLearned = false
         /// How far a capped spacer falls short of pushing everything off.
         var spacerShortBy: CGFloat = 0
+        /// A system item left of the icon, which a spacer would push off.
+        var systemItemLeft: String?
         /// What the last wake, display or Space change left (see
         /// `MenuBarWakeRecovery`).
         var wake: MenuBarWakeRecovery.Verdict = .idle
@@ -147,7 +149,9 @@ struct MenuBarDividerReadout: Equatable, Sendable {
             } else if let spacer = i.spacer {
                 let edge = i.fitEdge.map { ", fit edge \(Int($0.rounded())) pt\(i.fitEdgeLearned ? " (adjusted)" : "")" } ?? ""
                 lines.append("Spacer: \(Int(spacer.rounded())) pt\(edge).")
-                if i.spacerShortBy >= MenuBarItemHider.spacerShortSlack {
+                if let system = i.systemItemLeft {
+                    lines.append("\(system) sits left of the JR-Bar icon, so JR-Bar pushes nothing off the bar and covers the hidden items in place. Hold ⌘ and drag the JR-Bar icon left of \(system) to push them off instead.")
+                } else if i.spacerShortBy >= MenuBarItemHider.spacerShortSlack {
                     lines.append("The spacer is held \(Int(i.spacerShortBy.rounded())) pt short of the fit edge, so the items it cannot push off the bar are covered in place.")
                 }
             }

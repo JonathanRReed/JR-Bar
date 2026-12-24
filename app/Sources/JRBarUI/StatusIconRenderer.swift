@@ -203,6 +203,9 @@ public struct StatusIconSpec: Hashable, Sendable {
     /// tick) so no state depends on colour or on motion to be told apart:
     /// for Reduce Motion and Differentiate Without Color.
     public var shapes: Bool
+    /// The meters in the width of the mark, for a bar with no room for the
+    /// full strip.
+    public var narrow = false
 
     public init(style: StatusIconStyle, tintHex: String? = nil,
                 markCap: MarkCap = .neutral, markBarVisible: Bool = true,
@@ -315,6 +318,7 @@ public final class StatusIconRenderer: @unchecked Sendable {
             return NSSize(width: (width + edgeInset).rounded(.up), height: barHeight)
         }
         guard spec.style.isMeters else { return markSize }
+        if spec.narrow, !spec.meters.isEmpty { return NSSize(width: markSize.width, height: barHeight) }
         var width = edgeInset + dotDiameter + dotGap
         if spec.meters.isEmpty {
             width += glyphBox                                  // the bare mark, so the item is never a gap
@@ -392,6 +396,10 @@ public final class StatusIconRenderer: @unchecked Sendable {
         let imageSize = Self.size(for: spec)
         let image = NSImage(size: imageSize, flipped: false) { _ in
             let ink: NSColor = template ? .black : .labelColor
+            if spec.narrow, !spec.meters.isEmpty {
+                drawNarrowMeters(spec, dotColor: dotColor, ink: ink, template: template, width: imageSize.width)
+                return true
+            }
             let midY = imageSize.height / 2
             var x = edgeInset
             let dot = NSRect(x: x, y: midY - dotDiameter / 2, width: dotDiameter, height: dotDiameter)
@@ -421,6 +429,23 @@ public final class StatusIconRenderer: @unchecked Sendable {
         image.isTemplate = template
         image.accessibilityDescription = accessibilityLabel(spec)
         return image
+    }
+
+    /// The same columns, slimmer and closer, with the state dot above them
+    /// instead of beside them. The "+n" is left to the tooltip.
+    private static func drawNarrowMeters(_ spec: StatusIconSpec, dotColor: NSColor?, ink: NSColor,
+                                         template: Bool, width: CGFloat) {
+        let count = CGFloat(spec.meters.count)
+        let gap: CGFloat = count > 4 ? 1 : 1.5
+        // Whole pixels on a 2x display.
+        let fitted = ((width - 2 - (count - 1) * gap) / count * 2).rounded(.down) / 2
+        let bar = min(3, fitted)
+        var x = ((width - count * bar - (count - 1) * gap)).rounded(.down) / 2
+        drawDot(spec, rect: NSRect(x: (width - 4) / 2, y: 16.5, width: 4, height: 4), color: dotColor, ink: ink)
+        for meter in spec.meters {
+            drawMeter(meter, in: NSRect(x: x, y: 3, width: bar, height: meterBarHeight), ink: ink, template: template)
+            x += bar + gap
+        }
     }
 
     /// The dot's own colour, or nil while it is quiet (then the strip can

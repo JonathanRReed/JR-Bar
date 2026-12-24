@@ -18,12 +18,12 @@ struct R10Pass2Tests {
         let before = bar.length
         bar.unmeasuredInset = 24
         bar.tick(30)
-        let learned = bar.hider.learnedCorrection
+        let learned = bar.hider.extraInset
         let folded = bar.length
         bar.tick(90)
         bar.recording = false
         bar.tick(15)
-        print("P2 long share before=\(before) folded=\(folded) learnedInShare=\(learned) afterShift=\(bar.length) afterCorrection=\(bar.hider.learnedCorrection)")
+        print("P2 long share before=\(before) folded=\(folded) learnedInShare=\(learned) afterShift=\(bar.length) afterCorrection=\(bar.hider.extraInset)")
         #expect(learned == 0)
     }
 
@@ -38,7 +38,7 @@ struct R10Pass2Tests {
         }
         bar.tick(180)
         let last = bar.writes.filter { $0.0 > bar.second - 60 }.map(\.1)
-        print("P2 own packing lastMinute=\(last) hold=\(String(describing: bar.hider.oscillationHold?.length))")
+        print("P2 own packing lastMinute=\(last)")
         #expect(last.isEmpty)
     }
 
@@ -81,11 +81,7 @@ struct R10Pass2Tests {
         let writes = bar.writes.filter { $0.0 >= start }.map(\.1)
         print("P2 mark cap external=\(old) changes=\(writes) drawnOnce=\(drawnOnce) lostAgain=\(lostAgain) final=\(bar.length)")
         #expect(drawnOnce)
-        // B1 pass 3, G2: a climb step that fails is lost until it falls back
-        // to the last length that drew; G2 bounds how long.
-        withKnownIssue("B1 pass 3, G2: a failed climb step is briefly lost, by design and bounded") {
-            #expect(!lostAgain)
-        }
+        #expect(!lostAgain)
     }
 
     @Test("partial restored room can retire a shorter native seat")
@@ -107,8 +103,8 @@ struct R10Pass2Tests {
         #expect(kept == 0 || !bar.hider.lastPlan.alwaysHiddenCovers.isEmpty)
     }
 
-    @Test("an unsuccessful rest probe does not drop standing covers over exposed extras")
-    func failedProbeCanUncover() {
+    @Test("a longer length that does not draw is given up once, and the covers come back")
+    func failedGrowthRestoresCovers() {
         let bar = Bar()
         bar.offRow = false
         bar.unmeasuredInset = 64
@@ -129,19 +125,20 @@ struct R10Pass2Tests {
         bar.tick()
         let before = bar.hider.standingCovers
         let safeWidth = bar.length
-        for _ in 0..<1100 {
+        for _ in 0..<3000 {
             bar.tick()
             if bar.length > safeWidth { break }
         }
-        let probeWidth = bar.length
-        let visibleDuringProbe = bar.hider.listItems().filter {
-            $0.id.hasPrefix("Left") && $0.bounds.intersects(bar.row)
-        }.count
-        let coversDuringProbe = bar.hider.standingCovers
-        print("P2 probe coverage safe=\(safeWidth) trial=\(probeWidth) before=\(before) during=\(coversDuringProbe) visibleDuring=\(visibleDuringProbe) parked=\(!bar.drawn)")
+        let tried = bar.length
+        let writesBefore = bar.writes.count
+        bar.tick(10)
+        let after = bar.hider.standingCovers
+        print("P2 failed growth safe=\(safeWidth) tried=\(tried) before=\(before) after=\(after) final=\(bar.length)")
         #expect(!before.isEmpty)
-        #expect(probeWidth > safeWidth)
-        #expect(!coversDuringProbe.isEmpty || visibleDuringProbe == 0)
+        #expect(tried > safeWidth)
+        #expect(bar.length == safeWidth)
+        #expect(bar.writes.count == writesBefore + 1)
+        #expect(after == before)
     }
 
     @Test("own blend capture cannot move a cover or park the icon, and retry needs an event")
@@ -213,7 +210,6 @@ struct R10Pass2Tests {
         hider.controlFrames = { .init(hidden: oldSeat, hiddenGlyph: 17) }
         hider.listItems = { [extra] }
         hider.guessedFitEdge = { 902 }
-        hider.holdsMenuRoom = { false }
         hider.spacerCeiling = { 140 }
         hider.listingIsScanned = { false }
         hider.barIsVisible = { true }
@@ -222,7 +218,7 @@ struct R10Pass2Tests {
         hider.setControlLength = { _, next in length = next }
         defer { hider.stop() }
         var snapshots: [[ClosedRange<CGFloat>]] = []
-        for _ in 0..<5 {
+        for _ in 0..<7 {
             seconds += 0.35
             hider.reconcile()
             snapshots.append(hider.standingCovers)

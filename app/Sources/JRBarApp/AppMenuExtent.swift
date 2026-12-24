@@ -126,11 +126,14 @@ final class AppMenuExtent {
     private func publish(_ frames: [CGRect]) {
         let converted = appKitFrames(frames)
         guard frames != geometry || converted != appKitTitles else { return }
+        let before = rightEdge
         geometry = frames
         appKitTitles = converted
         rightEdge = frames.map(\.maxX).max()
         if clients.contains(.screenBar) { onChange?() }
-        if clients.contains(.divider) { MenuBarItemLister.noteBarActivity() }
+        if clients.contains(.divider), let reach = [before, rightEdge].compactMap({ $0 }).max() {
+            MenuBarItemLister.noteMenus(reach: reach)
+        }
     }
 
     /// AX answers in Quartz points (origin at the menu-bar screen's top

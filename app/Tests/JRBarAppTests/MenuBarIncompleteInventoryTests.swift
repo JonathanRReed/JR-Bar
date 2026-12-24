@@ -18,6 +18,9 @@ struct MenuBarIncompleteInventoryTests {
         hider.barIsVisible = { true }
         hider.listingIsScanned = { false }
         hider.settleSleep = { _ in await Task.yield() }
+        // Every look is long enough after the last for the bar to be still.
+        var clock = Date(timeIntervalSinceReferenceDate: 1_000)
+        hider.now = { clock += 2; return clock }
         return hider
     }
 
@@ -86,7 +89,10 @@ struct MenuBarIncompleteInventoryTests {
         hider.reconcile()
         hider.listingIsComplete = { false }
         hider.reveal([.hidden])
-        hider.edgeKey = { "other-display" }
+        let other = MenuBarDisplayLayout.Display(frame: CGRect(x: 0, y: 0, width: 1920, height: 24), scale: 1, notchRight: nil)
+        hider.readDisplayLayout = { .init(main: 9, displays: [9: other]) }
+        hider.scheduleDisplayChange = { _, work in work.perform() }
+        hider.displaysChanged()
         hider.hide()
         #expect(hider.assignedLengths[.hidden] == MenuBarControlFrames.glyphLength)
     }
