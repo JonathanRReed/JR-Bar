@@ -581,7 +581,7 @@ struct PanelCompositionTests {
 
     @Test func aSearchWithNoMatchStillSaysSo() {
         let store = Self.store([Self.session("claude:root")])
-        store.findQuery = "no such agent"
+        store.find("no such agent")
         #expect(store.showsEmptyAgentsLine)
         #expect(PanelComposition(store: store).agentsHeight == PanelComposition.sectionHeight)
     }

@@ -80,6 +80,13 @@ public struct UsageGaugeReading: Equatable, Sendable {
         for form in forms where !form.isEmpty && !unique.contains(form) { unique.append(form) }
         return unique
     }
+    /// The panel's reset caption, one wording for its whole list; the exact
+    /// time is in the tooltip. Any other caption keeps its forms.
+    public func panelForms(compact: Bool) -> [String] {
+        guard captionIsReset, let resetAt, resetAt.isFinite else { return captionForms(compact: compact) }
+        let line = UsageTime.resetWhen(resetAt, now: timestamp, locale: locale, timeZone: timeZone)
+        return [compact ? String(line.drop { $0 != " " }.dropFirst()) : line]
+    }
     public var forecastHelp: String {
         [forecast?.headline(now: Date(timeIntervalSince1970: timestamp), timeZone: timeZone, locale: locale),
          forecast.flatMap { SessionAwarePace.roomText($0, now: timestamp) },
@@ -214,6 +221,8 @@ public struct UsageGaugeRow: View {
     public enum Style: Sendable { case compact, panel, detail }
     public static let columnWidth: CGFloat = 76
     public static let compactRowHeight: CGFloat = 36
+    /// A signed-out account in the panel, with nothing current to show.
+    public static let signedOutRowHeight: CGFloat = 44
     fileprivate static let compactIdentityWidth: CGFloat = 116
     fileprivate static let compactPercentWidth: CGFloat = 66
     public let provider: CoreProviderUsage
@@ -236,6 +245,8 @@ public struct UsageGaugeRow: View {
     public let onAction: (() -> Void)?
     public let onEditAccount: (() -> Void)?
     public let onRetry: (() -> Void)?
+    /// What the panel's Sign in button runs, for its tooltip.
+    private let signInHelp: String?
     public let forecasts: [String: UsageForecast]
     public let onInspect: ((CoreUsageWindow) -> Void)?
     public let onOpen: (() -> Void)?
@@ -249,7 +260,8 @@ public struct UsageGaugeRow: View {
                 pace: [String: Double] = [:], forecasts: [String: UsageForecast] = [:],
                 onInspect: ((CoreUsageWindow) -> Void)? = nil, onOpen: (() -> Void)? = nil, fix: String? = nil,
                 onAction: (() -> Void)? = nil, onRetry: (() -> Void)? = nil,
-                compactColumnWidth: CGFloat = UsageGaugeRow.columnWidth, includeAbsent: Bool = false, onEditAccount: (() -> Void)? = nil) {
+                compactColumnWidth: CGFloat = UsageGaugeRow.columnWidth, includeAbsent: Bool = false, signInHelp: String? = nil, onEditAccount: (() -> Void)? = nil) {
+        self.signInHelp = signInHelp
         self.onEditAccount = onEditAccount
         self.includeAbsent = includeAbsent
         self.compactColumnWidth = compactColumnWidth
@@ -357,9 +369,47 @@ public struct UsageGaugeRow: View {
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
+    /// Signed out with no kept number still inside its window: one line says it.
+    public static func isSignedOutRow(_ provider: CoreProviderUsage, now: Double) -> Bool {
+        provider.signsInWithOneClick && !provider.windows.contains { window in
+            window.usedPct != nil && !window.elapsed && (window.resetsAt.map { $0 > now } ?? true)
+        }
+    }
+
+    private var signedOutRow: some View {
+        HStack(spacing: 10) {
+            let identity = HStack(spacing: 10) {
+                ProviderLogoTile(provider: provider.id, accent: tileAccent)
+                compactIdentity.frame(width: Self.compactIdentityWidth - 30)
+            }
+            if let onOpen, !hasAccountEditor {
+                Button(action: onOpen) { identity.contentShape(Rectangle()) }
+                    .buttonStyle(.plain).accessibilityLabel(name).accessibilityHint("Show provider usage")
+            } else {
+                identity
+            }
+            signedOutLine
+        }
+        .frame(height: Self.signedOutRowHeight)
+        .padding(.horizontal, JRBarTokens.Space.md)
+    }
+
+    /// The same words and the same button wherever the panel has to say it.
+    private var signedOutLine: some View {
+        HStack(spacing: JRBarTokens.Space.sm) {
+            Text("Signed out").font(JRBarTokens.TypeStyle.caption.font).foregroundStyle(neutralInk.secondary)
+                .help(provider.statusText ?? "Signed out")
+            Spacer(minLength: 0)
+            if let onAction {
+                ActionButton("Sign in", action: onAction)
+                    .help(signInHelp ?? provider.action ?? "Sign in to \(name)").accessibilityLabel("Sign in to \(name)")
+            }
+        }
+    }
+
     private var hasAccountEditor: Bool { provider.instanceLabel == nil && onEditAccount != nil }
 
-    private var compact: some View {
+    private var gaugeRow: some View {
         VStack(alignment: .leading, spacing: 6) {
             if provider.availability == "not_found" {
                 HStack(spacing: 10) {
@@ -387,17 +437,25 @@ public struct UsageGaugeRow: View {
                 } else {
                     compactContent
                 }
-                if status != nil && status != UsageStatus.noReading.word && status != UsageStatus.stale.word
-                    && !(provider.statusText == nil && provider.action?.isEmpty == false) {
-                    compactReadingStatus.padding(.leading, 30)
+                if style == .panel && provider.signsInWithOneClick {
+                    signedOutLine.padding(.leading, 30)
+                } else {
+                    if status != nil && status != UsageStatus.noReading.word && status != UsageStatus.stale.word
+                        && !(provider.statusText == nil && provider.action?.isEmpty == false) {
+                        compactReadingStatus.padding(.leading, 30)
+                    }
+                    actions.padding(.leading, 30)
                 }
-                actions.padding(.leading, 30)
             }
         }
         .padding(.vertical, JRBarTokens.Space.xs / 2).padding(.horizontal, JRBarTokens.Space.md)
         .frame(minHeight: Self.compactRowHeight)
         .background(hovering ? neutralInk.hover : .clear, in: RoundedRectangle(cornerRadius: JRBarTokens.Radius.control))
         .onHover { hovering = $0 }
+    }
+
+    @ViewBuilder private var compact: some View {
+        if style == .panel && Self.isSignedOutRow(provider, now: now) { signedOutRow } else { gaugeRow }
     }
 
     @ViewBuilder private var compactContent: some View {
@@ -409,17 +467,17 @@ public struct UsageGaugeRow: View {
     }
 
     /// Inline window labels keep both single-window and paired rows self-contained.
-    /// The cells give way by rule rather than overflow: reset captions go short
-    /// together, then the word "used" moves from the numbers up into every
-    /// window label, and only when a label cannot hold it does the row drop it.
+    /// The cells give way by rule rather than overflow: the word "used" moves
+    /// from the numbers up into every window label, then reset captions go short
+    /// together, and only when a label cannot hold "used" does the row drop it.
     private var panelWindows: some View {
         HStack(alignment: .top, spacing: 10) {
             ProviderLogoTile(provider: provider.id, accent: tileAccent)
             compactIdentity.frame(width: Self.compactIdentityWidth - 30)
             ViewThatFits(in: .horizontal) {
                 panelCells(.named, compactCaptions: false)
-                panelCells(.named, compactCaptions: true)
                 panelCells(.labelled, compactCaptions: false)
+                panelCells(.named, compactCaptions: true)
                 panelCells(.labelled, compactCaptions: true)
                 panelCells(.bare, compactCaptions: true)
                 panelCells(.bare, compactCaptions: true, overflow: true)
@@ -500,7 +558,7 @@ public struct UsageGaugeRow: View {
                         .accessibilityLabel("Incident").help(incident)
                 }
             }
-            if style == .panel && isStale && showsWindows {
+            if style == .panel && isStale && showsWindows && !Self.isSignedOutRow(provider, now: now) {
                 // The reading is kept and dimmed; this says so in words, so a
                 // reset time under the bar never has to carry the age.
                 ViewThatFits(in: .horizontal) {
@@ -709,9 +767,11 @@ struct PanelUsageCell: View {
                 .foregroundStyle(neutralInk.secondary)
                 .frame(height: Self.labelHeight, alignment: .leading)
                 .help(help)
+            // Under a bar the caption ends with it; under a dash it starts with it.
+            let captionEdge: Alignment = reading.percentUsed == nil ? .leading : .trailing
             VStack(alignment: .trailing, spacing: 0) {
                 amount
-                FittingText(forms: reading.captionForms(compact: compactCaption), alignment: .trailing,
+                FittingText(forms: reading.panelForms(compact: compactCaption), alignment: captionEdge,
                             truncates: overflow, evidence: reading.id)
                     .font(JRBarTokens.TypeStyle.caption.font)
                     .foregroundStyle(captionColor)
@@ -759,9 +819,9 @@ struct PanelUsageCell: View {
                     .frame(minWidth: overflow ? 0 : Self.minimumBarWidth, idealWidth: Self.minimumBarWidth, maxWidth: .infinity)
             }
         } else {
-            Text(reading.elapsed ? UsageStatus.reset.word : UsageWindowLabel.unknownPercent)
-                .font((reading.elapsed ? JRBarTokens.TypeStyle.headline : .body).font)
-                .foregroundStyle(reading.elapsed ? JRBarTokens.Ink.resetText : neutralInk.secondary)
+            Text(UsageWindowLabel.unknownPercent)
+                .font(JRBarTokens.TypeStyle.body.font)
+                .foregroundStyle(neutralInk.secondary)
                 .lineLimit(1)
                 .fixedSize(horizontal: !overflow, vertical: false)
                 .frame(maxWidth: .infinity, alignment: .leading)

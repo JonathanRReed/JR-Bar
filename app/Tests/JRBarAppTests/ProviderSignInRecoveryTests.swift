@@ -1,6 +1,8 @@
+import AppKit
 @testable import JRBarCore
 import JRBarTestSupport
 import JRBarUI
+import SwiftUI
 import Testing
 @testable import JRBarApp
 
@@ -74,6 +76,40 @@ struct ProviderSignInRecoveryTests {
         let gauge = UsageGaugeRow(provider: answer, name: provider, now: PanelCompositionTests.time)
         #expect(gauge.accessibilityValue.contains(UsageStatus.noQuotaSource.word))
         #expect(!gauge.accessibilityValue.contains(UsageStatus.needsSignIn.word))
+    }
+
+    @Test func aSignedOutRowSaysItOnceWithOneButton() {
+        var codex = CoreProviderUsage(id: "codex", windows: [], state: "needs_sign_in", action: "Sign in to Codex",
+                                      reason: "authentication_required")
+        codex.actionKind = "sign_in"
+        codex.availability = "available"
+        codex.statusText = "Codex needs you to sign in again."
+        let now = PanelCompositionTests.time
+        #expect(PanelComposition.usageHeight(codex, now: now) == 44)
+        #expect(Self.panelButtons(codex) == ["Codex", "Sign in to Codex"])
+
+        // A number still inside its window is kept above the same line.
+        var kept = codex
+        kept.windows = [CoreUsageWindow(name: "7d", usedPct: 19, resetsAt: now + 86_400)]
+        #expect(PanelComposition.usageHeight(kept, now: now) > 44)
+        #expect(Self.panelButtons(kept).contains("Sign in to Codex"))
+
+        // An import step is not a sign-in and keeps its own words.
+        var cursor = codex
+        cursor.id = "cursor"
+        cursor.reason = "browser_session_not_imported"
+        cursor.action = "Import Cursor browser session"
+        #expect(Self.panelButtons(cursor).contains("Import Cursor browser session"))
+    }
+
+    private static func panelButtons(_ usage: CoreProviderUsage) -> [String] {
+        let row = UsageGaugeRow(provider: usage, name: ProviderPalette.displayName(for: usage.id), now: PanelCompositionTests.time,
+                                style: .panel, onOpen: {}, onAction: {})
+        let host = NSHostingView(rootView: row.frame(width: PanelComposition.width).fixedSize(horizontal: false, vertical: true))
+        host.frame.size = host.fittingSize
+        host.layoutSubtreeIfNeeded()
+        #expect(host.fittingSize.height <= PanelComposition.usageHeight(usage, now: PanelCompositionTests.time))
+        return PolishRound2Tests.buttonLabels(host)
     }
 
     @Test func menuAddsOnlyAccountsThatNeedConnection() {

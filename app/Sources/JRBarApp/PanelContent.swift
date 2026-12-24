@@ -69,7 +69,7 @@ struct PanelComposition {
         let header: CGFloat = store.editingProviders ? 20 : 0
         let live = store.isLive
         let usageHeights = store.panelUsage.map {
-            Self.usageHeight($0, connected: live) + (store.localProviderHealth($0, at: store.now.timeIntervalSince1970) == nil ? 0 : JRBarTokens.Space.xl)
+            Self.usageHeight($0, connected: live, now: store.now.timeIntervalSince1970) + (store.localProviderHealth($0, at: store.now.timeIntervalSince1970) == nil ? 0 : JRBarTokens.Space.xl)
         }
         showsAgentHeading = !agents.isEmpty || earlier > 0
         let askLabel = asks.isEmpty ? 0 : Self.sectionHeight
@@ -193,8 +193,11 @@ struct PanelComposition {
     }
 
     /// Stale ages occupy the reset slot. Only recovery messages and actions add height.
-    static func usageHeight(_ usage: CoreProviderUsage, connected: Bool = true) -> CGFloat {
+    static func usageHeight(_ usage: CoreProviderUsage, connected: Bool = true,
+                            now: Double = Date.now.timeIntervalSince1970) -> CGFloat {
+        if UsageGaugeRow.isSignedOutRow(usage, now: now) { return UsageGaugeRow.signedOutRowHeight }
         let additional = UsageGaugeRow.panelAdditionalHeight(usage)
+        if usage.signsInWithOneClick { return 66 + additional }
         if usage.availability == "not_found" { return UsageGaugeRow.compactRowHeight }
         let action = usage.action?.isEmpty == false
         // Custom recovery messages keep two lines. Their full text is in the tooltip.
@@ -470,7 +473,7 @@ struct PanelProviderSection: View {
                             }
                         }
                     }
-                        .frame(height: PanelComposition.usageHeight(usage, connected: store.isLive) +
+                        .frame(height: PanelComposition.usageHeight(usage, connected: store.isLive, now: store.now.timeIntervalSince1970) +
                             (store.localProviderHealth(usage, at: store.now.timeIntervalSince1970) == nil ? 0 : JRBarTokens.Space.xl))
                 }
                 let more = store.panelUsage.count - composition.usageLimit
@@ -536,6 +539,7 @@ struct PanelProviderSection: View {
                              }, uniquingKeysWith: { first, _ in first }),
                              onOpen: { store.openUsageCenter(provider: usage.identity) },
                              onAction: { store.panelUsageAction(usage) }, onRetry: retry,
+                             signInHelp: FixSignInButton.help(for: usage.id),
                              onEditAccount: peers.count > 1 ? {
                                  store.accountName = usage.instanceLabel ?? ""
                                  store.accountNameError = nil
