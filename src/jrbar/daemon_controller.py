@@ -83,7 +83,6 @@ from .audit import (
 )
 from .battery import (
     CHARGING_HELLO_SECONDS,
-    BatteryLedController,
     BatterySnapshot,
     charging_hello_program,
     format_watts,
@@ -1479,7 +1478,6 @@ class StatusBarController(NSObject):
         self.escalation_chimed = False
         self.escalation_webhook_fired = False
         self.agent_led_controllers_by_device = {}
-        self.battery_led_controllers_by_device = {}
         self.last_led_display_kind_by_device = {}
         self.device_errors = {}
         self.leds_enabled = True
@@ -5519,8 +5517,6 @@ class StatusBarController(NSObject):
     def reset_led_controllers_for_display_change(self) -> None:
         for controller in self.agent_led_controllers_by_device.values():
             controller.reset()
-        for controller in self.battery_led_controllers_by_device.values():
-            controller.reset()
         self.last_led_display_kind_by_device.clear()
         self.last_led_error = None
 
@@ -5528,17 +5524,13 @@ class StatusBarController(NSObject):
         agent_controller = self.agent_led_controllers_by_device.get(device_id)
         if agent_controller is not None:
             agent_controller.reset()
-        battery_controller = self.battery_led_controllers_by_device.get(device_id)
-        if battery_controller is not None:
-            battery_controller.reset()
         self.last_led_display_kind_by_device.pop(device_id, None)
         self.device_errors.pop(device_id, None)
         self.last_led_error = None
 
     def rekey_led_controllers_for_device(self, old_id: str, new_id: str) -> None:
         for entries in (
-            self.agent_led_controllers_by_device, self.battery_led_controllers_by_device,
-            self.last_led_display_kind_by_device, self.device_errors,
+            self.agent_led_controllers_by_device, self.last_led_display_kind_by_device, self.device_errors,
         ):
             if old_id in entries:
                 entries[new_id] = entries.pop(old_id)
@@ -5548,17 +5540,6 @@ class StatusBarController(NSObject):
         if controller is None:
             controller = AgentLedController(device_path=device.target)
             self.agent_led_controllers_by_device[device.device_id] = controller
-        controller.device_path = device.target
-        controller.brightness = self.effective_brightness_for_device(device)
-        controller.channel_gains = device.channel_gains
-        controller.resting_glow = device.resting_glow
-        return controller
-
-    def battery_controller_for_device(self, device: StatusBarDevice) -> BatteryLedController:
-        controller = self.battery_led_controllers_by_device.get(device.device_id)
-        if controller is None:
-            controller = BatteryLedController(device_path=device.target)
-            self.battery_led_controllers_by_device[device.device_id] = controller
         controller.device_path = device.target
         controller.brightness = self.effective_brightness_for_device(device)
         controller.channel_gains = device.channel_gains
@@ -7426,15 +7407,13 @@ class StatusBarController(NSObject):
             device_display_kind == LED_DISPLAY_BATTERY
             and request.battery_snapshot is not None
         ):
-            battery_write = self.battery_controller_for_device(device).sync_snapshot(
-                request.battery_snapshot
-            )
-            write = LedStatusWrite(
-                state=LedDisplayState.WORKING,
-                target=battery_write.target,
-                program=battery_write.program,
-                changed=battery_write.changed,
-                error=battery_write.error,
+            controller = self.agent_controller_for_device(device)
+            write = controller.sync_program(
+                program_for_battery(
+                    request.battery_snapshot, led_count=device_led_count, brightness=controller.brightness
+                ),
+                LedDisplayState.WORKING,
+                hold_visible=False,
             )
             label = (
                 f"{device.name} Battery {request.battery_snapshot.percent}% "
@@ -8645,10 +8624,7 @@ class StatusBarController(NSObject):
     def current_led_targets(self) -> list[Path]:
         targets: list[Path] = []
         seen: set[str] = set()
-        for controller in (
-            *self.battery_led_controllers_by_device.values(),
-            *self.agent_led_controllers_by_device.values(),
-        ):
+        for controller in self.agent_led_controllers_by_device.values():
             target = controller.last_target or controller.device_path
             if target is None:
                 continue

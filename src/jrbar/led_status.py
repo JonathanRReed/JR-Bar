@@ -73,10 +73,10 @@ IDLE_DIM = "#020204"
 # A user is free to set either colour to anything; colors.separated_error_color
 # is what stops the pair collapsing back into one light.
 ERROR_RED = "#B00020"
-# 240, not 60: every reassert physically rewrites LEDS.LED and the
-# firmware restarts its loop from line 1 -- a visible mid-breath hitch.
-# Remounts are caught by device discovery immediately anyway; this
-# timer is only the backstop for a firmware that lost its file quietly.
+# How often a program that has not changed is looked for on the device. It is
+# written again only when the file there is no longer ours (or cannot be
+# read): the firmware restarts a program from line 1 on every write, a
+# visible hitch. Remounts and restarts are caught elsewhere, at once.
 LED_REASSERT_SECONDS = 240.0
 DEVICE_LED_COUNTS = {
     "sidepulsedot": 2,
@@ -1614,6 +1614,9 @@ class AgentLedController:
         self.foreign_writes: list[float] = []
         self.foreign_write_paused = False
         self.foreign_status_reader = None
+        #: A linked Dot's look at its own file, answered on another thread:
+        #: empty while the read runs, then the text (``None``: unreadable).
+        self._linked_read: list[str | None] | None = None
 
     def reset(self) -> None:
         self.last_state = None
@@ -2017,6 +2020,26 @@ class AgentLedController:
     #: fighting whoever else is writing the device.
     FOREIGN_WRITE_WINDOW_SECONDS = 600.0
 
+    def _linked_foreign_write_seen(self, now: float) -> bool | None:
+        """``_foreign_write_seen`` for a linked Dot, which shares its write
+        worker with the strip: the read runs on a thread of its own and a
+        later sync takes the answer. ``None`` until there is one."""
+        read = self._linked_read
+        if read is None:
+            read = self._linked_read = []
+
+            def work() -> None:
+                read.append(self._read_device_text())
+
+            threading.Thread(target=work, name="jrbar-linked-look", daemon=True).start()
+            return None
+        if not read:
+            return None
+        self._linked_read = None
+        # Looked at, whatever the answer: not again before the next cadence.
+        self._reassert_cadence_at = now
+        return self._is_foreign(read[0], now)
+
     def _foreign_write_seen(self, now: float) -> bool | None:
         """A fresh read of LEDS.LED against the bytes we last wrote there.
 
@@ -2026,13 +2049,14 @@ class AgentLedController:
         reassert cadence, never faster (upstream b675ff5 and gourneau's
         contention badge are the prior art).
 
-        Only a device that reasserts on its own is checked: the strip, and a
-        Dot drawing its own display. A linked Dot is written only with a
-        strip restart or by the closed loop, both forced, and reading it
-        there would put a Dot read back on the write worker the strip
-        shares (a stalled one held the strip's next command)."""
-        expected = self.last_device_bytes
-        if not expected or self.device_path is None or self.dry_run:
+        This waits for the read, so it is for a device with the write worker
+        to itself: the strip, and a Dot drawing its own display. A linked Dot
+        goes through ``_linked_foreign_write_seen`` (a stalled Dot read once
+        held the strip's next command)."""
+        return self._is_foreign(self._read_device_text(), now)
+
+    def _read_device_text(self) -> str | None:
+        if not self.last_device_bytes or self.device_path is None or self.dry_run:
             return None
         reader = self.foreign_status_reader
         if reader is None:
@@ -2043,10 +2067,13 @@ class AgentLedController:
         if target.name.upper() not in ("LEDS.LED", "INIT.LED"):
             target = target / self.file_name
         try:
-            text = reader(target)
+            return reader(target)
         except Exception:
             return None
-        if text is None:
+
+    def _is_foreign(self, text: str | None, now: float) -> bool | None:
+        expected = self.last_device_bytes
+        if text is None or not expected:
             return None
         seen = normalize_led_text(text).strip()
         mine = normalize_led_text(expected).strip()
@@ -2126,14 +2153,21 @@ class AgentLedController:
             # Our own new program: whatever another writer did, the person's
             # state changed and has to show.
             self.foreign_write_paused = False
-        # A forced write (a linked Dot's, which only ever rides a strip
-        # restart or the closed loop) is never checked: see
-        # ``_foreign_write_seen``.
+        # A forced write (a linked Dot riding a strip restart or the closed
+        # loop) is never checked.
         if reassert:
-            foreign = self._foreign_write_seen(now)
-            if foreign and self.foreign_write_paused:
-                # A second writer twice inside ten minutes: stop fighting
-                # it (and wearing the flash); the device card says so.
+            if timing is None:
+                foreign = self._foreign_write_seen(now)
+            else:
+                foreign = self._linked_foreign_write_seen(now)
+                if foreign is None:
+                    return LedStatusWrite(state=state, target=self.last_target, program="", changed=False)
+            if foreign is False or (foreign and self.foreign_write_paused):
+                # Our program is still there: writing it again would only
+                # restart it. Or a second writer twice inside ten minutes:
+                # stop fighting it (and wearing the flash); the device card
+                # says so. A device that restarted is painted again by
+                # ``pending_reboot_repaint``, not here.
                 self.last_attempt_monotonic = now
                 self._reassert_cadence_at = now
                 return LedStatusWrite(state=state, target=self.last_target, program="", changed=False)
@@ -2201,6 +2235,8 @@ class AgentLedController:
         self.last_error = None
         self.last_target = written_target
         self.last_device_bytes = receipt.program if receipt is not None else to_write
+        # A look that was under way saw the program before this one.
+        self._linked_read = None
         return LedStatusWrite(
             state=state,
             target=written_target,

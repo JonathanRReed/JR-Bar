@@ -3150,9 +3150,9 @@ for (const event of [
         self.assertNotIn("none", program)
 
     def test_battery_led_controller(self) -> None:
-        """The battery controller animates charging on cadence and skips
+        """The battery controller writes a charging loop once and skips
         unchanged static levels."""
-        # --- scenario: battery_led_controller_animates_charging_on_cadence
+        # --- scenario: battery_led_controller_writes_a_charging_loop_once
         with tempfile.TemporaryDirectory() as tmp:
             device = Path(tmp) / "SidePulsePro"
             device.mkdir()
@@ -3182,7 +3182,9 @@ for (const event of [
 
             self.assertTrue(first.changed)
             self.assertFalse(second.changed)
-            self.assertTrue(third.changed)
+            # The program loops on the device: writing it again would only
+            # restart its pulse.
+            self.assertFalse(third.changed)
 
         # --- scenario: battery_led_controller_skips_unchanged_static_level
         with tempfile.TemporaryDirectory() as tmp:
@@ -6857,7 +6859,7 @@ class AgentLedControllerSnapshotTests(unittest.TestCase):
             failed = controller.sync_snapshot((), settings, fallback_mode=AgentMode.BLOCKED_ERROR)
             self.assertEqual(failed.state, LedDisplayState.FAILED)
 
-    def test_unchanged_program_is_periodically_reasserted_after_firmware_timeout(
+    def test_a_program_the_device_lost_is_written_again_at_the_timeout(
         self,
     ) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -6877,6 +6879,9 @@ class AgentLedControllerSnapshotTests(unittest.TestCase):
                 clock[0] = 69.999
                 self.assertFalse(controller.sync_snapshot(statuses, settings).changed)
                 clock[0] = 70.0
+                self.assertFalse(controller.sync_snapshot(statuses, settings).changed)
+                (device_dir / "LEDS.LED").write_text("")
+                clock[0] = 130.0
                 self.assertTrue(controller.sync_snapshot(statuses, settings).changed)
 
 
@@ -14287,16 +14292,14 @@ class DeviceRuntimeSchedulingTests(unittest.TestCase):
         second_target = second_root / "LEDS.LED"
         disappeared_target = Path(self._tmp.name) / "Gone" / "LEDS.LED"
 
-        battery = BatteryLedController(device_path=first_target)
-        battery.last_target = first_target
+        first = AgentLedController(device_path=first_target)
+        first.last_target = first_target
         duplicate = AgentLedController(device_path=first_target)
         agent = AgentLedController(device_path=second_target)
         agent.last_target = second_target
         disappeared = AgentLedController(device_path=disappeared_target)
-        self.controller.battery_led_controllers_by_device = {
-            "first": battery,
-        }
         self.controller.agent_led_controllers_by_device = {
+            "first": first,
             "duplicate": duplicate,
             "second": agent,
             "gone": disappeared,

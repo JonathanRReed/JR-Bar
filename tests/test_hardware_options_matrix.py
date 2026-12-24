@@ -16,6 +16,7 @@ receipts that nobody can check live without Jonathan at the desk.
 from __future__ import annotations
 
 import re
+import threading
 import time
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -27,6 +28,7 @@ import pytest
 
 # The headless daemon fixture, shared with test_core_runtime; pytest
 # injects it by this name, which ruff reads as a redefinition (F811).
+from test_core_runtime import REAL_THREAD
 from test_core_runtime import headless as headless_daemon  # noqa: F401
 from test_settings_duplicates import form_row_constants
 
@@ -864,8 +866,9 @@ def test_a_foreign_write_is_answered_once_then_left_alone(tmp_path: Path, monkey
         clock[0] += controller.reassert_after_seconds + 1
         return controller.sync_program(program, LedDisplayState.WORKING)
 
-    # Nobody else wrote: the reassert reads, matches, and writes as before.
-    assert reassert().changed and len(reads) == 1 and controller.foreign_writes == []
+    # Nobody else wrote: our program is still there, so nothing is written
+    # and its loop is not restarted.
+    assert not reassert().changed and len(reads) == 1 and controller.foreign_writes == []
     target.write_text("#FF00FF\n", encoding="utf-8")
     first = reassert()
     assert first.changed and len(controller.foreign_writes) == 1
@@ -893,29 +896,81 @@ def test_the_lights_frame_carries_the_foreign_write_receipt(rig: Rig) -> None:
     assert rig.dot.device_id not in receipts
 
 
-def test_a_linked_dot_is_never_read_for_a_foreign_write(rig: Rig, monkeypatch) -> None:
-    """The watch runs where a device reasserts on its own: the strip, and a
-    Dot drawing its own display. A linked Dot is only ever written with a
-    strip restart or by the closed loop, both forced, and checking it there
-    would read the Dot on the write worker the strip shares -- a stalled Dot
-    read held the strip's next command for half a second, which is why that
-    worker never reads the Dot. So a strip reassert reads the strip, never
-    the Dot, and the Dot's card carries no receipt."""
+def _wait_for_the_linked_look(controller) -> None:
+    for thread in threading.enumerate():
+        if thread.name == "jrbar-linked-look":
+            thread.join(10)
+    assert controller._linked_read
+
+
+def test_a_linked_dot_is_looked_at_off_the_shared_write_worker(rig: Rig, monkeypatch) -> None:
+    """A linked pair showing one unchanged program is left alone, both of it:
+    a strip rewrite would restart the Dot too. The Dot's own file is looked at
+    on another thread, because a stalled Dot read on the write worker the two
+    share once held the strip's next command for half a second. A program
+    somebody else put on the Dot is still written over."""
     clock = [time.monotonic()]
     monkeypatch.setattr("jrbar.led_status.time.monotonic", lambda: clock[0])
     first = rig.plan()
     assert first["dot"], "the linked Dot was never written"
-    strip_reads: list[Path] = []
-    dot_reads: list[Path] = []
-    rig.pro_controller.foreign_status_reader = lambda path: strip_reads.append(path) or path.read_text()
-    rig.dot_controller.foreign_status_reader = lambda path: dot_reads.append(path) or "#FF00FF\n"
-    clock[0] += rig.pro_controller.reassert_after_seconds + 1
-    rewritten = rig.dot_controller.last_device_bytes
+    # The daemon fixture's threads never run; this look has to.
+    monkeypatch.setattr(threading, "Thread", REAL_THREAD)
+    worker = threading.current_thread()
+    readers: list[threading.Thread] = []
+
+    def look(path: Path) -> str:
+        readers.append(threading.current_thread())
+        return path.read_text()
+
+    rig.dot_controller.foreign_status_reader = look
+    rig.pro_controller.foreign_status_reader = lambda path: path.read_text()
+
+    def next_look() -> dict[str, Any]:
+        clock[0] += rig.pro_controller.reassert_after_seconds + 1
+        rig.plan()
+        _wait_for_the_linked_look(rig.dot_controller)
+        return rig.plan()
+
+    quiet = next_look()
+    assert (quiet["pro_bytes"], quiet["dot_bytes"]) == (first["pro_bytes"], first["dot_bytes"])
+    assert len(readers) == 1 and worker not in readers
+
+    rig.dot.target.write_text("#FF00FF\n", encoding="utf-8")
+    next_look()
+    assert "#FF00FF" not in rig.dot.target.read_text(encoding="utf-8")
+    receipts = rig.controller._core_build_lights()["device_receipts"]
+    assert receipts[rig.dot.device_id]["foreign_writes"] == 1
+
+
+def test_a_battery_display_that_does_not_change_is_written_once(rig: Rig, monkeypatch) -> None:
+    """The charging program loops on the device by itself. It used to be
+    written again on every refresh, which restarted its pulse each time."""
+    from jrbar.battery import BatterySnapshot
+
+    clock = [time.monotonic()]
+    monkeypatch.setattr("jrbar.led_status.time.monotonic", lambda: clock[0])
+    rig.battery = BatterySnapshot(percent=40, is_plugged=True, is_charging=True, adapter_watts=70)
+    rig.controller.active_led_display_kind_for_device = lambda *_args: "battery"
+    writes: list[str] = []
+    from jrbar import led_status
+
+    real = led_status.write_led_program
+
+    def counted(program, **kwargs):
+        if Path(kwargs["device_path"]) == rig.pro.target:
+            writes.append(program)
+        return real(program, **kwargs)
+
+    monkeypatch.setattr(led_status, "write_led_program", counted)
+    for _ in range(4):
+        rig.plan()
+        clock[0] += 15.0
+    assert len(writes) == 1 and "repeat" in writes[0]
+    rig.pro_controller.foreign_status_reader = lambda path: path.read_text()
+    rig.pro.target.write_text("#FF00FF\n", encoding="utf-8")
+    clock[0] += rig.pro_controller.reassert_after_seconds
     rig.plan()
-    assert len(strip_reads) == 1, "the strip's reassert did not check the strip"
-    assert rig.dot_controller.last_device_bytes != rewritten, "the strip restart did not rewrite the Dot"
-    assert dot_reads == []
-    assert rig.dot.device_id not in (rig.controller._core_build_lights().get("device_receipts") or {})
+    assert len(writes) == 2, "a program somebody else wrote was not put back"
 
 
 def test_the_creator_micro_receipts_stay_truthful__and_2_more(headless_daemon) -> None:  # noqa: F811
