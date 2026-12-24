@@ -18,7 +18,7 @@ struct PanelUsageTests {
         #expect(core.isLive)
         #expect(store.quietLabel == "Lights dimmed · stale")
         core.apply(try CoreCodec.decode(line: #"{"t":"state","v":1,"generation":3,"focus":{"mode":"mute"}}"#))
-        #expect(store.quietLabel == "Alerts paused")
+        #expect(store.quietLabel == "Quiet, lights on")
     }
     // MARK: What each row says
 

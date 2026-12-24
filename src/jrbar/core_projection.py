@@ -1581,7 +1581,10 @@ _FOCUS_SOURCE_WORDS = {
 }
 
 
-def focus_document(dnd_projection: object, *, override_until: object = None, override_revision: str | None = None) -> dict[str, Any]:
+def focus_document(
+    dnd_projection: object, *, override_until: object = None, override_revision: str | None = None,
+    until_focus: object = None,
+) -> dict[str, Any]:
     """``state.focus``: the quiet state in the words the panel reads.
 
     ``mode`` is the active quiet mode (``pause``, ``dim``, ``mute``,
@@ -1594,6 +1597,9 @@ def focus_document(dnd_projection: object, *, override_until: object = None, ove
     effect, and with nothing in effect the next transition is a quiet
     period *starting* -- which a reader would paint as an end time, so
     the field is null then.
+
+    ``until_focus`` is the Focus whose end ends the override (a
+    ``DndOverride``), so ``until`` is only the latest it can run.
 
     ``display`` is the lights' admission; ``outbound`` is the admission for
     banners, sounds and webhooks by kind class (``all``, ``critical``,
@@ -1629,6 +1635,9 @@ def focus_document(dnd_projection: object, *, override_until: object = None, ove
         "mode": mode or "off",
         "source": _FOCUS_SOURCE_WORDS.get(source, source) if source else None,
         "until": until,
+        "until_focus": None if until_focus is None else {
+            "id": until_focus.focus, "name": until_focus.focus_name, "started": until_focus.focus_started,
+        },
         "display": getattr(getattr(dnd_projection, "display_admission", None), "value", None),
         "outbound": getattr(getattr(dnd_projection, "outbound_admission", None), "value", None),
         "brightness_factor": getattr(dnd_projection, "brightness_factor", None),
@@ -1664,14 +1673,14 @@ class StateProjectionMemo:
         # The caller adds live write-health counters to each frame.
         return [dict(row) for row in self._device_rows]
 
-    def focus(self, projection, *, override_until, override_revision) -> dict[str, Any]:
+    def focus(self, projection, **override) -> dict[str, Any]:
         from .dnd_policy import DndProjection
 
         if projection is not None and type(projection) is not DndProjection:
-            return focus_document(projection, override_until=override_until, override_revision=override_revision)
-        facts = projection, override_until, override_revision
+            return focus_document(projection, **override)
+        facts = projection, override
         if facts != self._focus_key:
-            self._focus = focus_document(projection, override_until=override_until, override_revision=override_revision)
+            self._focus = focus_document(projection, **override)
             self._focus_key = facts
         return dict(self._focus)
 
@@ -1870,6 +1879,7 @@ def build_state_document(
     snoozed_until_by_id: dict[str, float] | None = None,
     dnd_override_until: object = None,
     dnd_override_revision: str | None = None,
+    dnd_until_focus: object = None,
     answer_contracts: object = None,
     has_answer_handler: object = None,
     detected_agents: Mapping[str, bool] | None = None,
@@ -1982,10 +1992,10 @@ def build_state_document(
                 "helper_installed": bool(power.helper_installed),
             },
         },
-        "focus": (projection_memo.focus(dnd_projection, override_until=dnd_override_until,
-                                       override_revision=dnd_override_revision) if projection_memo is not None
-                  else focus_document(dnd_projection, override_until=dnd_override_until,
-                                      override_revision=dnd_override_revision)),
+        "focus": (projection_memo.focus if projection_memo is not None else focus_document)(
+            dnd_projection, override_until=dnd_override_until,
+            override_revision=dnd_override_revision, until_focus=dnd_until_focus,
+        ),
         "escalation": {
             "stage": escalation_stage_name(escalation.stage),
             "since": epoch(escalation.since),

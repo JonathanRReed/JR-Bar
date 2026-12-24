@@ -49,6 +49,23 @@ struct NotchQuietHoldTests {
         #expect(toy.activeCapsule?.id == "f", "a failure is not news a Focus holds")
     }
 
+    @Test("quiet by hand keeps an ask out of the notch; every other quiet still shows it")
+    func handQuietHoldsAsks() throws {
+        let documents = [
+            (#"{"mode":"dark","source":"override","outbound":"none"}"#, false),
+            (#"{"mode":"mute","source":"override","outbound":"none"}"#, false),
+            (#"{"mode":"asks_only","source":"override","outbound":"asks"}"#, true),
+            (#"{"mode":"dark","source":"schedule","outbound":"none"}"#, true),
+            (#"{"mode":"mute","source":"focus","outbound":"none"}"#, true),
+        ]
+        for (document, shows) in documents {
+            let (toy, store, core) = makeToy()
+            defer { withExtendedLifetime(store) {} }
+            try quiet(core, document)
+            #expect(toy.offer(news(.ask, id: "a")) == shows, "\(document)")
+        }
+    }
+
     @Test("the stretch ending replays one summary named after the Focus")
     func replaysOnEnd() throws {
         let (toy, store, core) = makeToy()

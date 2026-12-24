@@ -238,6 +238,16 @@ def test_quiet_sends_the_daemons_command(core, capsys) -> None:
     assert core.commands[-1]["args"]["seconds"] == 0
 
 
+def test_plain_quiet_turns_the_lights_off_and_can_wait_for_a_focus(core, capsys) -> None:
+    assert run(["quiet", "1h"], core) == 0
+    assert core.commands[-1]["args"] == {"mode": "dark", "seconds": 3600}
+    assert run(["quiet", "--until-focus", "Sleep"], core) == 0
+    assert core.commands[-1]["args"] == {"mode": "dark", "until_focus": "Sleep"}
+    sent = len(core.commands)
+    assert run(["quiet", "1h", "--until-focus", "Sleep"], core) == 2
+    assert len(core.commands) == sent
+
+
 def test_quiet_refuses_a_mode_or_length_it_does_not_know(core, capsys) -> None:
     assert run(["quiet", "1h", "--mode", "loud"], core) == 2
     assert run(["quiet", "3d"], core) == 2
