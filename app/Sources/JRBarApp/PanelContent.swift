@@ -51,7 +51,8 @@ struct PanelComposition {
         let compact = grown ? PanelComposition(store: store, grown: false) : nil
         let agents = store.currentPanelAgents + (store.earlierExpanded ? store.earlierPanelAgents : [])
         let memberCount = agents.filter { store.expandedAgentGroups.contains($0.id) }.reduce(0) { $0 + $1.displayMembers.count }
-        let naturalAgents = agents.isEmpty ? Self.sectionHeight : CGFloat(agents.count) * Self.rowHeight + CGFloat(memberCount) * Self.memberHeight
+        let emptyLine: CGFloat = store.showsEmptyAgentsLine ? Self.sectionHeight : 0
+        let naturalAgents = agents.isEmpty ? emptyLine : CGFloat(agents.count) * Self.rowHeight + CGFloat(memberCount) * Self.memberHeight
         var agentHeight = grown ? naturalAgents : min(naturalAgents, Self.rowHeight * 5)
         let asks = [store.demoRow].compactMap { $0 } + store.visibleAskRows
         var detailHeight = CGFloat(PanelLayout.askDetailHeight)
@@ -123,7 +124,7 @@ struct PanelComposition {
         agentsHeight = agentHeight
         agentsMoreHeight = moreHeight
         agentsBelow = moreHeight > 0 ? Self.rowsBelow(agentHeight + earlier, store: store, earlier: earlier) : []
-        asksHeight = asks.isEmpty ? Self.sectionHeight : askHeight
+        asksHeight = askHeight
         let fixed = chrome + agentHeight + moreHeight + asksHeight
         let room = cap - fixed - header - moreRoom
         let candidates = store.editingProviders
@@ -214,43 +215,26 @@ struct PanelAgentsSection: View {
 
     private var hasEarlier: Bool { !store.earlierPanelAgents.isEmpty || store.hiddenCount > 0 }
 
-    /// The empty line's shorter wording, for the narrow panel: the banner
-    /// above already names the background service.
-    private var emptyLabelShort: String {
-        store.isLive ? emptyLabel : "Agents appear once it is running"
-    }
-
-    private var emptyLabel: String {
-        if !store.isLive { return "Agents appear once the background service is running" }
-        if !store.trimmedFindQuery.isEmpty { return "No matching agents" }
-        if !store.visibleAskRows.isEmpty { return "No other agents running" }
-        return "No agents running"
-    }
-
     var body: some View {
         VStack(spacing: 0) {
             if composition.showsAgentHeading { panelSectionTitle(SurfaceWords.agents, trailing: store.findSummary) }
             ScrollViewReader { proxy in
                 SnapshotScrollView {
                     VStack(spacing: 0) {
-                        if store.currentPanelAgents.isEmpty && (!store.earlierExpanded || store.earlierPanelAgents.isEmpty) {
+                        if store.showsEmptyAgentsLine {
                             HStack(spacing: JRBarTokens.Space.sm) {
-                                ViewThatFits(in: .horizontal) {
-                                    Text(emptyLabel).fixedSize()
-                                    Text(emptyLabelShort).lineLimit(1)
-                                }
-                                .font(JRBarTokens.TypeStyle.caption.font).foregroundStyle(JRBarTokens.Ink.secondary)
-                                Spacer(minLength: JRBarTokens.Space.sm)
                                 if let summary = store.findSummary {
-                                    Text(summary).font(JRBarTokens.TypeStyle.caption.font)
-                                        .foregroundStyle(JRBarTokens.Ink.secondary).lineLimit(1).truncationMode(.middle)
-                                }
-                                if store.isLive && !store.hooksConnected && store.trimmedFindQuery.isEmpty {
+                                    Text("No matching agents")
+                                    Spacer(minLength: JRBarTokens.Space.sm)
+                                    Text(summary).truncationMode(.middle)
+                                } else {
                                     Button("Connect a Provider…") { store.openSettings(page: .agents) }
                                         .buttonStyle(.plain).font(JRBarTokens.TypeStyle.body.font)
                                         .foregroundStyle(JRBarTokens.Ink.accent)
                                 }
                             }
+                            .font(JRBarTokens.TypeStyle.caption.font)
+                            .foregroundStyle(JRBarTokens.Ink.secondary).lineLimit(1)
                             .frame(maxWidth: .infinity, minHeight: PanelComposition.sectionHeight, alignment: .leading)
                             .padding(.horizontal, JRBarTokens.Space.md)
                         }
@@ -667,10 +651,9 @@ struct PanelActionsFooter: View {
                         .monospacedDigit().fixedSize()
                         .keyboardShortcut("z", modifiers: .command)
                         .help("Undo clear (⌘Z)").accessibilityLabel("Undo clear, \(countdown) remaining")
-                } else {
+                } else if store.completedCount > 0 {
                     Button { store.clearCompleted() } label: { Label("Clear", systemImage: "checkmark.circle") }
                         .help("Clear finished").accessibilityLabel("Clear finished")
-                        .disabled(store.completedCount == 0)
                 }
                 Button { store.openSettings() } label: { Image(systemName: "gearshape") }
                     .help("\(SurfaceWords.settings)… (⌘,)").accessibilityLabel(SurfaceWords.settings)
@@ -696,9 +679,11 @@ struct PanelTitleBar: View {
             VStack(alignment: .leading, spacing: 0) {
                 Text("JR-Bar").font(JRBarTokens.TypeStyle.headline.font)
                 ClockedReadout(clock: store.readoutClock) { _ in
-                    Text(store.headerCounts).font(JRBarTokens.TypeStyle.callout.font)
+                    if let detail = store.titleDetail {
+                        Text(detail).font(JRBarTokens.TypeStyle.callout.font)
+                    }
                 }
-                    .foregroundStyle(JRBarTokens.Ink.secondary).lineLimit(1)
+                .foregroundStyle(JRBarTokens.Ink.secondary).lineLimit(1)
             }
             Spacer(minLength: 0)
             if let hold = store.awakeHold {
@@ -712,14 +697,6 @@ struct PanelTitleBar: View {
             if let quiet = store.quietLabel {
                 Image(systemName: "moon.zzz.fill").font(JRBarTokens.TypeStyle.caption.font)
                     .foregroundStyle(JRBarTokens.Ink.secondary).help(quiet).accessibilityLabel("Quiet: \(quiet)")
-            }
-            if !store.isLive, store.offlineNotice == nil {
-                // Coming up. A stopped service is said, with its restart, in
-                // the banner under the title.
-                Label(store.connectionTitle, systemImage: "circle.fill")
-                    .font(JRBarTokens.TypeStyle.caption.font)
-                    .foregroundStyle(Tone.warning.textColor)
-                    .help(store.connectionDescription)
             }
         }
         .padding(.horizontal, JRBarTokens.Space.md).frame(height: PanelComposition.rowHeight)

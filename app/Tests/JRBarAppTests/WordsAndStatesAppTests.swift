@@ -96,7 +96,7 @@ struct WordsAndStatesAppTests {
         return core
     }
 
-    @Test("every surface says one headline, one cause and one action while the service is stopped",
+    @Test("every window says one headline, one cause and one action while the service is stopped, and the panel its own card",
           arguments: ["refused", "closed", "retrying", "backing off", "crashed"])
     func everySurfaceAgrees(_ name: String) throws {
         let state = try #require(Self.stoppedStates.first { $0.name == name })
@@ -109,7 +109,7 @@ struct WordsAndStatesAppTests {
         let panel = PanelStore(core: core, draftsDefaults: UserDefaults(suiteName: ScratchDefaults.suiteName("jrbar.tests"))!,
                                screenBarShown: false)
         panel.supervisorState = state.supervisor
-        #expect(panel.offlineNotice == expected)
+        #expect(panel.offlineNotice == MonitorWords.panelNotice(supervisor: state.supervisor))
 
         // Settings, which keeps its own reassurance after the cause.
         let settings = SettingsStore(core: core)
@@ -432,16 +432,7 @@ struct WordsAndStatesAppTests {
     @Test("on the narrowest panel every stopped notice fits its room with the whole button")
     func panelNoticeFits() {
         let column = 320 - 2 * JRBarTokens.Space.md
-        let button = NSHostingView(rootView: Button(MonitorWords.restartAction) {}.buttonStyle(.bordered).controlSize(.small))
-        // The icon, its gap and the banner's own padding come off the column.
-        #expect(button.fittingSize.width <= column - 2 * JRBarTokens.Space.md - 16 - JRBarTokens.Space.sm)
-        let reasons = ["core closed the socket", "connection refused", "permission denied", "owned by uid 502",
-                       "no hello", "timed out", "frame over the limit", "stopped", "something new"]
-        var notices = reasons.map { MonitorWords.offlineNotice(.disconnected(reason: $0)) }
-        notices.append(MonitorWords.offlineNotice(.connecting(attempt: 9)))
-        notices.append(MonitorWords.offlineNotice(.idle, supervisor: .crashed(failures: 10)))
-        notices.append(MonitorWords.offlineNotice(.idle, supervisor: .backingOff(failures: 4, delay: 30)))
-        for notice in notices {
+        for notice in [MonitorWords.panelNotice(), MonitorWords.panelNotice(supervisor: .externalDaemon)] {
             let banner = ServiceStoppedBanner(notice: notice, stacked: true) {}.frame(width: column)
             let height = NSHostingView(rootView: banner).fittingSize.height
             #expect(height <= PanelComposition.offlineBannerHeight, "\(notice.title): \(notice.detail) needs \(height)")

@@ -157,6 +157,12 @@ extension PanelStore {
 
     var currentPanelAgents: [PanelAgent] { panelAgents.filter { !$0.isEarlier(at: now) } }
     var earlierPanelAgents: [PanelAgent] { panelAgents.filter { $0.isEarlier(at: now) } }
+    /// An empty agents list is said once, by the header. It has a line of its
+    /// own only for a search with no match or the way to connect a provider.
+    var showsEmptyAgentsLine: Bool {
+        isLive && currentPanelAgents.isEmpty && (!earlierExpanded || earlierPanelAgents.isEmpty)
+            && (!trimmedFindQuery.isEmpty || !hooksConnected)
+    }
     var panelHasRunningAgents: Bool {
         guard isLive else { return false }
         return !askRows.isEmpty || core.sessions.contains {

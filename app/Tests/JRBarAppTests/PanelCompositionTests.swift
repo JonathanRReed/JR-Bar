@@ -109,7 +109,7 @@ struct PanelCompositionTests {
         #expect(store.connectionTitle == MonitorWords.starting)
         #expect(store.connectionDescription == "Waiting for the first update.")
         #expect(store.headerWord == "Needs you")
-        #expect(store.headerCounts == "1 needs you · 2 working")
+        #expect(store.titleDetail == "1 needs you · 2 working")
         #expect(store.screenBarFocus.word == "Needs you")
 
         store.core.handle(.connected)
@@ -549,18 +549,41 @@ struct PanelCompositionTests {
                                            asks: asks, usage: hasUsage ? [Self.usage()] : [])
                     #expect(PanelComposition.sectionOrder == ["Needs you", "Agents", "Usage"])
                     let composition = PanelComposition(store: store)
-                    #expect(composition.asksHeight > 0)
-                    #expect(composition.agentsHeight > 0)
+                    #expect((composition.asksHeight > 0) == hasAsk)
+                    #expect((composition.agentsHeight > 0) == hasAgent)
                     #expect(composition.totalHeight <= CGFloat(store.screenHeight))
                 }
             }
         }
     }
 
-    @Test func emptySectionsHaveOneQuietLineEach() {
-        let composition = PanelComposition(store: Self.store())
+    @Test func anEmptyPanelIsItsTitleUsageAndFooter() {
+        let store = Self.store()
+        let composition = PanelComposition(store: store)
+        #expect(store.titleDetail == "No agents running")
         #expect(!composition.showsAgentHeading)
-        #expect(composition.totalHeight == PanelComposition.rowHeight + PanelComposition.footerHeight + 3 * PanelComposition.sectionHeight + 3)
+        #expect(composition.totalHeight == PanelComposition.rowHeight + PanelComposition.footerHeight + PanelComposition.sectionHeight + 3)
+    }
+
+    @Test func aStoppedServiceIsOneCardOverTheLastUsage() {
+        let store = Self.store([Self.session("claude:root")])
+        store.core.handle(.disconnected(reason: "connect: Connection refused"))
+        let notice = store.offlineNotice
+        #expect(notice?.title == "JR-Bar has stopped watching")
+        #expect(notice?.detail == "Your agents are still running.")
+        #expect(notice?.actionTitle == "Start again")
+        #expect(store.titleDetail == nil)
+        #expect(PanelComposition(store: store).totalHeight == PanelComposition.rowHeight + PanelComposition.offlineBannerHeight
+            + PanelComposition.footerHeight + PanelComposition.sectionHeight + 3)
+        store.supervisorState = .externalDaemon
+        #expect(store.offlineNotice?.detail == MonitorWords.externalDaemon, "starting again cannot fix this one")
+    }
+
+    @Test func aSearchWithNoMatchStillSaysSo() {
+        let store = Self.store([Self.session("claude:root")])
+        store.findQuery = "no such agent"
+        #expect(store.showsEmptyAgentsLine)
+        #expect(PanelComposition(store: store).agentsHeight == PanelComposition.sectionHeight)
     }
 
     @Test func quietUntilTomorrowDoesNotEndThisMorning() {

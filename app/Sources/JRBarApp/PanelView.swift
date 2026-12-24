@@ -36,6 +36,7 @@ struct PanelView: View {
             PanelTitleBar(store: store)
             if let notice = store.offlineNotice {
                 ServiceStoppedBanner(notice: notice, stacked: true, restart: restart)
+                    .help(store.connectionDescription)
                     .padding(.horizontal, JRBarTokens.Space.md).frame(height: PanelComposition.offlineBannerHeight)
             } else if !store.isLive {
                 StatusBanner(store.connectionTitle, detail: store.connectionDescription)
@@ -57,12 +58,6 @@ struct PanelView: View {
                                 ForEach(store.visibleAskRows) { row in AskRow(row: row, store: store, detailHeight: composition.askDetailHeight) }
                             }
                         }.frame(height: composition.asksHeight)
-                    } else {
-                        Text(store.isLive ? "Nothing needs you" : "Asks unavailable")
-                            .font(JRBarTokens.TypeStyle.caption.font)
-                            .foregroundStyle(JRBarTokens.Ink.secondary)
-                            .frame(maxWidth: .infinity, minHeight: PanelComposition.sectionHeight, alignment: .leading)
-                            .padding(.horizontal, JRBarTokens.Space.md)
                     }
                 case SurfaceWords.agents:
                     PanelAgentsSection(store: store, composition: composition)

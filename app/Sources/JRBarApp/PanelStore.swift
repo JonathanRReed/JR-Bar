@@ -654,15 +654,14 @@ final class PanelStore {
         }
     }
 
-    /// The one offline notice, when the background service is stopped and not
+    /// The panel's one card while the background service is stopped and not
     /// merely coming up. Every offline state offers the restart.
     var offlineNotice: MonitorWords.OfflineNotice? {
         let hasState = core.state != nil
         let startup = core.supervisedStartup
         guard !core.isLive, MonitorWords.isOffline(core.connection, supervisor: supervisorState,
                                                    hasState: hasState, startup: startup) else { return nil }
-        return MonitorWords.offlineNotice(core.connection, supervisor: supervisorState,
-                                          hasState: hasState, startup: startup)
+        return MonitorWords.panelNotice(supervisor: supervisorState)
     }
 
     var coreCrashDetail: String {
@@ -780,6 +779,14 @@ final class PanelStore {
             return total == 0 ? "No agents running" : (total == 1 ? "1 agent, idle" : "\(total) agents, idle")
         }
         return parts.joined(separator: " · ")
+    }
+
+    /// The line under the panel's title. While the service is stopped, or is
+    /// coming up with nothing saved to count, the card below says it alone.
+    var titleDetail: String? {
+        if core.isLive { return headerCounts }
+        let nothingSaved = fallbackDetail == AgentMonitorFeed.noStateDetail
+        return offlineNotice != nil || core.stateRejected != nil || nothingSaved ? nil : headerCounts
     }
 
     /// What the header and the status item's tooltip say while the background service's
