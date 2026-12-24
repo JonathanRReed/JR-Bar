@@ -172,17 +172,15 @@ struct SetupRequestOrderTests {
 
     @Test func aSuccessfulRecheckClearsTheReceiverWarning() async throws {
         let doctor = HooksDoctorModel()
-        await doctor.recheck(live: true) { _, _ in
+        await doctor.refresh {
             CoreReply(id: "first", ok: true, result: report(events: 12, checkedAt: 100, receiver: false))
         }?.value
-        #expect(doctor.receiverLine(live: true) == "Hook receiver not answering")
         #expect(doctor.checkedAt == 100)
 
-        await doctor.recheck(live: true) { _, _ in
+        await doctor.refresh {
             CoreReply(id: "second", ok: true, result: report(events: 12, checkedAt: 120, receiver: true))
         }?.value
         #expect(doctor.receiverAnswers == true)
-        #expect(doctor.receiverLine(live: true) == "Hook receiver answering")
         #expect(doctor.checkedAt == 120)
         #expect(!doctor.failed)
     }
@@ -192,43 +190,12 @@ struct SetupRequestOrderTests {
         await doctor.refresh {
             CoreReply(id: "first", ok: true, result: report(events: 12, checkedAt: 100, receiver: true))
         }?.value
-        await doctor.recheck(live: true) { _, _ in throw CoreClientError.notConnected }?.value
+        await doctor.refresh { throw CoreClientError.notConnected }?.value
         #expect(doctor.checkedAt == 100)
         #expect(doctor.receiverAnswers == true)
         #expect(doctor.entry(for: "claude")?.hookEvents == 12)
         #expect(doctor.entry(for: "claude")?.isStale == true)
-        #expect(doctor.statusLine(live: true) == "Recheck failed. Showing the last report.")
-        #expect(doctor.receiverLine(live: true) == "Last report · Hook receiver answering")
         #expect(!doctor.loading)
-    }
-
-    @Test(.hangGuard)
-    func recheckSendsOnlyTheDoctorCommandAndRefusesBusyOrOfflineReads() async throws {
-        let doctor = HooksDoctorModel()
-        let gate = Gate<CoreReply>()
-        var commands: [String] = []
-        var timeouts: [TimeInterval] = []
-        let send: @MainActor (String, TimeInterval) async throws -> CoreReply = { name, timeout in
-            commands.append(name)
-            timeouts.append(timeout)
-            return await gate.request()
-        }
-        #expect(doctor.recheck(live: false, send: send) == nil)
-        #expect(commands.isEmpty)
-        let read = try #require(doctor.recheck(live: true, send: send))
-        await gate.untilRequests(1)
-        #expect(doctor.loading)
-        #expect(doctor.statusLine(live: true) == "Checking hooks…")
-        #expect(doctor.recheck(live: true, send: send) == nil)
-        gate.answer(1, CoreReply(id: "doctor", ok: true, result: report(events: 12, checkedAt: 100, receiver: false)))
-        await read.value
-        #expect(commands == ["hooks_doctor"])
-        #expect(timeouts == [10])
-        #expect(gate.pending.count == 1)
-        #expect(!doctor.loading)
-        #expect(doctor.entry(for: "claude", live: false)?.isStale == true)
-        #expect(doctor.receiverLine(live: false) == "Last report · Hook receiver not answering")
-        #expect(doctor.statusLine(live: false) == "The background service is not connected. Recheck when it reconnects.")
     }
 
     @Test func anOlderMonitorDoesNotKeepThePreviousReceiverVerdict() async {
@@ -239,7 +206,6 @@ struct SetupRequestOrderTests {
         await doctor.refresh { CoreReply(id: "second", ok: true, result: report(events: 3)) }?.value
         #expect(doctor.checkedAt == nil)
         #expect(doctor.receiverAnswers == nil)
-        #expect(doctor.receiverLine(live: true) == "Hook receiver status unavailable")
     }
 
     @Test func aConfigReadErrorIsShownWithoutClaimingRepairOrAWorkingHook() throws {

@@ -177,41 +177,6 @@ final class HooksDoctorModel {
         }
     }
 
-    @discardableResult
-    func recheck(core: CoreModel) -> Task<Void, Never>? {
-        recheck(live: core.isLive) { name, timeout in
-            let reply = try await core.send(name, timeout: timeout)
-            return core.isLive ? reply : CoreReply(id: reply.id, ok: false)
-        }
-    }
-
-    @discardableResult
-    func recheck(live: Bool,
-                 send: @escaping @MainActor (String, TimeInterval) async throws -> CoreReply) -> Task<Void, Never>? {
-        guard live, !loading else { return nil }
-        return refresh { try await send("hooks_doctor", 10) }
-    }
-
-    func statusLine(live: Bool, now: Date = Date()) -> String {
-        if !live { return "\(MonitorWords.sentence) Recheck when it reconnects." }
-        if loading { return "Checking hooks…" }
-        if failed { return entries.isEmpty ? "Recheck failed. No report available." : "Recheck failed. Showing the last report." }
-        if let checkedAt, checkedAt > 0, checkedAt <= now.timeIntervalSince1970 {
-            return "Checked \(UsageTime.ago(now.timeIntervalSince1970 - checkedAt))"
-        }
-        return entries.isEmpty ? "No hook report yet" : "Hook report loaded"
-    }
-
-    func receiverLine(live: Bool) -> String? {
-        guard !entries.isEmpty || checkedAt != nil else { return nil }
-        let prefix = failed || loading || !live ? "Last report · " : ""
-        switch receiverAnswers {
-        case .some(true): return prefix + "Hook receiver answering"
-        case .some(false): return prefix + "Hook receiver not answering"
-        case nil: return prefix + "Hook receiver status unavailable"
-        }
-    }
-
     /// An install can finish while the first report is reading. Keep one
     /// follow-up read so that report cannot hide the install's result.
     @discardableResult
@@ -246,39 +211,6 @@ final class HooksDoctorModel {
                 return
             }
         }
-    }
-}
-
-struct HooksDoctorStatusRow: View {
-    @Bindable var doctor: HooksDoctorModel
-    let live: Bool
-    var onRecheck: () -> Void
-
-    var body: some View {
-        HStack(alignment: .top, spacing: 12) {
-            VStack(alignment: .leading, spacing: 3) {
-                Text(doctor.statusLine(live: live))
-                    .foregroundStyle(doctor.failed && live ? Tone.failure.textColor : JRBarTokens.Ink.secondary)
-                    .jrbarType(.caption)
-                if let line = doctor.receiverLine(live: live) {
-                    Text(line)
-                        .foregroundStyle(doctor.receiverAnswers == false ? Tone.failure.textColor : JRBarTokens.Ink.secondary)
-                        .jrbarType(.caption)
-                }
-                if let refused = doctor.refusedLine {
-                    Text(refused)
-                        .foregroundStyle(JRBarTokens.Ink.secondary)
-                        .jrbarType(.caption)
-                }
-            }
-            .fixedSize(horizontal: false, vertical: true)
-            Spacer(minLength: 0)
-            Button("Recheck hooks", action: onRecheck)
-                .controlSize(.small)
-                .disabled(!live || doctor.loading)
-                .help("Read local hook configuration, receiver health and last event arrival without changing anything")
-        }
-        .padding(.top, 8)
     }
 }
 

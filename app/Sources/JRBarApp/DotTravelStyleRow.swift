@@ -69,7 +69,7 @@ struct DotTravelStyleRow: View {
 /// Call, the call light. Either way the Dot's own Travel and Strip
 /// direction have nothing to act on until its role is On its own or the
 /// two are unlinked. The daemon's `dot_link` word wins over the setting
-/// when it has one, as in `DotRoleControls`.
+/// when it has one.
 enum DotLinkReading {
     /// Why the row is dimmed, in terms of what the Dot is doing instead.
     static func note(for role: DotRole) -> String {

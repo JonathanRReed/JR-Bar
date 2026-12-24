@@ -233,12 +233,3 @@ struct DeviceReceiptRow: View {
         }
     }
 }
-
-/// The note on a linked Dot's card: its role decides what it shows, so the
-/// per-device display controls are switched off rather than left to do
-/// nothing.
-struct LinkedDotNote: View {
-    var body: some View {
-        StatusBanner(detail: "The Dot follows the SidePulse. Display, Pin to, Asks only and Mix follow the strip while the Dot has a role. Pick On its own to set them here.")
-    }
-}

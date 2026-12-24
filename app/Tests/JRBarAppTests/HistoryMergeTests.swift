@@ -61,18 +61,6 @@ import Testing
         #expect(!panel.isWatchedForDone(remote))
     }
 
-    @Test("the bell is offered on a local working run and nowhere else")
-    func bellEligibility() {
-        func row(_ id: String, _ mode: String) -> SessionRow {
-            SessionRow(session: CoreSession(id: id, provider: "claude", mode: mode), pinnedAsk: nil)
-        }
-        #expect(row("claude:run", "working").canWatchForDone)
-        #expect(!row("claude:run", "idle").canWatchForDone)
-        #expect(!row("claude:run", "completed").canWatchForDone)
-        #expect(!row("claude:run", "failed").canWatchForDone)
-        #expect(!row("remote:studio:claude:x", "working").canWatchForDone)
-    }
-
     @Test("Screen Sharing reaches a peer by a clean host name only")
     func screenSharingHost() {
         #expect(PanelStore.screenSharingHost(peerHost: "studio.tail1234.ts.net", machine: "studio") == "studio.tail1234.ts.net")

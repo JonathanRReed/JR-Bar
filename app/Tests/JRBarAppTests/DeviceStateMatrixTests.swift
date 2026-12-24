@@ -124,7 +124,6 @@ struct DeviceStateMatrixTests {
         case .creatorMicro:
             let card = CreatorMicroCard(store: store)
             #expect(card.connection == expected)
-            #expect(card.statusText == expected.rawValue)
             #expect(IntegrationStatus.deck(store.deck, live: true) == expected.rawValue)
             // The panel has no Creator Micro status chip.
             #expect(!chips.contains { $0.id == hardware.rawValue })

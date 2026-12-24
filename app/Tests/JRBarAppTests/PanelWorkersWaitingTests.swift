@@ -70,18 +70,10 @@ struct PanelWorkersWaitingTests {
         func text(_ waiting: Int?) -> String? {
             SessionRow(session: Self.mainRow(waiting: waiting), pinnedAsk: nil).workersWaitingText
         }
-        func short(_ waiting: Int?) -> String? {
-            SessionRow(session: Self.mainRow(waiting: waiting), pinnedAsk: nil).workersWaitingShortText
-        }
         #expect(text(nil) == nil)
         #expect(text(0) == nil)
         #expect(text(1) == "1 sub-agent waiting")
         #expect(text(3) == "3 sub-agents waiting")
-        // The panel row's second line has room for the short phrase only.
-        #expect(short(nil) == nil)
-        #expect(short(0) == nil)
-        #expect(short(1) == "1 waiting")
-        #expect(short(12) == "12 waiting")
     }
 
     @Test("a worker's own row and an orphan ask say nothing about waiting workers")
@@ -136,7 +128,6 @@ struct PanelWorkersWaitingTests {
         #expect(parent.ask == nil)
         #expect(parent.activity == .working)
         #expect(store.aggregate == .working)
-        #expect(store.headerWord == "Working")
         #expect(store.screenBarFocus.word == "Working")
         #expect(store.screenBarFocus.clickSession == Self.mainID)
     }
@@ -173,7 +164,6 @@ struct PanelWorkersWaitingTests {
     func onCountsAndLists() {
         let store = Self.makeStore(Self.onState)
         #expect(store.aggregate == .needsInput)
-        #expect(store.headerWord == "Needs you")
         #expect(store.askRows.map(\.id) == [Self.workerID])
         #expect(store.rows.first?.id == Self.workerID, "an ask leads the list")
         #expect(store.screenBarFocus.word == "Needs you")

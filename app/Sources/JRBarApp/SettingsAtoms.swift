@@ -21,7 +21,6 @@ enum SettingsMetrics {
     /// Icon tiles: the sidebar's glyph, a card's mark, a page's header.
     static let sidebarTile: CGFloat = 22
     static let cardTile: CGFloat = 32
-    static let headerTile: CGFloat = 44
     /// Corners of the inset panels a disclosure opens onto.
     static let panelRadius: CGFloat = JRBarTokens.Radius.group
 }
@@ -76,26 +75,6 @@ struct SettingsPageHeader: View {
     }
 }
 
-extension SettingsStore.Page {
-    /// The header's sentence: what the page is for, in a breath.
-    var blurb: String {
-        switch self {
-        case .general: return "Startup, menu bar, power, updates and diagnostics."
-        case .agents: return "Agent connections, usage and permission requests."
-        case .alerts: return "Sounds, notifications and quiet periods."
-        case .devices: return "SidePulse and Screen Bar hardware."
-        case .notch: return "Notch and shelf."
-        case .toys: return "Toys and holidays."
-        case .privacy: return "Local data and permissions."
-        case .integrations: return "Automatic compatibility."
-        case .advanced: return "Diagnostics, transfer and reset."
-        case .utilities: return "Optional tools and toys for the menu bar, Dock, notch and agents."
-        case .shortcuts: return "Keyboard shortcuts, links and commands."
-        case .remote: return "Remote Macs, status endpoints and cloud agents."
-        }
-    }
-}
-
 /// A notice at the top of a page — not connected, a refused write, a
 /// search hit — as a tinted glyph beside a line or two.
 struct SettingsBanner: View {
@@ -146,22 +125,6 @@ struct SettingsGroupHeader: View {
 // owns the toy. These styles give every row inside it the same beat —
 // switches on the trailing edge, a little air above and below, the same
 // inset panel under every disclosure — without the card knowing them.
-
-/// A small heading that splits a long card body into named runs:
-/// "Island", "Capsules", "Media".
-struct CardSectionHeader: View {
-    let title: String
-
-    init(_ title: String) { self.title = title }
-
-    var body: some View {
-        SectionHeader(title)
-            .padding(.top, SettingsMetrics.m)
-            .padding(.bottom, 2)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .accessibilityAddTraits(.isHeader)
-    }
-}
 
 /// A quiet explanatory line inside a card, with a glyph — how a thing
 /// works, or what a pick hands over — never a control.
@@ -326,34 +289,6 @@ struct CardSubrows<Content: View>: View {
     }
 }
 
-/// A many-of-many switch as a capsule that fills with the accent when
-/// on — five event kinds in one line instead of five rows.
-struct ChipToggleStyle: ToggleStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        let on = configuration.isOn
-        Button {
-            configuration.isOn.toggle()
-        } label: {
-            HStack(spacing: 5) {
-                Image(systemName: on ? "checkmark" : "plus")
-                    .jrbarType(.caption).fontWeight(.bold)
-                configuration.label
-            }
-            .foregroundStyle(on ? AnyShapeStyle(Color.accentColor) : AnyShapeStyle(JRBarTokens.Ink.secondary))
-            .jrbarType(.callout).fontWeight(.medium)
-            .padding(.horizontal, 10)
-            .padding(.vertical, 4)
-            .background(Capsule().fill(on ? Color.accentColor.opacity(0.14) : Color.primary.opacity(0.05)))
-            .overlay(Capsule().strokeBorder(on ? Color.accentColor.opacity(0.35) : Color.primary.opacity(0.1),
-                                            lineWidth: 0.5))
-            .contentShape(Capsule())
-        }
-        .buttonStyle(.plain)
-        .accessibilityValue(on ? "On" : "Off")
-        .accessibilityAddTraits(on ? [.isButton, .isSelected] : .isButton)
-    }
-}
-
 /// Lays its children out left to right and wraps to a new line when the
 /// next one would not fit — a row of chips at any window width.
 struct FlowLayout: Layout {
@@ -409,7 +344,7 @@ struct FlowLayout: Layout {
 extension View {
     /// Starts a new run inside a card or a disclosure panel: a hairline
     /// above and a breath of room, for a run whose heading is a titled
-    /// `SettingLabel` rather than a `CardSectionHeader`.
+    /// `SettingLabel`.
     func cardHeading() -> some View {
         VStack(alignment: .leading, spacing: SettingsMetrics.s) {
             Divider()
@@ -435,26 +370,18 @@ extension View {
 
 /// A titled group of settings rows: the bold header, inset dividers and
 /// optional footer note of a macOS grouped form, one idea per group.
-///
-/// Inside a page's Advanced disclosure (`PageAdvanced`) the same group
-/// draws as a quiet sub-heading and its rows, since a form section cannot
-/// sit inside a row.
 struct SettingGroup<Header: View, Content: View>: View {
     var note: String? = nil
     /// The title a search hit scrolls to (`SettingsStore.groupAnchor`).
     var anchor: String? = nil
-    /// The group's title as plain text, for the inline look.
-    var plainTitle: String? = nil
     @ViewBuilder var content: () -> Content
     @ViewBuilder var header: () -> Header
-    @Environment(\.settingGroupsInline) private var inline
 
-    init(note: String? = nil, anchor: String? = nil, plainTitle: String? = nil,
+    init(note: String? = nil, anchor: String? = nil,
          @ViewBuilder content: @escaping () -> Content,
          @ViewBuilder header: @escaping () -> Header) {
         self.note = note
         self.anchor = anchor
-        self.plainTitle = plainTitle
         self.content = content
         self.header = header
     }
@@ -470,76 +397,12 @@ struct SettingGroup<Header: View, Content: View>: View {
             if let note { SectionNote(note) }
         }
     }
-
-    private var inlineBody: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            if let plainTitle {
-                CardSectionHeader(plainTitle)
-                    .id(SettingsStore.groupAnchor(anchor ?? plainTitle))
-            } else {
-                header()
-                    .foregroundStyle(JRBarTokens.Ink.secondary)
-                    .jrbarType(.callout).fontWeight(.semibold)
-                    .padding(.top, SettingsMetrics.m)
-                    .padding(.bottom, 2)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .accessibilityAddTraits(.isHeader)
-            }
-            content()
-            if let note {
-                SectionNote(note)
-                    .padding(.top, SettingsMetrics.xs)
-            }
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.top, SettingsMetrics.s)
-    }
 }
 
 extension SettingGroup where Header == SectionHeader {
     /// A group with the standard bold title, e.g. `SettingGroup("Dimming")`.
     init(_ title: String, note: String? = nil, @ViewBuilder content: @escaping () -> Content) {
-        self.init(note: note, anchor: title, plainTitle: title, content: content) { SectionHeader(title) }
-    }
-}
-
-private struct SettingGroupsInlineKey: EnvironmentKey {
-    static let defaultValue = false
-}
-
-extension EnvironmentValues {
-    /// True inside a page's Advanced disclosure, where a `SettingGroup`
-    /// draws inline instead of as a form section.
-    var settingGroupsInline: Bool {
-        get { self[SettingGroupsInlineKey.self] }
-        set { self[SettingGroupsInlineKey.self] = newValue }
-    }
-}
-
-/// The one "Advanced" disclosure a page ends with: the settings most
-/// people never change, folded away. Each group inside keeps its own
-/// name, so search can still land on a row and open the fold.
-struct PageAdvanced<Content: View>: View {
-    let store: SettingsStore
-    let page: SettingsStore.Page
-    var subtitle: String? = nil
-    @ViewBuilder var content: () -> Content
-
-    var body: some View {
-        Section {
-            DisclosureRow("Advanced", subtitle: subtitle, fold: SettingsFold.advanced(page)) {
-                content()
-                    .environment(\.settingGroupsInline, true)
-            }
-            .id(SettingsStore.groupAnchor("Advanced"))
-        }
-    }
-}
-
-extension SettingGroup where Header == EmptyView {
-    /// A group with no title, for a page's lead cluster of rows.
-    init(note: String? = nil, @ViewBuilder content: @escaping () -> Content) {
-        self.init(note: note, content: content) { EmptyView() }
+        self.init(note: note, anchor: title, content: content) { SectionHeader(title) }
     }
 }
 
@@ -627,7 +490,6 @@ struct SettingsFoldRow<Content: View>: View {
     var subtitle: String? = nil
     @ViewBuilder var content: () -> Content
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @ViewState private var hovering = false
 
     init(_ store: SettingsStore, id: String, title: String, subtitle: String? = nil,
          @ViewBuilder content: @escaping () -> Content) {

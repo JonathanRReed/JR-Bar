@@ -22,7 +22,6 @@ final class FileWatcher {
         self.handler = handler
     }
 
-    var isActive: Bool { source != nil }
     var isWatching: Bool { source != nil || opening != nil }
 
     isolated deinit { stop() }

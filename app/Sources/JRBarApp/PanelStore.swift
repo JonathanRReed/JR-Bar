@@ -40,12 +40,6 @@ struct SessionRow: Identifiable, Equatable {
     var workersWaitingText: String? {
         workersWaiting <= 0 ? nil : (workersWaiting == 1 ? "1 sub-agent waiting" : "\(workersWaiting) sub-agents waiting")
     }
-    /// "1 waiting", "3 waiting": the same fact for the panel row's second
-    /// line, which has room for the model name, the workers badge and one
-    /// short phrase. The full words are in the tooltip and the spoken label.
-    var workersWaitingShortText: String? {
-        workersWaiting <= 0 ? nil : "\(workersWaiting) waiting"
-    }
     let ask: CoreAsk?
     let stale: Bool
     /// A peer's session mirrored onto this Mac (`remote:<machine>:…`):
@@ -204,11 +198,6 @@ struct SessionRow: Identifiable, Equatable {
         quietText(now: now) ?? PanelStore.elapsed(since: since, now: now)
     }
 
-    /// A local run that is working now can be asked about ("tell me when this
-    /// finishes"): a finished, failed, waiting or remote row has nothing to
-    /// wait for or no banner this Mac could post.
-    var canWatchForDone: Bool { !isRemote && (activity == .working || quiet) }
-
     /// `dismiss_session` hides a row until it next speaks: offered for the
     /// live-but-going-nowhere rows — idle, working, ended, stale. A row
     /// pinned by an unanswered ask stays non-dismissible (the ask is the
@@ -301,13 +290,6 @@ struct SessionRow: Identifiable, Equatable {
 @MainActor
 @Observable
 final class PanelStore {
-    enum ConnectionDot: Equatable {
-        case live
-        case connecting
-        case fileFeeds
-        case crashed
-    }
-
     let core: CoreModel
     let providerList: ProviderListStore
     /// Per-session model, tokens, cost and context — shared with the
@@ -623,10 +605,6 @@ final class PanelStore {
     /// because they were acknowledged, which `list_history` still has.
     var hiddenCount: Int { isLive ? core.hiddenSessionCount : 0 }
 
-    var hiddenFooterText: String {
-        hiddenCount == 1 ? "1 earlier in History" : "\(hiddenCount) earlier in History"
-    }
-
     /// The panel's geometry for the current content and screen, computed
     /// (never measured) so the window can be sized before it is shown.
     var layout: PanelLayout {
@@ -668,21 +646,6 @@ final class PanelStore {
         if case .externalDaemon = supervisorState { return MonitorWords.externalDaemon }
         if case .crashed(let failures) = supervisorState { return MonitorWords.crashed(failures: failures) }
         return MonitorWords.crashed(failures: 1)
-    }
-
-    var connectionDot: ConnectionDot {
-        if core.isLive { return .live }
-        if core.stateRejected != nil { return .fileFeeds }
-        if case .connecting = core.connection { return .connecting }
-        if case .connected = core.connection { return .connecting }
-        return .fileFeeds
-    }
-
-    /// True for the first couple of connection attempts, when the daemon
-    /// may still be launching; after that the honest word is "not connected".
-    var coreMayBeStarting: Bool {
-        if case .connecting(let attempt) = core.connection { return attempt <= 2 }
-        return false
     }
 
     /// The panel banner's title while the background service is not live, in the
@@ -756,8 +719,6 @@ final class PanelStore {
         if core.isLive, let state = core.state { return AgentAggregateState.from(state: state, now: providerClock()) }
         return fallbackState
     }
-
-    var headerWord: String { aggregate.label }
 
     /// Counts beside the Agents title, from the daemon's aggregate.
     var headerCounts: String {
@@ -1139,12 +1100,6 @@ final class PanelStore {
         return configured > 0 ? configured : 300
     }
 
-    /// When the focus pick's ask opened — the moment the left ear's ring
-    /// counts from; nil while the focus has no open ask.
-    var focusAskOpened: Double? {
-        focusPick.flatMap { pick in pick.ask.flatMap { $0.openedAt ?? pick.since?.timeIntervalSince1970 } }
-    }
-
     /// The epoch at which the left ear next changes on its own, for the
     /// delegate's one-shot re-push: the daemon sends no frame while only
     /// the clock moves, so without it the ring would wait for unrelated
@@ -1173,12 +1128,6 @@ final class PanelStore {
         let now = suppliedNow ?? providerClock()
         return core.sessions.lazy.filter { $0.signalsFailure(at: now) }
             .compactMap { $0.failureSignalUntil ?? ($0.updatedAt ?? $0.since).map { $0 + 5 } }.min()
-    }
-
-    /// When the hook's hold on the focus pick's ask lapses — a moment the
-    /// ask's verbs change with no daemon frame to mark it.
-    var focusAskHoldUntil: Double? {
-        focusPick?.ask.flatMap { $0.isHeldForDecision ? $0.decision?.holdUntil : nil }
     }
 
     /// The next boundary the ear shows: the ring's next twelfth of
@@ -1674,14 +1623,6 @@ final class PanelStore {
         onWhyHover?(hovering, frame)
     }
 
-    /// The light's session, through `SessionOpener` like a row's click: a
-    /// peer's session is refused locally, and the panel closes only once
-    /// the session is in front.
-    func openExplainedSession() {
-        guard let session = lightExplanation?.session else { return }
-        openSession(session)
-    }
-
     // MARK: Derived: usage and devices
 
     /// Providers that earn a full row: a window with something on it,
@@ -1690,15 +1631,6 @@ final class PanelStore {
         guard core.isLive else { return [] }
         let visible = core.usage.filter { $0.panelVisible && !Self.foldsIntoQuietRow($0) }
         return providerList.arranged(visible, provider: { $0.id }, surface: .panel)
-    }
-    /// The providers with nothing to say — every window at 0 %, no window
-    /// at all, the source not found or switched off: one trailing row
-    /// names them and opens the Usage Center, so they neither vanish
-    /// silently nor take a 50 pt row each to say "nothing".
-    var quietUsage: [CoreProviderUsage] {
-        guard core.isLive else { return [] }
-        let quiet = core.usage.filter { $0.panelVisible && Self.foldsIntoQuietRow($0) }
-        return providerList.arranged(quiet, provider: { $0.id }, surface: .panel)
     }
 
     func runUsageAction(_ usage: CoreProviderUsage, action: String? = nil) {
@@ -1785,139 +1717,10 @@ final class PanelStore {
         return "feed silent \(elapsed)"
     }
 
-    /// The two windows a usage row draws: the leading window — the
-    /// most-exhausted measured lane (`UsageCenterStore.primaryWindow`),
-    /// so a weekly at 100 % leads red instead of hiding behind 5 h
-    /// headroom — and the 7 d window (else the next one) beside it.
-    static func windows(of usage: CoreProviderUsage) -> (primary: CoreUsageWindow?, secondary: CoreUsageWindow?) {
-        if usage.availability == "not_found" { return (nil, nil) }
-        let primary = UsageCenterStore.primaryWindow(of: usage)
-        let secondary = usage.windows.first { $0.shortName == "7d" && $0.id != primary?.id }
-            ?? usage.windows.first { $0.id != primary?.id }
-        return (primary, secondary)
-    }
-
     /// A provider whose row would say nothing: no window, every window at
     /// 0 %, or a source that is switched off or was never found.
     static func foldsIntoQuietRow(_ usage: CoreProviderUsage) -> Bool {
         usage.foldsIntoQuietPanelRow
-    }
-
-    /// Why a provider sits in the quiet row, in the fewest words.
-    static func quietWord(_ usage: CoreProviderUsage) -> String {
-        switch usage.state?.lowercased() {
-        case "disabled": return "off"
-        case "source_not_found": return "not found"
-        case "needs_sign_in": return "signed out"
-        case "needs_consent": return usage.usageIsOff ? "usage off" : "needs consent"
-        case let state? where state != "ready" && state != "stale" && usage.windows.isEmpty:
-            return UsageStatus.sourceState(state).word.lowercased()
-        default:
-            guard usage.windows.isEmpty else { return "at 0%" }
-            return usage.quotaSource ? "no windows" : "no quota source"
-        }
-    }
-
-    /// The quiet row's second line: "at 0%" for one provider, else
-    /// "2 at 0% · 1 not found", in the order the providers came.
-    static func quietSummary(_ providers: [CoreProviderUsage]) -> String {
-        let words = providers.map(quietWord)
-        guard words.count > 1 else { return words.first ?? "" }
-        var order: [String] = []
-        var counts: [String: Int] = [:]
-        for word in words {
-            if counts[word] == nil { order.append(word) }
-            counts[word, default: 0] += 1
-        }
-        return order.map { "\(counts[$0] ?? 0) \($0)" }.joined(separator: " · ")
-    }
-
-    /// The one thing a usage row's tag says, worst first. Nothing when
-    /// the provider is on track.
-    enum UsageTag: Equatable {
-        /// The reading is old — the last refresh did not land.
-        case stale
-        /// The leading window is at or past 100 %.
-        case usedUp
-        /// The forecast runs dry before the window resets.
-        case runsOut(String)
-        /// The vendor's status feed reports an outage.
-        case incident(String)
-
-        var tone: Tone {
-            switch self {
-            case .stale: UsageStatus.stale.tone
-            case .usedUp: UsageStatus.usedUp.tone
-            case .runsOut: UsageStatus.runsOut.tone
-            case .incident: UsageStatus.incident.tone
-            }
-        }
-
-        var text: String {
-            switch self {
-            case .stale: return UsageStatus.stale.word
-            case .usedUp: return UsageStatus.usedUp.word
-            case .runsOut(let when): return "\(UsageStatus.runsOut.word) \(when)"
-            case .incident: return UsageStatus.incident.word
-            }
-        }
-    }
-
-    static func usageTag(for usage: CoreProviderUsage, primary: CoreUsageWindow?, heldIdle: Bool, now: Date, runOutStyle: UsageRunOutStyle = .timeLeft) -> UsageTag? {
-        if usage.isStale { return .stale }
-        // Past its reset the figure is the old window's: the reset line says
-        // so, and "Used up" would claim a limit that has already turned over.
-        let resetPassed = primary?.resetsAt.map { resetHasPassed($0, now: now) } ?? false
-        if !resetPassed, (primary?.usedPct ?? 0) >= 100 || usage.forecast?.pace?.lowercased() == "exhausted" { return .usedUp }
-        // A held-idle provider's last slope is history, and a window that
-        // resets before the forecast runs dry is on track.
-        if !heldIdle, let exhaustsAt = usage.forecast?.exhaustsAt, exhaustsAt > now.timeIntervalSince1970,
-           primary?.resetsAt.map({ exhaustsAt < $0 }) ?? true {
-            return .runsOut(UsageTime.runOutWhen(at: exhaustsAt, now: now.timeIntervalSince1970, style: runOutStyle))
-        }
-        if let incident = usage.incident, !incident.isEmpty { return .incident(incident) }
-        return nil
-    }
-
-    /// A stale reading's tag help: old, and the daemon's fix when it
-    /// has one ("Reconnect Claude"), so the hover says what to do.
-    static func staleHelp(action: String?) -> String {
-        let old = "This reading is old. The last refresh did not land"
-        guard let action = action?.trimmingCharacters(in: .whitespaces), !action.isEmpty else { return old }
-        return "\(old). \(action) to get a new one."
-    }
-
-    /// A usage row's second line: "5h resets in 1h 02m · 7d resets in
-    /// 3d 5h", plus "no room for +1" when one more agent would not fit
-    /// before the reset. A stale reading with a fix-it (`action`,
-    /// "Reconnect Claude", "Run grok login") leads with the fix, and a
-    /// window already past its reset says nothing: the source is broken,
-    /// so no new reading is on its way to wait for. With no reset to
-    /// name, the fix-it beats the bare state word.
-    static func usageResetLine(for usage: CoreProviderUsage, primary: CoreUsageWindow?, secondary: CoreUsageWindow?,
-                               noRoomForOneMore: Bool, now: Date) -> String {
-        if usage.statusText != nil {
-            guard usage.lastGoodAgeSeconds != nil, let at = usage.readingAt,
-                  let age = elapsed(since: Date(timeIntervalSince1970: at), now: now) else { return "No reading yet" }
-            return "Read \(age) ago"
-        }
-        let action = usage.action?.trimmingCharacters(in: .whitespaces) ?? ""
-        let fix = usage.staleFix
-        var parts: [String] = fix.map { [$0] } ?? []
-        for window in [primary, secondary].compactMap({ $0 }) {
-            // The fix already leads, so a past window has nothing to add.
-            if fix != nil, let resetsAt = window.resetsAt, resetHasPassed(resetsAt, now: now) { continue }
-            if let text = countdown(to: window.resetsAt, now: now) { parts.append("\(window.shortName) \(text)") }
-        }
-        // An old reading's burn is history; the question it answers is
-        // for a live one.
-        if noRoomForOneMore, fix == nil { parts.append("no room for +1") }
-        if parts.isEmpty {
-            if !action.isEmpty { return action }
-            if let state = usage.state, !state.isEmpty, state != "ready" { return UsageStatus.sourceState(state).word.lowercased() }
-            return "no reset time"
-        }
-        return parts.joined(separator: " · ")
     }
 
     /// The slider's value: a local drag wins; devices that disagree show
@@ -2787,24 +2590,6 @@ final class PanelStore {
     /// counts down have run out.
     nonisolated static func resetHasPassed(_ epoch: Double, now: Date) -> Bool {
         epoch - now.timeIntervalSince1970 < 1
-    }
-
-    /// The daemon's `forecast.pace` as the outcome it names, not the
-    /// race-course word it sends: "ahead of pace" used to read as headroom
-    /// when it means the window runs dry early. A window that resets
-    /// before it runs out is on track and says nothing.
-    nonisolated static func paceHint(_ pace: String?) -> String? {
-        switch pace?.lowercased() {
-        case "ahead": return "runs out early"
-        case "behind", "under": return nil
-        case "on", "on_pace", "on-pace", "onpace", "steady": return "on pace"
-        case "exhausted": return "used up"
-        // A guarded pace already explains itself through the forecast's
-        // `reason`; "guarded" as a bare hint would read like a verdict.
-        case "guarded": return nil
-        case nil, "": return nil
-        default: return nil
-        }
     }
 }
 

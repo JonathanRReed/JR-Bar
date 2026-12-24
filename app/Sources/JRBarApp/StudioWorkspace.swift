@@ -78,7 +78,6 @@ struct StudioWorkspace: View {
         case .profiles:
             SnapshotScrollView {
                 CalibrationProfilesSection(store: lights.settings)
-                    .environment(\.settingGroupsInline, true)
                     .padding(JRBarTokens.Space.lg)
             }
         case .assignments: EffectAssignmentsPane(store: store)

@@ -235,13 +235,6 @@ enum DeviceHealthLine {
         }
         return parts.joined(separator: " · ")
     }
-
-    /// "4 s", "12 min", "3 h" — a clock step behind is harmless.
-    static func age(_ seconds: TimeInterval) -> String {
-        guard seconds.isFinite else { return "an unknown time" }
-        if seconds >= 365 * 24 * 3600 { return "over a year" }
-        return UsageTime.duration(seconds)
-    }
 }
 
 /// The Creator Micro: the three switches of `deck-controls.json`, what
@@ -255,22 +248,7 @@ struct CreatorMicroCard: View {
     private var settings: DeckSettings { deck?.settings ?? DeckSettings() }
     private var live: Bool { store.isLive && deck != nil }
 
-    private var statusColor: Color {
-        guard connection.isConnected, let device else { return .secondary }
-        if device.hasConflict { return Tone.failure.color }
-        return device.approved ? Tone.done.color : Tone.neutral.color
-    }
-
     var connection: DeviceConnectionState { store.creatorMicroConnection }
-
-    var statusText: String {
-        var parts = [IntegrationStatus.deck(deck, live: store.isLive)]
-        if connection.isConnected {
-            if let transport = device?.transport { parts.append(transport.label) }
-            if let serial = device?.serial { parts.append(serial) }
-        }
-        return parts.joined(separator: " · ")
-    }
 
     /// A layer's owner picker: reads the daemon-published settings, and a
     /// change rewrites the whole `layer_owners` list (the daemon replaces

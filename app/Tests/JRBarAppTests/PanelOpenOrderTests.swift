@@ -124,33 +124,4 @@ struct PanelOpenOrderTests {
         store.panelDidClose()
     }
 
-    @Test("the light explanation opens its session without requiring a selected row", .hangGuard)
-    func explainedSessionOpensWithoutSelection() async throws {
-        let suite = ScratchDefaults.suiteName("panel-explained-open")
-        defer { ScratchDefaults.remove(suite) }
-        let core = CoreModel()
-        core.handle(.connected)
-        let surface = CoreLightSurface(program: "#FF3A00 1.6s pulse\nrepeat", ledCount: 8,
-                                       motion: "beat", staticFallback: "#FF3A00", why: "needs_you")
-        core.apply(.lights(CoreLights(surfaces: ["hardware": surface, "screen_bar": surface])))
-        core.apply(.state(CoreState(
-            sessions: [CoreSession(id: "claude:explained", provider: "claude", label: "Explained",
-                                   mode: "waiting", lifecycle: "active")],
-            asks: [CoreAsk(session: "claude:explained", kind: "permission", summary: "Run")])))
-        let store = PanelStore(core: core, draftsDefaults: ScratchDefaults.open(suite), screenBarShown: false)
-        store.panelDidOpen()
-        defer { store.panelDidClose() }
-        store.selectedID = nil
-        let explained = try #require(store.lightExplanation?.session)
-        #expect(explained == "claude:explained")
-        var opened: [String] = []
-        store.opener = { opened.append($0); return nil }
-        await withCheckedContinuation { continuation in
-            store.onClose = { continuation.resume() }
-            store.openExplainedSession()
-        }
-        #expect(opened == ["claude:explained"])
-        #expect(store.selectedID == nil)
-    }
-
 }

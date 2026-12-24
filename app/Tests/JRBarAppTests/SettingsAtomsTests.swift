@@ -92,12 +92,6 @@ import Testing
         #expect(listed.first == .general)
     }
 
-    @Test func everyPageHeaderSaysWhatThePageIsFor() {
-        let blurbs = SettingsStore.Page.allCases.map(\.blurb)
-        #expect(blurbs.allSatisfy { !$0.isEmpty && $0.hasSuffix(".") })
-        #expect(Set(blurbs).count == blurbs.count)
-    }
-
     @Test func eachCardWearsItsOwnHueAndAnUnknownOneThePages() {
         let page = Color.pink
         let ids = ["menuBar", "notch", "dock", "agents", "fold", "aquarium", "notch-buddy",

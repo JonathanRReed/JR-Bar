@@ -200,12 +200,6 @@ struct StreamDeckCard: View {
     private var enabled: Bool { store.values.bool("serve_enabled") ?? false }
 
     var connection: DeviceConnectionState { store.streamDeckConnection(running: running) }
-    var statusText: String { connection.rawValue }
-
-    private var statusColor: Color {
-        guard enabled, store.isLive else { return .secondary }
-        return running == true ? Tone.done.color : Tone.neutral.color
-    }
 
     var body: some View {
         SettingGroup(note: "Copy the status link and key, then paste them into a Stream Deck web-request action.", anchor: "Stream Deck") {

@@ -926,22 +926,6 @@ final class ShelfTrayModel {
         Task { await reveal([entry]) }
     }
 
-    /// File size for the attach bound — nil when unresolvable.
-    func size(of entry: Entry) -> Int64? {
-        fileMetadata.snapshot(entry.url)?.size
-    }
-
-    /// Whether a hand-off may carry this file's bytes as well as its
-    /// path (bounded copies) — a single image under the bound also goes
-    /// on the pasteboard as image data, which agents like Claude Code
-    /// take with their own image paste. A stack never attaches as a
-    /// copy — the agent takes the paths.
-    func canAttachCopy(_ entry: ShelfEntry) -> Bool {
-        guard case .item(let item) = entry,
-              let size = size(of: item) else { return false }
-        return size <= Self.attachCopyBound
-    }
-
     /// The agent's file-mention form of the entry's present files —
     /// `@/abs/path`, spaces escaped, one per file — the text an agent
     /// CLI reads as "look at this file". Missing files are left out.
@@ -983,12 +967,6 @@ final class ShelfTrayModel {
         board.writeObjects(objects)
         board.writeObjects(urls.map { $0 as NSURL })
         return board.changeCount
-    }
-
-    /// Whether a dropped file is small enough to ride along as bytes.
-    static func withinAttachBound(_ url: URL) -> Bool {
-        guard let size = ExternalFileMetadata.shared.snapshot(url)?.size else { return false }
-        return size <= attachCopyBound
     }
 
     /// Mark missing entries by re-reading the filesystem — the same

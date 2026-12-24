@@ -1133,10 +1133,6 @@ final class ScreenBarView: NSView {
         cgColor(r: stop.r, g: stop.g, b: stop.b, a: stop.a)
     }
 
-    private func cgColor(for sample: ScreenBarBlend.Sample) -> CGColor {
-        cgColor(r: sample.r, g: sample.g, b: sample.b, a: sample.a)
-    }
-
     private func cgColor(r: CGFloat, g: CGFloat, b: CGFloat, a: CGFloat) -> CGColor {
         let key = UInt64(r * 1024) << 33 | UInt64(g * 1024) << 22 | UInt64(b * 1024) << 11 | UInt64(a * 1024)
         if let cached = colorCache[key] { return cached }

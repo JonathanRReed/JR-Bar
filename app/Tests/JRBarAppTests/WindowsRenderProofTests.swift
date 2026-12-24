@@ -306,7 +306,6 @@ struct WindowsRenderProofTests {
                                               sessions: quietSessions, devices: Self.devices, usage: quietUsage))
         try Self.write("panel-quiet", size: Self.panelSize(store), plate: .glass) { Self.panel(store) }
         #expect(store.headerCounts == "2 working")
-        #expect(store.quietUsage.map(\.id) == ["opencode"])
     }
 
     // MARK: The mock daemon

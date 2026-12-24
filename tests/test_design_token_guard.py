@@ -234,7 +234,6 @@ def test_wording_and_notch_exceptions_are_narrow():
 
 
 @pytest.mark.parametrize("file,name", [
-    ("PanelView.swift", "CountBadge"),
     ("PanelView.swift", "DeviceChip"),
     ("ControlCenterView.swift", "KeymapBadge"),
     ("EffectStudioView.swift", "Badge"),
@@ -265,7 +264,6 @@ def test_status_badges_use_the_shared_renderer(file, name):
     ("ControlCenterView.swift", "DeckNotice"),
     ("ControlCenterView.swift", "ConflictBanner"),
     ("HistoryView.swift", "AwayBanner"),
-    ("LinkedSyncControls.swift", "LinkedDotNote"),
     ("SettingsAlertsPage.swift", "EventKitAccessNote"),
     ("SettingsSealViews.swift", "SettingsSealNoticeCard"),
     ("Waits/WaitViews.swift", "PaletteWaitNote"),

@@ -43,14 +43,12 @@ struct StaleResetWordsTests {
 
     // MARK: The surfaces
 
-    @Test("the Usage Center's caption, ring and combined row name a broken source's fix")
+    @Test("the Usage Center's ring and combined row name a broken source's fix")
     func usageCenterWords() throws {
         for (usage, _) in BrokenUsageSources.resetWords {
             let window = try #require(usage.windows.first)
             let expected = UsageTime.resetLine(window.resetsAt, now: now.timeIntervalSince1970, fix: usage.staleFix)
             #expect(UsageCenterStore.resetText(window, of: usage, now: now) == expected, "\(usage.id)")
-            #expect(UsageCenterStore.headlineResetLine(window, of: usage, now: now) == "5-hour window · \(expected)",
-                    "\(usage.id)")
             let leading = UsageCenterStore.primaryWindow(of: usage)
             #expect(UsageCenterStore.resetText(leading, of: usage, now: now) == expected, "\(usage.id)")
         }
@@ -60,13 +58,8 @@ struct StaleResetWordsTests {
                                      resetsAt: now.timeIntervalSince1970 + 3 * 86_400)
         both.windows.append(weekly)
         #expect(UsageCenterStore.resetText(weekly, of: both, now: now) == UsageTime.resetLine(weekly.resetsAt, now: now.timeIntervalSince1970))
-        #expect(UsageCenterStore.headlineResetLine(weekly, of: both, now: now) == "7-day window · \(UsageTime.resetLine(weekly.resetsAt, now: now.timeIntervalSince1970))")
-        // No window, no reset: the row leaves it blank and the caption says so.
+        // No window, no reset: the row leaves it blank.
         #expect(UsageCenterStore.resetText(nil, of: both, now: now) == nil)
-        let unclocked = CoreUsageWindow(key: "credits", name: "Credits", usedPct: 31)
-        var credits = BrokenUsageSources.grok
-        credits.windows = [unclocked]
-        #expect(UsageCenterStore.headlineResetLine(unclocked, of: credits, now: now) == "Credits window · no reset time")
     }
 
     @Test("the palette's usage row names a broken source's fix after the window")

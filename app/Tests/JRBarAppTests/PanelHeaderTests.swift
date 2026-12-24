@@ -21,7 +21,7 @@ struct PanelHeaderTests {
         let store = PanelStore(core: core, draftsDefaults: UserDefaults(suiteName: ScratchDefaults.suiteName("jrbar.tests"))!,
                                screenBarShown: false)
         store.now = Date(timeIntervalSince1970: t)
-        #expect(store.headerWord == "Working")
+        #expect(store.aggregate.label == "Working")
         #expect(store.headerCounts == "2 working")
         #expect(store.rows.count == 3)
     }

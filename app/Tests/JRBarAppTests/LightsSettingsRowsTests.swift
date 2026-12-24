@@ -26,14 +26,6 @@ struct LightsSettingsRowsTests {
         }
     }
 
-    @Test func aScenePacksOverridesReadAsWords() {
-        #expect(LightingPage.sceneList(["focus"]) == "Focus")
-        #expect(LightingPage.sceneList(["focus", "night"]) == "Focus and Night")
-        #expect(LightingPage.sceneList(["calm", "dnd", "travel"]) == "Calm, Do Not Disturb and Travel")
-        #expect(LightingPage.sceneList(["gallery"]) == "Gallery", "an unknown scene keeps its own name")
-        #expect(LightingPage.sceneList([]) == "")
-    }
-
     @Test func theAmbientCurveSaysWhatItHasLearned() throws {
         let ready = try JSONDecoder().decode(AutoDimLearning.self, from: Data("""
         {"mode": "ambient", "votes": 6, "ready": true, "reason": null,

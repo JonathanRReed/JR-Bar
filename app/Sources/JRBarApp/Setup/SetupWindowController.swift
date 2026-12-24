@@ -55,12 +55,6 @@ final class SetupWindowController: NSObject, NSWindowDelegate {
         WindowFront.bring(window, fallback: fallback)
     }
 
-    /// Presents and lands on `step` — a lost grant opens on Permissions.
-    func show(step: SetupStore.Step) {
-        show()
-        store.jump(to: step)
-    }
-
     func reviewPermissionHealth(notices: LaunchNotices = .shared, log: @escaping (String) -> Void) {
         Task { @MainActor [weak self] in
             guard let self else { return }

@@ -27,26 +27,6 @@ struct PlainWordsRenderProofTests {
         }
     }
 
-    @Test(.enabled(if: WindowsRenderProofTests.enabled))
-    func hooksDoctorCountsRefusedEvents() async throws {
-        let doctor = HooksDoctorModel()
-        let result: JSONValue = .object([
-            "checked_at": .number(Date().timeIntervalSince1970 - 30),
-            "ingress_socket": .object(["answers": .bool(true)]),
-            "providers": .array([]),
-            "rejected": .object(["today": .number(3), "newest_detail": .string("bad_header"),
-                                 "sentence": .string("3 hook events were refused today. The newest: the event's header could not be read.")]),
-        ])
-        await doctor.refresh { CoreReply(id: "report", ok: true, result: result) }?.value
-        try WindowsRenderProofTests.write("plain-hooks-refused", size: CGSize(width: 640, height: 140)) {
-            VStack(alignment: .leading, spacing: 12) {
-                Text("Providers").font(.system(size: 20, weight: .semibold))
-                HooksDoctorStatusRow(doctor: doctor, live: true) {}
-            }
-            .padding(20)
-        }
-    }
-
     static func row(_ id: String, state: String, status: String, action: String?, availability: String,
                     quotaSource: Bool = true) -> CoreProviderUsage {
         var row = CoreProviderUsage(id: id, windows: [], state: state, action: action, quotaSource: quotaSource)

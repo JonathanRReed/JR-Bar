@@ -15,8 +15,6 @@ struct PapercutWordsTests {
     @Test("unknown codes have neutral fallbacks")
     func unknownCodes() {
         #expect(AskKindWords.title("new_internal_kind") == "Ask")
-        #expect(UsageStatus.sourceState("new_source_state") == .unavailable)
-        #expect(PanelStore.paceHint("new_pace") == nil)
         #expect(PanelStore.deviceWord("new_device") == "Light device")
         #expect(UsageCenterStore.fidelityLabel("new_fidelity") == "Source not reported")
         #expect(AuditGapWords.text("new_gap") == "Some session details are unavailable.")

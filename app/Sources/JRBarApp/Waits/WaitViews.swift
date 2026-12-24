@@ -156,56 +156,6 @@ struct DelayedRevealModifier: ViewModifier {
 
 // MARK: - Placements
 
-/// The session row's mark, in a slot every row shares: a working row
-/// shows a `ThinkingOrb` of what its agent is doing, tinted with its
-/// provider; everything else keeps its `ActivityMark` (an ask's amber,
-/// done's check, failed's cross, idle's still dot). The slot's size
-/// never depends on which, so the trailing column never moves.
-struct SessionRowMark: View {
-    let activity: SessionActivity
-    let agentActivity: AgentActivity?
-    let accent: Color
-    let reduced: Bool
-    /// The panel is open: only then does anything move.
-    let active: Bool
-    /// A working row gone quiet: the orb holds still rather than claim
-    /// work the feed has not reported.
-    var quiet = false
-
-    /// The slot's side, the orb's size: a line of the row's 11 pt type.
-    static let slot: CGFloat = 14
-
-    /// What the slot draws for a row.
-    enum Kind: Equatable {
-        case orb(AgentActivity)
-        case mark(SessionActivity)
-    }
-
-    static func kind(activity: SessionActivity, agentActivity: AgentActivity?) -> Kind {
-        if activity == .working, let agentActivity { return .orb(agentActivity) }
-        return .mark(activity)
-    }
-
-    /// The slot's size for any row — the same for every kind.
-    static func slotSize(for kind: Kind) -> CGSize { CGSize(width: slot, height: slot) }
-
-    var body: some View {
-        let kind = Self.kind(activity: activity, agentActivity: agentActivity)
-        let size = Self.slotSize(for: kind)
-        Group {
-            switch kind {
-            case .orb(let doing):
-                ThinkingOrb(activity: doing, tint: accent, size: Self.slot,
-                            animating: active && !quiet, reduced: reduced)
-            case .mark(let state):
-                ActivityMark(activity: state, accent: accent, reduced: reduced, active: active)
-            }
-        }
-        .frame(width: size.width, height: size.height)
-        .accessibilityHidden(true)
-    }
-}
-
 /// An ask card's mark while its answer is on the wire (`AskAnswerDesk`'s
 /// pending set, which every surface shares): its usual amber pulse under
 /// two seconds; from two, an amber orb in its place, which moves until

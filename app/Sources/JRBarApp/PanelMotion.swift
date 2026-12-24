@@ -30,9 +30,4 @@ enum PanelMotion {
         guard armed else { return nil }
         return JRBarTokens.Motion.rowChange.animation(reduceMotion: reduced)
     }
-
-    /// Inserted rows fade and settle without a bounce. Reduce Motion only fades.
-    static func rowTransition(reduced: Bool) -> AnyTransition {
-        JRBarTokens.Motion.transition(reduceMotion: reduced)
-    }
 }

@@ -242,8 +242,6 @@ final class HistoryStore {
     func timeline(for row: CoreHistoryRow) -> SessionReconstruction? { expandedTimelines[row.id] }
     func isLoadingTimeline(_ row: CoreHistoryRow) -> Bool { expandedLoading.contains(row.id) }
 
-    private var trimmedQuery: String { filter.text.trimmingCharacters(in: .whitespacesAndNewlines) }
-
     // MARK: Derived
 
     var filtered: [CoreHistoryRow] { filter.apply(rows) }

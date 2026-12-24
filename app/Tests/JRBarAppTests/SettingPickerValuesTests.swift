@@ -13,7 +13,7 @@ struct SettingPickerValuesTests {
         "active_scene": EffectScene.allCases.map(\.rawValue),
         "auto_dim.mode": AutoDimSettings.Mode.allCases.map(\.rawValue),
         "closed_lid_awake_policy": SettingChoices.closedLid.map(\.value),
-        "colors.done_celebration_style": LightingMotionRows.finishes.map(\.value),
+        "colors.done_celebration_style": Array(FinishMomentsSection.meanings.keys),
         "dashboard_feed_privacy": SettingChoices.dashboardPrivacy.map(\.value),
         "devices.0.dot_travel_style": DotTravelStyleRow.choices.map(\.value),
         "devices.0.led_direction": LEDDirectionRow.choices.map(\.value),
