@@ -76,6 +76,8 @@ privileged. `jrbar outcomes` reads the same totals through the open
 | `~/.local/state/jrbar/outcomes.sqlite3` | daemon | Outcome tracking preferences, sessions, turn times and the person's answers. Mode 0600. Created when the person first turns tracking on. A damaged copy is deleted after 30 days, and the copy made before the conversion to sessions when retention runs out. |
 | `~/.local/state/jrbar/app-state.json` | app | hooks-installed stamp, login-item marker, Screen Bar flag, icon style, and the Toys and Utilities state |
 | `~/.local/state/jrbar/<provider>.jsonl`, `hook-ingress-rejections.jsonl`, `*.log` | daemon | the per-provider hook event ledgers, rejected hook frames, and logs |
+| `~/.local/state/jrbar/row-checks.log` | daemon | what a check against the agents' own records would have changed, at most 256 KB, with no names, titles or paths. It changes nothing |
+| `~/.local/state/jrbar/last-alive`, `daemon-gaps.json` | daemon | an empty file touched once a minute while the daemon runs, and the times it was not running while agents worked |
 | `~/.local/state/jrbar/cloud-ingest.token` | daemon | bearer token for the loopback ingest listener |
 | `~/.local/state/jrbar/activity-ledger.json` | daemon | the activity ledger behind "Since you left" and History |
 | `~/Library/Application Support/JR-Bar/` | daemon | `operator-history.json` and `capacity-history.json` (each behind its own retention consent) |

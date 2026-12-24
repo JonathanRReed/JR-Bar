@@ -380,6 +380,25 @@ struct WindowsRenderProofTests {
         }
     }
 
+    /// The line that says JR-Bar was not running, beside turns it recovered and alone.
+    @Test(.enabled(if: WindowsRenderProofTests.enabled))
+    func historyAfterAGap() async throws {
+        let back = Self.now.timeIntervalSince1970 - 600
+        let gap = CoreHistoryRow(at: back, kind: "not_running", label: "JR-Bar was not running",
+                                 duration: 6720, unseen: true, finished: 2)
+        let turns = ["orchard", "lantern"].enumerated().map { index, name in
+            CoreHistoryRow(at: back - 1800 * Double(index + 1), kind: "completed", provider: "claude",
+                           session: "claude:session:\(name)", label: "Claude session in \(name)", unseen: true)
+        }
+        for (name, rows) in [("history-gap", [gap] + turns), ("history-gap-alone", [gap])] {
+            let store = HistoryStore(core: CoreModel(socketPath: "/nonexistent.sock"))
+            store.now = Self.now
+            store.loadedAt = Self.now
+            store.rows = rows
+            try Self.write(name, size: CGSize(width: 720, height: 340)) { HistoryView(store: store) }
+        }
+    }
+
     /// A made-up History: a few rows an hour through each working day,
     /// quieter weekends, the odd failure.
     static func historyRows(daysBack: Int) -> [CoreHistoryRow] {

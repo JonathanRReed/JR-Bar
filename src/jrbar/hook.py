@@ -15,6 +15,7 @@ from .grok_children import GROK_CHILD_LINKS, GrokChildLinks, stamp_child_identit
 from .hook_dedupe import CHECKPOINT_MAX_PENDING_BYTES, HookEventDeduplicator, ResidentHookDeduplicator
 from .hook_ingress_protocol import OVERSIZE_UNREADABLE_RECORDS
 from .ipc import ProviderRefreshHint, send_refresh_hint
+from .live_captions import caption_for_record
 from .models import parse_utc_datetime
 from .origin import annotate_payload_with_origin
 from .private_io import append_private_text_at, ensure_private_directory
@@ -264,7 +265,9 @@ def _refresh_hint_for_record(
             observed_at_epoch=record.occurred_at_epoch,
         ).watermark.event_token
     )
-    return ProviderRefreshHint(record.source_key, event_token)
+    return ProviderRefreshHint(
+        record.source_key, event_token, _caption=caption_for_record(record, getattr(record, "_tool_name", None)),
+    )
 
 
 def _hook_event_name_from_line(line: dict[str, Any]) -> str | None:

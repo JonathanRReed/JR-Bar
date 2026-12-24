@@ -66,6 +66,40 @@ struct HistoryTests {
         #expect(AwaySummary.make(from: []) == nil)
     }
 
+    static func gap(_ offset: Double, hours: Double, finished: Int?) -> CoreHistoryRow {
+        CoreHistoryRow(at: now.timeIntervalSince1970 - offset, kind: "not_running", label: "JR-Bar was not running",
+                       duration: hours * 3600, unseen: true, finished: finished)
+    }
+
+    @Test("a gap says when JR-Bar was not running and how many sessions finished")
+    func notRunning() throws {
+        let words = { (row: CoreHistoryRow) in
+            row.gapLine(calendar: Self.calendar, locale: Locale(identifier: "en_US"))?
+                .replacingOccurrences(of: "\u{202F}", with: " ")
+        }
+        #expect(words(Self.gap(0, hours: 1.5, finished: 14))
+                == "JR-Bar was not running from 7:11 PM to 8:41 PM. 14 sessions finished in that time.")
+        #expect(words(Self.gap(0, hours: 1.5, finished: 1))?.hasSuffix("1 session finished in that time.") == true)
+        #expect(words(Self.gap(0, hours: 1.5, finished: 0))?.hasSuffix("Agents were working in that time.") == true)
+        let overnight = try #require(words(Self.gap(0, hours: 24, finished: 2)))
+        #expect(overnight.contains("Sep 8"), "a gap that began yesterday names the day: \(overnight)")
+        #expect(words(Self.rows[0]) == nil)
+
+        let json = Data(#"{"at":10,"kind":"not_running","duration":5,"finished":3,"unseen":true}"#.utf8)
+        let decoded = try JSONDecoder().decode(CoreHistoryRow.self, from: json)
+        #expect(decoded.finished == 3 && decoded.isGap && decoded.kindWord == "Not running")
+    }
+
+    @Test("a gap is told beside the away counts, never counted as a session")
+    func awayWithGap() throws {
+        let gap = Self.gap(30, hours: 2, finished: 2)
+        let summary = try #require(AwaySummary.make(from: [gap] + Self.rows))
+        #expect(summary.text == "While you were away: 2 finished, 1 needed you")
+        #expect(summary.gap == gap && summary.sessions == 3)
+        let alone = try #require(AwaySummary.make(from: [gap]))
+        #expect(alone.sessions == 0 && alone.gap == gap)
+    }
+
     /// Two sessions ending turn after turn, one failing between, and a
     /// sessionless quota crossing.
     static let turns: [CoreHistoryRow] = [
