@@ -184,6 +184,7 @@ _PRIVILEGED_COMMANDS: Final = (
     "resolve_effect",
     "set_assignment",
     "clear_assignment",
+    "lid_moved",
     "play_lid_preset",
     "preview_provider_motion",
     "import_effect_pack",

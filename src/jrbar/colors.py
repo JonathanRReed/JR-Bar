@@ -216,6 +216,17 @@ MOTION_GLINT = "glint"
 # lingers at the ends like a weight on a string -- a calm KITT.
 MOTION_RIPPLE = "ripple"
 MOTION_PENDULUM = "pendulum"
+# The 2026-12-23 expansion: little machines (``light_physics``). Water
+# stands as high as the agent has worked long; the others only play.
+MOTION_WATER = "water"
+MOTION_BLOCKS = "blocks"
+MOTION_CRADLE = "cradle"
+MOTION_RAIN = "rain"
+MOTION_CATERPILLAR = "caterpillar"
+#: Shapes that are drawn by ``light_physics``.
+PHYSICS_MOTIONS: frozenset[str] = frozenset(
+    {MOTION_WATER, MOTION_BLOCKS, MOTION_CRADLE, MOTION_RAIN, MOTION_CATERPILLAR}
+)
 PROVIDER_ANIMATION_CHOICES: tuple[str, ...] = (
     PROVIDER_ANIMATION_AUTO,
     MOTION_BREATHE,
@@ -240,6 +251,11 @@ PROVIDER_ANIMATION_CHOICES: tuple[str, ...] = (
     MOTION_TIDE,
     MOTION_FRONTIER,
     MOTION_MARQUEE,
+    MOTION_WATER,
+    MOTION_BLOCKS,
+    MOTION_CRADLE,
+    MOTION_RAIN,
+    MOTION_CATERPILLAR,
     MOTION_STEADY,
     MOTION_BLINK,
 )
@@ -267,6 +283,11 @@ PROVIDER_ANIMATION_LABELS: dict[str, str] = {
     MOTION_GLINT: "Glint",
     MOTION_RIPPLE: "Ripple",
     MOTION_PENDULUM: "Pendulum",
+    MOTION_WATER: "Water",
+    MOTION_BLOCKS: "Falling Blocks",
+    MOTION_CRADLE: "Newton's Cradle",
+    MOTION_RAIN: "Rain",
+    MOTION_CATERPILLAR: "Caterpillar",
     MOTION_STEADY: "Steady",
     MOTION_BLINK: "Blink",
 }
@@ -294,6 +315,11 @@ PROVIDER_ANIMATION_DESCRIPTIONS: dict[str, str] = {
     MOTION_GLINT: "One thin bright pass sweeping a lit strip, like light catching a rim. Shared strips ride it as a narrow flare over a lit bed.",
     MOTION_RIPPLE: "A stone in water: the middle crests first and a wide ring runs outward, dimmer at every step, then the next stone falls. Shared strips ride it as a unison swell.",
     MOTION_PENDULUM: "A weight on a string: the light hangs at each end and rushes, dimmer, through the middle. Shared strips ride it as a narrow travelling flare.",
+    MOTION_WATER: "Water that rises the longer the agent works without a stop, with a bright crest on its surface. It sloshes when you move the lid, read from the Mac's lid angle sensor, and tops up when the agent finishes.",
+    MOTION_BLOCKS: "Pieces fall and lock until the row is full; it clicks, clears, and starts again. When the agent finishes, the last piece lands.",
+    MOTION_CRADLE: "Newton's cradle: a ball swings out and falls back, and the knock comes out of the other side.",
+    MOTION_RAIN: "Rain on a window: a drop lands, its ring slides outward and fades, and the next lands somewhere else.",
+    MOTION_CATERPILLAR: "A caterpillar crossing the strip: it reaches forward, then gathers itself up.",
     MOTION_STEADY: "Holds its color. Never moves.",
     MOTION_BLINK: "Hard-edged on/off, no easing.",
 }
@@ -1125,6 +1151,12 @@ class ColorSettings:
     render_dot_travel: str = "wipe"
     render_tool_family: str | None = None
     render_turn_starts: dict = field(default_factory=dict, compare=False, repr=False)
+    # For Water: whole minutes each provider has worked without a stop, and
+    # the push the lid just gave the Mac (0 when it lies still).
+    # None in a preview, which pretends (``PREVIEW_WORKING_MINUTES``).
+    render_working_minutes: dict[str, int] | None = None
+    render_push: float = 0.0
+    render_push_at: float = 0.0
     # How a finish is celebrated when ``done_celebration_enabled`` is on:
     # "bloom" (the shipped twinkle-then-bloom), "land" or "ripple"
     # (``celebrations.DONE_CELEBRATION_STYLES``).
@@ -1219,6 +1251,11 @@ class ColorSettings:
         colors = dict(self.agent_colors)
         colors[provider] = normalize_hex(hex_value, fallback)
         return replace(self, agent_colors=colors)
+
+    def working_minutes(self, provider: str | None) -> int | None:
+        """How long Water says this provider has worked; None in a preview."""
+        minutes = self.render_working_minutes
+        return None if minutes is None else minutes.get(provider or "", 0)
 
     def agent_animation(self, provider: str) -> str:
         """The motion this provider was given, its own default motion when
@@ -2001,6 +2038,11 @@ PROVIDER_ANIMATION_STYLES: dict[str, str] = {
     MOTION_GLINT: ANIMATION_STYLE_ROLL,
     MOTION_RIPPLE: ANIMATION_STYLE_PULSE,
     MOTION_PENDULUM: ANIMATION_STYLE_ROLL,
+    MOTION_WATER: ANIMATION_STYLE_PULSE,
+    MOTION_BLOCKS: ANIMATION_STYLE_ROLL,
+    MOTION_CRADLE: ANIMATION_STYLE_PULSE,
+    MOTION_RAIN: ANIMATION_STYLE_PULSE,
+    MOTION_CATERPILLAR: ANIMATION_STYLE_ROLL,
     MOTION_STEADY: ANIMATION_STYLE_SOLID,
     MOTION_BLINK: ANIMATION_STYLE_BLINK,
 }
@@ -2373,6 +2415,7 @@ def _speed_safe_motion(motion: str, *, cycle_ms: int) -> str:
         MOTION_DUOTONE,
         MOTION_EMBER,
         MOTION_RIPPLE,
+        *PHYSICS_MOTIONS,
     ):
         return MOTION_BREATHE
     if motion == MOTION_BLINK:
@@ -2567,7 +2610,7 @@ def _motion_segments(
         # a long dark rest is the readable half of the signature.
         beat_ms = max(1, cycle_ms // 6)
         return floor_segment, f"{led_index}:{peak} {beat_ms}ms pulse{tail}"
-    if motion == MOTION_TWINKLE:
+    if motion in (MOTION_TWINKLE, MOTION_RAIN):
         # One brief spark per cycle at a frozen scattered offset.
         spark_ms = max(1, cycle_ms // 5)
         offset = (led_index * 613) % max(1, cycle_ms - spark_ms)
@@ -2641,6 +2684,10 @@ def _motion_segments(
         MOTION_MARQUEE,
         MOTION_GRADIENT,
         MOTION_BLOOM,
+        MOTION_BLOCKS,
+        MOTION_CRADLE,
+        MOTION_CATERPILLAR,
+        MOTION_WATER,
     ):
         # In a MULTI-agent layout a provider's positional sweep rides
         # the travelling-wave conversion (delay = its share of the
@@ -2657,13 +2704,15 @@ def _motion_segments(
             MOTION_COMET,
             MOTION_MARQUEE,
             MOTION_GRADIENT,
+            MOTION_CRADLE,
+            MOTION_CATERPILLAR,
         ):
             width_ms = max(MIN_FLASH_CYCLE_MS, cycle_ms // 2)
             return (
                 floor_segment,
                 f"{led_index}:{peak} {width_ms}ms pulse {delay_ms + chase_delay_ms}ms",
             )
-        if motion == MOTION_STACK:
+        if motion in (MOTION_STACK, MOTION_BLOCKS):
             # Eased, not snapped: this LED's arrival in the pile is a step in
             # a progress bar, and a bare `none` made every step a hard edge
             # on a strip whose whole vocabulary is otherwise smooth.
@@ -2766,6 +2815,8 @@ def _motion_turn_lines(
         head=head,
         ceiling=ceiling,
         alone=alone,
+        working_minutes=settings.working_minutes(provider),
+        push=settings.render_push,
     )
 
 

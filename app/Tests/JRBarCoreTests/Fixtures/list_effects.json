@@ -1105,6 +1105,186 @@
    }
   },
   {
+   "id": "water",
+   "label": "Water",
+   "description": "Water that rises the longer the agent works without a stop, with a bright crest on its surface. It sloshes when you move the lid, read from the Mac's lid angle sensor, and tops up when the agent finishes.",
+   "meaning": "provider animation: water",
+   "surfaces": [
+    "screen_bar",
+    "settings_preview"
+   ],
+   "parameters": [
+    {
+     "name": "duration_seconds",
+     "type": "number",
+     "default": 2.2,
+     "description": "How long one full cycle takes.",
+     "minimum": 1.2,
+     "maximum": 10.0,
+     "unit": "seconds"
+    },
+    {
+     "name": "fill_minutes",
+     "type": "number",
+     "default": 30.0,
+     "description": "Minutes of work without a stop that fill the strip.",
+     "minimum": 5.0,
+     "maximum": 120.0,
+     "unit": "minutes"
+    }
+   ],
+   "safety": "safe",
+   "energy": "medium",
+   "reduce_motion_fallback": "steady",
+   "version": 1,
+   "catalog": "provider_animation",
+   "role": "progress",
+   "preview": {
+    "program": "#004C55 #003940 #00515B #004750 #000000 #000000 #000000 #000000 840ms linear\n0:#005660 1:#004750 3:#004C55 680ms linear\n0:#004C55 1:#005660 2:#005660 3:#003E45 520ms linear\n0:#003E45 2:#11737E 3:#002125 560ms linear\n0:#003940 1:#004750 2:#1C828E 3:#000000 760ms linear\n1:#00424B 960ms linear\n1:#003E45 2:#167A86 400ms linear\n2:#0C6B76 3:#002125 560ms linear\nrepeat",
+    "led_count": 8
+   }
+  },
+  {
+   "id": "blocks",
+   "label": "Falling Blocks",
+   "description": "Pieces fall and lock until the row is full; it clicks, clears, and starts again. When the agent finishes, the last piece lands.",
+   "meaning": "provider animation: blocks",
+   "surfaces": [
+    "screen_bar",
+    "settings_preview"
+   ],
+   "parameters": [
+    {
+     "name": "duration_seconds",
+     "type": "number",
+     "default": 2.2,
+     "description": "How long one full cycle takes.",
+     "minimum": 1.8,
+     "maximum": 10.0,
+     "unit": "seconds"
+    },
+    {
+     "name": "seed",
+     "type": "integer",
+     "default": 0,
+     "description": "Which pieces fall, and in what order.",
+     "minimum": 0,
+     "maximum": 5
+    }
+   ],
+   "safety": "safe",
+   "energy": "medium",
+   "reduce_motion_fallback": "steady",
+   "version": 1,
+   "catalog": "provider_animation",
+   "role": "ambient",
+   "preview": {
+    "program": "off 440ms ease-out\n0:#007280 440ms pulse; 1:#007280 440ms pulse 110ms; 2:#007280 440ms pulse 220ms; 3:#007280 440ms pulse 330ms; 4:#007280 440ms pulse 440ms; 5:#007280 110ms 550ms; 6:#007280 110ms 660ms; 7:#007280 110ms 770ms\n0:#197562 440ms pulse; 1:#197562 440ms pulse 110ms; 2:#197562 110ms 220ms; 3:#197562 110ms 330ms; 4:#197562 110ms 440ms\n0:#2E6B91 110ms; 1:#2E6B91 110ms 110ms\n#3A929D 440ms pulse\nrepeat",
+    "led_count": 8
+   }
+  },
+  {
+   "id": "cradle",
+   "label": "Newton's Cradle",
+   "description": "Newton's cradle: a ball swings out and falls back, and the knock comes out of the other side.",
+   "meaning": "provider animation: cradle",
+   "surfaces": [
+    "screen_bar",
+    "settings_preview"
+   ],
+   "parameters": [
+    {
+     "name": "duration_seconds",
+     "type": "number",
+     "default": 2.2,
+     "description": "How long one full cycle takes.",
+     "minimum": 1.4,
+     "maximum": 10.0,
+     "unit": "seconds"
+    }
+   ],
+   "safety": "safe",
+   "energy": "medium",
+   "reduce_motion_fallback": "steady",
+   "version": 1,
+   "catalog": "provider_animation",
+   "role": "mechanical",
+   "preview": {
+    "program": "#000000 #007280 #00262B #00262B #00262B #00262B #004750 #001C20 120ms linear\n6:#000000 7:#007280 400ms linear\n6:#003E45 7:#002125 440ms linear\n2:#004C55 3:#004C55 4:#004C55 5:#004C55 6:#007280 7:#000000 160ms linear\n0:#002125 1:#003E45 2:#00262B 3:#00262B 4:#00262B 5:#00262B 120ms linear\n0:#007280 1:#000000 440ms linear\n0:#001C20 1:#004750 400ms linear\n0:#000000 1:#007280 2:#005660 3:#005660 4:#005660 5:#005660 120ms linear\nrepeat",
+    "led_count": 8
+   }
+  },
+  {
+   "id": "rain",
+   "label": "Rain",
+   "description": "Rain on a window: a drop lands, its ring slides outward and fades, and the next lands somewhere else.",
+   "meaning": "provider animation: rain",
+   "surfaces": [
+    "screen_bar",
+    "settings_preview"
+   ],
+   "parameters": [
+    {
+     "name": "duration_seconds",
+     "type": "number",
+     "default": 2.2,
+     "description": "How long one full cycle takes.",
+     "minimum": 1.2,
+     "maximum": 10.0,
+     "unit": "seconds"
+    },
+    {
+     "name": "seed",
+     "type": "integer",
+     "default": 0,
+     "description": "Where the drops land.",
+     "minimum": 0,
+     "maximum": 23
+    }
+   ],
+   "safety": "safe",
+   "energy": "medium",
+   "reduce_motion_fallback": "steady",
+   "version": 1,
+   "catalog": "provider_animation",
+   "role": "ambient",
+   "preview": {
+    "program": "#001B1F 180ms cosine\n0:#007280 340ms pulse 60ms; 1:#005B66 440ms pulse 180ms; 2:#004B54 500ms pulse 300ms\n5:#007280 340ms pulse 271ms; 4:#005B66 6:#005B66 440ms pulse 391ms; 3:#004B54 7:#004B54 500ms pulse 511ms\n3:#007280 340ms pulse 62ms; 2:#005B66 4:#005B66 440ms pulse 182ms; 1:#004B54 5:#004B54 500ms pulse 302ms\n0:#007280 340ms pulse 273ms; 1:#005B66 440ms pulse 393ms; 2:#004B54 500ms pulse 513ms\nrepeat",
+    "led_count": 8
+   }
+  },
+  {
+   "id": "caterpillar",
+   "label": "Caterpillar",
+   "description": "A caterpillar crossing the strip: it reaches forward, then gathers itself up.",
+   "meaning": "provider animation: caterpillar",
+   "surfaces": [
+    "screen_bar",
+    "settings_preview"
+   ],
+   "parameters": [
+    {
+     "name": "duration_seconds",
+     "type": "number",
+     "default": 2.2,
+     "description": "How long one full cycle takes.",
+     "minimum": 1.2,
+     "maximum": 10.0,
+     "unit": "seconds"
+    }
+   ],
+   "safety": "safe",
+   "energy": "medium",
+   "reduce_motion_fallback": "steady",
+   "version": 1,
+   "catalog": "provider_animation",
+   "role": "directional_flow",
+   "preview": {
+    "program": "2:#007280 320ms; 3:#007280 320ms 200ms\n0:#000000 320ms; 1:#000000 320ms 200ms\n4:#007280 320ms; 5:#007280 320ms 200ms\n2:#000000 320ms; 3:#000000 320ms 200ms\n6:#007280 320ms; 7:#007280 320ms 200ms\n4:#000000 320ms; 5:#000000 320ms 200ms\n0:#007280 320ms; 1:#007280 320ms 200ms\n6:#000000 320ms; 7:#000000 320ms 200ms\nrepeat",
+    "led_count": 8
+   }
+  },
+  {
    "id": "steady",
    "label": "Steady",
    "description": "Holds its color. Never moves.",
@@ -1362,11 +1542,14 @@
       "aurora",
       "auto",
       "blink",
+      "blocks",
       "bloom",
       "breathe",
+      "caterpillar",
       "chase",
       "comet",
       "converge",
+      "cradle",
       "drift",
       "duotone",
       "ember",
@@ -1378,12 +1561,14 @@
       "kitt",
       "marquee",
       "pendulum",
+      "rain",
       "ripple",
       "scanner",
       "stack",
       "steady",
       "tide",
-      "twinkle"
+      "twinkle",
+      "water"
      ]
     }
    ],
@@ -1435,11 +1620,14 @@
       "aurora",
       "auto",
       "blink",
+      "blocks",
       "bloom",
       "breathe",
+      "caterpillar",
       "chase",
       "comet",
       "converge",
+      "cradle",
       "drift",
       "duotone",
       "ember",
@@ -1451,12 +1639,14 @@
       "kitt",
       "marquee",
       "pendulum",
+      "rain",
       "ripple",
       "scanner",
       "stack",
       "steady",
       "tide",
-      "twinkle"
+      "twinkle",
+      "water"
      ]
     }
    ],
@@ -1515,11 +1705,14 @@
       "aurora",
       "auto",
       "blink",
+      "blocks",
       "bloom",
       "breathe",
+      "caterpillar",
       "chase",
       "comet",
       "converge",
+      "cradle",
       "drift",
       "duotone",
       "ember",
@@ -1531,12 +1724,14 @@
       "kitt",
       "marquee",
       "pendulum",
+      "rain",
       "ripple",
       "scanner",
       "stack",
       "steady",
       "tide",
-      "twinkle"
+      "twinkle",
+      "water"
      ]
     }
    ],
@@ -1591,11 +1786,14 @@
       "aurora",
       "auto",
       "blink",
+      "blocks",
       "bloom",
       "breathe",
+      "caterpillar",
       "chase",
       "comet",
       "converge",
+      "cradle",
       "drift",
       "duotone",
       "ember",
@@ -1607,12 +1805,14 @@
       "kitt",
       "marquee",
       "pendulum",
+      "rain",
       "ripple",
       "scanner",
       "stack",
       "steady",
       "tide",
-      "twinkle"
+      "twinkle",
+      "water"
      ]
     }
    ],
@@ -1682,5 +1882,5 @@
    "rest_ms": 1400
   }
  ],
- "generation": 1280611960
+ "generation": 1220717829
 }

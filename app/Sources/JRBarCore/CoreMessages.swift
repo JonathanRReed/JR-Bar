@@ -2831,6 +2831,9 @@ public struct CoreLights: Codable, Hashable, Sendable {
     public var linkedSkewAt: Double?
     public var dotLink: CoreDotLink?
     public var autoDim: CoreAutoDim?
+    /// Additive: true while Water is on show for one agent working alone,
+    /// the only time the app reads the lid for the lights.
+    public var lidMotion: Bool?
     /// Additive: per-device receipts (`CoreDeviceReceipt`), keyed by id.
     public var deviceReceipts: [String: CoreDeviceReceipt] = [:]
 
@@ -2855,6 +2858,7 @@ public struct CoreLights: Codable, Hashable, Sendable {
         case linkedSkewAt = "linked_skew_at"
         case dotLink = "dot_link"
         case autoDim = "auto_dim"
+        case lidMotion = "lid_motion"
         case deviceReceipts = "device_receipts"
     }
 
@@ -2872,6 +2876,7 @@ public struct CoreLights: Codable, Hashable, Sendable {
         linkedSkewAt = try? c.decodeIfPresent(Double.self, forKey: .linkedSkewAt)
         dotLink = try? c.decodeIfPresent(CoreDotLink.self, forKey: .dotLink)
         autoDim = try? c.decodeIfPresent(CoreAutoDim.self, forKey: .autoDim)
+        lidMotion = try? c.decodeIfPresent(Bool.self, forKey: .lidMotion)
         deviceReceipts = (try? c.decodeIfPresent([String: CoreDeviceReceipt].self, forKey: .deviceReceipts)) ?? [:]
     }
 

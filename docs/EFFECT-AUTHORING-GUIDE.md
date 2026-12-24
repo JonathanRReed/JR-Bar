@@ -149,6 +149,20 @@ off `LEDS_FORMAT.md`. The three that catch people out:
   shape with no seam anywhere, and it costs about a quarter of the bytes of
   the staggered-pulse equivalent.
 
+- **A loop that starts with an ease to rest blinks.** `repeat` goes back to
+  the first line, so an opening `off 160ms` line plays on every lap. Name
+  where each LED goes on every line and lead the last picture into the first
+  (`light_frames.closed_loop`).
+- **Even in light is not even to the eye.** `cosine` from dark spends 60% of
+  its time in the bright half. `light_frames.rise` and `fall` split the fade
+  so half the time is half the seen brightness.
+- **Motion with weight goes through `light_physics.fit`.** Write the motion
+  as a function of time. `fit` picks the few pictures that stay closest to it
+  within the lines and bytes. The same inputs must give the same bytes, so
+  take a seed as an argument and never read a clock or a random source.
+- **Give the Dot its own idea.** Two LEDs cannot show travel. Look at the
+  `dot_` drawings in `light_frames` before you shrink eight lights to two.
+
 Render any new shape through `scripts/review_effects.py`, which samples every
 effect and built-in program through the real firmware at 60 Hz and writes both
 a strip-timeline PNG (rows = time, columns = LEDs) and a metrics table: max

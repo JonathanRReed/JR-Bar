@@ -7,6 +7,7 @@ import pytest
 
 from jrbar.colors import (
     BLEND_MODE_CHOICES,
+    PHYSICS_MOTIONS,
     PROVIDER_ANIMATION_CHOICES,
     ColorSettings,
     _active_agents,
@@ -79,6 +80,14 @@ def expected_played(mix, animation, variant, providers, count):
             (animation == "kitt" and variant == "default")
             or (animation == "scanner" and variant == "default")
         ):
+            return "alternate"
+        # A little machine takes about half a strip's program, or a third of
+        # a Dot's; the two longest never share one.
+        if animation in PHYSICS_MOTIONS and (
+            providers >= (3 if count == 8 else 4)
+            or (count == 8 and animation in {"blocks", "caterpillar"})
+        ) and not (count == 8 and animation == "cradle" and (  # an even beat needs fewer pictures
+            (variant == "low" and providers == 3) or variant == "high")):
             return "alternate"
         over_budget = count == 8 and (
             animation in CYCLE_TOO_LARGE

@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import math
 from collections.abc import Callable, Sequence
+from functools import lru_cache, wraps
 
 from .animation import format_time
 
@@ -34,6 +35,18 @@ FADE_KNEE_TIME = 0.55
 #: of full light the strip cannot hold a colour and shows black, so a level
 #: that wanders across that line switches an LED off and on.
 DIMMEST_LEVEL = 0.24
+
+
+def _kept(draw: Callable[..., list[str]]) -> Callable[..., list[str]]:
+    """Works a drawing out once. The lights are asked for again on every
+    event, nearly always for the same picture."""
+    remembered = lru_cache(maxsize=32)(lambda *args, **values: tuple(draw(*args, **values)))
+
+    @wraps(draw)
+    def drawing(*args, **values) -> list[str]:
+        return list(remembered(*args, **values))
+
+    return drawing
 
 
 def _shade(color: str, level: float) -> str:
@@ -144,6 +157,7 @@ def _swirl(phase: float, place: float, waves: float, seed: float) -> float:
     return max(0.0, min(1.0, 0.5 + 0.31 * first + 0.27 * second))
 
 
+@_kept
 def cloud(peak: str, *, led_count: int, cycle_ms: int, detune: float) -> list[str]:
     """Drift: one soft patch of light wandering over a nearly dark strip.
     ``detune`` (0-1) is how far the LEDs stray from each other."""
@@ -156,6 +170,7 @@ def cloud(peak: str, *, led_count: int, cycle_ms: int, detune: float) -> list[st
     return field_loop(paint, led_count=led_count, period_ms=cycle_ms * 3.0)
 
 
+@_kept
 def aurora(peak: str, *, led_count: int, cycle_ms: int, waves: int, seed: int,
            palette: tuple[str, ...] = ()) -> list[str]:
     """Curtains of light over a bed that never goes dark. The colour moves
@@ -189,6 +204,7 @@ CANDLE_BEATS: tuple[tuple[float, float, float], ...] = (
 )
 
 
+@_kept
 def candle(peak: str, *, led_count: int, cycle_ms: int, bed: float, variation: float,
            seed: int) -> list[str]:
     """Flicker: one flame along the strip. It is tallest in the middle,
@@ -211,6 +227,7 @@ def candle(peak: str, *, led_count: int, cycle_ms: int, bed: float, variation: f
     return closed_loop(pictures)
 
 
+@_kept
 def coals(peak: str, floor_color: str, *, led_count: int, cycle_ms: int, bed: float) -> list[str]:
     """Ember: a bed of coals that swells and sinks, hottest a little left of
     the middle on one breath and a little right on the next."""

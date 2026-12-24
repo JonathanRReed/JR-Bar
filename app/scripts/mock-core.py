@@ -417,6 +417,21 @@ PROVIDER_ANIMATIONS += [
     ("pendulum", "Pendulum", "A weight on a string: the light hangs at each end and rushes, dimmer, through the middle. Shared strips ride it as a narrow travelling flare.", "mechanical", "medium", [
         _duration(1.2), _num("glow", 1.6, "How wide the swinging light's glow is, in LEDs.", 1.0, 3.0),
     ]),
+    ("water", "Water", "Water that rises the longer the agent works without a stop, with a bright crest on its surface. It sloshes when you move the lid, read from the Mac's lid angle sensor, and tops up when the agent finishes.", "progress", "medium", [
+        _duration(1.2), _num("fill_minutes", 30.0, "Minutes of work without a stop that fill the strip.", 5.0, 120.0, unit="minutes"),
+    ]),
+    ("blocks", "Falling Blocks", "Pieces fall and lock until the row is full; it clicks, clears, and starts again. When the agent finishes, the last piece lands.", "ambient", "medium", [
+        _duration(1.8), _int("seed", 0, "Which pieces fall, and in what order.", 0, 5),
+    ]),
+    ("cradle", "Newton's Cradle", "Newton's cradle: a ball swings out and falls back, and the knock comes out of the other side.", "mechanical", "medium", [
+        _duration(1.4),
+    ]),
+    ("rain", "Rain", "Rain on a window: a drop lands, its ring slides outward and fades, and the next lands somewhere else.", "ambient", "medium", [
+        _duration(1.2), _int("seed", 0, "Where the drops land.", 0, 23),
+    ]),
+    ("caterpillar", "Caterpillar", "A caterpillar crossing the strip: it reaches forward, then gathers itself up.", "directional_flow", "medium", [
+        _duration(1.2),
+    ]),
 ]
 
 ALL_SURFACES = ["status_bar", "screen_bar", "sidepulse_pro", "sidepulse_dot", "glance_light", "settings_preview"]
@@ -3485,6 +3500,8 @@ class World:
                 result = self.effect_catalog()
         elif name == "list_lid_presets":
             result = mock_lid_presets(self.document)
+        elif name == "lid_moved":
+            result = {"sloshed": False}
         elif name == "play_lid_preset":
             kinds = {entry["kind"]: entry for entry in mock_lid_presets(self.document)["kinds"]}
             kind = kinds.get(str(args.get("kind", "")))
@@ -4221,7 +4238,7 @@ def main() -> int:
                 conn, _ = server.accept()
             # socket.timeout is TimeoutError only from Python 3.10; the
             # system python3 is 3.9, where it would end the loop.
-            except (TimeoutError, socket.timeout):
+            except TimeoutError:
                 continue
             except OSError:
                 break

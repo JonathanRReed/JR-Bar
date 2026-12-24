@@ -406,6 +406,9 @@ def _compose_presentation_program(
         elapsed = max(0.0, float(presentation_time) - resolved.relay_epoch)
         elapsed_ms = round(elapsed * 1000.0)
         anchor = float(presentation_time) - (elapsed_ms % cycle_ms) / 1000.0
+        if not _measured and getattr(color_settings, "render_push", 0.0):
+            # A slosh plays once, from the moment the lid moved.
+            anchor = color_settings.render_push_at
         # At least two full periods, and always the period plus the second
         # the safety pass needs: a loop shorter than a second (a fast chase,
         # a Dot's wipe) is still a loop, not a reason to fall back to still.

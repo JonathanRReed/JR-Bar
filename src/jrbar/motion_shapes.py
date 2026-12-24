@@ -1172,6 +1172,12 @@ STEADY = "steady"
 BLINK = "blink"
 RIPPLE = "ripple"
 PENDULUM = "pendulum"
+WATER = "water"
+BLOCKS = "blocks"
+CRADLE = "cradle"
+RAIN = "rain"
+CATERPILLAR = "caterpillar"
+PHYSICS = frozenset({WATER, BLOCKS, CRADLE, RAIN, CATERPILLAR})
 
 #: Motions whose head moves along the strip. On two LEDs there is nowhere
 #: for it to go, so they take the Dot's travel instead.
@@ -1268,6 +1274,8 @@ def render_motion(
     reserve_bytes: int = RENDER_RESERVE_BYTES,
     strict: bool = False,
     alone: bool = False,
+    working_minutes: int | None = None,
+    push: float = 0.0,
 ) -> list[str]:
     """One motion as whole-strip lines: the only geometry JR-Bar has.
 
@@ -1300,11 +1308,19 @@ def render_motion(
     ``alone`` says this motion has the whole program to itself, so it is
     drawn in full (``light_frames``: even fades, seamless loops, and an idea
     of its own on two LEDs). A share or a Cycle turn gets the leaner drawing.
+    ``working_minutes`` (how long the agent has worked without a stop; None
+    in a preview) and ``push`` (what the lid just did) are Water's.
     ``strict`` keeps every value. The caller must check the budget and
     report any fallback instead of dropping parameters here.
     """
     values = params if isinstance(params, dict) else {}
     reserve = int(reserve_bytes)
+
+    if motion in PHYSICS and int(led_count) >= 2:
+        return _physics_lines(
+            motion, peak, led_count=int(led_count), cycle_ms=max(1, int(cycle_ms)), params=values,
+            working_minutes=working_minutes, push=push, alone=alone,
+        )
 
     def draw(knobs: dict, *, one_lap: bool = compact) -> list[str]:
         full = alone and not one_lap
@@ -1610,6 +1626,35 @@ def _motion_lines(
         inhale = round(cycle * 0.38)
         return [*frames.rise(rest, peak, inhale), *frames.fall(peak, rest, cycle - inhale)]
     return breath(peak, rest, cycle_ms=cycle)
+
+
+#: How long a preview of Water pretends the agent has been working.
+PREVIEW_WORKING_MINUTES = 12
+#: Minutes of work without a stop that fill the strip, unless chosen.
+FILL_MINUTES = 30.0
+
+
+def _physics_lines(
+    motion: str, peak: str, *, led_count: int, cycle_ms: int, params: dict,
+    working_minutes: int | None, push: float, alone: bool,
+) -> list[str]:
+    from . import light_physics as physics
+
+    reserve = physics.ALONE if alone else physics.turn_reserve(led_count)
+    if motion == WATER:
+        minutes = PREVIEW_WORKING_MINUTES if working_minutes is None else working_minutes
+        level = physics.water_level(minutes, _number(params, "fill_minutes", FILL_MINUTES, 5.0, 120.0))
+        if push and alone:
+            return list(physics.water_slosh(peak, led_count=led_count, level=level, push=push))
+        return list(physics.water(peak, led_count=led_count, level=level, cycle_ms=cycle_ms, reserve=reserve))
+    if motion == CRADLE:
+        return list(physics.cradle(peak, led_count=led_count, cycle_ms=cycle_ms, reserve=reserve))
+    if motion == CATERPILLAR:
+        return list(physics.caterpillar(peak, led_count=led_count, cycle_ms=cycle_ms))
+    seed = _whole(params, "seed", 0, 0, 999)
+    if motion == BLOCKS:
+        return list(physics.falling_blocks(peak, led_count=led_count, cycle_ms=cycle_ms, seed=seed))
+    return list(physics.rain(peak, led_count=led_count, cycle_ms=cycle_ms, seed=seed, drops=4 if alone else 2))
 
 
 def _dot_drawing(
