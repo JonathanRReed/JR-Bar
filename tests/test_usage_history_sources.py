@@ -115,10 +115,12 @@ def test_opencode_history_is_empty_not_missing_without_a_database(tmp_path, monk
 
 
 @pytest.mark.parametrize("provider_id", ["pi", "openclaw", "opencode", "codex"])
-def test_a_gpt_model_writes_cache_at_the_plain_input_rate_whoever_ran_it(provider_id: str) -> None:
-    quote = history.price_quote(provider_id, "gpt-5.6")
-    assert quote is not None
-    assert history.quote_write_rate(provider_id, quote) == pytest.approx(quote.input_per_mtok)
+def test_a_gpt_model_writes_cache_at_its_published_rate_whoever_ran_it(provider_id: str) -> None:
+    # OpenAI charges for cache writes from GPT-5.6 on; older models have no such rate.
+    for model, multiplier in (("gpt-5.5", 1.0), ("gpt-5.6-sol", 1.25), ("gpt-6.3-astra", 1.25)):
+        quote = history.price_quote(provider_id, model)
+        assert quote is not None
+        assert history.quote_write_rate(provider_id, quote) == pytest.approx(quote.input_per_mtok * multiplier)
 
 
 @pytest.mark.parametrize("provider_id", ["pi", "openclaw", "opencode", "claude"])

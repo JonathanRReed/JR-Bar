@@ -32,85 +32,109 @@ class AncestorWatch:
         self.closed = True
 
 
-def test_unchanged_minute_launches_no_scans_and_only_the_dirty_provider_warms(tmp_path):
-    now = [0.0]
-    scans = []
-    watches = []
-    codex = tmp_path / "codex"
-    extra = tmp_path / "extra"
-    claude = tmp_path / "claude"
-    for directory in (codex, extra, claude):
-        directory.mkdir()
-    roots = {"claude": (claude,), "codex": (codex, extra)}
+class Clocked:
+    """A schedule over real folders, a hand-cranked clock and a fake watcher."""
 
-    def watch(paths, callback):
-        instance = Watch(paths, callback)
-        watches.append(instance)
-        return instance
+    def __init__(self, tmp_path, *providers):
+        self.now, self.watches, self.accept, self.settled = 0.0, [], True, set()
+        self.roots = {}
+        for provider in providers:
+            self.add(tmp_path / provider)
+        self.schedule = HistoryWarmSchedule(clock=lambda: self.now, watch_factory=self._watch)
 
-    def warm(providers, *, force):
-        assert force
-        scans.append(providers)
-        return frozenset(providers)
+    def add(self, root):
+        root.mkdir()
+        self.roots[root.name] = (root.resolve(),)
 
-    schedule = HistoryWarmSchedule(clock=lambda: now[0], watch_factory=watch)
-    schedule.tick(roots, hour="current hour", warm=warm)
-    assert scans == [("claude", "codex")]
-    now[0] = 60
-    schedule.tick(roots, hour="current hour", warm=warm)
-    assert len(scans) == 1
+    def _watch(self, paths, callback):
+        self.watches.append(Watch(paths, callback))
+        return self.watches[-1]
 
-    watches[-1].callback((extra.resolve() / "older transcript.jsonl",))
-    now[0] = 120
-    schedule.tick(roots, hour="current hour", warm=warm)
-    assert scans[-1] == ("codex",)
+    def tick(self, now):
+        """The scans this tick started, each finished before the next tick."""
+        self.now, started = now, []
 
-    # A rename in a watched directory counts as a changed provider.
-    watches[-1].callback((claude.resolve() / "rotated.jsonl", claude.resolve()))
-    now[0] = 180
-    schedule.tick(roots, hour="current hour", warm=warm)
-    assert scans[-1] == ("claude",)
+        def warm(providers, *, force):
+            assert force
+            if not self.accept:
+                return frozenset()
+            started.extend(providers)
+            return frozenset(providers)
 
-    # Quiet recovery still runs even when a change generated no hint.
-    now[0] = 900
-    schedule.tick(roots, hour="current hour", warm=warm)
-    assert watches[0].closed
-    assert scans[-1] == ("claude", "codex")
-    schedule.close()
-    assert watches[-1].closed
+        self.quiet = self.schedule.tick(self.roots, warm=warm, settled=frozenset(self.settled))
+        self.settled.update(started)
+        return started
+
+    def write(self, provider):
+        self.watches[-1].callback((self.roots[provider][0] / "busy.jsonl",))
 
 
-def test_lost_events_new_timezone_and_inflight_scan_each_preserve_the_dirty_work(tmp_path):
-    calls = []
-    watches = []
-    rejected = [False]
-    sessions = tmp_path / "sessions"
-    sessions.mkdir()
-    roots = {"codex": (sessions,)}
+def test_a_busy_agent_is_indexed_every_fifteen_minutes_and_an_idle_one_is_not(tmp_path):
+    clocked = Clocked(tmp_path, "claude", "codex")
+    assert clocked.tick(0) == ["claude", "codex"]
+    for minute in range(1, 15):
+        clocked.write("claude")
+        assert clocked.tick(minute * 60) == []
+        assert clocked.quiet == ("codex",)
+    assert clocked.tick(900) == ["claude"]
+    clocked.tick(960)
+    assert clocked.quiet == ("claude", "codex")
 
-    def watch(paths, callback):
-        instance = Watch(paths, callback)
-        watches.append(instance)
-        return instance
 
-    def warm(providers, *, force):
-        calls.extend(providers)
-        return () if rejected[0] else providers
+def test_unchanged_transcripts_start_no_scan_until_the_rare_recheck(tmp_path):
+    clocked = Clocked(tmp_path, "claude", "codex")
+    clocked.tick(0)
+    for minute in range(1, 360):
+        assert clocked.tick(minute * 60) == []
+        assert clocked.quiet == ("claude", "codex")
+    assert clocked.tick(6 * 3600) == ["claude", "codex"]
+    assert clocked.watches[0].closed
+    clocked.schedule.close()
+    assert clocked.watches[-1].closed
 
-    schedule = HistoryWarmSchedule(clock=lambda: 60, watch_factory=watch)
-    schedule.tick(roots, hour=(12, "UTC"), warm=warm)
-    assert watches[-1].paths == [sessions.resolve()]
-    assert calls == ["codex"]
-    rejected[0] = True
-    schedule.tick(roots, hour=(7, "EST"), warm=warm)
-    rejected[0] = False
-    schedule.tick(roots, hour=(7, "EST"), warm=warm)
-    assert calls == ["codex"] * 3
-    watches[-1].callback(None)
-    schedule.tick(roots, hour=(7, "EST"), warm=warm)
-    assert watches[0].closed
-    assert calls == ["codex"] * 4
-    schedule.close()
+
+def test_the_first_change_after_a_quiet_spell_does_not_wait(tmp_path):
+    clocked = Clocked(tmp_path, "claude")
+    clocked.tick(0)
+    clocked.tick(3600)
+    clocked.write("claude")
+    assert clocked.tick(3660) == ["claude"]
+
+
+def test_a_failed_scan_is_tried_again_and_never_called_current(tmp_path):
+    clocked = Clocked(tmp_path, "claude")
+    clocked.tick(0)
+    clocked.settled.clear()
+    assert clocked.tick(60) == []
+    assert clocked.quiet == ()
+    assert clocked.tick(900) == ["claude"]
+
+
+def test_a_scan_that_could_not_start_is_offered_again_on_the_next_tick(tmp_path):
+    clocked = Clocked(tmp_path, "claude")
+    clocked.tick(0)
+    clocked.write("claude")
+    clocked.accept = False
+    assert clocked.tick(900) == []
+    clocked.accept = True
+    assert clocked.tick(960) == ["claude"]
+
+
+def test_a_new_provider_does_not_wait_for_the_next_pass(tmp_path):
+    clocked = Clocked(tmp_path, "claude")
+    clocked.tick(0)
+    clocked.add(tmp_path / "codex")
+    assert clocked.tick(60) == ["codex"]
+
+
+def test_lost_events_rearm_the_watch_and_scan_again(tmp_path):
+    clocked = Clocked(tmp_path, "claude")
+    clocked.tick(0)
+    clocked.watches[-1].callback(None)
+    clocked.tick(60)
+    assert clocked.watches[0].closed
+    assert clocked.quiet == ()
+    assert clocked.tick(900) == ["claude"]
 
 
 def test_missing_transcript_root_does_not_watch_or_scan_other_children(tmp_path):
@@ -134,16 +158,18 @@ def test_missing_transcript_root_does_not_watch_or_scan_other_children(tmp_path)
         warmed.append(providers)
         return providers
 
-    schedule = HistoryWarmSchedule(watch_factory=watch, ancestor_factory=ancestor)
+    now = [0.0]
+    schedule = HistoryWarmSchedule(clock=lambda: now[0], watch_factory=watch, ancestor_factory=ancestor)
     try:
-        schedule.tick(roots, hour=1, warm=warm)
+        schedule.tick(roots, warm=warm)
         assert recursive == []
         assert ancestors[0].paths == (sessions.resolve(),)
         (parent / "unrelated").mkdir()
-        schedule.tick(roots, hour=1, warm=warm)
+        schedule.tick(roots, warm=warm)
         assert warmed == [("codex",)]
         sessions.mkdir(parents=True)
-        schedule.tick(roots, hour=1, warm=warm)
+        now[0] = 900
+        schedule.tick(roots, warm=warm)
         assert ancestors[0].closed
         assert recursive[0].paths == [sessions.resolve()]
         assert warmed == [("codex",), ("codex",)]
@@ -155,7 +181,9 @@ def test_codex_config_update_warms_its_provider_without_recursive_parent_watch(t
     config = tmp_path / "config.toml"
     config.write_text('model = "fixture"\n')
     calls = []
+    now = [0.0]
     schedule = HistoryWarmSchedule(
+        clock=lambda: now[0],
         watch_factory=lambda *_: pytest.fail("config widened into the whole parent directory"),
         ancestor_factory=AncestorWatch,
     )
@@ -165,9 +193,10 @@ def test_codex_config_update_warms_its_provider_without_recursive_parent_watch(t
             return providers
 
         roots = {"codex": (config,)}
-        schedule.tick(roots, hour=1, warm=warm)
+        schedule.tick(roots, warm=warm)
         config.write_text('model = "longer-fixture"\n')
-        schedule.tick(roots, hour=1, warm=warm)
+        now[0] = 900
+        schedule.tick(roots, warm=warm)
         assert calls == ["codex", "codex"]
     finally:
         schedule.close()
@@ -188,7 +217,7 @@ def test_close_does_not_wait_for_a_slow_extra_home_or_reopen_its_watch(tmp_path,
     schedule = HistoryWarmSchedule(watch_factory=lambda *args: watches.append(args))
 
     def update():
-        schedule.tick({"codex": (tmp_path,)}, hour=1, warm=lambda *_, **__: None)
+        schedule.tick({"codex": (tmp_path,)}, warm=lambda *_, **__: None)
 
     def close():
         schedule.close()

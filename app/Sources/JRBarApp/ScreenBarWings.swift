@@ -564,8 +564,10 @@ extension PanelStore {
             marks.askAge = ScreenBarAskAge.make(ask: row.ask, provider: row.style.id, document: document)
         }
         if let quiet {
-            marks.quiet = ScreenBarEarMarks.quiet(mode: quiet.mode, word: Self.quietWord(quiet.mode),
-                                                  until: quiet.until)
+            let word = Self.quietWord(quiet.mode)
+            let sentence = quiet.untilFocus.map { Self.untilFocusSentence(word: word, $0) }
+            marks.quiet = ScreenBarEarMarks.quiet(mode: quiet.mode, word: sentence ?? word,
+                                                  until: sentence == nil ? quiet.until : nil)
         }
         // A dead daemon holds nothing: its last word is not a hold.
         if core.isLive {

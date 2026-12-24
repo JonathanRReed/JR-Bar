@@ -15,9 +15,11 @@ expectations (field names the parsers read), with synthetic numbers.
 from __future__ import annotations
 
 from dataclasses import replace
+from types import SimpleNamespace
 
 import pytest
 
+from jrbar.core_usage_samples import UsageSampleBuffer
 from jrbar.provider_usage_factory import parse_factory_usage
 from jrbar.provider_usage_kimi import parse_kimi_usage
 from jrbar.provider_usage_kiro import parse_kiro_usage
@@ -31,11 +33,16 @@ from jrbar.provider_usage_platform import (
 from jrbar.provider_usage_qol import RESET_TRIGGER_EARLY_WEEKLY, detect_reset_events
 from jrbar.provider_usage_store import _lane as stored_lane
 from jrbar.provider_usage_store import _lane_document
-from jrbar.usage_pace import PACE_OUT, pace_for_lane
 from tests.test_provider_usage_fixture_contract import CLOCK, PARSERS
+from tests.usage_burn import burned
 
 NOW = 1_780_000_000.0
 DAY = 86_400.0
+
+
+def lane_forecast(lane: UsageLane, *, now: float):
+    snapshot = SimpleNamespace(provider_id=lane.provider_id)
+    return UsageSampleBuffer().forecast(snapshot, lane, now=now)
 
 
 def _lane(provider_id: str, lane_id: str, remaining: float | None, reset_at: float | None,
@@ -95,8 +102,8 @@ def test_every_provider_with_quota_has_lanes_in_this_matrix() -> None:
 def test_an_empty_lane_is_out_whatever_its_id(name: str, lane: UsageLane) -> None:
     now = CLOCK if name != "shaped" else NOW
     empty = replace(lane, remaining_percent=0.0)
-    reading = pace_for_lane(empty, now=now)
-    assert reading is not None and reading.verdict == PACE_OUT, f"{name}: {lane.lane_id} at 0% left"
+    forecast = lane_forecast(empty, now=now)
+    assert forecast is not None and forecast["pace"] == "exhausted", f"{name}: {lane.lane_id} at 0% left"
 
 
 @pytest.mark.parametrize("lane_id", [
@@ -106,33 +113,25 @@ def test_an_empty_lane_is_out_whatever_its_id(name: str, lane: UsageLane) -> Non
 ])
 def test_an_empty_lane_with_no_stated_window_is_still_out(lane_id: str) -> None:
     for reset_at in (NOW + 3600.0, None):
-        reading = pace_for_lane(_lane("factory", lane_id, 0.0, reset_at), now=NOW)
-        assert reading is not None and reading.verdict == PACE_OUT, lane_id
+        forecast = lane_forecast(_lane("factory", lane_id, 0.0, reset_at), now=NOW)
+        assert forecast is not None and forecast["pace"] == "exhausted", lane_id
 
 
 def test_a_lane_whose_reset_passed_is_not_out() -> None:
-    assert pace_for_lane(_lane("factory", "standard-7d", 0.0, NOW - 1.0, 7 * 24 * 60), now=NOW) is None
+    assert lane_forecast(_lane("factory", "standard-7d", 0.0, NOW - 1.0, 7 * 24 * 60), now=NOW) is None
 
 
-def test_pace_reads_the_lanes_own_window() -> None:
-    # Factory's 7-day lane, half way through its week with 10% left.
-    lane = _lane("factory", "standard-7d", 10.0, NOW + 3.5 * DAY, 7 * 24 * 60)
-    reading = pace_for_lane(lane, now=NOW)
-    assert reading is not None and reading.exhaustion_epoch is not None
-    assert reading.exhaustion_epoch < lane.reset_at
-    # Without a window nothing is guessed.
-    assert pace_for_lane(replace(lane, window_minutes=None), now=NOW) is None
-
-
-@pytest.mark.parametrize("name,lane", _every_parsed_lane(), ids=lambda v: getattr(v, "lane_id", v))
-def test_a_parsed_lane_with_a_known_period_paces(name: str, lane: UsageLane) -> None:
-    if lane.window_minutes is None or lane.reset_at is None:
-        pytest.skip("the payload states no period for this lane")
-    now = CLOCK if name != "shaped" else NOW
-    # Two thirds of the window gone, a third left: on pace or better.
-    halfway = replace(lane, remaining_percent=40.0,
-                      reset_at=now + lane.window_minutes * 60.0 / 3.0)
-    assert pace_for_lane(halfway, now=now) is not None, f"{name}: {lane.lane_id}"
+def test_the_lanes_own_window_drops_spending_from_the_window_before() -> None:
+    # An hour of climbing readings, but this window opened ten minutes ago:
+    # the Mac slept through the reset, so the percentage never fell.
+    lane = _lane("factory", "standard-7d", 50.0, NOW + 7 * DAY - 600.0, 7 * 24 * 60)
+    snapshot = SimpleNamespace(provider_id="factory", source_instance_id="default",
+                               account_discriminator=None, lanes=(lane,))
+    samples = burned(snapshot, at=NOW)
+    forecast = samples.forecast(snapshot, lane, now=NOW)
+    assert forecast["pace"] == "guarded" and forecast["reason"] == "reset_boundary"
+    # With no stated length the readings are all there is to go by.
+    assert samples.forecast(snapshot, replace(lane, window_minutes=None), now=NOW)["pace"] == "ahead"
 
 
 def test_the_window_survives_a_save_and_an_old_file_still_loads() -> None:

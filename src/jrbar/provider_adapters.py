@@ -14,7 +14,7 @@ import json
 import math
 import re
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from dataclasses import field as dataclass_field
 from datetime import datetime
 from enum import Enum
@@ -215,8 +215,15 @@ class NormalizedProviderRecord:
     observation_only: bool = False
     tool_result_id: RequestIdentifier | None = None
     permission_transcript: PermissionTranscript | None = None
+    #: No person will be asked about this permission (ask_authority.py).
+    host_settles: bool = False
 
     def __post_init__(self) -> None:
+        if type(self.host_settles) is not bool or (
+            self.host_settles and self.event_name is not ProviderEventName.PERMISSION_REQUEST
+            and self.notification_kind is not NotificationKind.PERMISSION_REQUEST
+        ):
+            raise ProviderAdapterValidationError("invalid settled permission")
         if type(self.observation_only) is not bool or (
             self.observation_only and self.event_name is not ProviderEventName.PERMISSION_REQUEST
         ):
@@ -1934,6 +1941,9 @@ def provider_facts_for_record(
     rule = _rule_for_record(record)
     if record.notification_kind is not None:
         rule = _notification_rule(record.notification_kind)
+    if record.host_settles:
+        # The agent is still at work. The request opens quiet beside it.
+        rule = replace(rule, lifecycle=WorkLifecycle.ACTIVE, next_actor=NextActor.PROVIDER)
     work_key = (
         None
         if record.provider_work_id is None
@@ -2015,6 +2025,7 @@ def provider_facts_for_record(
                     ),
                     watermark=watermark,
                     permission_transcript=record.permission_transcript,
+                    host_settles=record.host_settles,
                 )
                 for request_id in request_ids
             )
@@ -2095,6 +2106,7 @@ def normalized_provider_record_to_payload(
             ),
             "sequence": record.sequence,
             **({"observation_only": True} if record.observation_only else {}),
+            **({"host_settles": True} if record.host_settles else {}),
             **({"tool_result_id": record.tool_result_id.value} if record.tool_result_id is not None else {}),
             **({"permission_transcript": record.permission_transcript.payload()} if record.permission_transcript else {}),
             **({"claude_activity": [record.claude_activity.kind, record.claude_activity.value]}
@@ -2192,6 +2204,8 @@ def normalized_provider_record_from_payload(
         expected_fields = expected_fields | {"identity_aliases"}
     if kind == "normalized" and "observation_only" in payload:
         expected_fields = expected_fields | {"observation_only"}
+    if kind == "normalized" and "host_settles" in payload:
+        expected_fields = expected_fields | {"host_settles"}
     if kind == "normalized" and "permission_transcript" in payload:
         expected_fields = expected_fields | {"permission_transcript"}
     if kind == "normalized" and "tool_result_id" in payload:
@@ -2267,6 +2281,7 @@ def normalized_provider_record_from_payload(
             ),
             sequence=sequence,
             observation_only=payload.get("observation_only", False),
+            host_settles=payload.get("host_settles", False),
             claude_activity=activity,
             terminal_cause=ProviderTerminalCause(payload.get("terminal_cause", "none")),
             parent_links=persisted_parent_links(payload["parent_links"], source_key.provider_id) if "parent_links" in payload else (),

@@ -130,14 +130,18 @@ public struct UsagePricing: Codable, Hashable, Sendable {
     /// The model this quote is for — the dominant model's own row, the
     /// Codex default, or the provider's reference stand-in.
     public var model: String?
-    /// `table` / `codex_default` / `reference` — where the rate came from.
+    /// `table` / `family` / `override` / `codex_default` / `reference` —
+    /// where the rate came from.
     public var source: String?
+    /// The price row a stand-in rate was taken from (`gpt-6`).
+    public var pricedAs: String?
     /// True when the rate is a stand-in, not the model's own table row.
     public var estimated: Bool
 
     public init(inputPerMillion: Double? = nil, outputPerMillion: Double? = nil, cacheReadPerMillion: Double? = nil,
                 asOf: String? = nil, tableVersion: String? = nil, approximate: Bool = true, currency: String = "USD",
-                model: String? = nil, source: String? = nil, estimated: Bool = false) {
+                model: String? = nil, source: String? = nil, estimated: Bool = false, pricedAs: String? = nil) {
+        self.pricedAs = pricedAs
         self.inputPerMillion = inputPerMillion
         self.outputPerMillion = outputPerMillion
         self.cacheReadPerMillion = cacheReadPerMillion
@@ -157,6 +161,7 @@ public struct UsagePricing: Codable, Hashable, Sendable {
         case asOf = "as_of"
         case tableVersion = "table_version"
         case approximate, currency, model, source, estimated
+        case pricedAs = "priced_as"
     }
 
     public init(from decoder: Decoder) throws {
@@ -169,6 +174,7 @@ public struct UsagePricing: Codable, Hashable, Sendable {
         currency = try c.decodeIfPresent(String.self, forKey: .currency) ?? "USD"
         model = try c.decodeIfPresent(String.self, forKey: .model)
         source = try c.decodeIfPresent(String.self, forKey: .source)
+        pricedAs = try c.decodeIfPresent(String.self, forKey: .pricedAs)
         estimated = try c.decodeIfPresent(Bool.self, forKey: .estimated) ?? false
         // The wire's `approximate` says the same thing `estimated` does;
         // derive it here so a daemon that still hardcodes true cannot
@@ -247,8 +253,9 @@ public struct UsagePunchCard: Equatable, Sendable {
 
 /// One model's share of a range: `usage_history.models[]`.
 public struct UsageHistoryModel: Codable, Hashable, Sendable, Identifiable {
-    /// The record's model key — Claude's pricing key (`opus-4-5`), Codex's
-    /// turn model (`gpt-5.6-sol`).
+    /// The model exactly as the transcript named it (`claude-opus-5-6`,
+    /// `gpt-5.6-sol`). Rows kept from a deleted transcript carry the older
+    /// price-row name (`opus`).
     public var model: String
     public var tokens: Int
     public var costUsd: Double?
@@ -258,12 +265,24 @@ public struct UsageHistoryModel: Codable, Hashable, Sendable, Identifiable {
     public var priced: Bool
     /// True when a stand-in rate priced it.
     public var estimated: Bool
+    /// The price row that stand-in rate came from (`gpt-6`).
+    public var pricedAs: String?
 
     public var id: String { model }
     /// "Opus 4.5" — `ModelName`'s reading, the raw key when it has none.
     public var displayName: String { ModelName.display(model) ?? model }
+    /// "No price for GPT-6.9 Nova yet. Using GPT-6." for a stand-in rate.
+    public var estimateNote: String? { estimated ? Self.estimateNote(model: model, pricedAs: pricedAs) : nil }
 
-    public init(model: String, tokens: Int, costUsd: Double? = 0, records: Int = 0, priced: Bool = true, estimated: Bool = false) {
+    public static func estimateNote(model: String?, pricedAs: String?) -> String? {
+        guard let model, let pricedAs else { return nil }
+        let used = ModelName.display(pricedAs) ?? pricedAs
+        if model == pricedAs { return "The exact model was not recorded. Using \(used)." }
+        return "No price for \(ModelName.display(model) ?? model) yet. Using \(used)."
+    }
+
+    public init(model: String, tokens: Int, costUsd: Double? = 0, records: Int = 0, priced: Bool = true, estimated: Bool = false, pricedAs: String? = nil) {
+        self.pricedAs = pricedAs
         self.model = model
         self.tokens = tokens
         self.costUsd = UsageNumber.nonnegative(costUsd)
@@ -274,6 +293,7 @@ public struct UsageHistoryModel: Codable, Hashable, Sendable, Identifiable {
 
     enum CodingKeys: String, CodingKey {
         case model, tokens, records, priced, estimated
+        case pricedAs = "priced_as"
         case costUsd = "cost_usd"
     }
 
@@ -284,6 +304,7 @@ public struct UsageHistoryModel: Codable, Hashable, Sendable, Identifiable {
         costUsd = c.amount(forKey: .costUsd)
         records = (try? c.decodeIfPresent(Int.self, forKey: .records)) ?? 0
         priced = (try? c.decodeIfPresent(Bool.self, forKey: .priced)) ?? true
+        pricedAs = try? c.decodeIfPresent(String.self, forKey: .pricedAs)
         estimated = (try? c.decodeIfPresent(Bool.self, forKey: .estimated)) ?? false
     }
 }
@@ -407,6 +428,13 @@ public struct UsageHistory: Codable, Hashable, Sendable {
     /// approximate costs with `≈`; a fully table-priced range drops it.
     public var costsApproximate: Bool {
         (pricing?.estimated ?? true) || estimatedRecords > 0
+    }
+
+    /// The share of the range's tokens priced at a stand-in rate, 0...1.
+    public var estimatedTokenShare: Double {
+        let total = models.reduce(0.0) { $0 + Double($1.tokens) }
+        let estimated = models.filter(\.estimated).reduce(0.0) { $0 + Double($1.tokens) }
+        return total > 0 ? estimated / total : 0
     }
 
     /// Tokens were counted and not one dollar could be priced: no price table

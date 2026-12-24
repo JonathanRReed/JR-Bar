@@ -21,6 +21,7 @@ from .private_io import append_private_text_at, ensure_private_directory
 from .provider_adapters import (
     InertProviderRecord,
     NormalizedProviderRecord,
+    NotificationKind,
     ProviderEventName,
     minimize_hook_event,
     normalized_provider_record_to_payload,
@@ -462,6 +463,12 @@ def _shape_permission_record(record, payload_text, *, spooled=False, observation
         return record
     if observation_only and record.event_name is ProviderEventName.PERMISSION_REQUEST:
         record = replace(record, observation_only=True)
+    if (record.event_name is ProviderEventName.PERMISSION_REQUEST
+            or record.notification_kind is NotificationKind.PERMISSION_REQUEST):
+        from .ask_authority import host_settles_ask
+
+        if host_settles_ask(record.source_key.provider_id, payload_text):
+            record = replace(record, host_settles=True)
     transcript = record.permission_transcript
     if transcript is None:
         return record

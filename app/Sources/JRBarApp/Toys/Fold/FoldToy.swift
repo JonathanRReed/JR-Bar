@@ -51,6 +51,7 @@ final class FoldToy: Toy {
         var displaysAreAsleep: @MainActor () -> Bool = DesktopPresence.displaysAreAsleep
         var initialSessionState: @MainActor () -> (locked: Bool, onConsole: Bool) = FoldSessionState.current
         var receivesSystemNotifications = true
+        var easesPower: @MainActor () -> Bool = { PowerConditions.shared.policy.budget != .full }
         var hasCapturePermission: @MainActor () -> Bool = { FoldCapturePermission.granted }
         var makeShaderCache: @MainActor () -> FoldShaderCache = { FoldShaderCache() }
         var makeCapture: @MainActor (_ kind: FoldCaptureRetry.Source, _ dual: Bool) -> any FoldFrameSource = { kind, dual in
@@ -524,6 +525,13 @@ final class FoldToy: Toy {
         runtime.hasCapturePermission() || settings.wallpaperFallback
     }
 
+    /// Paused by the screen rather than the lid. Each of these ends with a
+    /// notification, so no reading is waited for.
+    private var screenCannotFold: Bool {
+        refreshDisplayFactsIfStale()
+        return screenAsleep || screenLocked || sessionInactive || !cachedBuiltinPresent || cachedMirrored
+    }
+
     /// Why the fold is parked right now, per the safety contract: closed
     /// lid (sensor ≤ 5° or real clamshell state), no built-in display,
     /// a mirrored one, a sleeping screen, a locked one, or another user
@@ -628,6 +636,7 @@ final class FoldToy: Toy {
             return
         }
         installObservers()
+        sensor.pace = screenCannotFold ? .parked : runtime.easesPower() ? .eased : .normal
         if dismissal.suppressed {
             standDown()
             sensor.setPolling(true)
@@ -1676,6 +1685,7 @@ final class FoldToy: Toy {
             _ = workspaceVersion
             _ = permissionVersion
             _ = rendererFailed
+            _ = runtime.easesPower()
         } onChange: { [weak self] in
             Task { @MainActor [weak self] in
                 guard let self, !self.isShutdown else { return }

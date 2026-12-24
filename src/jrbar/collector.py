@@ -86,6 +86,7 @@ from .operator_state import (
     semantic_event_key_from_payload,
     semantic_event_key_to_payload,
     stop_completes_recent_teardown,
+    without_parent_cycles,
 )
 from .origin import is_cloud_ingested, origin_label_from_payload
 from .private_io import (
@@ -143,6 +144,7 @@ from .providers import (
     negotiated_provider_sources,
     parse_log_line,
 )
+from .quiet_agents import ToolCalls
 from .settings import AgentMonitorSettings, load_settings
 from .transcript_runtime import TranscriptObservation, TranscriptRecordKey, TranscriptSessionKey
 from .transcript_sessions import (
@@ -175,7 +177,10 @@ TRANSCRIPT_RECORDS_CACHE_MAX_ENTRIES = (
     CODEX_TRANSCRIPT_MAX_FILES + CLAUDE_TRANSCRIPT_MAX_FILES
 ) * 4
 TRANSCRIPT_FILE_LIST_CACHE_MAX_ENTRIES = 16
-TRANSCRIPT_RECORDS_CACHE_MAX_BYTES = 8 * 1024 * 1024
+# An estimate that charges a shared string to every record: 500 plain rows
+# count as 1.5 MB. Room for sixteen busy sessions; at 8 MB five filled it and
+# every append parsed its whole transcript again.
+TRANSCRIPT_RECORDS_CACHE_MAX_BYTES = 24 * 1024 * 1024
 TRANSCRIPT_REPLAY_ROW_LIMIT = 4096
 # latest.json is the restore snapshot and a slow feed: socket clients get
 # every change as it lands, but serve.py's /status.json, doctor and the
@@ -238,6 +243,8 @@ CODEX_FAILED_TURN_CLASSIFICATIONS = frozenset(
 LATEST_STATE_MAX_BYTES = 4 * 1_024 * 1_024
 MAX_PENDING_OPERATOR_EVENTS = 2_000
 MAX_EXTERNAL_STATUS_SOURCES = 16
+#: How long after a settled ask T3 is read every second, in case it asks a person.
+T3_ASK_WATCH_SECONDS = 6.0
 MAX_EXTERNAL_STATUSES_PER_SOURCE = 1_024
 MAX_EXTERNAL_STATUSES_TOTAL = 4_096
 _EXTERNAL_SOURCE_ID = re.compile(r"[a-z][a-z0-9._-]{0,63}\Z")
@@ -711,6 +718,11 @@ def agent_status_from_canonical_work(
     )
 
 
+#: Their rows can take another ID from a second row's evidence, so all of
+#: them stay in the roster.
+RENAMED_ROW_PROVIDERS = frozenset({"grok", "hermes", "openclaw"})
+
+
 class _CanonicalProjection:
     """Presence index and memo for the live monitor's canonical rows."""
 
@@ -718,7 +730,8 @@ class _CanonicalProjection:
         self.indexed: tuple[CanonicalWorkTruth, ...] = ()
         self.unfiltered: dict[WorkKey, CanonicalWorkTruth] = {}
         self.finished: list[tuple[datetime, CanonicalWorkTruth]] = []
-        self.complex: set[WorkKey] = set()
+        self.renamed: set[WorkKey] = set()
+        self.children: dict[WorkKey, set[WorkKey]] = {}
         self.sources: Counter[SourceKey] = Counter()
         self.memo: dict[WorkKey, tuple[CanonicalWorkTruth, CanonicalStatusOverlay | None, AgentStatus]] = {}
         self.memo_lock = threading.Lock()
@@ -728,7 +741,12 @@ class _CanonicalProjection:
         self.sources[source] -= 1
         if self.sources[source] == 0:
             del self.sources[source]
-        self.complex.discard(work.key)
+        self.renamed.discard(work.key)
+        if work.parent_key is not None:
+            siblings = self.children[work.parent_key]
+            siblings.discard(work.key)
+            if not siblings:
+                del self.children[work.parent_key]
         if work.key in self.unfiltered:
             del self.unfiltered[work.key]
         else:
@@ -740,10 +758,10 @@ class _CanonicalProjection:
 
     def _add(self, work: CanonicalWorkTruth, *, sorting: bool = False) -> None:
         self.sources[work.key.source_key] += 1
-        if work.parent_key is not None or canonical_provider_id(work.key.source_key.provider_id) in {
-            "grok", "hermes", "openclaw",
-        }:
-            self.complex.add(work.key)
+        if canonical_provider_id(work.key.source_key.provider_id) in RENAMED_ROW_PROVIDERS:
+            self.renamed.add(work.key)
+        if work.parent_key is not None:
+            self.children.setdefault(work.parent_key, set()).add(work.key)
         if work.lifecycle is WorkLifecycle.COMPLETED and not work.request_keys:
             entry = (_canonical_datetime(work.observed_at_epoch), work)
             if sorting:
@@ -757,7 +775,8 @@ class _CanonicalProjection:
     def _rebuild(self, works: tuple[CanonicalWorkTruth, ...]) -> None:
         self.unfiltered.clear()
         self.finished.clear()
-        self.complex.clear()
+        self.renamed.clear()
+        self.children.clear()
         self.sources.clear()
         for work in works:
             self._add(work, sorting=True)
@@ -794,19 +813,9 @@ class _CanonicalProjection:
     ) -> tuple[tuple[CanonicalWorkTruth, ...], tuple[AgentStatus, ...]]:
         if state.works is not self.indexed:
             self._rebuild(state.works)
-        sources = {canonical_provider_id(source.provider_id): source for source in self.sources}
-        if (
-            self.complex
-            or len(sources) != len(self.sources)
-            or any(overlay.status.parent_links or overlay.status.started_at for overlay in overlays.values())
-            or any(
-                status.is_subagent or status.started_at or status.provider in {"grok", "hermes", "openclaw"}
-                for status in supplemental
-            )
-        ):
-            # A hidden row can settle a merge, name a worker, or vouch for
-            # a live parent. Keep the complete roster for those inputs.
-            return state.works, supplemental
+        sources: dict[str, list[SourceKey]] = {}
+        for source in self.sources:
+            sources.setdefault(canonical_provider_id(source.provider_id), []).append(source)
 
         def expired_completion(status: AgentStatus) -> bool:
             return (
@@ -820,37 +829,75 @@ class _CanonicalProjection:
         )
         selected = dict(self.unfiltered)
         selected.update((work.key, work) for _, work in self.finished[first_recent:])
+        selected.update((key, state.works_by_key[key]) for key in self.renamed)
+        parents: dict[str, set[str]] = {}
+        children: dict[str, set[str]] = {}
+
+        def relate(child: str, parent: str | None) -> None:
+            if parent is not None and parent != child:
+                parents.setdefault(child, set()).add(parent)
+                children.setdefault(parent, set()).add(child)
+
+        def read_links(status: AgentStatus) -> None:
+            for link in status.parent_links:
+                relate(link.child, link.parent)
+                relate(link.child, status.agent_id)
+
         # Overlay modes and timestamps can make an old row visible again.
         for key, overlay in overlays.items():
-            if expired_completion(overlay.status):
-                continue
+            status = overlay.status
+            read_links(status)
             work = state.works_by_key.get(key)
-            if work is not None:
+            if work is not None and not expired_completion(status):
                 selected[key] = work
-        if not supplemental:
-            return tuple(selected.values()), supplemental
-
-        visible_ids = {_canonical_agent_id(work) for work in selected.values()}
         # Keep every observation for a potentially visible ID, including an
         # old canonical completion that blocks an even older working row.
         # When all observations for an independent ID are expired
         # completions, none can add a row or metadata to the live roster.
-        supplemental_ids = {
-            status.agent_id for status in supplemental if not expired_completion(status)
-        }
-        for agent_id in supplemental_ids - visible_ids:
-            parts = agent_id.split(":", 2)
-            if len(parts) != 3 or parts[1] != "session" or (source := sources.get(parts[0])) is None:
-                continue
+        kept: set[str] = set()
+        for status in supplemental:
+            read_links(status)
+            relate(status.agent_id, status.parent_agent_id)
+            if status.provider in RENAMED_ROW_PROVIDERS or not expired_completion(status):
+                kept.add(status.agent_id)
+
+        def find(agent_id: str) -> list[CanonicalWorkTruth]:
+            provider, _, identity = agent_id.partition(":")
             try:
-                key = WorkKey(source, WorkIdentifier(parts[2]))
+                work_id = WorkIdentifier(identity.partition(":")[2])
             except ValueError:
+                return []
+            keys = (WorkKey(source, work_id) for source in sources.get(provider, ()))
+            return [state.works_by_key[key] for key in keys if key in state.works_by_key]
+
+        def keep(agent_id: str) -> Iterable[str]:
+            """Take every row of this agent and name what it runs under."""
+            yield from parents.get(agent_id, ())
+            for work in find(agent_id):
+                selected[work.key] = work
+                if (parent := work.parent_key) is not None:
+                    provider = canonical_provider_id(parent.source_key.provider_id)
+                    yield f"{provider}:session:{parent.work_id.value}"
+                    yield f"{provider}:agent:{parent.work_id.value}"
+
+        # Walk up from each kept worker and take that whole family: its name
+        # counts every worker under the same head, finished ones included.
+        kept.update([_canonical_agent_id(work) for work in selected.values()])
+        family = [parent for agent_id in kept for parent in keep(agent_id)]
+        walked: set[str] = set()
+        while family:
+            agent_id = family.pop()
+            if agent_id in walked:
                 continue
-            work = state.works_by_key.get(key)
-            if work is not None:
-                selected[key] = work
-        visible_ids.update(supplemental_ids)
-        return tuple(selected.values()), tuple(status for status in supplemental if status.agent_id in visible_ids)
+            walked.add(agent_id)
+            family.extend(keep(agent_id))
+            family.extend(children.get(agent_id, ()))
+            for work in find(agent_id):
+                family.extend(
+                    _canonical_agent_id(state.works_by_key[child]) for child in self.children.get(work.key, ())
+                )
+        kept |= walked
+        return tuple(selected.values()), tuple(status for status in supplemental if status.agent_id in kept)
 
     def project(
         self,
@@ -1058,6 +1105,8 @@ class MonitorSnapshot:
     unusable_hooks: tuple[tuple[str, int], ...] = ()
     consume_activity_events: Callable[[], bool] | None = field(default=None, repr=False, compare=False)
     recovered_attention_events: tuple[CanonicalOperatorEvent, ...] = field(default=(), repr=False, compare=False)
+    # Seconds of silence that make each agent quiet; None inside a tool call.
+    quiet_after: Mapping[str, float | None] = field(default_factory=dict, repr=False, compare=False)
 
     @cached_property
     def agent_group_resolution(self):
@@ -1865,6 +1914,8 @@ class AgentMonitor(LiveSessionMemory):
         else:
             parsed = parser(path, tail=tail) if incremental else parser(path)
             records = tuple(_transcript_metadata(record) for record in parsed)
+        if tail is not None:
+            tail.release()
         previous_record_bytes = cached.record_bytes if cached is not None else None
         retained_bytes, record_bytes = _transcript_cached_bytes(records, previous_record_bytes or {})
         retained_bytes += sys.getsizeof(record_bytes) + sum(
@@ -1872,12 +1923,11 @@ class AgentMonitor(LiveSessionMemory):
             for identity, entry in record_bytes.items()
         )
         if tail is not None:
-            retained_bytes += _transcript_object_bytes(vars(tail), {})
-            for row in tail.rows.values():
+            retained_bytes += _transcript_object_bytes({**vars(tail), "rows": None}, {}) + sys.getsizeof(tail.rows)
+            for position, row in tail.rows.items():
                 if row.retained_bytes is None:
                     row.retained_bytes = (
-                        # The tail owns the raw bytes and the row's byte position.
-                        sys.getsizeof(vars(row))
+                        sys.getsizeof(vars(row)) + _transcript_object_bytes(position, {})
                         + _transcript_object_bytes((row.decoded, row.context), {})
                         + _transcript_context_bytes(row.result)
                     )
@@ -2065,6 +2115,7 @@ class LiveAgentMonitor(LiveSessionMemory):
             str, ProviderWatermark
         ] = {}
         self._pending_permissions_by_key: dict[str, set[str]] = {}
+        self._tool_calls = ToolCalls()
         self.restore_health = RestoreHealth.NOT_ATTEMPTED
         self._latest_state_dirty = False
         # Set by a batch that moved a lifecycle or an ask; cleared by the
@@ -2185,6 +2236,10 @@ class LiveAgentMonitor(LiveSessionMemory):
                         return PermissionTranscript.digest(hint.prompts[0], call)
         return None
 
+    def _note_tool_call(self, batch: ProviderFactBatch, event: ProviderEventName, call: str | None, at: float) -> None:
+        for fact in batch.work_facts:
+            self._tool_calls.note(_canonical_agent_id(fact), event, call, at)
+
     def replay_startup_records(self, records: Iterable[HookEvent]) -> None:
         """Reduce the retained suffix before opening ingress and save it once."""
         with self.lock:
@@ -2228,7 +2283,11 @@ class LiveAgentMonitor(LiveSessionMemory):
         # A fresh process can reread thousands of rows that latest.json already
         # reduced. Filter them before the reducer rebuilds and hashes full state.
         with self.lock:
-            startup_replay = self._startup_events is not None and record.raw.get("record_kind") == "normalized"
+            normalized = record.raw.get("record_kind") == "normalized"
+            if normalized and batch is not None:
+                self._note_tool_call(batch, ProviderEventName(record.raw["event_name"]),
+                                     record.raw.get("tool_result_id"), record.raw["occurred_at_epoch"])
+            startup_replay = self._startup_events is not None and normalized
             transcript = record.raw.get("transcript_path")
             if isinstance(transcript, str) and Path(transcript).is_absolute() and record.session_id:
                 paths = getattr(self, "lineage_paths_by_session", {})
@@ -2521,6 +2580,10 @@ class LiveAgentMonitor(LiveSessionMemory):
                     self._unusable_hooks[provider] = min(self._unusable_hooks.get(provider, 0) + 1, 2**31 - 1)
                 continue
             if type(normalized) is NormalizedProviderRecord:
+                call = normalized.tool_result_id
+                with self.lock:
+                    self._note_tool_call(batch, normalized.event_name, call.value if call else None,
+                                         normalized.occurred_at_epoch)
                 if index >= permission_overlap and normalized.permission_transcript is not None:
                     historical = retained_watermark is not None and compare_watermarks(
                         batch.watermark, retained_watermark,
@@ -2622,6 +2685,45 @@ class LiveAgentMonitor(LiveSessionMemory):
             self._save_permission_presentation(tuple(
                 replace(request, quieted=True) if request.key in quiet else request for request in state.requests
             ))
+
+    def follow_t3_asks(self, read_pending: Callable[[], frozenset[str] | None]) -> bool:
+        """Alert for a settled ask only while T3 has an approval pending for its session.
+
+        ``read_pending`` names those sessions, or is None when T3 cannot be
+        read, which changes nothing. It is called only when a settled ask is
+        open. True asks the caller to look again soon."""
+        with self.lock:
+            if not self._settled_asks_locked():
+                return False
+        pending = read_pending()
+        now = self._clock_sampler().wall_epoch
+        with self.lock:
+            settled = self._settled_asks_locked()
+            quiet: dict[RequestKey, bool] = {}
+            for session, requests in settled.items() if pending is not None else ():
+                # T3 names no call the hook knows. Keep the ask already alerting,
+                # else take the newest, so one pending approval is one alert.
+                asked = max(requests, key=lambda request: (not request.quieted, request.watermark.occurred_at_epoch))
+                quiet.update((request.key, not (session in pending and request is asked)) for request in requests)
+            self._save_permission_presentation(tuple(
+                replace(request, quieted=quiet[request.key]) if request.key in quiet else request
+                for request in self.operator_state.requests
+            ))
+            return any(now - request.watermark.occurred_at_epoch < T3_ASK_WATCH_SECONDS
+                       for requests in settled.values() for request in requests)
+
+    def _settled_asks_locked(self) -> dict[str, list[CanonicalRequestTruth]]:
+        """Open asks their host was expected to settle, by the session T3 would name."""
+        state = self.operator_state
+        settled: dict[str, list[CanonicalRequestTruth]] = {}
+        for request in state.requests:
+            if request.host_settles and request.phase in {
+                RequestPhase.LIVE_UNACKNOWLEDGED, RequestPhase.LIVE_ACKNOWLEDGED,
+            }:
+                work = state.works_by_key.get(request.key.work_key)
+                owner = request.key.work_key if work is None or work.parent_key is None else work.parent_key
+                settled.setdefault(owner.work_id.value, []).append(request)
+        return settled
 
     def replace_external_statuses(
         self,
@@ -2752,6 +2854,7 @@ class LiveAgentMonitor(LiveSessionMemory):
                         live_events.append(event)
                 events += tuple(live_events)
             unusable_hooks = tuple(sorted(self._unusable_hooks.items()))
+            quiet_after = self._tool_calls.thresholds()
             health = self.restore_health
             supplemental, project_works = self._snapshot_inputs_locked(state, now)
         snapshot = _snapshot_from_operator_state(
@@ -2790,7 +2893,7 @@ class LiveAgentMonitor(LiveSessionMemory):
             return True
 
         return replace(
-            snapshot, unusable_hooks=unusable_hooks, consume_activity_events=consume if ready else None,
+            snapshot, unusable_hooks=unusable_hooks, quiet_after=quiet_after, consume_activity_events=consume if ready else None,
             recovered_attention_events=tuple(recovered_attention),
         )
 
@@ -3211,6 +3314,7 @@ def _request_to_payload(request: CanonicalRequestTruth) -> dict[str, object]:
         "eligible_elapsed_seconds": request.eligible_elapsed_seconds,
         "observation_authority": int(request._observation_authority),
         **({"quieted": True} if request.quieted else {}),
+        **({"host_settles": True} if request.host_settles else {}),
         **({"permission_transcript": request.permission_transcript.payload()}
            if request.permission_transcript else {}),
     }
@@ -3448,6 +3552,8 @@ def _request_from_payload(
         expected_fields = expected_fields | {"permission_transcript"}
     if type(payload) is dict and "quieted" in payload:
         expected_fields = expected_fields | {"quieted"}
+    if type(payload) is dict and "host_settles" in payload:
+        expected_fields = expected_fields | {"host_settles"}
     if not _has_exact_fields(payload, expected_fields):
         raise ValueError("invalid request restore row")
     key = request_key_from_payload(payload["key"])
@@ -3499,6 +3605,7 @@ def _request_from_payload(
         permission_transcript=(PermissionTranscript.from_payload(payload["permission_transcript"])
                                if "permission_transcript" in payload else None),
         quieted=payload.get("quieted", False),
+        host_settles=payload.get("host_settles", False),
     )
 
 
@@ -3677,7 +3784,7 @@ def _v2_state_from_document(
         for work in state.works
     ):
         raise ValueError("invalid latest-state request linkage")
-    return state
+    return without_parent_cycles(state)
 
 
 def _legacy_lifecycle(value: object) -> WorkLifecycle | None:
@@ -4660,6 +4767,8 @@ def mode_for_event(record: HookEvent) -> AgentMode | None:
     if explicit_mode is not None:
         return explicit_mode
 
+    if raw.get("host_settles") is True:
+        return AgentMode.WORKING
     if event == "StopFailure":
         lifecycle, _cause = hook_stop_failure_outcome(record)
         return AgentMode.BLOCKED_ERROR if lifecycle is WorkLifecycle.FAILED else AgentMode.ENDED_UNCONFIRMED

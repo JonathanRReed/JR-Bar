@@ -413,6 +413,12 @@ def test_disable_closes_the_maintenance_loop(tmp_path, monkeypatch):
             calls.append("warm")
             return frozenset(providers)
 
+        def settled(self):
+            return {}
+
+        def unfinished(self):
+            return ()
+
         def close(self):
             stop.stopped = True
 

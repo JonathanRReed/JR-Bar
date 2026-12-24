@@ -503,7 +503,7 @@ def test_reconcile_commits_each_bounded_dirty_chunk(tmp_path, history_clock, mon
     index = token_history_index.TokenHistoryIndex(tmp_path / "history.sqlite3", background_build=False)
     db = index._connect()
     try:
-        db.execute("INSERT INTO files VALUES (1, 'key', 'claude', 'fixture', 'fixture', NULL)")
+        db.execute("INSERT INTO files VALUES (1, 'key', 'claude', 'fixture', 'fixture', NULL, 0)")
         db.executemany("INSERT INTO strings(value) VALUES (?)", [("claude",), ("session",), ("model",)])
         db.execute("""
             WITH RECURSIVE keys(n) AS (VALUES(1) UNION ALL SELECT n+1 FROM keys WHERE n<4100)

@@ -1905,6 +1905,7 @@ final class NotchToy: Toy {
         if notice.kind.isFeedback {
             return presentFeedback(notice)
         }
+        if notice.kind == .ask, core.focus?.holdsAsks == true { return false }
         // A quiet stretch holds good news back for one summary later;
         // asks and failures are not held.
         if settings.holdNewsWhileQuiet, quietContext != nil, capsuleQueue.hold(notice) { return true }
@@ -2274,6 +2275,7 @@ final class NotchToy: Toy {
     func noteTakeover(_ event: CoreEvent) {
         let s = settings
         guard s.enabled, s.provider == .jrbar, s.islandEnabled, islandVisible,
+              core.focus?.holdsAsks != true,
               !islandExpanded, !foldEngaged, let session = event.session,
               let live = NotchIsland.liveAsk(session: session, state: core.state) else { return }
         let opened = CoreEvent(id: "takeover:\(event.id)", kind: "ask_opened", session: session,

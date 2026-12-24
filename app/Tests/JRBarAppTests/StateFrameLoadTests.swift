@@ -37,7 +37,9 @@ struct StateFrameLoadTests {
         #expect(panel.hosting === host)
         panel.close()
         await drainMainQueue()
-        #expect(host.window != nil)
+        // Kept for the next open, but out of its window: SwiftUI goes on
+        // evaluating a view in an ordered-out one.
+        #expect(panel.hosting === host && host.window == nil)
         #expect(!store.readoutClockIsRunning)
         let parkedClock = store.readoutClock.now
         let parked = evaluations
@@ -55,6 +57,9 @@ struct StateFrameLoadTests {
             await drainMainQueue()
         }
         #expect(store.readoutClock.now == parkedClock)
+        #if DEBUG
+        #expect(evaluations == parked)
+        #endif
         print("P3_PANEL_ATTACHED frames=48 bodies=\(evaluations - parked) clock_running=\(store.readoutClockIsRunning)")
         panel.open()
         defer { panel.close() }

@@ -25,16 +25,14 @@ from pathlib import Path
 
 DAY = 24 * 60 * 60
 
-#: Claude model names as the transcripts write them, and the key each one is
-#: priced under (``usage_stats._record_model_key``). Four models, one of which
-#: reads its cache at a different rate than the rest.
+#: Claude model names as the transcripts write them, and one of them reads
+#: its cache at a different rate than the rest.
 CLAUDE_MODELS = (
     "claude-opus-4-5-20251101",
     "claude-sonnet-4-5",
     "claude-haiku-4-5",
     "claude-fable-5-1",
 )
-CLAUDE_MODEL_KEYS = ("opus-4-5", "sonnet-4", "haiku", "fable-5-1")
 
 CODEX_MODELS = ("gpt-5.6-sol", "gpt-5.6-terra", "gpt-6-astra")
 

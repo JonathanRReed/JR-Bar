@@ -24,7 +24,13 @@ struct UsageHistoryDetails: View {
                         }.font(JRBarTokens.TypeStyle.section.font)
                         ForEach(history.models.sorted { $0.tokens > $1.tokens }) { model in
                             GridRow {
-                                Text(model.displayName).gridColumnAlignment(.leading).help(model.model)
+                                VStack(alignment: .leading, spacing: JRBarTokens.Space.xs) {
+                                    Text(model.displayName).help(model.model)
+                                    if showCost, let note = model.estimateNote {
+                                        Text(note).font(JRBarTokens.TypeStyle.caption.font)
+                                            .foregroundStyle(JRBarTokens.Ink.secondary)
+                                    }
+                                }.gridColumnAlignment(.leading)
                                 Text(UsageFormat.tokens(model.tokens))
                                 if showCost {
                                     Text(model.priced

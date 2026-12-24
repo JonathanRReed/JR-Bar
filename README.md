@@ -96,8 +96,8 @@ covers the first useful checks.
   screen.
 - **Lighting that knows the room.** Auto-dim by schedule, by display
   brightness, or by the ambient light sensor; idle and sleep dimming; quiet
-  hours; macOS Focus following with a dim rule per Focus; Mute, Dim, Pause,
-  Asks-only and Dark modes for a while from the panel's Quiet… menu.
+  hours; macOS Focus following with a dim rule per Focus; and the panel's
+  Quiet menu, for an hour, until tomorrow or until a Focus ends.
 - **Keeps the Mac awake for agents, and only for them.** While agents work
   the background service holds a sleep assertion and lets go when they finish. With the
   closed-lid policy on `agents`, a small `pmset` helper (one sudoers rule)
@@ -119,10 +119,9 @@ covers the first useful checks.
   a Doctor checklist and `jrbar hooks doctor`; Sparkle updates from this
   repository's releases, manual until you turn automatic checks on, with a
   beta channel.
-- **Outcomes, if you turn them on.** Mark finished work as accepted, needing
-  work or discarded in History, then see how much you kept and how much needed
-  another pass. The records stay on this Mac.
-  [How outcomes work](docs/user/outcomes.md) explains each number.
+- **Outcomes, if you turn them on.** Say which finished agent
+  sessions you kept, one key each, and see the totals by project. The records
+  stay on this Mac. [How outcomes work](docs/user/outcomes.md).
 - **Desktop utilities.** Dock tools can hold or enhance the Dock, and Menu Bar
   tools can hide items behind JR-Bar's icon: hold ⌘ and drag an item left
   of the icon to hide it, right of it to show it. Menu Bar is enabled by
@@ -179,7 +178,7 @@ installed on the system. The download and the build from source are under
 
 `sudo installer -pkg dist/JR-Bar-<version>.pkg -target /` puts it in
 `/Applications` instead. On first launch the app starts its background service, records
-the installed build, and registers itself as a login item. It does not edit
+the installed build, and asks in Setup whether to keep JR-Bar running. It does not edit
 provider hooks until you choose them in Settings › Agents. Click the icon for
 the panel; right-click for the menu. The command
 line lives inside the bundle; **Settings › Advanced › Shortcuts and links › Command line ›
@@ -192,7 +191,7 @@ jrbar usage           # every provider's windows: "Claude  5h 42% used · resets
 jrbar hooks doctor    # what each provider's config runs today, and the sockets
 jrbar doctor          # background service commit, memory, checks
 jrbar status          # sessions and asks right now (--json for scripts)
-jrbar quiet 1h --mode dim   # quiet JR-Bar; `jrbar quiet off` ends it
+jrbar quiet 1h              # no sound, banner or light; `jrbar quiet off` ends it
 jrbar set global_brightness_scale 0.6   # any setting by dot-path (`jrbar get` reads one)
 jrbar toggle dark     # a quick toggle in the app; `jrbar awake 2h` keeps the Mac up
 ```
@@ -309,7 +308,7 @@ to be done by hand:
   refreshes Codex's trust hash where applicable. Upgrades refresh owned
   integrations while preserving disabled flags. The old `io.sidepulse.agentstatus` and
   `com.sidepulse.agentstatus` LaunchAgents are unloaded and removed; the
-  app is a login item now, not a LaunchAgent.
+  app can be a login item, not a LaunchAgent.
 - Keychain secrets are copied forward on first read
   (`io.sidepulse.provider.<id>` → `com.jonathanreed.jrbar.provider.<id>`).
 - `SIDEPULSE_*` environment variables remain fallback names for their

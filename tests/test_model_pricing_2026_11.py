@@ -1,4 +1,4 @@
-"""List prices checked on 2026-11-14 against the providers' public pages.
+"""List prices checked on 2026-12-23 against the providers' public pages.
 
 Claude Fable 5.2 and Mythos 5.2 are $8/$40 with cache reads at $0.20, Sonnet
 5.5 reads cache at $0.10, Haiku 5.5 is $0.10/$0.50 up to a 100,000-token
@@ -30,6 +30,13 @@ NOW = datetime(2026, 11, 14, 12, 0, 0)
         ("claude", "claude-fable-5", 10.0, 50.0, 1.0),
         # A dated Fable 5, not Fable 5.2: the date begins with a 2.
         ("claude", "claude-fable-5-20260115", 10.0, 50.0, 1.0),
+        ("claude", "claude-opus-5-6", 4.0, 20.0, 0.20),
+        ("claude", "claude-sonnet-5-6", 2.0, 10.0, 0.10),
+        ("codex", "gpt-6.3-astra", 8.0, 40.0, 0.40),
+        ("codex", "gpt-6.2-astra", 8.0, 40.0, 0.40),
+        ("codex", "gpt-6.2-sol", 2.0, 10.0, 0.10),
+        ("codex", "gpt-6.2-cyber", 40.0, 200.0, 2.0),
+        ("codex", "gpt-6-cyber", 20.0, 100.0, 2.0),
         ("claude", "claude-opus-5-5", 4.0, 20.0, 0.20),
         ("claude", "claude-opus-5", 5.0, 25.0, 0.50),
         ("claude", "claude-opus-4-20250514", 15.0, 75.0, 1.50),

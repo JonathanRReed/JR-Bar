@@ -1,5 +1,8 @@
 # Outcomes: findings, choices and limits
 
+On 2026-12-23 the task, minutes and rate design described here was replaced by
+one answer per session.
+
 Written 2026-12-15 for `feature/local-outcomes-reports`. The contract is
 [Outcomes in the core protocol](../CORE-PROTOCOL.md#outcomes). The person's page
 is [Track which agent work you kept](../user/outcomes.md). This page records why

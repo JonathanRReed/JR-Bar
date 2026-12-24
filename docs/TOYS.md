@@ -226,14 +226,19 @@ and commits are in [PRIOR-ART.md](PRIOR-ART.md).
   one must never stall the main runloop. Measured at 240 Hz, the report
   is a 10 Hz sensor: it changes value only every ~100 ms (integer
   degrees — 9–13° per update on a moderate close, dead steady at rest),
-  and each read costs ~0.5 ms. So the poll runs at just two rates:
-  10 Hz — the sensor's own cadence — above the arming band
+  and each read costs ~0.5 ms. The poll runs at 10 Hz — the sensor's own
+  cadence — while the lid moves above the arming band
   (`activation + 12°`, with a set angle), and 120 Hz inside it, where a
   dense poll timestamps each sensor edge to ±8 ms. Wherever the lid
-  rests has no band: it idles at 10 Hz and steps up to 120 Hz while the
-  capture is armed, in both looks. A shut lid (≤ 5° or clamshell)
-  and any pause hold the parked 10 Hz, at utility QoS with a 15 ms
-  leeway: the fold cannot draw there. A reopen steps back up when the
+  rests has no band: it steps up to 120 Hz while the capture is armed, in
+  both looks. A lid that has been still for a second is read 7 times a
+  second, or twice when it has far to travel, so a fast close still arms
+  in time; Low Power Mode or a hot Mac makes that twice a second for any
+  still lid. A shut lid (≤ 5° or clamshell) is read twice a second. A
+  screen no fold can show on (asleep, locked, mirrored, gone, or another
+  user's) is read every two seconds, because a notification ends that
+  pause and the lid is read at once when it does. All but the 120 Hz rate
+  run at utility QoS. A reopen steps back up when the
   reconcile that lifts the pause restores the band, as the 0.5 s resume
   quiet starts, so the band is back before the fold can draw. The same queue re-reads
   `AppleClamshellState` once a second and rides it out on each

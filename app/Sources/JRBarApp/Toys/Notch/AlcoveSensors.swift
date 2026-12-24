@@ -43,25 +43,20 @@ final class NotchSensorMonitor {
     private(set) var timer: Timer?
     private(set) var running = false
 
-    private lazy var listeners = HALPropertyListeners { [weak self] key in
-        MainActor.assumeIsolated {
-            guard let self, self.running else { return }
-            if key.selector == kAudioHardwarePropertyProcessObjectList
-                || key.selector == kCMIOHardwarePropertyDevices {
-                self.reconcileListeners()
-            }
-            self.queuePoll()
-        }
+    private let listenerAPI: HALPropertyListeners.API
+    private lazy var scanner = NotchSensorScanner(api: listenerAPI) { [weak self] in
+        MainActor.assumeIsolated { self?.queuePoll() }
     }
     /// A poll already queued for this turn — a burst of edges (a call
     /// app starting its IO touches several processes at once) reads once.
     private var pollQueued = false
     private var generation: UInt64 = 0
-    /// The reads are IPC to the audio and camera daemons — about 14 ms,
-    /// every edge and every safety tick — so they run here, never on the
-    /// main thread. Tests stand in their own reader.
+    /// The reads and the listener re-arming are IPC to the audio and
+    /// camera daemons — some 20 ms, every edge and every safety tick, and
+    /// any short-lived process that touches audio is an edge — so they run
+    /// here, never on the main thread. Tests stand in their own reader.
     nonisolated let readQueue = DispatchQueue(label: "jrbar.notch-sensors", qos: .utility)
-    var reader: @Sendable () -> NotchSensorState = { NotchSensorMonitor.read() }
+    var reader: (@Sendable () -> NotchSensorState)?
     var scheduleRecovery: (Timer) -> Void = { RunLoop.main.add($0, forMode: .common) }
     /// A read on its way; an edge meanwhile asks for one more after it.
     private var readInFlight = false
@@ -70,7 +65,12 @@ final class NotchSensorMonitor {
     /// How many listeners are armed — the tests' window on the
     /// re-arming.
     var armedListenerCount: Int {
-        listeners.count
+        let scanner = scanner
+        return readQueue.sync { scanner.listeners.count }
+    }
+
+    init(listenerAPI: HALPropertyListeners.API = .live) {
+        self.listenerAPI = listenerAPI
     }
 
     isolated deinit { stop() }
@@ -78,7 +78,6 @@ final class NotchSensorMonitor {
     func start() {
         guard !running else { return }
         running = true
-        reconcileListeners()
         poll()
         let timer = Timer(timeInterval: Self.interval, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated {
@@ -92,12 +91,15 @@ final class NotchSensorMonitor {
     }
 
     func stop() {
+        if running {
+            let scanner = scanner
+            readQueue.async { scanner.listeners.reconcile([]) }
+        }
         running = false
         generation &+= 1
         pollQueued = false
         timer?.invalidate()
         timer = nil
-        listeners.reconcile([])
         // An edge queued during the in-flight read is dropped too —
         // otherwise the next start would run one redundant poll.
         readAgain = false
@@ -106,33 +108,9 @@ final class NotchSensorMonitor {
         state = NotchSensorState()
     }
 
-    // MARK: Listeners
-
-    private func reconcileListeners() {
-        guard running else { return }
-        var desired: Set<HALPropertyListeners.Key> = [
-            .init(system: .audio, object: AudioObjectID(kAudioObjectSystemObject),
-                  selector: kAudioHardwarePropertyProcessObjectList),
-            .init(system: .camera, object: CMIOObjectID(kCMIOObjectSystemObject),
-                  selector: UInt32(kCMIOHardwarePropertyDevices)),
-        ]
-        let me = getpid()
-        for process in MicrophoneCapture.processObjects() {
-            let pid = MicrophoneCapture.pid(of: process)
-            guard pid != me else { continue }
-            desired.insert(.init(system: .audio, object: process, selector: kAudioProcessPropertyIsRunningInput,
-                                 processID: pid))
-        }
-        for device in Self.cameraDevices() {
-            desired.insert(.init(system: .camera, object: device,
-                                 selector: UInt32(kCMIODevicePropertyDeviceIsRunningSomewhere)))
-        }
-        listeners.reconcile(desired)
-    }
-
     /// One read on the next main-queue turn, however many edges asked.
     private func queuePoll() {
-        guard !pollQueued else { return }
+        guard running, !pollQueued else { return }
         pollQueued = true
         let generation = self.generation
         DispatchQueue.main.async { [weak self] in
@@ -152,10 +130,12 @@ final class NotchSensorMonitor {
         }
         readInFlight = true
         let read = reader
+        let scanner = scanner
         let generation = self.generation
         readQueue.async { [weak self] in
             let interval = Self.latency.beginInterval("Privacy sensor read", id: Self.latency.makeSignpostID())
-            let reading = read()
+            let scanned = scanner.scan()
+            let reading = read?() ?? scanned
             Self.latency.endInterval("Privacy sensor read", interval)
             DispatchQueue.main.async { [weak self] in
                 MainActor.assumeIsolated { self?.land(reading, generation: generation) }
@@ -193,12 +173,14 @@ final class NotchSensorMonitor {
 
     /// Whether any camera is running somewhere. A machine with no
     /// cameras — or a read the system refuses — answers false.
-    nonisolated static func cameraInUse() -> Bool {
+    nonisolated static func cameraInUse() -> Bool { cameraInUse(cameraDevices()) }
+
+    nonisolated static func cameraInUse(_ devices: [CMIOObjectID]) -> Bool {
         var runningAddress = CMIOObjectPropertyAddress(
             mSelector: CMIOObjectPropertySelector(kCMIODevicePropertyDeviceIsRunningSomewhere),
             mScope: CMIOObjectPropertyScope(kCMIOObjectPropertyScopeGlobal),
             mElement: CMIOObjectPropertyElement(kCMIOObjectPropertyElementMain))
-        for device in cameraDevices() {
+        for device in devices {
             var value: UInt32 = 0
             var used = UInt32(MemoryLayout<UInt32>.size)
             if CMIOObjectGetPropertyData(device, &runningAddress, 0, nil,
@@ -255,5 +237,43 @@ final class NotchSensorMonitor {
         guard CMIOObjectGetPropertyData(system, &listAddress, 0, nil,
                                         size, &size, &devices) == noErr else { return [] }
         return devices.filter { $0 != CMIOObjectID(kCMIOObjectUnknown) }
+    }
+}
+
+/// The monitor's half on `readQueue`, and only ever touched there: one
+/// pass lists the audio processes and cameras once, arms a listener on
+/// each, then reads them. Listeners go first, so a mic that starts during
+/// the pass is either read or heard.
+private final class NotchSensorScanner: @unchecked Sendable {
+    let listeners: HALPropertyListeners
+
+    init(api: HALPropertyListeners.API, changed: @escaping @Sendable () -> Void) {
+        listeners = HALPropertyListeners(api: api) { _ in changed() }
+    }
+
+    func scan() -> NotchSensorState {
+        let lists: Set<HALPropertyListeners.Key> = [
+            .init(system: .audio, object: AudioObjectID(kAudioObjectSystemObject),
+                  selector: kAudioHardwarePropertyProcessObjectList),
+            .init(system: .camera, object: CMIOObjectID(kCMIOObjectSystemObject),
+                  selector: UInt32(kCMIOHardwarePropertyDevices)),
+        ]
+        if listeners.count == 0 { listeners.reconcile(lists) }
+        let me = getpid()
+        let processes = MicrophoneCapture.processObjects().map { (object: $0, pid: MicrophoneCapture.pid(of: $0)) }
+        let cameras = NotchSensorMonitor.cameraDevices()
+        var desired = lists
+        for process in processes where process.pid != me {
+            desired.insert(.init(system: .audio, object: process.object, selector: kAudioProcessPropertyIsRunningInput,
+                                 processID: process.pid))
+        }
+        for device in cameras {
+            desired.insert(.init(system: .camera, object: device,
+                                 selector: UInt32(kCMIODevicePropertyDeviceIsRunningSomewhere)))
+        }
+        listeners.reconcile(desired)
+        let clients = MicrophoneCapture.clients(processes, skipping: me)
+        return NotchSensorState(microphoneInUse: MicrophoneCapture.isLive(clients, ownPID: me),
+                                cameraInUse: NotchSensorMonitor.cameraInUse(cameras))
     }
 }

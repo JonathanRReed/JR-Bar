@@ -1047,3 +1047,22 @@ def test_only_resumed_autonomous_codex_quiets_an_unmatched_permission(tmp_path, 
     session.at(61)
     session.send("PermissionRequest", tool_name="Read", tool_input={"file_path": "example"})
     assert session.asks()
+
+
+@pytest.mark.parametrize(("waited", "worked", "finishes"), [(1.0, 0.2, True), (1.0, 1.5, False), (4.0, 0.2, False)])
+def test_a_read_that_waits_for_a_busy_mac_finishes(monkeypatch, waited, worked, finishes):
+    """The first read of a large database is the one later reads build on."""
+    wall, cpu = iter([0.0]), iter([0.0])
+    monkeypatch.setattr(t3_compat.time, "monotonic", lambda: next(wall, waited))
+    monkeypatch.setattr(t3_compat.time, "thread_time", lambda: next(cpu, worked))
+    connection = sqlite3.connect(":memory:")
+    try:
+        t3_compat._bound_query_budget(connection)
+        query = "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i<5000) SELECT count(*) FROM n"
+        if finishes:
+            assert connection.execute(query).fetchone() == (5000,)
+        else:
+            with pytest.raises(sqlite3.OperationalError, match="interrupted"):
+                connection.execute(query).fetchone()
+    finally:
+        connection.close()

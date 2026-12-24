@@ -61,6 +61,14 @@ struct SessionUsageTests {
         #expect(usage.summary.contains("(stand-in rate)"))
     }
 
+    @Test("an unknown window shows tokens and no percentage")
+    func unknownWindow() {
+        let usage = SessionUsage(model: "claude-opus-6", contextTokens: 150_000)
+        #expect(usage.contextText == "150k tokens")
+        #expect(usage.contextFraction == nil)
+        #expect(!usage.summary.contains("%"))
+    }
+
     @Test("model ids read the way a person says them", arguments: [
         ("claude-opus-4-5-20251101", "Opus 4.5"),
         ("claude-sonnet-4-20250514", "Sonnet 4"),

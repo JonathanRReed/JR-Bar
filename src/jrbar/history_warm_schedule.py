@@ -9,7 +9,10 @@ from pathlib import Path
 from .file_tree_watch import FileTreeWatch
 from .settings_watch import SettingsWatcher
 
-HISTORY_RECONCILE_SECONDS = 900.0
+#: Nobody is waiting for this pass: a usage view starts its own scan.
+HISTORY_WARM_SECONDS = 900.0
+#: In case the watcher missed a change without saying so.
+HISTORY_RECONCILE_SECONDS = 6 * 3600.0
 
 
 def _leaf_stamp(path: Path):
@@ -23,7 +26,7 @@ def _leaf_stamp(path: Path):
 
 
 class HistoryWarmSchedule:
-    """A stable minute leaves the inventory and database alone."""
+    """Unchanged transcripts start no scan, however long that lasts."""
 
     def __init__(self, *, clock=time.monotonic, watch_factory=FileTreeWatch,
                  ancestor_factory=SettingsWatcher):
@@ -37,7 +40,7 @@ class HistoryWarmSchedule:
         self._next_reconcile = 0.0
         self._configured = {}
         self._resolved = {}
-        self._hour = None
+        self._next_warm = 0.0
         self._lock = threading.Lock()
         self._watch_lifecycle = threading.Lock()
         self._closed = False
@@ -76,7 +79,8 @@ class HistoryWarmSchedule:
                 return
             self._close_watch()
             with self._lock:
-                self._dirty.update(provider for provider in resolved if resolved[provider] != self._resolved.get(provider))
+                # Nothing watches while the stream is replaced.
+                self._dirty.update(resolved)
                 self._dirty.intersection_update(resolved)
                 self._resolved = resolved
                 self._lost = False
@@ -93,30 +97,30 @@ class HistoryWarmSchedule:
                 # recursive stream when a transcript directory appears.
                 self._ancestor_watch = self._ancestor_factory(tuple(leaves), clock=self._clock)
 
-    def tick(self, roots, *, hour, warm) -> None:
+    def tick(self, roots, *, warm, settled=()) -> tuple[str, ...]:
+        """Start the scans that are due. ``settled`` providers finished their
+        last one; returns those whose files have not changed since."""
         now = self._clock()
         reconcile = now >= self._next_reconcile
         with self._lock:
             lost = self._lost
-        leaf_changes = set()
         ancestor = self._ancestor_watch
-        if ancestor is not None and ancestor.changed(now=now):
-            leaf_changes = {path for path, stamp in self._watched_leaves.items()
-                            if _leaf_stamp(path) != stamp}
-        if roots != self._configured or lost or reconcile or leaf_changes:
+        leaf_changed = ancestor is not None and ancestor.changed(now=now) and any(
+            _leaf_stamp(path) != stamp for path, stamp in self._watched_leaves.items())
+        added = roots.keys() - self._configured.keys()
+        if roots != self._configured or lost or reconcile or leaf_changed:
             self._rearm(roots)
             self._configured = dict(roots)
         if reconcile:
             self._next_reconcile = now + HISTORY_RECONCILE_SECONDS
         with self._lock:
             if self._closed:
-                return
-            if reconcile or self._watch_failed or hour != self._hour:
+                return ()
+            if self._watch_failed:
                 self._dirty.update(roots)
-            self._dirty.update(provider for provider, paths in self._resolved.items()
-                               if leaf_changes.intersection(paths))
-            self._hour = hour
-            work = tuple(provider for provider in roots if provider in self._dirty)
+            quiet = tuple(provider for provider in roots if provider in settled and provider not in self._dirty)
+            due = now >= self._next_warm
+            work = tuple(provider for provider in roots if provider not in quiet and (due or provider in added))
             self._dirty.difference_update(work)
         if work:
             served = ()
@@ -127,6 +131,9 @@ class HistoryWarmSchedule:
                 # Keep its dirty hint until a new scan takes it.
                 with self._lock:
                     self._dirty.update(set(work) - set(served))
+            if due and served:
+                self._next_warm = now + HISTORY_WARM_SECONDS
+        return quiet
 
     def close(self) -> None:
         with self._watch_lifecycle:

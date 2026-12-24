@@ -443,6 +443,8 @@ struct MenuBarCoverSeatTests {
         rig.host.boundaryGlyphLength = 17
         await passes(12, rig)
         #expect(asked.count == 1)
-        #expect(asked.first.map { $0.minX >= 972 && $0.maxX <= 1123 - 17 } == true)
+        // The seat has its own length by now: the probe is inside its blank part.
+        let seat = rig.host.frame ?? .zero
+        #expect(asked.first.map { $0.minX >= seat.minX && $0.maxX <= seat.maxX - 17 } == true)
     }
 }

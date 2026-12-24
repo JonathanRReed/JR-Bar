@@ -2,8 +2,7 @@ import Darwin
 import Foundation
 
 /// The app's own remembered facts: which packaged build last installed the
-/// provider hooks, whether the first launch has registered the login item,
-/// and whether the Screen Bar is shown.
+/// provider hooks, whether the first launch is done, and whether the Screen Bar is shown.
 ///
 /// These used to live in `UserDefaults.standard`, but on the owner's Mac
 /// cfprefsd refused every write for the app's domain (`defaults write`
@@ -14,8 +13,10 @@ import Foundation
 public struct AppState: Codable, Equatable, Sendable {
     /// The packaged build whose setup or existing-hook refresh completed.
     public var bundledHooksInstalledFor: String?
-    /// The first packaged launch has registered the login item.
-    public var loginItemRegistered: Bool
+    /// The first packaged launch is done. Saved as `loginItemRegistered`: that
+    /// launch used to register the login item too, and an older build that
+    /// finds the key missing would do it again.
+    public var firstLaunchDone: Bool
     public var showScreenBar: Bool
     /// `menu_bar_icon_style`: the daemon's settings dataclass carries the
     /// field and round-trips it in the document, but the document only
@@ -34,11 +35,11 @@ public struct AppState: Codable, Equatable, Sendable {
     /// the same tolerant decode as `toys`.
     public var utilities: UtilitiesState
 
-    public init(bundledHooksInstalledFor: String? = nil, loginItemRegistered: Bool = false, showScreenBar: Bool = true,
+    public init(bundledHooksInstalledFor: String? = nil, firstLaunchDone: Bool = false, showScreenBar: Bool = true,
                 menuBarIconStyle: String? = nil, menuBarProviders: MenuBarProviderPreferences = .init(), toys: ToysState = ToysState(),
                 utilities: UtilitiesState = UtilitiesState()) {
         self.bundledHooksInstalledFor = bundledHooksInstalledFor
-        self.loginItemRegistered = loginItemRegistered
+        self.firstLaunchDone = firstLaunchDone
         self.showScreenBar = showScreenBar
         self.menuBarIconStyle = menuBarIconStyle
         self.menuBarProviders = menuBarProviders
@@ -47,7 +48,7 @@ public struct AppState: Codable, Equatable, Sendable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case bundledHooksInstalledFor, loginItemRegistered, showScreenBar, menuBarIconStyle, menuBarMeterOrder, menuBarMarkMigrated, menuBarProviders, toys, utilities
+        case bundledHooksInstalledFor, firstLaunchDone = "loginItemRegistered", showScreenBar, menuBarIconStyle, menuBarMeterOrder, menuBarMarkMigrated, menuBarProviders, toys, utilities
     }
 
     /// Missing or wrongly typed keys read as the defaults; unknown keys are
@@ -55,7 +56,7 @@ public struct AppState: Codable, Equatable, Sendable {
     public init(from decoder: any Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         bundledHooksInstalledFor = (try? container.decodeIfPresent(String.self, forKey: .bundledHooksInstalledFor)) ?? nil
-        loginItemRegistered = (try? container.decodeIfPresent(Bool.self, forKey: .loginItemRegistered)) ?? false
+        firstLaunchDone = (try? container.decodeIfPresent(Bool.self, forKey: .firstLaunchDone)) ?? false
         showScreenBar = (try? container.decodeIfPresent(Bool.self, forKey: .showScreenBar)) ?? true
         menuBarIconStyle = (try? container.decodeIfPresent(String.self, forKey: .menuBarIconStyle)) ?? nil
         menuBarMeterOrder = (try? container.decode([String].self, forKey: .menuBarMeterOrder)) ?? []

@@ -1,7 +1,7 @@
 #!/bin/sh
 # JR-Bar component postinstall. The package owns its payload and nothing
 # else: no LaunchAgents, no /usr/local links, no hooks, no receipts. The app
-# registers itself as a login item; provider hooks are installed from
+# asks before it becomes a login item; provider hooks are installed from
 # Settings > Agents, and an upgrade refreshes only hooks it already owns. A
 # home-directory install ($2 under ~/Applications) is the same payload for
 # one user.
@@ -30,5 +30,5 @@ if [ -f "$restart" ] && [ ! -L "$restart" ]; then
     fi
 fi
 
-/bin/echo "JR-Bar postinstall: installed $INSTALL_LOCATION/JR-Bar.app; open it to finish (login item, provider hooks)"
+/bin/echo "JR-Bar postinstall: installed $INSTALL_LOCATION/JR-Bar.app; open it to finish setup"
 exit 0

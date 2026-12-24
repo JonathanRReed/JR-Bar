@@ -15,16 +15,19 @@ exactly this reason). The jobs, all AppKit-free enough to test:
 
 from __future__ import annotations
 
+import hashlib
 import threading
 import time
 from collections.abc import Callable
 
+from .core_usage_samples import PACE_EXHAUSTED, PACE_HOLDING, UsageSampleBuffer
 from .product_identity import PRODUCT_DISPLAY_NAME
 from .provider_reset_events import (
     ResetChannel,
     ResetChannelOutcome,
     ResetChannelReceipt,
 )
+from .provider_usage_qol import quota_alert_baselines, quota_alert_window_matches
 from .wording import quota_used_from_remaining
 
 # The first NSSound of a session starts the audio stack, which held the
@@ -262,36 +265,100 @@ def _clock_words(epoch: float, now: float) -> str:
     return time.strftime("%-I:%M %p" if same_day else "%a %-I:%M %p", local)
 
 
-def _pace_event_fields(state, key: str, provider_id: str, label: str, *, now: float) -> dict:
+def pace_window_key(snapshot, lane) -> str:
+    """Scope one alert window without publishing a private account identity."""
+    instance = getattr(snapshot, "source_instance_id", "default") or "default"
+    account = getattr(snapshot, "account_discriminator", None)
+    scope = snapshot.provider_id
+    if instance != "default" or account is not None:
+        digest = hashlib.sha256(f"{instance}\0{account or ''}".encode()).hexdigest()
+        scope += f":v2-{digest}"
+    return f"{scope}:{lane.lane_id}:{int(lane.reset_at or 0)}"
+
+
+def _bindable_lanes(snapshots):
+    for snapshot in snapshots:
+        for lane in getattr(snapshot, "lanes", ()):
+            if getattr(lane, "bindable", True) is not False:
+                yield snapshot, lane
+
+
+def critical_pace_transitions(
+    previous_snapshots,
+    current_snapshots,
+    *,
+    now: float,
+    seen_keys: frozenset[str],
+    samples: UsageSampleBuffer,
+    working=None,
+    held_keys: frozenset[str] = frozenset(),
+) -> tuple[tuple[str, str, str], ...]:
+    """Lanes whose forecast JUST came to run out before the reset, or that
+    just ran out: (key, provider_id, label).
+
+    The key binds provider, account, lane and reset window, so one window
+    alerts at most once: a re-render of the same state is not news, and
+    neither is the same window after a restart. ``held_keys`` are windows
+    that were held while no agent worked: their pace was already critical
+    but nobody was told, so the first agent to start makes it news.
+    """
+    current = tuple(current_snapshots)
+    previous = tuple(previous_snapshots)
+    baselines = quota_alert_baselines(previous, current)
+    before = set()
+    for snapshot, lane in _bindable_lanes(previous):
+        forecast = samples.forecast(snapshot, lane, now=now, as_of=min(now, snapshot.effective_read_at))
+        if forecast is not None and forecast["exhausts_at"] is not None:
+            before.add(pace_window_key(snapshot, lane))
+    before -= held_keys
+    alerts: list[tuple[str, str, str]] = []
+    for snapshot, lane in _bindable_lanes(current):
+        # A stale snapshot's numbers were read earlier; projected to now they
+        # would announce a window running dry that nobody has just observed.
+        if getattr(getattr(snapshot, "state", None), "value", "ready") != "ready":
+            continue
+        # These sources need a reading under the current credential or
+        # profile before a pace alert can describe a change.
+        baseline = baselines.get(snapshot.identity)
+        if snapshot.provider_id in {"codex", "kimi", "kilo", "kiro", "opencode"} and baseline is None:
+            continue
+        forecast = samples.forecast(snapshot, lane, now=now, working=working)
+        if forecast is None or forecast["exhausts_at"] is None:
+            continue
+        if snapshot.provider_id == "codex":
+            old_lane = next((old for old in baseline.lanes if old.lane_id == lane.lane_id), None)
+            if old_lane is None or not quota_alert_window_matches(snapshot, old_lane, lane):
+                continue
+        key = pace_window_key(snapshot, lane)
+        if key not in seen_keys and key not in before:
+            alerts.append((key, snapshot.provider_id, lane.label))
+    return tuple(alerts)
+
+
+def _pace_event_fields(state, key: str, provider_id: str, label: str, *, now: float, samples) -> dict:
     """The ``quota_pace`` event for one alert: the lane, how much is left,
     when it runs out at this rate and when it resets, in History's words."""
-    from .usage_pace import PACE_OUT, pace_for_lane, pace_window_key
-
     fields: dict = {"provider": provider_id, "label": label}
-    for snapshot in getattr(state, "snapshots", ()):
-        if snapshot.provider_id != provider_id:
+    for snapshot, lane in _bindable_lanes(getattr(state, "snapshots", ())):
+        if pace_window_key(snapshot, lane) != key:
             continue
-        for lane in getattr(snapshot, "lanes", ()):
-            if pace_window_key(snapshot, lane) != key:
-                continue
-            reading = pace_for_lane(lane, now=now)
-            fields["lane"] = lane.lane_id
-            fields["instance"] = getattr(snapshot, "source_instance_id", "default")
-            fields["remaining_percent"] = lane.remaining_percent
-            fields["resets_at"] = lane.reset_at
-            resets = f"resets {_clock_words(lane.reset_at, now)}" if lane.reset_at else None
-            if reading is not None and reading.verdict == PACE_OUT:
-                parts = ["used up", resets]
-            else:
-                runs_out = reading.exhaustion_epoch if reading is not None else None
-                fields["runs_out_at"] = runs_out
-                parts = [
-                    quota_used_from_remaining(lane.remaining_percent),
-                    f"runs out around {_clock_words(runs_out, now)}" if runs_out else None,
-                    resets,
-                ]
-            fields["detail"] = " · ".join(part for part in parts if part)
-            return fields
+        forecast = samples.forecast(snapshot, lane, now=now) or {}
+        fields["lane"] = lane.lane_id
+        fields["instance"] = getattr(snapshot, "source_instance_id", "default")
+        fields["remaining_percent"] = lane.remaining_percent
+        fields["resets_at"] = lane.reset_at
+        resets = f"resets {_clock_words(lane.reset_at, now)}" if lane.reset_at else None
+        if forecast.get("pace") == PACE_EXHAUSTED:
+            parts = ["used up", resets]
+        else:
+            runs_out = fields["runs_out_at"] = forecast.get("exhausts_at")
+            parts = [
+                quota_used_from_remaining(lane.remaining_percent),
+                f"runs out around {_clock_words(runs_out, now)}" if runs_out else None,
+                resets,
+            ]
+        fields["detail"] = " · ".join(part for part in parts if part)
+        return fields
     return fields
 
 
@@ -308,16 +375,28 @@ def alert_new_critical_pace(
     runs out and when it resets -- which the app's EventPolicy banners and
     History keeps."""
     from .provider_usage_platform import provider_descriptor
-    from .usage_pace import critical_pace_transitions
 
     moment = time.time() if now is None else now
     try:
         seen = tuple(getattr(controller, "_jrbar_seen_pace_alerts", ()))
+        samples = getattr(controller, "_core_usage_samples", None) or UsageSampleBuffer()
+        samples.record_state(state, now=moment)
+        count_working = getattr(controller, "_core_working_by_provider", None)
+        working = count_working() if callable(count_working) else None
+        held = getattr(controller, "_jrbar_held_pace_windows", frozenset())
         alerts = critical_pace_transitions(
             previous_state.snapshots,
             state.snapshots,
             now=moment,
             seen_keys=frozenset(seen),
+            samples=samples,
+            working=working,
+            held_keys=held,
+        )
+        controller._jrbar_held_pace_windows = frozenset(
+            pace_window_key(snapshot, lane)
+            for snapshot, lane in _bindable_lanes(state.snapshots)
+            if (samples.forecast(snapshot, lane, now=moment, working=working) or {}).get("pace") == PACE_HOLDING
         )
         if not alerts:
             return
@@ -353,7 +432,8 @@ def alert_new_critical_pace(
                 {},
             )
             if callable(publish):
-                publish("quota_pace", **_pace_event_fields(state, key, provider_id, lane_label, now=moment))
+                publish("quota_pace", **_pace_event_fields(state, key, provider_id, lane_label,
+                                                              now=moment, samples=samples))
     except Exception as exc:
         try:
             log(f"pace alert: {exc}")
@@ -486,6 +566,8 @@ __all__ = [
     "alert_connection_loss",
     "alert_new_critical_pace",
     "celebrate_quota_resets",
+    "critical_pace_transitions",
     "deliver_reset_channels",
+    "pace_window_key",
     "report_reconnect_outcome",
 ]

@@ -20,6 +20,10 @@ final class PanelController {
     private let store: PanelStore
     private let panel: FloatingPanel
     private(set) var hosting: NSHostingView<PanelView>?
+    /// The closed panel's content, out of its window. SwiftUI re-evaluates
+    /// a view in an ordered-out window on every daemon update; out of the
+    /// window it waits, keeps its state, and catches up when it goes back.
+    private var parkedContent: NSView?
     private var trimAfterClose = false
     private var presentationRevision = 0
     private var globalMonitor: Any?
@@ -48,9 +52,20 @@ final class PanelController {
         store.onLayoutChange = { [weak self] layout in self?.fit(to: layout) }
         store.onWhyHover = { [weak self] hovering, frame in self?.whyHover(hovering, frame: frame) }
         _ = mountContent()
+        parkContent()
+    }
+
+    private func parkContent() {
+        guard let content = panel.contentView, hosting != nil else { return }
+        parkedContent = content
+        panel.contentView = NSView()
     }
 
     private func mountContent() -> NSHostingView<PanelView> {
+        if let parkedContent {
+            panel.contentView = parkedContent
+            self.parkedContent = nil
+        }
         if let hosting { return hosting }
         let hosting = DiagnosedHostingView(rootView: PanelView(store: store))
         // The window is sized from `PanelLayout`, never from the view: the
@@ -257,7 +272,7 @@ final class PanelController {
     private func finishClose(revision: Int) {
         guard presentationRevision == revision, !isOpen else { return }
         panel.orderOut(nil)
-        if trimAfterClose { trimClosedContent() }
+        if trimAfterClose { trimClosedContent() } else { parkContent() }
     }
 
     func trimClosedContent() {
@@ -265,6 +280,7 @@ final class PanelController {
         trimAfterClose = panel.isVisible
         guard !trimAfterClose else { return }
         panel.contentView = nil
+        parkedContent = nil
         hosting = nil
         store.discardRowProjections()
     }

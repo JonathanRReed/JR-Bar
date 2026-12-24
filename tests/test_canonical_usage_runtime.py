@@ -141,8 +141,11 @@ def test_provider_usage_result_is_immutable_source_scoped_and_privacy_safe__and_
     assert result.covered_cache_savings_estimate_usd is None
     assert result.pricing_as_of is None
     rendered = repr(result) + cache.read_text()
-    for private_value in (str(root), str(transcript), raw_message_id, raw_model):
+    for private_value in (str(root), str(transcript), raw_message_id):
         assert private_value not in rendered
+    # The private cache keeps the exact model so it can be repriced; the
+    # result that travels further does not carry it.
+    assert raw_model not in repr(result)
 
     # --- scenario: provider_pricing_reports_covered_only_partial_and_complete_estimates
     source = _source("claude", "transcript_usage")

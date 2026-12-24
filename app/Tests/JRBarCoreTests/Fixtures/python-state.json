@@ -505,7 +505,7 @@
     "estimated_cost_usd": null,
     "fidelity": "official",
     "forecast": {
-     "exhausts_at": 1789000292.4,
+     "exhausts_at": null,
      "pace": "under",
      "rate_pct_per_hour": 12.0,
      "reason": null,
@@ -529,7 +529,7 @@
      {
       "bindable": true,
       "forecast": {
-       "exhausts_at": 1789000292.4,
+       "exhausts_at": null,
        "pace": "under",
        "rate_pct_per_hour": 12.0,
        "reason": null,
@@ -583,7 +583,7 @@
      "exhausts_at": null,
      "pace": "guarded",
      "rate_pct_per_hour": null,
-     "reason": "insufficient_samples",
+     "reason": "stale_samples",
      "remaining_pct": 88.0,
      "samples": 0,
      "span_seconds": 0.0,
@@ -608,7 +608,7 @@
        "exhausts_at": null,
        "pace": "guarded",
        "rate_pct_per_hour": null,
-       "reason": "insufficient_samples",
+       "reason": "stale_samples",
        "remaining_pct": 88.0,
        "samples": 0,
        "span_seconds": 0.0,

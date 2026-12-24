@@ -527,6 +527,7 @@ struct FeatureLifecycleTests {
         var closed = false
         func setPolling(_ on: Bool) {}
         func setArmingAngle(_ value: Double) {}
+        func setPace(_ pace: SensorPace) {}
         func setQuiet(_ center: Double?) {}
         func close() { closed = true }
     }

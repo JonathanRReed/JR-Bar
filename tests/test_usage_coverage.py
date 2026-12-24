@@ -797,11 +797,10 @@ def test_unknown_models_count_activity_but_have_no_estimated_price(tmp_path: Pat
     assert "pricing coverage 33%" in summary.lower()
 
 
-def test_persisted_usage_cache_contains_no_paths_titles_or_raw_models(
+def test_persisted_usage_cache_contains_no_paths_titles_or_message_ids(
     tmp_path: Path,
 ) -> None:
     private_root = tmp_path / "private-client-name"
-    raw_model = "claude-sonnet-private-suffix"
     raw_title = "private-project-session"
     raw_error = "private read failure detail"
     raw_message_id = "message-private"
@@ -812,7 +811,6 @@ def test_persisted_usage_cache_contains_no_paths_titles_or_raw_models(
             **_claude_row(raw_message_id, tokens=7),
             "message": {
                 **_claude_row(raw_message_id, tokens=7)["message"],
-                "model": raw_model,
             },
         },
     )
@@ -825,7 +823,6 @@ def test_persisted_usage_cache_contains_no_paths_titles_or_raw_models(
     assert str(private_root) not in persisted
     assert str(path) not in persisted
     assert raw_title not in persisted
-    assert raw_model not in persisted
     assert raw_message_id not in persisted
     assert hashlib.sha256(raw_message_id.encode()).hexdigest() not in persisted
     assert hashlib.blake2b(raw_message_id.encode()).hexdigest() not in persisted

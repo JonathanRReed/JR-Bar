@@ -7,7 +7,7 @@ values and offers Restart background service.
 
 | Page | Controls |
 | --- | --- |
-| General | Open at login, menu bar icon, panel shortcut, automatic Keep Awake, the update channel and updates |
+| General | Keep JR-Bar running, menu bar icon, panel shortcut, automatic Keep Awake, the update channel and updates |
 | Agents | Watch, hook actions, provider details, demo asks and usage consent |
 | Alerts | Alert style, finish alerts, quotas, quiet hours, Focus, sounds and per-provider rules |
 | Lights | Screen Bar, brightness and dimming, connected devices and Studio |
@@ -19,7 +19,7 @@ and firmware controls. Advanced holds saved devices and extra Screen Bar
 and dimming controls. Colors, effects and scenes are in Studio.
 
 Track outcomes is in Advanced › Privacy and is off by default. While it is on,
-Keep tasks for and Report time zone show beside it. [Track which agent work you
+Keep outcomes for shows beside it. [Track which agent work you
 kept](outcomes.md) explains what it records and how to delete it.
 
 The menu bar offers Mark, Mark and numbers, and Session dots. The mark
@@ -60,6 +60,14 @@ Open Options… from Notch & Tools or Toys to change how a feature works:
   searchable. Names stay in JR-Bar's local settings and are included when
   you export those settings. Items without a unique Accessibility identifier
   cannot keep a search name safely. Clear the field to remove a name.
+- **Quiet:** the panel's moon menu turns off sound, banners and every light,
+  on the strip, the Dot and the Screen Bar. Asks still wait in the panel and
+  the menu bar count. Tick Keep lights on to silence only sound and banners.
+  "Until Sleep ends" starts now and stops when that Focus turns off; if the
+  Focus isn't on yet, quiet waits for it to turn on and off again. It ends
+  within 12 hours if the Focus never starts, and 12 hours after it starts if it
+  never ends. To see your Focuses by name, turn on Alerts › Focus › Named Focus
+  rules and give JR-Bar Full Disk Access.
 - **Keep Awake:** open Advanced › Power and enter 1 to 1,440 minutes under Custom duration and click
   Start for a one-time session. This replaces the current manual session
   without saving a preset. Add preset keeps the duration in the Awake menus.

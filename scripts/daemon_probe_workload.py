@@ -10,6 +10,7 @@ import statistics
 import sys
 import threading
 import time
+from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -21,7 +22,7 @@ DEFAULT_SHAPE = {
     "active": 10, "registry_claude": 899, "registry_codex": 416,
     "append_bytes_per_second": 48_000, "appends_per_hook": 4, "hooks_per_second": 1,
     "t3_threads": 512, "t3_visible_threads": 64, "t3_runs_per_thread": 12, "clients": 2,
-    "poll_seconds": 15,
+    "poll_seconds": 15, "finished_sessions": 1,
 }
 
 _TRANSCRIPTS = {
@@ -121,6 +122,33 @@ def prepare(root, shape):
     }))
     (config / "integrations.json").write_bytes(_line({"t3code_enabled": True}))
     _prepare_t3(root, shape, recent)
+
+
+def seed_finished(path, count):
+    """Leave the restore file of a daemon that ran all day: sessions and
+    workers that ended one to twenty hours ago, still inside retention."""
+    from jrbar.collector import LiveAgentMonitor, _default_clock_sample
+    from jrbar.models import HookEvent
+
+    now = _default_clock_sample()
+    clock = [now]
+    monitor = LiveAgentMonitor(clock_sampler=lambda: clock[0], latest_state_path=None)
+    for index in range(count):
+        age = 3_900 + (count - index) * 68_000 / count
+        clock[0] = replace(now, wall_epoch=now.wall_epoch - age,
+                           monotonic_seconds=max(0.0, now.monotonic_seconds - age))
+        head = identity(500_000 + index // 5)
+        raw = {"hook_event_name": "Stop", "session_id": head, "cwd": "/synthetic/project"}
+        if index % 5:
+            raw.update(hook_event_name="SubagentStop", agent_id=f"worker-{index}", agent_type="Explore")
+        monitor.ingest_record(HookEvent(
+            "claude", datetime.fromtimestamp(clock[0].wall_epoch, timezone.utc), raw["hook_event_name"], raw,
+            session_id=head, agent_id=raw.get("agent_id"), cwd=raw["cwd"]))
+    clock[0] = now
+    monitor.latest_state_path = path
+    path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    monitor.write_latest_state()
+    return len(monitor.operator_state.works)
 
 
 def _prepare_t3(root, shape, recent):

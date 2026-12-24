@@ -25,7 +25,8 @@ struct UsageForecastSurfaceTests {
             CoreUsageWindow(name: "5h", usedPct: exhausted ? 100 : 70, resetsAt: stamp + 4 * 3600),
             CoreUsageWindow(name: "7d", usedPct: 20, resetsAt: stamp + 2 * 86400),
         ], fidelity: state == "stale" ? "stale" : "official", state: state == "stale" ? "stale" : "ready",
-            forecast: CoreUsageForecast(exhaustsAt: stamp + 2 * 3600, pace: "ahead", ratePctPerHour: 15), readAt: stamp - 60)
+            forecast: CoreUsageForecast(exhaustsAt: stamp + 2 * 3600, pace: "ahead", ratePctPerHour: 15, working: 1), readAt: stamp - 60)
+        if state == "held idle" { provider.forecast = CoreUsageForecast(pace: "holding", ratePctPerHour: 15, working: 0) }
         if state == "comfortable" { provider.forecast = CoreUsageForecast(pace: "under", ratePctPerHour: 1) }
         if state == "no pace yet" { provider.forecast = nil }
         if state == "guarded" { provider.forecast = CoreUsageForecast(pace: "guarded", reason: "reset_boundary") }
@@ -45,7 +46,7 @@ struct UsageForecastSurfaceTests {
     }
 
     @Test(arguments: ["runs out", "used up", "comfortable", "no pace yet", "held idle", "stale", "guarded"])
-    func allThreeViewsUseTheSessionAwareForecast(_ state: String) async throws {
+    func allThreeViewsUseTheDaemonsForecast(_ state: String) async throws {
         let (panel, store, provider) = Self.fixture(state)
         let window = try #require(provider.windows.first)
         let row = PanelProviderSection(store: panel, composition: PanelComposition(store: panel)).gauge(provider)

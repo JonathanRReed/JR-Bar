@@ -1246,6 +1246,11 @@ class HookIngressService:
                 # gets the ordinary reply and the agent's own prompt shows at
                 # once, which for Codex is not delayed behind the hook.
                 return None
+            from .ask_authority import host_settles_ask
+
+            if host_settles_ask(facts.provider, request.payload_text):
+                # Nobody is asked, so a hold would only stall the agent.
+                return None
             slot = self._broker().park(
                 facts,
                 wait_limit_seconds=request.decide_ms / 1000.0,

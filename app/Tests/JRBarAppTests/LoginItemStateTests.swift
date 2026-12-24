@@ -42,6 +42,56 @@ struct LoginItemStateTests {
         #expect(LoginItemState(.notFound).subtitle.contains("could not find"))
     }
 
+    private func setup(_ probe: Probe, state: LoginItemState) -> (SetupStore, SettingsStore) {
+        let settings = SettingsStore(core: CoreModel(socketPath: "/nonexistent-\(UUID()).sock"))
+        settings.loginItemChange = { probe.changed($0) }
+        settings.loginItemStateReader = { probe.snapshot.writes.last.map { $0 ? .enabled : .notRegistered } ?? state }
+        let store = SetupStore(model: SetupModel(), load: { SetupState() }, persist: { _ in })
+        store.settings = settings
+        return (store, settings)
+    }
+
+    @Test func setupRegistersNothingUntilThePersonSaysYes() async {
+        let probe = Probe()
+        let (store, settings) = setup(probe, state: .notRegistered)
+        store.present()
+        await settings.refreshLaunchAtLogin().value
+        while store.step != .done { store.goNext() }
+        store.finish()
+        #expect(probe.snapshot.writes.isEmpty, "walking past the question is not a yes")
+
+        #expect(store.answerKeepRunning(false) == nil)
+        #expect(store.keepRunningDeclined)
+        #expect(probe.snapshot.writes.isEmpty, "Not now changes nothing")
+
+        await store.answerKeepRunning(true)?.value
+        #expect(probe.snapshot.writes == [true])
+        #expect(settings.loginItemState == .enabled)
+        #expect(!store.keepRunningDeclined)
+
+        await store.answerKeepRunning(false)?.value
+        #expect(probe.snapshot.writes == [true, false])
+    }
+
+    @Test func setupLeavesAnEarlierYesAlone() async {
+        let probe = Probe()
+        let (store, settings) = setup(probe, state: .enabled)
+        await settings.refreshLaunchAtLogin().value
+        #expect(store.answerKeepRunning(true) == nil)
+        #expect(probe.snapshot.writes.isEmpty)
+        #expect(store.summaryRows.contains { $0.text == "Keep JR-Bar running" && $0.ok })
+    }
+
+    @Test func everyStateMacOSReportsIsPassedOn() async {
+        let probe = Probe()
+        let (_, settings) = setup(probe, state: .requiresApproval)
+        var heard: [LoginItemState] = []
+        settings.onLoginItemState = { heard.append($0) }
+        await settings.refreshLaunchAtLogin().value
+        await settings.setLaunchAtLogin(true).value
+        #expect(heard == [.requiresApproval, .enabled])
+    }
+
     @Test func anOlderReadCannotReplaceTheLatestStatus() async {
         let started = TestSignal()
         let release = TestGate()

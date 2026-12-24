@@ -126,6 +126,8 @@ from .dnd_policy import (
     DndMode,
     DndOverride,
     DndProjection,
+    DndSource,
+    OutboundAdmission,
     compose_dnd_contributions,
 )
 from .focus_status import (
@@ -1671,6 +1673,7 @@ class StatusBarController(NSObject):
             settings_saver=lambda candidate: save_settings(candidate),
             on_projection=self._dnd_projection_changed,
             named_focus_reader=focus_sync.active_focus_mode_identifiers,
+            focus_over_reader=focus_sync.focus_is_over,
             observes_focus=lambda: self.settings.focus_sync_enabled,
         )
         self.notification_client = HeadlessNotificationClient()
@@ -2854,11 +2857,20 @@ class StatusBarController(NSObject):
     def _request_t3_snapshot(self) -> None:
         try:
             from .integration_settings import load_integration_settings
-            from .t3_compat import update_t3_snapshot_runtime
+            from .t3_compat import t3_pending_approvals, update_t3_snapshot_runtime
 
-            update_t3_snapshot_runtime(self, load_integration_settings().settings)
+            policy = update_t3_snapshot_runtime(self, load_integration_settings().settings)
+            again = self.monitor.follow_t3_asks(lambda: t3_pending_approvals(base_dir=policy.base_dir))
+            if again and not getattr(self, "_t3_ask_follow_up", False):
+                self._t3_ask_follow_up = True
+                self.performSelector_withObject_afterDelay_("t3AskFollowUp:", None, 1.0)
         except Exception as exc:
             log_status_bar(f"t3 snapshot error: {exc}")
+
+    def t3AskFollowUp_(self, _payload) -> None:
+        """Read T3 again soon: a blocked agent sends no hook to refresh on."""
+        self._t3_ask_follow_up = False
+        self.refresh_(None)
 
     def merged_ledger_for(self, snapshot) -> MergedLedger:
         """This desk's rows and every peer's, in one ordered ledger.
@@ -5507,13 +5519,10 @@ class StatusBarController(NSObject):
         return released_events
 
     def quiet_active(self) -> bool:
-        """Compatibility read for the durable one-hour Mute override."""
-        override = self.settings.dnd_settings().override
-        return bool(
-            override is not None
-            and not override.resume
-            and override.mode is DndMode.MUTE
-            and override.active_at(time.time())
+        """Whether a quiet set by hand lets nothing out, lights on or off."""
+        return any(
+            row.source is DndSource.MANUAL and row.outbound_admission is OutboundAdmission.NONE
+            for row in self.current_dnd_projection().contributions
         )
 
     def active_focus_policy(self) -> str:
@@ -6421,7 +6430,6 @@ class StatusBarController(NSObject):
             self.monitor.ingest_record(record)
             if newest is None or record.logged_at > newest:
                 newest = record.logged_at
-        self.monitor.statuses_by_key = self.monitor.current_statuses_by_key()
         self.transcript_watermark = newest
         self.transcript_fallback_signature = signature
 
@@ -8284,7 +8292,7 @@ class StatusBarController(NSObject):
         if not devices:
             return
 
-        if time.monotonic() < self.led_animation_until_monotonic:
+        if time.monotonic() < self.led_animation_until_monotonic and not self.current_dnd_projection().lights_off:
             return
         if not self._hardware_write_active:
             return
@@ -9517,7 +9525,11 @@ class StatusBarController(NSObject):
         request: HardwareWriteRequest,
     ) -> HardwareWriteResult:
         device = request.device
-        device_display_kind = request.display_kind
+        # Read at the write, not only when the request was built: one queued
+        # just before quiet began must not light a device after it.
+        device_display_kind = (
+            LED_DISPLAY_DND_DARK if self.current_dnd_projection().lights_off else request.display_kind
+        )
         if self.last_led_display_kind_by_device.get(device.device_id) != device_display_kind:
             self.reset_led_controllers_for_device(device.device_id)
             self.last_led_display_kind_by_device[device.device_id] = device_display_kind
@@ -10706,8 +10718,10 @@ class StatusBarController(NSObject):
         """One finite, expressive moment on the physical strip -- a lid
         open/close look, the charging hello -- then back to live status.
         The grammar every such moment shares: quiet always, expressive
-        exactly once, then quiet again."""
-        if not self.leds_enabled:
+        exactly once, then quiet again. It writes past the display policy,
+        so quiet with the lights off refuses it here: a strip plugged in or
+        a lid opened at night stays dark."""
+        if not self.leds_enabled or self.current_dnd_projection().lights_off:
             return
         try:
             validate_lid_animation(animation)

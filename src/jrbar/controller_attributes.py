@@ -136,6 +136,7 @@ DEFAULTS: Final[Mapping[str, object]] = MappingProxyType(
         "_screen_bar_fleet_plan": None,
         "_studio_led_count_cache": None,
         "_t3_read_only_policy": None,
+        "_t3_ask_follow_up": False,
         "_t3_snapshot_service": None,
         "active_finite_cue": None,
         "active_signal": None,

@@ -224,6 +224,10 @@ struct UsageSessionContext: View {
                     Text("\(UsageFormat.tokens(tokens)) / \(UsageFormat.tokens(window))")
                         .monospacedDigit().foregroundStyle(JRBarTokens.Ink.secondary)
                         .accessibilityLabel("Context: \(tokens) of \(window) tokens")
+                } else if let tokens = reading?.contextTokens {
+                    Text("\(UsageFormat.tokens(tokens)) tokens")
+                        .monospacedDigit().foregroundStyle(JRBarTokens.Ink.secondary)
+                        .accessibilityLabel("Context: \(tokens) tokens, window unknown")
                 } else {
                     Text(gap.map(SessionUsageDocument.gapText) ?? "No context reading").font(JRBarTokens.TypeStyle.caption.font)
                         .foregroundStyle(JRBarTokens.Ink.secondary)
