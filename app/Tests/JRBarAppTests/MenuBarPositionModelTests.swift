@@ -446,7 +446,6 @@ struct MenuBarPositionModelTests {
         var spacers: [CGFloat] = []
         func setBoundarySpacer(_ length: CGFloat) { spacers.append(length) }
         var onBoundaryClick: (@MainActor () -> Void)?
-        var hiddenItemsMenu: (@MainActor () -> NSMenu?)?
         var hiddenCount = 0
         var barAppearance: NSAppearance? { nil }
     }

@@ -589,7 +589,7 @@ three layers):
   `AppMenuCatalog` — Command Palette…, History…, Events…, Overview…, Usage
   Center…, Effect Studio…, Creator Micro… once a pad has been seen, What's
   New…, Check for Updates…, Settings…, Quit JR-Bar — with Open Panel, the
-  persisted "Show Screen Bar" toggle and the hidden-items submenu among
+  persisted "Show Screen Bar" toggle and Show Hidden Items among
   them). `menu_bar_icon_style` picks the look
   (`StatusIconRenderer` in `JRBarUI`, cached per spec, redrawn only when
   the spec changes):

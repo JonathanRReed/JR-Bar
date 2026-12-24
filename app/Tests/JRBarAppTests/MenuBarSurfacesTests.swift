@@ -306,29 +306,7 @@ struct MenuBarSurfacesTests {
         #expect(back.coverMaterial == settings.coverMaterial)
     }
 
-    // MARK: The hidden-items submenu
-
-    @Test("the hidden-items submenu lists the toggle, the bar, then hidden items in order")
-    func combinedMenuEntries() {
-        var plan = MenuBarHidePlan()
-        plan.hidden = [item("H1", x: 100), item("H2", x: 200)]
-        plan.alwaysHidden = [item("D", x: 50)]
-        let entries = MenuBarCombinedMenu.entries(plan: plan, hiddenRevealed: false)
-        #expect(entries[0].kind == .toggleHidden(revealed: false))
-        #expect(entries[0].title == "Reveal Hidden Items")
-        #expect(entries[1].kind == .openBar)
-        #expect(entries[2].kind == .separator)
-        #expect(entries[3].kind == .item(id: "H1", section: .hidden))
-        #expect(entries[5].kind == .item(id: "D", section: .alwaysHidden))
-        #expect(entries[5].title.hasSuffix(": always hidden"))
-
-        // Revealed state flips the toggle's title; an empty plan drops
-        // the separator and the list entirely.
-        #expect(MenuBarCombinedMenu.entries(plan: plan, hiddenRevealed: true)[0].title
-                == "Hide Items Again")
-        #expect(MenuBarCombinedMenu.entries(plan: MenuBarHidePlan(),
-                                            hiddenRevealed: false).count == 2)
-    }
+    // MARK: The menu while nothing is hidden
 
     @Test("the menu that acts: one hide row per app, alphabetical, bundle-less items apart")
     func hideRows() {
@@ -352,21 +330,18 @@ struct MenuBarSurfacesTests {
         #expect(MenuBarCombinedMenu.hideRows(shown: crowd).count == MenuBarCombinedMenu.maxListedItems)
     }
 
-    @Test("the icon's menu offers the shown apps as hide rows — inline while nothing hides")
+    @Test("the icon's menu offers the shown apps as hide rows")
     func hideRowsInTheMenu() {
-        #expect(MenuBarUtility.hideMenu(shown: [], hiddenCount: 0) == nil)
+        #expect(MenuBarUtility.hideMenu(shown: []).isEmpty)
         let shown = [MenuBarItem(id: "Zoom", ownerPID: 500, ownerName: "zoom.us",
                                  bounds: CGRect(x: 0, y: 0, width: 24, height: 24),
                                  title: nil, windowID: 0, bundleID: "us.zoom.xos"),
                      MenuBarItem(id: "Clock", ownerPID: 501, ownerName: "Control Center",
                                  bounds: CGRect(x: 40, y: 0, width: 24, height: 24),
                                  title: "Clock", windowID: 0, bundleID: "com.apple.controlcenter")]
-        let teaching = MenuBarUtility.hideMenu(shown: shown, hiddenCount: 0)
-        #expect(teaching?.inline == true)
-        #expect(teaching?.rows.map(\.title) == ["zoom.us"], "the clock is never offered")
-        let more = MenuBarUtility.hideMenu(shown: shown, hiddenCount: 2)
-        #expect(more?.inline == false)
-        #expect(more?.rows.map(\.itemID) == ["Zoom"])
+        let rows = MenuBarUtility.hideMenu(shown: shown)
+        #expect(rows.map(\.title) == ["zoom.us"], "the clock is never offered")
+        #expect(rows.map(\.itemID) == ["Zoom"])
     }
 
     @MainActor

@@ -256,33 +256,6 @@ struct MenuBarGlyphCacheTests {
         #expect(!cache.index.keys.contains { $0.contains("|fresh|") }, "a month on, the pass forgot it")
     }
 
-    @MainActor
-    @Test("pruning drops the photographs of apps that are gone, and hears when each was taken")
-    func prune() throws {
-        let dir = tempDirectory()
-        defer { try? FileManager.default.removeItem(at: dir) }
-        let cache = MenuBarGlyphCache(directory: dir)
-        let glyph = try #require(MenuBarGlyphProcessing.extract(raster()))
-        let old = Date(timeIntervalSince1970: 1_000)
-        let recent = Date(timeIntervalSince1970: 1_000 + MenuBarGlyphCache.pruneAge)
-        cache.store(glyph, for: item("a", bundle: "keep.app"), dark: true,
-                    pointSize: CGSize(width: 16, height: 16), now: old)
-        cache.store(glyph, for: item("b", bundle: "gone.app"), dark: true,
-                    pointSize: CGSize(width: 16, height: 16), now: old)
-        cache.store(glyph, for: item("c", bundle: "quiet.app"), dark: true,
-                    pointSize: CGSize(width: 16, height: 16), now: recent)
-        var heard: [String: Date] = [:]
-        cache.prune { owner, capturedAt in
-            heard[owner] = capturedAt
-            return owner == "keep.app" || capturedAt >= recent
-        }
-        #expect(heard["gone.app"] == old)
-        #expect(Set(cache.index.keys.map { String($0.split(separator: "|")[0]) }) == ["keep.app", "quiet.app"])
-        #expect(MenuBarGlyphCache(directory: dir).index.count == 2)
-        let files = try FileManager.default.contentsOfDirectory(atPath: dir.path).filter { $0.hasSuffix(".png") }
-        #expect(files.count == 2, "a pruned photograph takes its file with it")
-    }
-
     @Test("past the cap the oldest photographs go first, never the one just filed")
     func overflow() {
         func entry(_ at: Double) -> MenuBarGlyphCache.Entry {
