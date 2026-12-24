@@ -272,8 +272,24 @@ final class StatusItemController: NSObject, NSMenuDelegate, MenuBarBoundaryHost 
     /// rather than the idle cadence's last reading.
     var onMenuWillOpen: (() -> Void)?
 
+    /// What the lights line says now. Asked when the menu opens and, while
+    /// it is open, each time the light changes. Closed, nobody reads it.
+    var lightsLine: (() -> String)?
+    private var menuIsOpen = false
+
+    func lightsChanged() {
+        guard menuIsOpen, let lightsLine else { return }
+        setFeed(description: lightsLine())
+    }
+
+    func menuDidClose(_ menu: NSMenu) {
+        if menu === self.menu { menuIsOpen = false }
+    }
+
     func menuWillOpen(_ menu: NSMenu) {
         guard menu === self.menu else { return }
+        menuIsOpen = true
+        lightsChanged()
         prepareConditionalRows()
         onMenuWillOpen?()
     }
@@ -1189,6 +1205,7 @@ final class StatusItemController: NSObject, NSMenuDelegate, MenuBarBoundaryHost 
 
     /// The lights line, whole (`StatusMenuLines.lights`).
     func setFeed(description: String) {
+        guard description != feedItem.attributedTitle?.string else { return }
         feedItem.attributedTitle = Self.infoLine(description)
     }
 

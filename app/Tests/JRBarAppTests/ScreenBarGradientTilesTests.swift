@@ -117,6 +117,78 @@ struct ScreenBarGradientTilesTests {
         #expect(colorAnimations(root).count == installed.count)
     }
 
+    /// The entrance and the cycle of every tile under `layer`.
+    private func colorTracks(_ layer: CALayer) -> [CAKeyframeAnimation] {
+        var found: [CAKeyframeAnimation] = []
+        for key in ["jrbar.lead", "jrbar.loop"] {
+            if let track = layer.animation(forKey: key) as? CAKeyframeAnimation { found.append(track) }
+        }
+        for child in layer.sublayers ?? [] { found += colorTracks(child) }
+        return found
+    }
+
+    private func allColors(_ layer: CALayer) -> [CGColor] {
+        var colors: [CGColor] = []
+        for track in colorTracks(layer) {
+            for frame in track.values as? [[CGColor]] ?? [] { colors += frame }
+        }
+        return colors
+    }
+
+    @Test("colours reach Core Animation in the window's own space, and follow it to another display")
+    func colorsAreWrittenInTheWindowSpace() async throws {
+        let sampler = LEDSSampler(program: try LEDSProgram.parse(
+            "#10421F 250ms linear\n#C03010 250ms linear\nrepeat", ledCount: 8))
+        let plan = try #require(LEDSKeyframePlan.render(sampler: sampler))
+        let view = ScreenBarView(frame: CGRect(x: 0, y: 0, width: 220, height: 12))
+        view.lightReduceMotionOverride = false
+        view.nextInstallTurn = {}
+        let window = NSWindow(contentRect: view.frame, styleMask: .borderless, backing: .buffered, defer: true)
+        window.isReleasedWhenClosed = false
+        defer { window.close() }
+        window.colorSpace = .displayP3
+        window.contentView = view
+        view.relayout()
+        view.play(plan: plan, anchor: CACurrentMediaTime())
+        await view.waitForKeyframes()
+        let root = try #require(view.layer)
+        let wide = try #require(NSColorSpace.displayP3.cgColorSpace)
+        #expect(!allColors(root).isEmpty)
+        #expect(allColors(root).allSatisfy { $0.colorSpace == wide })
+
+        window.colorSpace = .sRGB
+        view.viewDidChangeBackingProperties()
+        await view.waitForKeyframes()
+        let plain = try #require(NSColorSpace.sRGB.cgColorSpace)
+        #expect(view.keyframesInstalled)
+        #expect(!allColors(root).isEmpty)
+        #expect(allColors(root).allSatisfy { $0.colorSpace == plain })
+    }
+
+    @Test("a colour written in the display's space draws the pixel it drew before")
+    func convertedColorsDrawTheSame() throws {
+        let codes: [RGB8] = (0..<8).map { (index: Int) -> RGB8 in
+            let red = UInt8(index * 36), green = UInt8(255 - index * 30), blue = UInt8(index * 11)
+            return RGB8(r: red, g: green, b: blue)
+        }
+        let plan = LEDSKeyframePlan(lead: nil, loop: nil, loopStartMs: 0, finalCodes: codes)
+        let frames = ScreenBarGradientFrames.build(plan: plan, width: 220, reduced: false)
+        let space = try #require(CGColorSpace(name: CGColorSpace.displayP3))
+        let context = try #require(CGContext(data: nil, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4,
+                                             space: space, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+        context.setBlendMode(.copy)
+        func pixel(_ color: CGColor) throws -> [UInt8] {
+            context.setFillColor(color)
+            context.fill([CGRect(x: 0, y: 0, width: 1, height: 1)])
+            let bytes = try #require(context.data).assumingMemoryBound(to: UInt8.self)
+            return (0..<4).map { bytes[$0] }
+        }
+        for (before, after) in zip(frames.rest, frames.converted(to: space).rest) {
+            let old = try pixel(before), new = try pixel(after)
+            #expect(old == new)
+        }
+    }
+
     private func bracket(_ values: [NSNumber], phase: Double) -> (Int, Int, Double) {
         let high = values.firstIndex { $0.doubleValue >= phase } ?? values.count - 1
         let low = max(0, high - 1)

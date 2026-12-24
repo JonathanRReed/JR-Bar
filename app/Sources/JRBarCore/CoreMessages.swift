@@ -2874,10 +2874,8 @@ public struct CoreLights: Codable, Hashable, Sendable {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         generation = try? c.decodeIfPresent(Int.self, forKey: .generation)
         deviceWriteHealth = (try? c.decodeIfPresent([String: CoreWriteHealth].self, forKey: .deviceWriteHealth)) ?? [:]
-        let rawSurfaces = try c.decodeIfPresent([String: JSONValue].self, forKey: .surfaces) ?? [:]
-        surfaces = rawSurfaces.compactMapValues {
-            try? ReplyDecoding.decode(CoreLightSurface.self, from: $0)
-        }
+        surfaces = (try c.decodeIfPresent([String: ReadableSurface].self, forKey: .surfaces) ?? [:])
+            .compactMapValues(\.surface)
         linked = try c.decodeIfPresent(Bool.self, forKey: .linked)
         devicesLinked = try? c.decodeIfPresent(Bool.self, forKey: .devicesLinked)
         linkedSkewMs = try? c.decodeIfPresent(Double.self, forKey: .linkedSkewMs)
@@ -2886,6 +2884,12 @@ public struct CoreLights: Codable, Hashable, Sendable {
         autoDim = try? c.decodeIfPresent(CoreAutoDim.self, forKey: .autoDim)
         lidMotion = try? c.decodeIfPresent(Bool.self, forKey: .lidMotion)
         deviceReceipts = (try? c.decodeIfPresent([String: CoreDeviceReceipt].self, forKey: .deviceReceipts)) ?? [:]
+    }
+
+    /// One surface, or nil when it cannot be read: the others still count.
+    private struct ReadableSurface: Decodable {
+        let surface: CoreLightSurface?
+        init(from decoder: Decoder) throws { surface = try? CoreLightSurface(from: decoder) }
     }
 
     public var screenBar: CoreLightSurface? { surfaces["screen_bar"] }

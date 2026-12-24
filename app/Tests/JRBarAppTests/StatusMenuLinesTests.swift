@@ -34,6 +34,32 @@ struct StatusMenuLinesTests {
         #expect(item.isHidden)
     }
 
+    @MainActor @Test func lightsLineIsWrittenWhenTheMenuOpensAndWhileItIsOpen() throws {
+        _ = NSApplication.shared
+        let controller = StatusItemController(desktop: DesktopServices())
+        defer { controller.tearDown() }
+        let menu = controller.preparedMenu()
+        let line = menu.items[4]
+        var reads = 0
+        var light = "Lights · one"
+        controller.lightsLine = { reads += 1; return light }
+
+        for _ in 0..<30 { controller.lightsChanged() }
+        #expect(reads == 0, "nobody reads a closed menu")
+
+        light = "Lights · two"
+        controller.menuWillOpen(menu)
+        #expect(line.attributedTitle?.string == "Lights · two")
+        light = "Lights · three"
+        controller.lightsChanged()
+        #expect(line.attributedTitle?.string == "Lights · three")
+
+        controller.menuDidClose(menu)
+        reads = 0
+        controller.lightsChanged()
+        #expect(reads == 0)
+    }
+
     @MainActor @Test func summaryVisibilityUsesKnownCounts() throws {
         _ = NSApplication.shared
         let controller = StatusItemController(desktop: DesktopServices())

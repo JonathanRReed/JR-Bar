@@ -19,4 +19,12 @@ struct CoreStripTransferTests {
         #expect(CoreStripTransfer(channelGains: [1, .nan, 1]) == nil)
         #expect(CoreStripTransfer(channelGains: [1, 1, 1], codeToLightExponent: .infinity) == nil)
     }
+
+    @Test("a surface nobody can read costs only itself")
+    func unreadableSurface() throws {
+        let lights = try JSONDecoder().decode(CoreLights.self, from: Data(
+            #"{"surfaces":{"hardware":{"program":"off"},"screen_bar":7,"dot":null}}"#.utf8))
+        #expect(lights.hardware?.program == "off")
+        #expect(lights.screenBar == nil && lights.dot == nil)
+    }
 }

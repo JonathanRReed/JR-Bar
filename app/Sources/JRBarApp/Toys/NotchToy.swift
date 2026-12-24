@@ -556,7 +556,29 @@ final class NotchToy: Toy {
 
     /// The capsule only observes the roster, groups and asks it displays.
     var islandSummary: NotchIslandSummary { islandSummary(includeRows: true) }
-    var idleSummary: NotchIslandSummary { islandSummary(includeRows: false) }
+    /// The resting face's counts. While `observe` watches the roster the
+    /// view reads a kept copy that changes only when a count does: the
+    /// sessions themselves change on every tool call.
+    var idleSummary: NotchIslandSummary { restingSummary ?? islandSummary(includeRows: false) }
+    private var restingSummary: NotchIslandSummary?
+    /// `observe` calls `noteInputsChanged` for every change of the roster.
+    @ObservationIgnored var watchesRoster = false {
+        didSet { if watchesRoster != oldValue { keepRestingSummary() } }
+    }
+
+    /// Everything `islandSummary` counts, for `observe` to watch: a helper
+    /// starting or a group forming moves the face without a main session.
+    func touchRoster() {
+        _ = core.sessions
+        _ = core.allSessions
+        _ = core.agentGroups
+        _ = core.asks
+    }
+
+    private func keepRestingSummary() {
+        let next = watchesRoster ? islandSummary(includeRows: false) : nil
+        if restingSummary != next { restingSummary = next }
+    }
 
     private func islandSummary(includeRows: Bool) -> NotchIslandSummary {
         let asks = core.asks
@@ -1821,6 +1843,7 @@ final class NotchToy: Toy {
     /// the window here is what breaks that cycle when `ToysStore` dies.
     func shutdown() {
         runtimeEnabled = false
+        watchesRoster = false
         parkIsland()
         audioTap.stop()
         let workspace = NSWorkspace.shared.notificationCenter
@@ -2547,11 +2570,11 @@ final class NotchToy: Toy {
     /// moved anything the notch shows.
     private func observe() {
         guard runtimeEnabled else { return }
+        watchesRoster = settings.enabled
         withObservationTracking {
             _ = store?.state.notch
             guard settings.enabled else { return }
-            _ = core.sessions
-            _ = core.asks                 // a pinned ask answered elsewhere steps its capsule down
+            touchRoster()                 // a pinned ask answered elsewhere steps its capsule down
             _ = core.usage
             _ = core.focus                // a quiet stretch ending replays what it held
             _ = core.settings?.document   // screen_bar_notch_wings → earsDrawn
@@ -2581,7 +2604,8 @@ final class NotchToy: Toy {
     /// also carries what `feedCard` refills the card from.
     var reconcileInputs: NotchReconcileInputs {
         let settings = settings
-        let summary = islandSummary
+        // The rows are the card's; at rest a new tool name is nothing to show.
+        let summary = islandExpanded ? islandSummary : idleSummary
         var inputs = NotchReconcileInputs(
             notch: settings,
             summary: summary,
@@ -2614,6 +2638,7 @@ final class NotchToy: Toy {
     /// said gets said. Internal so the tests can drive it without a
     /// runtime.
     func noteInputsChanged() {
+        keepRestingSummary()
         guard settings.enabled else { reconcile(); return }
         guard reconcileInputs == reconciledInputs else {
             reconcile()

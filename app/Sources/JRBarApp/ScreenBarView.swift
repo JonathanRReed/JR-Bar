@@ -187,7 +187,7 @@ final class ScreenBarView: NSView {
     /// Which mode the layers are in, so a switch resets the other's state.
     private(set) var isPlayingKeyframes = false
     private(set) var keyframesInstalled = false
-    var onKeyframesInstalled: (() -> Void)?
+    var onKeyframesChanged: (() -> Void)?
     typealias GradientRenderer = @Sendable (LEDSKeyframePlan, CGFloat, Bool, Double, Bool) async -> ScreenBarGradientFrames
     static let defaultGradientRenderer: GradientRenderer = { plan, width, reduced, displayFloor, linked in
         await Task.detached(priority: .userInitiated) {
@@ -756,7 +756,7 @@ final class ScreenBarView: NSView {
     private var gradientWorker: Task<Void, Never>?
     private var gradientGeneration: UInt64 = 0
     private var preparedGradient: (plan: LEDSKeyframePlan, width: CGFloat, reduced: Bool, displayFloor: Double, linked: Bool,
-                                   frames: ScreenBarGradientFrames)?
+                                   space: CGColorSpace?, frames: ScreenBarGradientFrames)?
 
     var nextInstallTurn: @MainActor () async -> Void = { await ScreenBarGradientTiles.nextTurn() }
 
@@ -785,18 +785,21 @@ final class ScreenBarView: NSView {
             while let self, self.isPlayingKeyframes, let request = self.lastPlay {
                 let generation = self.gradientGeneration
                 let reduced = self.lightReduceMotionOverride ?? Self.reduceMotion
+                let space = self.windowColorSpace
                 let frames: ScreenBarGradientFrames
                 if let cached = self.preparedGradient, cached.plan == request.plan,
                    cached.width == request.width, cached.reduced == reduced, cached.displayFloor == request.displayFloor,
-                   cached.linked == request.linked {
+                   cached.linked == request.linked, cached.space == space {
                     frames = cached.frames
                 } else {
-                    frames = await self.gradientRenderer(request.plan, request.width, reduced, request.displayFloor,
-                                                         request.linked)
+                    let built = await self.gradientRenderer(request.plan, request.width, reduced, request.displayFloor,
+                                                            request.linked)
+                    frames = await Self.converted(built, to: space)
                 }
                 guard !Task.isCancelled else { return }
                 guard generation == self.gradientGeneration else { continue }
-                self.preparedGradient = (request.plan, request.width, reduced, request.displayFloor, request.linked, frames)
+                self.preparedGradient = (request.plan, request.width, reduced, request.displayFloor, request.linked,
+                                         space, frames)
                 let visible = await self.install(plan: request.plan, anchor: request.anchor,
                                                  frames: frames, generation: generation)
                 guard generation == self.gradientGeneration else { continue }
@@ -806,11 +809,37 @@ final class ScreenBarView: NSView {
                     return
                 }
                 self.keyframesInstalled = true
-                self.onKeyframesInstalled?()
+                self.onKeyframesChanged?()
                 self.gradientWorker = nil
                 return
             }
             self?.gradientWorker = nil
+        }
+    }
+
+    /// The colour space Core Animation draws this window in; nil off a window.
+    private var windowColorSpace: CGColorSpace? { window?.colorSpace?.cgColorSpace }
+    /// The space the frame clock's cached colours are written in.
+    private var colorCacheSpace: CGColorSpace?
+
+    private nonisolated static func converted(_ frames: ScreenBarGradientFrames,
+                                              to space: CGColorSpace?) async -> ScreenBarGradientFrames {
+        guard let space else { return frames }
+        return await Task.detached(priority: .userInitiated) { frames.converted(to: space) }.value
+    }
+
+    /// Another display, or a new colour profile on this one: the light is
+    /// written again in the space it is drawn in now.
+    override func viewDidChangeBackingProperties() {
+        super.viewDidChangeBackingProperties()
+        if let playback = lastPlay {
+            guard let prepared = preparedGradient, prepared.space != windowColorSpace else { return }
+            stopKeyframes()
+            play(plan: playback.plan, anchor: playback.anchor, linked: playback.linked)
+            onKeyframesChanged?()
+        } else if !lastDisplayedColors.isEmpty, colorCacheSpace != windowColorSpace {
+            lastStops = []
+            display(colors: lastDisplayedColors)
         }
     }
 
@@ -1077,6 +1106,10 @@ final class ScreenBarView: NSView {
         bandIsLit = stops.contains { $0.a > 0 }
         if stops == lastStops { return }
         lastStops = stops
+        if colorCacheSpace != windowColorSpace {
+            colorCacheSpace = windowColorSpace
+            colorCache.removeAll(keepingCapacity: true)
+        }
         let cgColors = stops.map(cgColor(for:))
         let locations = stops.map { NSNumber(value: Double($0.location)) }
         CATransaction.begin()
@@ -1108,7 +1141,10 @@ final class ScreenBarView: NSView {
         let key = UInt64(r * 1024) << 33 | UInt64(g * 1024) << 22 | UInt64(b * 1024) << 11 | UInt64(a * 1024)
         if let cached = colorCache[key] { return cached }
         if colorCache.count > 4096 { colorCache.removeAll(keepingCapacity: true) }
-        let color = CGColor(colorSpace: colorSpace, components: [r, g, b, a])!
+        var color = CGColor(colorSpace: colorSpace, components: [r, g, b, a])!
+        if let space = colorCacheSpace, let written = color.converted(to: space, intent: .defaultIntent, options: nil) {
+            color = written
+        }
         colorCache[key] = color
         return color
     }
