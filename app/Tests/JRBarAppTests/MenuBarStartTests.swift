@@ -58,16 +58,6 @@ struct MenuBarStartTests {
         await bar.end()
     }
 
-    @Test("the icon's menu names every hidden icon")
-    func menuNamesHiddenIcons() async throws {
-        let bar = StartedBar()
-        await bar.start()
-        let menu = try #require(bar.utility.hiddenItemsMenu())
-        #expect(menu.items.map(\.title).filter { !$0.isEmpty }.prefix(4)
-            == ["Reveal Hidden Items", "Open Hidden Items List", "Alpha", "Beta"])
-        await bar.end()
-    }
-
     @Test("Show hidden items opens the list when every hidden icon is always hidden")
     func onlyAlwaysHidden() async {
         let bar = StartedBar()

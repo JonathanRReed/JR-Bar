@@ -179,7 +179,8 @@ struct EffectStudioAssignmentReplyTests {
             try await seed(fixture, store, effects: [marquee])
             store.lightsStudio.requestPlan = { StudioLightPlan(mixes: [StudioMix(id: "effect", name: "Play an effect", parameters: [])], devices: []) }
             await store.lightsStudio.refreshPlan()
-            store.beginAssigningMix(marquee)
+            store.beginAssigning(marquee)
+            store.draftIsMix = true
             #expect(store.draftIsMix && store.canCommitAssignment)
             let before = store.assignments?.assignments
             let action = try #require(store.commitAssignment())

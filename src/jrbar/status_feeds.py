@@ -135,35 +135,6 @@ def parse_statuspage_indicator(payload: object) -> tuple[str, str] | None:
     return indicator, str(description or "")
 
 
-def incidents_from_documents(
-    documents: dict[str, object],
-) -> dict[str, ProviderIncident]:
-    """Active incidents only: healthy feeds produce no entry."""
-    incidents: dict[str, ProviderIncident] = {}
-    for provider_id, payload in documents.items():
-        feed = STATUS_FEEDS.get(provider_id)
-        if feed is None:
-            continue
-        parsed = parse_statuspage_indicator(payload)
-        if parsed is None:
-            continue
-        indicator, description = parsed
-        if indicator == "none":
-            continue
-        incidents[provider_id] = ProviderIncident(
-            provider_id=provider_id,
-            vendor=feed[0],
-            indicator=indicator,
-            description=description or indicator.replace("_", " "),
-            page_url=feed[2],
-        )
-    return incidents
-
-
-def incident_row_title(incident: ProviderIncident) -> str:
-    return f"⚠ {incident.vendor}: {incident.description} — status page…"
-
-
 @dataclass(frozen=True, slots=True)
 class _FeedWorker:
     thread: threading.Thread
@@ -389,8 +360,6 @@ __all__ = [
     "FeedState",
     "ProviderIncident",
     "StatusFeedPoller",
-    "incident_row_title",
-    "incidents_from_documents",
     "parse_statuspage_indicator",
     "shared_status_feed_poller",
 ]

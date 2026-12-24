@@ -486,7 +486,7 @@ def test_hold_reasserts_our_layer_and_foreign_layers_are_left_alone() -> None:
 def test_master_device_switch_uses_serialized_reconfiguration_instead_of_starting_a_second_owner__and_1_more(monkeypatch) -> None:
     # --- scenario: master_device_switch_uses_serialized_reconfiguration_instead_of_starting_a_second_owner
     from jrbar import integration_settings
-    from jrbar.optional_integration_runtime import set_creator_micro_output_enabled_async
+    from jrbar.creator_micro_settings import save_creator_micro_choice_async
 
     settings = integration_settings.IntegrationSettings(creator_micro_enabled=True, creator_micro_device_serial="CM2")
     saved, calls, ready = [], [], threading.Event()
@@ -499,7 +499,7 @@ def test_master_device_switch_uses_serialized_reconfiguration_instead_of_startin
         ready.set()
 
     target = SimpleNamespace(performSelectorOnMainThread_withObject_waitUntilDone_=dispatch)
-    set_creator_micro_output_enabled_async(target, False)
+    save_creator_micro_choice_async(target, enabled=False)
     assert ready.wait(1)
     assert not saved[0].creator_micro_enabled
     assert calls == ["applyCreatorMicroSettings:"]
@@ -507,7 +507,7 @@ def test_master_device_switch_uses_serialized_reconfiguration_instead_of_startin
     # --- scenario: master_device_settings_last_intent_wins_during_a_slow_save
     monkeypatch.undo()
     from jrbar import integration_settings
-    from jrbar.optional_integration_runtime import set_creator_micro_output_enabled_async
+    from jrbar.creator_micro_settings import save_creator_micro_choice_async
 
     current = [integration_settings.IntegrationSettings(creator_micro_device_serial="CM2")]
     first_saving, finish_first, done = threading.Event(), threading.Event(), threading.Event()
@@ -527,9 +527,9 @@ def test_master_device_switch_uses_serialized_reconfiguration_instead_of_startin
 
     monkeypatch.setattr(integration_settings, "save_integration_settings", save)
     target = SimpleNamespace(performSelectorOnMainThread_withObject_waitUntilDone_=dispatch)
-    set_creator_micro_output_enabled_async(target, True)
+    save_creator_micro_choice_async(target, enabled=True)
     assert first_saving.wait(1)
-    set_creator_micro_output_enabled_async(target, False)
+    save_creator_micro_choice_async(target, enabled=False)
     finish_first.set()
     assert done.wait(1)
     assert current[0].creator_micro_enabled is False

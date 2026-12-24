@@ -162,13 +162,6 @@ extension PanelStore {
         isLive && currentPanelAgents.isEmpty && (!earlierExpanded || earlierPanelAgents.isEmpty)
             && (!trimmedFindQuery.isEmpty || !hooksConnected)
     }
-    var panelHasRunningAgents: Bool {
-        guard isLive else { return false }
-        return !askRows.isEmpty || core.sessions.contains {
-            let activity = SessionActivity.reduce($0)
-            return !$0.stale && (activity == .working || activity == .waiting)
-        }
-    }
 
     /// Keep zero readings and failures visible. Availability and visibility are separate facts.
     var panelUsage: [CoreProviderUsage] {

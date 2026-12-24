@@ -17,9 +17,6 @@ struct UsagePoolLabelTests {
         #expect(UsageWindowLabel.cadence(id: "gemini-argon-five-hour", name: nil) == "5h")
         #expect(UsageWindowLabel.cadence(id: "weekly", name: "Weekly") == nil)
         #expect(UsageWindowLabel.short(id: "weekly", name: "Weekly") == "7d")
-        #expect(UsageWindowLabel.ringTitle(id: "weekly", name: "Weekly") == "7d")
-        #expect(UsageWindowLabel.ringTitle(id: "gemini-argon-weekly", name: "Gemini 4 Argon Weekly") == "Argon")
         #expect(UsageWindowLabel.cadence(id: "standard-other", name: nil) == nil)
-        #expect(UsageWindowLabel.ringTitle(id: "other", name: "Custom") == "Custom")
     }
 }

@@ -28,7 +28,7 @@ held. The owner decided it on 2026-08-26: the planner, the ledger, and the
 quiet plane were deleted, and `interruption_policy` shrank to the
 notification-identity surface the app actually calls. The old capacity
 engine hid the same way until 2026-12-23. A check per function was tried
-then: about 270 functions have no caller in the daemon, so it would need a
+then: about 120 functions have no caller in the daemon, so it would need a
 long list of exceptions. Trim those first, then add it.
 """
 

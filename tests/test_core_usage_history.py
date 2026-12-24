@@ -107,7 +107,7 @@ def test_days_and_hours_cover_the_range_and_dedupe_records__and_2_more() -> None
     assert history.scan_provider_records("grok", days=7) == []
     # A provider with no table at all still bills nothing and quotes nothing.
     assert history.price_quote("grok", "grok-4") is None
-    assert history.record_cost("grok", "grok-4", 1, 1, 1, 1) == 0.0
+    assert history.quote_cost("grok", None, 1, 1, 1, 1) == 0.0
 
     # --- scenario: unpriced_records_stay_visible_not_estimated (T24)
     # A record whose provider has no price table at all is counted, its

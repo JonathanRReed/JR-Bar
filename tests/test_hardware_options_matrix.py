@@ -67,10 +67,7 @@ def devices_page_paths() -> set[str]:
     pages_a = (APP / "SettingsLightsPage.swift").read_text(encoding="utf-8")
     region = pages_a.split("struct AutoDimSection", 1)[0]
     sources = [region, studio_device_controls()]
-    for name in ("DotRoleControls.swift", "LinkedSyncControls.swift"):
-        path = APP / name
-        if path.exists():
-            sources.append(path.read_text(encoding="utf-8"))
+    sources.append((APP / "LinkedSyncControls.swift").read_text(encoding="utf-8"))
     paths = set()
     shared = form_row_constants()
     for source in sources:

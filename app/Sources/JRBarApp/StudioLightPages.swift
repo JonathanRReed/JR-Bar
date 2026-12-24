@@ -134,7 +134,6 @@ struct StudioDevicesPage: View {
                     StudioDeviceRows(settings: settings, device: device, mixes: store.lightsStudio.plan?.mixes ?? [])
                 }
                 ScreenBarMotionSettings(store: settings)
-                    .environment(\.settingGroupsInline, true)
                 // Device assignments appear here once, without repeating provider assignments.
                 ForEach(store.devicePlayback) { assignment in
                     HStack {

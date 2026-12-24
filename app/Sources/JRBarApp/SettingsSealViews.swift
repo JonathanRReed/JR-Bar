@@ -14,14 +14,6 @@ struct SettingsSealNoticeCard: View {
     var onDiscard: () -> Void = {}
     var onRetry: () -> Void = {}
 
-    private var symbol: String {
-        switch notice {
-        case .ignoredChange: return "lock.trianglebadge.exclamationmark.fill"
-        case .keychainUnavailable: return "key.fill"
-        case .notSealed: return "lock.open.fill"
-        }
-    }
-
     var body: some View {
         StatusBanner(notice.title, detail: notice.detail) {
             HStack(spacing: SettingsMetrics.s) {

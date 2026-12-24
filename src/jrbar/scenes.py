@@ -231,36 +231,6 @@ def policy_for_scene(
     return ScenePolicy(**values)
 
 
-def effective_policy_for_scene(
-    scene: object,
-    *,
-    accessibility_preferences: object | None = None,
-    overrides: object = None,
-) -> ScenePolicy | None:
-    """Resolve a scene against an already-read accessibility snapshot.
-
-    This adapter deliberately performs no system preference lookup. Runtime
-    owners can pass their existing accessibility snapshot when one is
-    available; callers without one retain the scene's normal motion policy.
-    ``overrides`` is forwarded to :func:`policy_for_scene` unchanged.
-    """
-    reduce_motion = False
-    if accessibility_preferences is not None:
-        reduce_motion = getattr(accessibility_preferences, "reduce_motion", None)
-        if type(reduce_motion) is not bool:
-            return None
-    return policy_for_scene(
-        scene,
-        reduce_motion=reduce_motion,
-        overrides=overrides,
-    )
-
-
-def scene_options() -> tuple[Scene, ...]:
-    """Return scenes in stable menu order."""
-    return tuple(Scene)
-
-
 __all__ = [
     "DEFAULT_SCENE",
     "SCENE_POLICIES",
@@ -270,8 +240,6 @@ __all__ = [
     "Scene",
     "ScenePolicy",
     "SurfaceRole",
-    "effective_policy_for_scene",
     "policy_for_scene",
     "scene_from_value",
-    "scene_options",
 ]

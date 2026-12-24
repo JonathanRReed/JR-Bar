@@ -155,11 +155,6 @@ final class MenuBarReveal {
     /// A gesture burst this close together is one reveal, not many —
     /// a scroll stream would otherwise reconcile per tick.
     nonisolated static let revealThrottle: TimeInterval = 0.5
-    /// How long a pointer must rest in the zone before a hover counts —
-    /// a graze across the stretch on the way to the clock is not a
-    /// gesture. Two polls at the near cadence; an instance property so
-    /// a test can pin the old fire-on-entry timing.
-    nonisolated static let defaultHoverDwell: TimeInterval = MenuBarSettings.defaultHoverRevealSeconds
     /// Small pointer tremor still counts as resting.
     nonisolated static let hoverRestSlop: CGFloat = 3
     private var hoverDwellOverride: TimeInterval?

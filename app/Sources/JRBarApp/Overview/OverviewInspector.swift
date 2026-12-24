@@ -126,7 +126,6 @@ struct OverviewSessionInspector: View {
     let reply: (CoreRosterEntry) -> Void
 
     private var style: ProviderStyle { ProviderStyle.style(for: entry.session.provider) }
-    private var activity: SessionActivity { SessionActivity.reduce(entry.session) }
     var body: some View {
         SnapshotScrollView {
             VStack(alignment: .leading, spacing: 18) {

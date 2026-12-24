@@ -200,7 +200,7 @@ public struct CoreAsk: Codable, Hashable, Sendable, Identifiable {
     }
 
     /// An age in the words a person says ("12 minutes", "9 hours",
-    /// "3 days"); the daemon's `ask_age_words` says the same.
+    /// "3 days").
     public static func ageWords(_ seconds: Double) -> String {
         UsageTime.spokenAge(seconds)
     }
@@ -3440,14 +3440,6 @@ public struct ProviderCredentialReceipt: Codable, Hashable, Sendable {
     public var available: Bool
     public var removed: Bool?
 
-    public init(provider: String, instance: String, account: String, available: Bool, removed: Bool? = nil) {
-        self.provider = provider
-        self.instance = instance
-        self.account = account
-        self.available = available
-        self.removed = removed
-    }
-
     public func matches(provider: String, instance: String, account: String, available: Bool) -> Bool {
         self.provider == provider && self.instance == instance && self.account == account && self.available == available
     }
@@ -3484,20 +3476,6 @@ public struct ProviderUsageConsent: Codable, Hashable, Sendable {
     /// below it (`version`) is not a consent: `granted` is false and the
     /// person turns it on again.
     public var requiredVersion: Int
-
-    public init(granted: Bool = false, version: Int = 0, source: String? = nil, question: String = "",
-                summary: String = "", detail: String = "", hosts: [String] = [], credential: String = "",
-                requiredVersion: Int = 0) {
-        self.granted = granted
-        self.version = version
-        self.requiredVersion = requiredVersion
-        self.source = source
-        self.question = question
-        self.summary = summary
-        self.detail = detail
-        self.hosts = hosts
-        self.credential = credential
-    }
 
     /// The person turned this on for an earlier version of what JR-Bar
     /// reads: the switch is off and asks to be turned on again.

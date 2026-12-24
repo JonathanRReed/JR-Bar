@@ -6,7 +6,6 @@ import pytest
 
 from jrbar.animation import IndexedPaint, PaintStep, animation_duration_ms, read_program
 from jrbar.colors import ColorSettings, _active_agents, program_for_snapshot
-from jrbar.led_status import _steady_state_variant
 from jrbar.led_wasm import RawSdLedWasmController
 from jrbar.models import AgentMode, AgentStatus
 
@@ -46,8 +45,6 @@ def test_owner_sweep_lights_every_position_to_its_peak_each_cycle(groups, mix, g
                for segment in step.segments if isinstance(segment, IndexedPaint)
                for index, _ in segment.assignments)
     period = animation_duration_ms(animation)
-    # Reassert must keep the returning head and the whole geometry.
-    assert _steady_state_variant(program) == program
     firmware = RawSdLedWasmController(8)
     firmware.reset(0)
     assert firmware.parse(program, 0).ok

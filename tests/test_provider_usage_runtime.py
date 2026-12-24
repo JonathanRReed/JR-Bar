@@ -557,14 +557,14 @@ def test_the_read_time_survives_a_save_and_a_restart(tmp_path) -> None:
 
 
 def test_the_cadence_ladder_is_pure_and_ordered():
-    from jrbar.provider_usage_runtime import _interval_for
+    from jrbar.adaptive_refresh import plan_adaptive_refresh_cadence
 
-    assert _interval_for((), 10_000.0, menu_last_opened_at=9_900.0) == 120.0
-    assert _interval_for((), 10_000.0, menu_last_opened_at=9_000.0) == 300.0
-    assert _interval_for((), 10_000.0, menu_last_opened_at=6_000.0) == 900.0
-    assert _interval_for((), 10_000.0, menu_last_opened_at=None) == 1800.0
+    assert plan_adaptive_refresh_cadence((), observed_at=10_000.0, menu_last_opened_at=9_900.0).interval_seconds == 120.0
+    assert plan_adaptive_refresh_cadence((), observed_at=10_000.0, menu_last_opened_at=9_000.0).interval_seconds == 300.0
+    assert plan_adaptive_refresh_cadence((), observed_at=10_000.0, menu_last_opened_at=6_000.0).interval_seconds == 900.0
+    assert plan_adaptive_refresh_cadence((), observed_at=10_000.0, menu_last_opened_at=None).interval_seconds == 1800.0
     assert (
-        _interval_for((), 10_000.0, menu_last_opened_at=9_990.0, constrained=True)
+        plan_adaptive_refresh_cadence((), observed_at=10_000.0, menu_last_opened_at=9_990.0, constrained=True).interval_seconds
         == 1800.0
     ), "Low Power Mode outranks a fresh visit"
 
@@ -573,7 +573,7 @@ def test_an_imminent_reset_is_still_watched_closely__and_2_more(tmp_path) -> Non
     # --- scenario: an_imminent_reset_is_still_watched_closely
     """Our one deliberate divergence: we celebrate resets, so we have to
     see the boundary cross -- 120s, not the old 30s hammer."""
-    from jrbar.provider_usage_runtime import _interval_for
+    from jrbar.adaptive_refresh import plan_adaptive_refresh_cadence
 
     soon = snapshot("codex", remaining=50, observed=1000)
     lane = soon.lanes[0]
@@ -582,7 +582,7 @@ def test_an_imminent_reset_is_still_watched_closely__and_2_more(tmp_path) -> Non
     soon = dataclass_replace(
         soon, lanes=(dataclass_replace(lane, reset_at=1000 + 120.0),)
     )
-    assert _interval_for((soon,), 1000.0, menu_last_opened_at=None) == 120.0
+    assert plan_adaptive_refresh_cadence((soon,), observed_at=1000.0, menu_last_opened_at=None).interval_seconds == 120.0
 
     # --- scenario: request_runs_off_caller_thread_and_coalesces
     settings = default_provider_usage_settings()
@@ -1457,29 +1457,21 @@ def test_an_antigravity_sign_in_refusal_retries_hourly_or_when_forced(tmp_path) 
 def test_a_visible_quota_strip_counts_as_attention():
     """Our one adaptation of CodexBar's ladder: they only have a menu,
     we can be showing the number on the LED bar the whole time."""
-    from jrbar.provider_usage_runtime import _interval_for
+    from jrbar.adaptive_refresh import plan_adaptive_refresh_cadence
 
-    assert _interval_for((), 10_000.0, menu_last_opened_at=None) == 1800.0
+    assert plan_adaptive_refresh_cadence((), observed_at=10_000.0, menu_last_opened_at=None).interval_seconds == 1800.0
     assert (
-        _interval_for((), 10_000.0, menu_last_opened_at=None, ambient_usage_visible=True)
+        plan_adaptive_refresh_cadence((), observed_at=10_000.0, menu_last_opened_at=None, ambient_usage_visible=True).interval_seconds
         == 300.0
     )
     # It only ever tightens; a fresh visit still wins.
     assert (
-        _interval_for(
-            (), 10_000.0, menu_last_opened_at=9_990.0, ambient_usage_visible=True
-        )
+        plan_adaptive_refresh_cadence((), observed_at=10_000.0, menu_last_opened_at=9_990.0, ambient_usage_visible=True).interval_seconds
         == 120.0
     )
     # Low Power Mode outranks the ambient surface.
     assert (
-        _interval_for(
-            (),
-            10_000.0,
-            menu_last_opened_at=9_990.0,
-            constrained=True,
-            ambient_usage_visible=True,
-        )
+        plan_adaptive_refresh_cadence((), observed_at=10_000.0, menu_last_opened_at=9_990.0, constrained=True, ambient_usage_visible=True).interval_seconds
         == 1800.0
     )
 

@@ -247,10 +247,6 @@ final class SettingsStore {
             case .advanced: return Color(nsColor: .systemGray)
             }
         }
-
-        /// The daemon-document page this chapter resets; nil for chapters
-        /// with no daemon keys (Toys keeps its state in `app-state.json`).
-        var catalogue: SettingsKey.Page? { SettingsKey.Page(rawValue: rawValue) }
     }
 
     let core: CoreModel
@@ -487,20 +483,6 @@ final class SettingsStore {
     }
 
     let providerList: ProviderListStore
-    var menuBarProviders: MenuBarProviderPreferences {
-        get { providerList.preferences }
-        set {
-            let choices = newValue
-            _ = Task { [weak self] in
-                guard let self else { return }
-                do {
-                    try await self.providerList.setPreferences(choices)
-                } catch {
-                    self.report(error: error.localizedDescription)
-                }
-            }
-        }
-    }
 
     @ObservationIgnored private var copyingIconStyle = false
     @ObservationIgnored private var menuBarIconStyleNeedsSync = false
@@ -569,11 +551,6 @@ final class SettingsStore {
         _ = hotkeyChordVersion
         return HotkeyChordDefaults.chord(for: PanelHotkey.shelfID, fallback: PanelHotkey.shelfDefault, defaults: shortcutDefaults)
     }
-
-    /// The keys as General's rows name them: "⌥⌘J", or a plain phrase
-    /// once no key is bound.
-    var panelHotkeyLabel: String { panelHotkeyChord?.displayString ?? "the panel shortcut" }
-    var shelfHotkeyLabel: String { shelfHotkeyChord?.displayString ?? "the shelf shortcut" }
 
     /// The recorder's write for any shortcut Settings lists, by its
     /// registry id. Recording a key switches its shortcut on — the
@@ -1660,12 +1637,6 @@ final class SettingsStore {
         return facts.dotLink
     }
 
-    var dotSurface: CoreLightSurface? {
-        refreshFacts()
-        _ = dotSurfaceMirror.value
-        return facts.dotSurface
-    }
-
     var screenBarSurface: CoreLightSurface? {
         refreshFacts()
         _ = screenBarSurfaceMirror.value
@@ -2392,8 +2363,6 @@ extension NSColor {
 
 /// The folds the heavy pages keep their long runs under.
 enum SettingsFold {
-    static func device(_ id: String) -> String { "device:\(id)" }
-    static let screenBar = "devices:screen-bar"
     static let creatorMicro = "devices:creator-micro"
     static let streamDeck = "devices:stream-deck"
     static let providerColours = "lighting:provider-colours"
@@ -2480,15 +2449,6 @@ struct SettingsValues {
     func strings(_ path: SettingsPath) -> [String]? { value(at: path)?.arrayValue?.compactMap(\.stringValue) }
     func object(_ path: SettingsPath) -> [String: JSONValue]? { value(at: path)?.objectValue }
     func array(_ path: SettingsPath) -> [JSONValue]? { value(at: path)?.arrayValue }
-
-    /// `colors.agent_colors.<provider>` as a canonical `#RRGGBB`.
-    func agentColorHex(_ provider: String) -> String? {
-        string(SettingsPath("colors.agent_colors.\(provider)")).flatMap(normalizedColorHex)
-    }
-
-    func deviceIndex(id: String) -> Int? {
-        store.deviceEntries.first { $0.id == id }?.index
-    }
 
     /// A document holding only `paths`, read path by path — for the
     /// helpers that take a whole `SettingsDocument` but look at a few keys.

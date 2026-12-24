@@ -26,7 +26,7 @@ from jrbar import core_auth, core_runtime
 from jrbar.core_auth import (
     COMMAND_PRIVILEGE,
     CoreAuthority,
-    adopt_handoff_secret,
+    adopt_handoff,
     auth_proof,
     authority_from_process,
     privilege_of,
@@ -124,7 +124,7 @@ def test_the_hand_off_reads_32_bytes_from_a_pipe_once_and_clears_the_variable() 
     env = {"JRBAR_AUTH_STDIN": "1"}
     descriptor = _pipe_with(SECRET)
     try:
-        assert adopt_handoff_secret(env, fd=descriptor, wait_seconds=1.0) == SECRET
+        assert adopt_handoff(env, fd=descriptor, wait_seconds=1.0).secret == SECRET
         # The descriptor now reads end-of-file: nothing is left for a child.
         assert os.read(descriptor, 64) == b""
     finally:
@@ -135,7 +135,7 @@ def test_the_hand_off_reads_32_bytes_from_a_pipe_once_and_clears_the_variable() 
 def test_no_announcement_means_no_secret_and_stdin_is_left_alone() -> None:
     descriptor = _pipe_with(SECRET)
     try:
-        assert adopt_handoff_secret({}, fd=descriptor, wait_seconds=0.1) is None
+        assert adopt_handoff({}, fd=descriptor, wait_seconds=0.1).secret is None
         assert os.read(descriptor, 64) == SECRET
     finally:
         os.close(descriptor)
@@ -146,9 +146,9 @@ def test_a_short_or_missing_secret_is_no_secret(payload: bytes) -> None:
     lines: list[str] = []
     descriptor = _pipe_with(payload)
     try:
-        secret = adopt_handoff_secret(
+        secret = adopt_handoff(
             {"JRBAR_AUTH_STDIN": "1"}, fd=descriptor, wait_seconds=0.2, log=lines.append
-        )
+        ).secret
     finally:
         os.close(descriptor)
     assert secret is None
@@ -161,9 +161,9 @@ def test_a_secret_is_not_taken_from_anything_but_a_pipe(tmp_path: Path) -> None:
     path.write_bytes(SECRET)
     descriptor = os.open(path, os.O_RDONLY)
     try:
-        secret = adopt_handoff_secret(
+        secret = adopt_handoff(
             {"JRBAR_AUTH_STDIN": "1"}, fd=descriptor, wait_seconds=0.2, log=lines.append
-        )
+        ).secret
     finally:
         os.close(descriptor)
     assert secret is None

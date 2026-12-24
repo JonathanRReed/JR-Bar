@@ -135,7 +135,6 @@ struct WorkerQuotaActivityTests {
                                           agentGroups: panel.core.state?.agentGroups ?? [])))
         #expect(AppDelegate.statusMeter(for: claude, core: panel.core, now: Self.stamp).paceVerdict == .comfortable)
         #expect(panel.panelAgents.count == 1)
-        #expect(panel.panelHasRunningAgents)
         #expect(AgentUtility.snapshot(of: panel.core).reporting == ["claude", "codex"])
         #expect(SettingsCoreFacts(state: panel.core.state, lights: nil, live: true).runningProviders == ["claude", "codex"])
     }

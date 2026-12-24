@@ -279,25 +279,6 @@ class ContractDiagnostic:
 
 
 @dataclass(frozen=True, slots=True)
-class ActionIdentity:
-    """Exact action target components, including the opaque source instance."""
-
-    provider_id: ProviderIdentifier
-    adapter_id: AdapterIdentifier
-    source_instance_id: SourceInstanceIdentifier
-    capability_id: CapabilityIdentifier
-
-    def __post_init__(self) -> None:
-        if not (
-            isinstance(self.provider_id, ProviderIdentifier)
-            and isinstance(self.adapter_id, AdapterIdentifier)
-            and isinstance(self.source_instance_id, SourceInstanceIdentifier)
-            and isinstance(self.capability_id, CapabilityIdentifier)
-        ):
-            raise ContractValidationError("invalid action identity")
-
-
-@dataclass(frozen=True, slots=True)
 class NegotiatedProviderContract:
     schema_version: SchemaVersion
     provider_id: ProviderIdentifier
@@ -315,23 +296,6 @@ class NegotiatedProviderContract:
         """Whether compatible read work exists for a supported first-party source."""
         return self.status in {ContractStatus.SUPPORTED, ContractStatus.PARTIAL} and bool(
             self.discovery_capabilities or self.observation_capabilities
-        )
-
-    def action_identity_for(self, capability_id: str) -> ActionIdentity:
-        """Build an exact read-side target only after successful negotiation.
-
-        Compatible mutation declarations are intentionally excluded. This pure
-        contract has no API that grants provider mutation authority.
-        """
-        identifier = CapabilityIdentifier(capability_id)
-        read_capabilities = (*self.discovery_capabilities, *self.observation_capabilities)
-        if not any(capability.identifier == identifier for capability in read_capabilities):
-            raise ContractValidationError("capability is not negotiated")
-        return ActionIdentity(
-            provider_id=self.provider_id,
-            adapter_id=self.adapter_id,
-            source_instance_id=self.source_instance_id,
-            capability_id=identifier,
         )
 
     def product_capability(

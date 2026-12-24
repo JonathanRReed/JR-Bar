@@ -6,7 +6,7 @@ JR-Bar effects are semantic, finite, and data-driven. An effect communicates a b
 
 `src/jrbar/effect_registry.py` owns the immutable metadata model. `EffectDefinition` requires an identifier, label, description, meaning, at least one unique surface, and a positive version. `safety` is `safe`, `attention`, or `critical`; `energy` is `low`, `medium`, or `high`. Parameters are typed `EffectParameter` values, normalized in declaration order. Supported types are boolean, integer, number, choice, color, and palette.
 
-Use the public APIs `get_effect`, `list_effects`, `normalize_effect_parameters`, `reduced_motion_effect`, and `provider_animation_effects`. Built-ins include `none`, `pulse`, `rainbow`, `alert`, and `notification`, plus the provider animation catalog. Built-in definitions declare surfaces such as `status_bar`, `screen_bar`, `sidepulse_pro`, `sidepulse_dot`, `glance_light`, and `settings_preview`; a router or renderer must not assume every effect works everywhere.
+Use the public APIs `EFFECT_REGISTRY` (`get`, `require`, `reduced_motion`, `catalog`), `list_effects`, and `normalize_effect_parameters`. Built-ins include `none`, `pulse`, `rainbow`, `alert`, and `notification`, plus the provider animation catalog. Built-in definitions declare surfaces such as `status_bar`, `screen_bar`, `sidepulse_pro`, `sidepulse_dot`, `glance_light`, and `settings_preview`; a router or renderer must not assume every effect works everywhere.
 
 ```python
 from jrbar.effect_registry import EffectDefinition, EffectParameter
@@ -45,7 +45,7 @@ A new semantic meaning requires a reviewed change to `SemanticEventKind`, priori
 
 ## Finite motion policy
 
-`src/jrbar/finite_effect_policy.py` is the execution contract for timed motion. Call `plan_one_shot_intro`, `plan_finite_loop`, or `plan_finite_effect`. An unbounded `RepeatStep(count=None)` is never preserved. Repetitions are clamped to `MAX_FINITE_REPETITIONS` and the duration budget, and a cycle that would exceed 2 Hz receives a dark rest so `effective_hz <= 2.0`.
+`src/jrbar/finite_effect_policy.py` is the execution contract for timed motion. Call `plan_finite_effect` with an introduction, a loop, or both. An unbounded `RepeatStep(count=None)` is never preserved. Repetitions are clamped to `MAX_FINITE_REPETITIONS` and the duration budget, and a cycle that would exceed 2 Hz receives a dark rest so `effective_hz <= 2.0`.
 
 Reduce Motion is applied before motion planning and returns a static fallback plan with `FiniteEffectDecision.STATIC_SUBSTITUTE` and `StaticSubstitutionReason.REDUCE_MOTION`. No timed intro or loop may leak through. A plan that cannot fit one complete cycle also becomes a static fallback. The policy is pure; the runtime still sends the resulting animation through the existing writer and device validation gates.
 
@@ -172,7 +172,7 @@ stripes; look at the picture before believing the numbers.
 
 ## Packs, history, and runtime ownership
 
-`src/jrbar/effect_packs.py` accepts only bounded JSON data. `validate_pack()` migrates version 1 to `CURRENT_PACK_VERSION` 2, requires `safety.data_only: true`, `safety.network: false`, and accessibility support for reduced motion and high contrast. `_reject_code()` rejects executable keys and code-like markers. `effect_definitions_from_pack()` namespaces IDs as `pack:<pack_id>:<effect_id>` and validates local fallbacks. `registry_with_pack()` returns a new registry and rejects collisions. `preview_pack()` is safe UI metadata; `export_pack()` emits canonical JSON.
+`src/jrbar/effect_packs.py` accepts only bounded JSON data. `validate_pack()` migrates version 1 to `CURRENT_PACK_VERSION` 2, requires `safety.data_only: true`, `safety.network: false`, and accessibility support for reduced motion and high contrast. `_reject_code()` rejects executable keys and code-like markers. `effect_definitions_from_pack()` namespaces IDs as `pack:<pack_id>:<effect_id>` and validates local fallbacks. `registry_with_pack()` returns a new registry and rejects collisions. `export_pack()` emits canonical JSON.
 
 Community packs may include one optional pack-level `license` object with a
 bounded SPDX identifier, human-readable label, and optional absolute HTTP or
@@ -189,7 +189,7 @@ The runtime owner composes routing, finite planning, admission and power policy,
 
 ## Settings preview and accessibility
 
-`src/jrbar/effect_studio.py` provides pure UI projections and explicit preview plans. It bounds search text, synthetic scenarios, timeline duration, assignment targets, source age, effect expiration, and physical preview duration. `plan_preview()` requires a registered effect and a typed preview session. Physical preview is at most 30 seconds and returns `CONSENT_REQUIRED` unless exact consent is supplied, with release triggers for close, sleep, app termination, and error.
+`src/jrbar/effect_studio.py` provides pure UI projections. It bounds search text, assignment targets, source age, and effect expiration.
 
 ## Safe extension workflow
 

@@ -46,7 +46,6 @@ struct UsageWindowInspectionTests {
                                      forecast: CoreUsageForecast(pace: "guarded", reason: "insufficient_samples", samples: 1))
         let provider = CoreProviderUsage(id: "antigravity", windows: [window], fidelity: "official", state: "ready")
         let result = inspect(window, provider: provider)
-        #expect(result.inspectLabel == "Inspect Gemini 4 Argon Weekly window, 64 percent used")
         #expect(result.amountText == "64% used")
         #expect(result.resetText == UsageTime.resetLine(window.resetsAt, now: now.timeIntervalSince1970))
         #expect(result.forecastEvidence == "Background service forecast · 1 quota reading")
@@ -109,7 +108,6 @@ struct UsageWindowInspectionTests {
             #expect(result.amountText == "No quota reading")
             #expect(result.verdictText == "No reading")
             #expect(result.forecastEvidence == nil)
-            #expect(result.inspectLabel == "Inspect 7-day window, no quota reading")
         }
     }
 

@@ -35,9 +35,6 @@
   "app/Sources/JRBarApp/DiagnosticsReport.swift": {
     "error-words: : \\(error)\"": 1
   },
-  "app/Sources/JRBarApp/DotRoleControls.swift": {
-    "radius: cornerRadius: 7": 2
-  },
   "app/Sources/JRBarApp/EffectStudioProgram.swift": {
     "font: .system(size: 13": 2
   },
@@ -46,9 +43,6 @@
   },
   "app/Sources/JRBarApp/Intents/JRBarShortcuts.swift": {
     "needs-you-words: \"Who needs me in \\(.applicationName)\"": 1
-  },
-  "app/Sources/JRBarApp/KeepAwakeFooter.swift": {
-    "font: .system(size: 11": 1
   },
   "app/Sources/JRBarApp/NotchHUD.swift": {
     "font: .system(size: 12": 2,

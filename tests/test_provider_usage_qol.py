@@ -8,7 +8,6 @@ from jrbar.provider_usage_platform import (
 from jrbar.provider_usage_qol import (
     detect_reset_events,
     threshold_crossings,
-    usage_totals,
 )
 
 
@@ -103,8 +102,7 @@ def test_reset_event_requires_boundary_crossing_and_fresh_replenishment__and_2_m
     assert detect_reset_events((before,), (stale,), seen_event_ids=frozenset()) == ()
 
 
-
-def test_threshold_crossing_only_fires_downward_across_configured_boundary__and_2_more() -> None:
+def test_threshold_crossing_only_fires_downward_across_configured_boundary__and_1_more() -> None:
     # --- scenario: threshold_crossing_only_fires_downward_across_configured_boundary
     before = snapshot(900, (lane(25, 2000),))
     after = snapshot(1000, (lane(19, 2000),))
@@ -112,33 +110,6 @@ def test_threshold_crossing_only_fires_downward_across_configured_boundary__and_
     assert len(crossings) == 1
     assert crossings[0].remaining_percent == 19
     assert threshold_crossings((after,), (snapshot(1100, (lane(18, 2000),)),), {"claude": 20}) == ()
-
-    # --- scenario: usage_totals_add_machine_local_usage_without_summing_quota_lanes
-    first = snapshot(1000, (lane(40, 2000),))
-    second = ProviderUsageSnapshot(
-        provider_id="codex",
-        account_label=None,
-        observed_at=1000,
-        state=ProviderSourceState.READY,
-        reason_code=None,
-        action_label=None,
-        lanes=(),
-        input_tokens=200,
-        cached_input_tokens=25,
-        output_tokens=100,
-        model_count=2,
-        estimated_cost_usd=3.0,
-        cache_savings_usd=0.25,
-        credits_remaining=None,
-        incident=None,
-    )
-    totals = usage_totals((first, second))
-    assert totals.input_tokens == 300
-    assert totals.cached_input_tokens == 75
-    assert totals.output_tokens == 125
-    assert totals.providers_with_usage == 2
-    assert totals.estimated_cost_usd == 5.5
-    assert totals.cache_savings_usd == 1.0
 
     # --- scenario: codex_banked_credits_ride_evidence_into_the_snapshot
     """rollout rate_limits carries {"credits": ...}; it must surface as
@@ -171,7 +142,6 @@ def test_threshold_crossing_only_fires_downward_across_configured_boundary__and_
         }
     )
     assert all("credits_balance" not in window for window in empty)
-
 
 
 def test_reset_event_fires_on_a_replenishment_jump_despite_poisoned_clocks__and_2_more() -> None:
@@ -258,7 +228,6 @@ def test_reset_event_fires_on_a_replenishment_jump_despite_poisoned_clocks__and_
         baseline.snapshots, (recovered,), seen_event_ids=frozenset()
     )
     assert len(events) == 1, "the crossing survives the incident"
-
 
 
 def test_comparable_publish_replaces_the_baseline_and_absent_rows_persist():

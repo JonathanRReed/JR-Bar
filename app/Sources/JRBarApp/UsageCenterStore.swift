@@ -325,11 +325,6 @@ final class UsageCenterStore {
         return usage.first { $0.id == provider }?.identity ?? provider
     }
 
-    func isFocused(_ provider: CoreProviderUsage) -> Bool {
-        guard let at = focusPulses[provider.identity] else { return false }
-        return now.timeIntervalSince(at) < 1.6
-    }
-
     private(set) var histories: [String: UsageHistory] = [:]
     private(set) var loading: Set<String> = []
     private(set) var errors: [String: String] = [:]
@@ -1112,13 +1107,6 @@ final class UsageCenterStore {
     static func resetText(_ window: CoreUsageWindow?, of provider: CoreProviderUsage, now: Date) -> String? {
         guard let window, let reset = window.resetsAt else { return nil }
         return UsageTime.resetLine(reset, now: now.timeIntervalSince1970, fix: provider.staleFix)
-    }
-
-    /// The caption under a card's headline percent: "5h window · resets
-    /// in 1h 02m", the fix in place of a broken source's past reset.
-    static func headlineResetLine(_ window: CoreUsageWindow, of provider: CoreProviderUsage, now: Date) -> String {
-        let reset = resetText(window, of: provider, now: now) ?? "no reset time"
-        return "\(window.longName) window · \(reset)"
     }
 
     func isCelebrating(_ provider: String) -> Bool {

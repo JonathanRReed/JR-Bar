@@ -617,10 +617,8 @@ def test_a_signal_dialled_into_strobe_range_is_slowed_before_the_hardware__and_2
     """The 2Hz law reaching an actual program. The settings pane still
     offers 0.1s (a preview thumbnail is not an interrupt); what plays AT
     the owner is floored at 500ms."""
-    controller.settings = controller.settings.with_signal_style(
-        signals.SIGNAL_QUOTA,
-        signals.SignalStyle("#FFB020", signals.PATTERN_DOUBLE_BLINK, 0.1, 1.0),
-    )
+    strobe = signals.SignalStyle("#FFB020", signals.PATTERN_DOUBLE_BLINK, 0.1, 1.0)
+    controller.settings = replace(controller.settings, signal_styles={signals.SIGNAL_QUOTA: strobe.to_dict()})
     assert controller.settings.signal_style(
         signals.SIGNAL_QUOTA
     ).speed_seconds == pytest.approx(0.1)

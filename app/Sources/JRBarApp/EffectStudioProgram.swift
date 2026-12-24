@@ -98,8 +98,7 @@ final class LEDSStudioModel {
     }
 
     /// The shelf with `program` under `name` — replacing a same-named
-    /// entry and moving it to the end, the daemon's
-    /// `with_studio_saved_look`. Written whole: one entry is not a path.
+    /// entry and moving it to the end. Written whole: one entry is not a path.
     static func shelf(_ shelf: [(name: String, program: String)], saving name: String, program: String) -> JSONValue {
         let cleaned = name.trimmingCharacters(in: .whitespaces)
         var kept = shelf.filter { $0.name != cleaned }

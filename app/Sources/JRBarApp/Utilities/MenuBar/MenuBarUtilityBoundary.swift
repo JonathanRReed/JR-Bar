@@ -65,7 +65,8 @@ extension MenuBarUtility {
         toggleHiddenSection()
     }
 
-    func hiddenItemsMenu() -> NSMenu? {
+    /// The menu for a click while nothing is hidden.
+    private func hiddenItemsMenu() -> NSMenu? {
         guard running else { return nil }
         let menu = NSMenu()
         if let help = dividerRoomHelp {
@@ -77,71 +78,28 @@ extension MenuBarUtility {
             menu.addItem(detail)
             menu.addItem(.separator())
         }
-        for entry in MenuBarCombinedMenu.entries(
-            plan: lastPlan, hiddenRevealed: hider.revealed.contains(.hidden)) {
-            switch entry.kind {
-            case .separator:
-                menu.addItem(.separator())
-            case .toggleHidden:
-                let menuItem = NSMenuItem(
-                    title: entry.title,
-                    action: #selector(MenuBarMenuActions.menuToggleHidden(_:)),
-                    keyEquivalent: "")
-                menuItem.target = menuActions
-                menu.addItem(menuItem)
-            case .openBar:
-                let menuItem = NSMenuItem(
-                    title: entry.title,
-                    action: #selector(MenuBarMenuActions.menuOpenBar(_:)),
-                    keyEquivalent: "")
-                menuItem.target = menuActions
-                // The row names the toggle hotkey when it is on — the
-                // keyboard's own way to the same bar.
-                if settings().revealStyle == .bar,
-                   let hotkey = resolvedHotkeyBindings().first(where: { $0.action == .toggleReveal && $0.enabled }),
-                   let key = Self.menuKeyEquivalent(for: hotkey) {
-                    menuItem.keyEquivalent = key
-                    menuItem.keyEquivalentModifierMask = MenuBarHotkeyBinding.eventModifiers(hotkey.modifiers)
-                }
-                menu.addItem(menuItem)
-            case .item(let id, _):
-                let menuItem = NSMenuItem(
-                    title: entry.title,
-                    action: #selector(MenuBarMenuActions.menuItemClicked(_:)),
-                    keyEquivalent: "")
-                menuItem.target = menuActions
-                menuItem.representedObject = id
-                if let listed = (lastPlan.hidden + lastPlan.alwaysHidden)
-                    .first(where: { $0.id == id }) {
-                    let icon = listed.owner?.icon
-                    icon?.size = NSSize(width: 16, height: 16)
-                    menuItem.image = icon
-                }
-                menu.addItem(menuItem)
-            case .more:
-                let menuItem = NSMenuItem(title: entry.title, action: nil, keyEquivalent: "")
-                menuItem.isEnabled = false
-                menu.addItem(menuItem)
-            }
+        let openBar = NSMenuItem(
+            title: "Open \(SurfaceWords.hiddenItemsList)",
+            action: #selector(MenuBarMenuActions.menuOpenBar(_:)),
+            keyEquivalent: "")
+        openBar.target = menuActions
+        // The row names the toggle hotkey when it is on — the
+        // keyboard's own way to the same bar.
+        if settings().revealStyle == .bar,
+           let hotkey = resolvedHotkeyBindings().first(where: { $0.action == .toggleReveal && $0.enabled }),
+           let key = Self.menuKeyEquivalent(for: hotkey) {
+            openBar.keyEquivalent = key
+            openBar.keyEquivalentModifierMask = MenuBarHotkeyBinding.eventModifiers(hotkey.modifiers)
         }
+        menu.addItem(openBar)
         // The menu that acts: the apps standing on the bar, each a click
-        // from hidden. While nothing hides yet they lead as the teaching
-        // list; once something does they wait in a submenu.
-        if let (inline, hideRows) = Self.hideMenu(
-            shown: lastPlan.shown, hiddenCount: lastPlan.hidden.count + lastPlan.alwaysHidden.count) {
-            let target: NSMenu
+        // from hidden.
+        let hideRows = Self.hideMenu(shown: lastPlan.shown)
+        if !hideRows.isEmpty {
             menu.addItem(.separator())
-            if inline {
-                let header = NSMenuItem(title: "Hide in the Menu Bar", action: nil, keyEquivalent: "")
-                header.isEnabled = false
-                menu.addItem(header)
-                target = menu
-            } else {
-                let parent = NSMenuItem(title: "Hide Another App", action: nil, keyEquivalent: "")
-                target = NSMenu()
-                parent.submenu = target
-                menu.addItem(parent)
-            }
+            let header = NSMenuItem(title: "Hide in the Menu Bar", action: nil, keyEquivalent: "")
+            header.isEnabled = false
+            menu.addItem(header)
             for row in hideRows {
                 let menuItem = NSMenuItem(title: row.title,
                                           action: #selector(MenuBarMenuActions.menuHideApp(_:)),
@@ -153,7 +111,7 @@ extension MenuBarUtility {
                     icon?.size = NSSize(width: 16, height: 16)
                     menuItem.image = icon
                 }
-                target.addItem(menuItem)
+                menu.addItem(menuItem)
             }
         }
         // Which profile is laid over the bar, and a click away from the
@@ -184,13 +142,10 @@ extension MenuBarUtility {
     }
 
     /// The icon menu's hide list for a bar: the rows a click could hide
-    /// (someone else's, never a protected system item), inline while
-    /// nothing hides yet, else behind a submenu — nil when there is
-    /// nothing to offer. Pure so a test pins it.
-    nonisolated static func hideMenu(shown: [MenuBarItem],
-                                     hiddenCount: Int) -> (inline: Bool, rows: [MenuBarCombinedMenu.HideRow])? {
-        let rows = MenuBarCombinedMenu.hideRows(shown: hideAllTargets(shown))
-        return rows.isEmpty ? nil : (hiddenCount == 0, rows)
+    /// (someone else's, never a protected system item). Pure so a test
+    /// pins it.
+    nonisolated static func hideMenu(shown: [MenuBarItem]) -> [MenuBarCombinedMenu.HideRow] {
+        MenuBarCombinedMenu.hideRows(shown: hideAllTargets(shown))
     }
 
     /// The menu's hide rows land here: the same pick the card's picker
@@ -198,19 +153,6 @@ extension MenuBarUtility {
     fileprivate func menuHideActivated(_ sender: NSMenuItem) {
         guard let id = sender.representedObject as? String else { return }
         setSection(.hidden, for: id)
-    }
-
-    /// The menu's hidden-item rows land here: activate the item the
-    /// same way a tile click does.
-    fileprivate func menuItemActivated(_ sender: NSMenuItem) {
-        guard let id = sender.representedObject as? String,
-              let item = (lastPlan.hidden + lastPlan.alwaysHidden)
-                .first(where: { $0.id == id }) else { return }
-        trigger(item)
-    }
-
-    fileprivate func menuToggleHiddenActivated() {
-        toggleHiddenSection()
     }
 
     var canShowHiddenItems: Bool {
@@ -251,7 +193,7 @@ extension MenuBarUtility {
             bar.close()
         } else if !hider.revealed.isEmpty, !switchesStand {
             // The run is out on a hover reveal with no surface up: the
-            // click puts it back — this is "Hide Items Again".
+            // click puts it back.
             hider.hide()
         } else if (lastPlan.hidden + lastPlan.alwaysHidden).isEmpty {
             // A dead click is the bug report it reads as: nothing is
@@ -277,20 +219,12 @@ extension MenuBarUtility {
 
     /// The "Hidden Menu Bar Items" menu popped at the control that was
     /// clicked — with a teach row when the run is empty, so a dead run
-    /// still answers the click with how to fill it. The toggle row is
-    /// stripped here: "Reveal Hidden Items" with nothing hidden would
-    /// just pop this same menu again.
+    /// still answers the click with how to fill it.
     private func popHiddenItemsMenu() {
         guard let menu = hiddenItemsMenu() else { return }
-        // entries() emits [toggle, openBar, items…]; drop the toggle.
-        if let toggle = menu.items.first(where: {
-            $0.action == #selector(MenuBarMenuActions.menuToggleHidden(_:)) }) {
-            menu.removeItem(toggle)
-        }
         // The hide rows teach by acting; the hint speaks only when there
         // is nothing on the bar a click could hide.
-        if !menu.items.contains(where: { $0.action == #selector(MenuBarMenuActions.menuHideApp(_:))
-                                          || $0.submenu != nil }) {
+        if !menu.items.contains(where: { $0.action == #selector(MenuBarMenuActions.menuHideApp(_:)) }) {
             let hint = NSMenuItem(title: Self.emptyRunHint, action: nil, keyEquivalent: "")
             hint.isEnabled = false
             menu.insertItem(hint, at: 0)
@@ -623,16 +557,8 @@ extension MenuBarBoundaryHost {
 final class MenuBarMenuActions: NSObject {
     weak var utility: MenuBarUtility?
 
-    @objc func menuToggleHidden(_ sender: NSMenuItem) {
-        utility?.menuToggleHiddenActivated()
-    }
-
     @objc func menuOpenBar(_ sender: NSMenuItem) {
         utility?.bar.toggle()
-    }
-
-    @objc func menuItemClicked(_ sender: NSMenuItem) {
-        utility?.menuItemActivated(sender)
     }
 
     @objc func menuApplyProfile(_ sender: NSMenuItem) {

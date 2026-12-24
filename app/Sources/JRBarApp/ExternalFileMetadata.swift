@@ -104,7 +104,6 @@ struct ExternalFilePolicy: Sendable {
 struct ExternalFileSnapshot: @unchecked Sendable {
     var available = false
     var directory = false
-    var size: Int64?
     var bundleID: String?
     var icon: NSImage?
     var image: NSImage?
@@ -269,8 +268,7 @@ final class ExternalFileMetadata {
         guard let url = policy.resolvedURL(original) else { return ExternalFileSnapshot() }
         var info = stat()
         guard lstat(url.path, &info) == 0 else { return ExternalFileSnapshot() }
-        var result = ExternalFileSnapshot(available: true, directory: info.st_mode & S_IFMT == S_IFDIR,
-                                          size: Int64(info.st_size))
+        var result = ExternalFileSnapshot(available: true, directory: info.st_mode & S_IFMT == S_IFDIR)
         if url.pathExtension == "app" { result.bundleID = Bundle(url: url)?.bundleIdentifier }
         return result
     }

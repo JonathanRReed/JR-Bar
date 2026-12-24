@@ -26,8 +26,6 @@ nonisolated enum CoreAudioDefaults {
 
     static var defaultOutput: AudioDeviceID? { defaultDevice(kAudioHardwarePropertyDefaultOutputDevice) }
 
-    static var defaultInput: AudioDeviceID? { defaultDevice(kAudioHardwarePropertyDefaultInputDevice) }
-
     /// The device's display name ("AirPods Pro", "MacBook Pro Speakers").
     static func name(of device: AudioObjectID) -> String? {
         var address = globalAddress(kAudioObjectPropertyName)

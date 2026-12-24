@@ -99,7 +99,6 @@ def test_provider_feedback_dispatch_is_extracted_behind_controller_methods() -> 
     delegates = {
         "_alert_new_critical_pace": "alert_new_critical_pace",
         "_report_reconnect_outcome": "report_reconnect_outcome",
-        "_celebrate_quota_resets": "celebrate_quota_resets",
         "_alert_connection_loss": "alert_connection_loss",
     }
 

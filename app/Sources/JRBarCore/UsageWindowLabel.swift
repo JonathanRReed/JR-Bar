@@ -68,12 +68,6 @@ public enum UsageWindowLabel {
         }
     }
 
-    /// The ring's pool name. Compact labels used by quota logic stay unchanged.
-    public static func ringTitle(id: String?, name: String?) -> String {
-        if let id, let pool = factoryPool(id) { return pool.label }
-        return short(id: id, name: name)
-    }
-
     /// A model pool's cadence, shown separately from its short name.
     public static func cadence(id: String?, name: String?) -> String? {
         if let id, let pool = factoryPool(id) { return pool.cadence }
@@ -143,12 +137,6 @@ public enum UsageWindowLabel {
         let clamped = min(100, max(0, pct))
         if clamped >= 99.95 { return 100 }
         return Int(clampingFinite: clamped.rounded(), to: 0...99) ?? 0
-    }
-
-    /// What is left of a window as a whole number, the complement of
-    /// `wholeUsed`: 0 only for a spent window, so 99.6 used is "1% left".
-    public static func wholeLeft(usedPct: Double) -> Int {
-        100 - wholeUsed(usedPct)
     }
 
     /// The lane's own length in seconds — a reset countdown drawn as a

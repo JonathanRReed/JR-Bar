@@ -32,31 +32,6 @@ struct DockSettingsGrammarTests {
         }
     }
 
-    @Test func statusKeepsPermissionAndProviderStates() {
-        let utility = DockUtility()
-        var saved = DockSettings()
-        utility.settings = { saved }
-        #expect(utility.settingsStatus == "Off · Medium widgets")
-        saved.enabled = true
-        #expect(utility.settingsStatus.contains("Needs Accessibility"))
-        utility.enhance.accessibilityTrusted = true
-        #expect(utility.settingsStatus == "Starting · Medium widgets")
-        saved.enhance.hoverPreviews = false
-        saved.enhance.windowSwitcher = false
-        saved.enhance.appSwitcher = false
-        #expect(utility.settingsStatus.contains("Previews and switcher are off"))
-        saved.enhance.previewSize = .large
-        #expect(utility.settingsStatus.hasSuffix("Large widgets"))
-        #expect(DockUtility.settingsStatus(settings: saved, status: .external("Synthetic provider"))
-                == "Synthetic provider · Large widgets")
-        #expect(DockUtility.settingsStatus(settings: saved, status: .failed("Could not start"))
-                == "Could not start · Large widgets")
-        saved.enhance.hoverPreviews = true
-        #expect(DockUtility.settingsStatus(settings: saved, status: .on) == "Previews on · Large widgets")
-        saved.enhance.hoverPreviews = false
-        #expect(DockUtility.settingsStatus(settings: saved, status: .on) == "Previews off · Large widgets")
-    }
-
     @Test func widgetAccessUsesTheSharedPermissionAction() async {
         let cases: [(access: DockWidgetAccess, permission: SetupPermission)] = [
             (.calendar, .calendar), (.reminders, .reminders), (.music, .automation),

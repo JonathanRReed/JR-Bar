@@ -570,18 +570,6 @@ def reconcile_announcer_stack(
     )
 
 
-def expand_announcer_stack(state: AnnouncerStackState) -> AnnouncerStackState:
-    if type(state) is not AnnouncerStackState:
-        raise ValueError("invalid announcer stack state")
-    return _bump(state, expanded=True) if not state.expanded else state
-
-
-def collapse_announcer_stack(state: AnnouncerStackState) -> AnnouncerStackState:
-    if type(state) is not AnnouncerStackState:
-        raise ValueError("invalid announcer stack state")
-    return _bump(state, expanded=False) if state.expanded else state
-
-
 def _navigate(state: AnnouncerStackState, delta: int) -> AnnouncerStackState:
     if not state.ordered_identities:
         return state
@@ -646,13 +634,6 @@ def reduce_announcer_stack_intent(
     return result if result.generation != state.generation else replace(
         result, generation=state.generation + 1
     )
-
-
-# Explicit aliases keep the identity operation discoverable to adapters while
-# retaining one implementation and one canonical wire format.
-alert_identity_for_request = announcer_alert_identity
-canonical_alert_identity = announcer_alert_identity
-legacy_alert_identity = legacy_announcer_alert_identity
 
 
 def _visible_count(value: int) -> str:
@@ -754,13 +735,8 @@ __all__ = [
     "AnnouncerStackPlan",
     "AnnouncerStackState",
     "AnnouncerStackVisibility",
-    "alert_identity_for_request",
     "announcer_alert_identity",
-    "canonical_alert_identity",
-    "collapse_announcer_stack",
     "empty_announcer_stack_state",
-    "expand_announcer_stack",
-    "legacy_alert_identity",
     "legacy_announcer_alert_identity",
     "mark_selected_announcer_alert_seen",
     "project_announcer_stack",

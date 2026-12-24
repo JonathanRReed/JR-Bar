@@ -64,7 +64,6 @@ from .usage_source_settings import (
     normalize_usage_hooks,
 )
 
-HOOK_TIMEOUT_SECONDS = 15.0
 HOOK_THROTTLE_SECONDS = 600.0
 THROTTLED_EVENTS = frozenset({"usage_updated", "refresh_failed", "provider_unavailable"})
 MAX_RULES = 32
@@ -802,22 +801,9 @@ def sample_event(event_name: str, provider_id: str, *, now: float | None = None)
 # --- The first version's save message, kept for the legacy settings window --
 
 
-def hook_path_message(hook_path: str) -> str:
-    """Save confirmation that never lies about a path that can't run."""
-    if not hook_path:
-        return "Usage event hook off."
-    hook_path = os.path.expanduser(hook_path)
-    if not os.path.exists(hook_path):
-        return "Saved, but that path does not exist — the hook will never fire."
-    if not os.access(hook_path, os.X_OK):
-        return "Saved, but that file is not executable (chmod +x it)."
-    return "Usage event hook saved."
-
-
 __all__ = [
     "ENVIRONMENT_ALLOWLIST",
     "HOOK_THROTTLE_SECONDS",
-    "HOOK_TIMEOUT_SECONDS",
     "MAX_ARGUMENTS",
     "MAX_PAYLOAD_BYTES",
     "MAX_RULES",
@@ -835,7 +821,6 @@ __all__ = [
     "encode_payload",
     "hook_argv",
     "hook_environment",
-    "hook_path_message",
     "load_usage_hook_config",
     "rule_problem",
     "run_rule",

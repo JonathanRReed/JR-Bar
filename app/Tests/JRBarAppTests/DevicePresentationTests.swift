@@ -47,15 +47,12 @@ struct DevicePresentationTests {
         #expect(device.id == "screen-bar")
         #expect(device.enabled == true)
         #expect(store.deviceEntries.first?.id == "virtual:status-bar")
-        #expect(store.screenBarStatus == "Shown")
         #expect(store.deviceLastWrite("virtual:status-bar") == 1_800_000_001)
         #expect(store.deviceSurface("virtual:status-bar") == surface)
         store.core.stop()
-        #expect(store.screenBarStatus == "Shown")
         store.core.handle(.connected)
         store.core.apply(.state(CoreState(devices: [])))
         #expect(store.deviceFacts("virtual:status-bar") == nil)
-        #expect(store.screenBarStatus == "Shown")
     }
 
     @Test func screenBarHasOneSettingsSeatWithoutChangingDeviceIndexes() throws {
@@ -75,13 +72,6 @@ struct DevicePresentationTests {
         #expect(withoutBar.screenBar == nil)
         #expect(withoutBar.devices.map(\.id) == layout.devices.map(\.id))
         #expect(DevicesPage.Layout(entries: []).devices.isEmpty)
-    }
-
-    @Test func screenBarHeaderUsesAppVisibility() {
-        #expect(SettingsStore.screenBarStatus(enabled: true, hiddenForApp: nil, hiddenForVideo: false) == "Shown")
-        #expect(SettingsStore.screenBarStatus(enabled: false, hiddenForApp: nil, hiddenForVideo: false) == "Off")
-        #expect(SettingsStore.screenBarStatus(enabled: true, hiddenForApp: "Video Player", hiddenForVideo: false) == "Hidden for Video Player")
-        #expect(SettingsStore.screenBarStatus(enabled: true, hiddenForApp: nil, hiddenForVideo: true) == "Hidden in full screen")
     }
 
     @Test func screenBarBrightnessAndCalibrationKeepTheirConfiguredWritePath() throws {

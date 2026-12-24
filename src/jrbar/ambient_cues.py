@@ -96,7 +96,6 @@ AMBIENT_CUES: Final[tuple[AmbientCue, ...]] = (
         default_enabled=False,
     ),
 )
-AMBIENT_CUE_IDS: Final = frozenset(cue.id for cue in AMBIENT_CUES)
 #: The cues ``ambient_cues_disabled`` can switch off (the rest own a flag).
 SWITCHABLE_CUE_IDS: Final = frozenset(cue.id for cue in AMBIENT_CUES if cue.setting is None)
 
@@ -146,7 +145,6 @@ def cue_documents(settings: object) -> list[dict[str, object]]:
 
 __all__ = [
     "AMBIENT_CUES",
-    "AMBIENT_CUE_IDS",
     "SWITCHABLE_CUE_IDS",
     "AmbientCue",
     "cue_documents",

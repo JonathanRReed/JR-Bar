@@ -144,14 +144,6 @@ def price_quote(provider: str, model: str, *, codex_default_model: str | None = 
     return None if quote is None else replace(quote, source=QUOTE_REFERENCE, estimated=True, priced_as=reference)
 
 
-def record_rates(provider: str, model: str, *, codex_default_model: str | None = None) -> tuple[float, float, float] | None:
-    """(input, output, cache read) dollars per million tokens for a record."""
-    quote = price_quote(provider, model, codex_default_model=codex_default_model)
-    if quote is None:
-        return None
-    return quote.input_per_mtok, quote.output_per_mtok, quote.cache_read_per_mtok
-
-
 def quote_write_rate(provider: str, quote: PriceQuote) -> float:
     """Dollars per million tokens a quote bills cache writes at."""
     # The model's maker decides: OpenAI and Google bill cache writes at the
@@ -191,12 +183,6 @@ def quote_cost(
     else:
         output_side = out * output_rate
     return (input_side + output_side) / 1_000_000.0
-
-
-def record_cost(
-    provider: str, model: str, inp: int, cached_in: int, cache_create: int, out: int, *, codex_default_model: str | None = None
-) -> float:
-    return quote_cost(provider, price_quote(provider, model, codex_default_model=codex_default_model), inp, cached_in, cache_create, out)
 
 
 def _empty_row() -> dict[str, Any]:
@@ -831,8 +817,6 @@ __all__ = [
     "quote_cost",
     "quote_write_rate",
     "range_days",
-    "record_cost",
-    "record_rates",
     "scan_provider_pass",
     "scan_provider_records",
     "usage_history_document",

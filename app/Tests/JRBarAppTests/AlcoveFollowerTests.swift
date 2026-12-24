@@ -18,9 +18,7 @@ struct AlcoveFollowerTests {
         let follower = AlcoveFollower()
         follower.enabled = true
         #expect(!follower.isPolling, "JR-Bar draws the notch: no poll")
-        #expect(follower.statusDescription == "off (JR-Bar draws the notch)")
         follower.enabled = false
-        #expect(follower.statusDescription == "off")
 
         // The post is synchronous on this (main) thread, so the box is
         // only ever touched here.
@@ -201,7 +199,6 @@ struct AlcoveFollowerReadTests {
         #expect(follower.pendingRead == nil)
         #expect(!follower.isPolling)
         #expect(gate.readers == 0)
-        #expect(follower.statusDescription == "off (JR-Bar draws the notch)")
     }
 
     @Test("without accessibility access the container window is not read")

@@ -104,6 +104,7 @@ from jrbar.led_status import (
     LedDisplayState,
     apply_strip_transfer_to_hex,
     display_state_for_mode,
+    display_state_for_projection,
     led_count_for_target,
     program_for_display_state,
     write_mode_to_leds,
@@ -185,7 +186,6 @@ from jrbar.session_actions import (
     SESSION_OPEN_VSCODE,
     activate_navigation_resolution,
     default_session_open_action,
-    provider_session_opener_providers,
     session_deep_link,
     session_open_target,
     session_resume_command,
@@ -204,6 +204,7 @@ from jrbar.settings import (
     default_lid_animation,
     load_settings,
     save_settings,
+    settings_from_mapping,
 )
 from jrbar.status_bar_launch import remove_retired_launch_agents
 
@@ -3679,7 +3680,7 @@ for (const event of [
             )
         )
 
-        updated = settings.without_device("/Volumes/SidePulseDot")
+        updated = dataclass_replace(settings, devices=settings.devices[:1])
 
         self.assertEqual([device.device_id for device in updated.devices], ["/Volumes/SidePulsePro"])
         self.assertEqual(updated.display_for_device("/Volumes/SidePulseDot"), "agent")
@@ -5839,9 +5840,6 @@ team id YOUR_TEAM_ID, push key '/path/to/AuthKey_YOUR_KEY_ID.p8'
         open_url.assert_not_called()
         open_terminal.assert_not_called()
 
-        # --- scenario: session_opener_providers_follow_hook_registry
-        self.assertEqual(provider_session_opener_providers(), HOOK_PROVIDERS)
-
 
 def _status(
     provider: str,
@@ -7012,67 +7010,12 @@ class ChannelGainCalibrationTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             AgentMonitorSettings().with_device_channel_gain("SidePulseDot", "purple", 1.0)
 
-        settings = AgentMonitorSettings().with_device_channel_gain("SidePulseDot", "green", 0.4)
-        reset = settings.with_device_channel_gains_reset("SidePulseDot")
-        self.assertEqual(reset.channel_gains_for_device("SidePulseDot"), (1.0, 1.0, 1.0))
-
         # Same field-preservation class of bug as auto_brightness_enabled --
         # with_device_brightness must not silently reset calibration back
         # to neutral.
         settings = AgentMonitorSettings().with_device_channel_gain("SidePulseDot", "green", 0.5)
         settings = settings.with_device_brightness("SidePulseDot", 90)
         self.assertEqual(settings.channel_gains_for_device("SidePulseDot"), (1.0, 0.5, 1.0))
-
-
-class FocusSyncTests(unittest.TestCase):
-    """Detects an active macOS Focus via ~/Library/DoNotDisturb/DB/
-    Assertions.json -- unverified against a real live Focus session (that
-    file is TCC-protected and reading it during development would have
-    required first granting Full Disk Access to a background process), so
-    these test the parsing logic against synthetic JSON shaped like the
-    documented format rather than a real capture."""
-
-    def test_has_active_assertion(self) -> None:
-        from jrbar.focus_sync import _has_active_assertion
-
-        self.assertFalse(_has_active_assertion({"data": [{"storeAssertionRecords": []}]}))
-
-        data = {
-            "data": [
-                {
-                    "storeAssertionRecords": [
-                        {"assertionDetails": {"assertionDetailsModeIdentifier": "com.apple.focus.work"}}
-                    ]
-                }
-            ]
-        }
-        self.assertTrue(_has_active_assertion(data))
-
-        # The exact schema isn't documented and has shifted across macOS
-        # releases -- the search must not depend on one exact key path.
-        deeply_nested = {"a": {"b": [{"c": {"storeAssertionRecords": [{"x": 1}]}}]}}
-        self.assertTrue(_has_active_assertion(deeply_nested))
-
-    def test_is_focus_active(self) -> None:
-        from jrbar import focus_sync
-        from jrbar.focus_sync import ASSERTIONS_PATH
-
-        self.assertEqual(str(ASSERTIONS_PATH), str(Path.home() / "Library/DoNotDisturb/DB/Assertions.json"))
-
-        with tempfile.TemporaryDirectory(prefix="jrbar-focus-") as root:
-            assertions = Path(root) / "assertions.json"
-            with patch.object(focus_sync, "ASSERTIONS_PATH", assertions):
-                with patch.object(focus_sync.Path, "open", side_effect=PermissionError("no FDA")):
-                    with self.assertRaises(focus_sync.FocusSyncUnavailableError):
-                        focus_sync.is_focus_active()
-                assertions.write_bytes(b"not json")
-                with self.assertRaises(focus_sync.FocusSyncUnavailableError):
-                    focus_sync.is_focus_active()
-                assertions.write_bytes(b"")
-                self.assertFalse(focus_sync.is_focus_active())
-                payload = {"data": [{"storeAssertionRecords": [{"assertionDetails": {"id": "synthetic"}}]}]}
-                assertions.write_bytes(json.dumps(payload).encode("utf-8"))
-                self.assertTrue(focus_sync.is_focus_active())
 
 
 def isolate_controller(case, *, build_controller=True):
@@ -7808,7 +7751,8 @@ class IdleTimeoutDimmingTests(unittest.TestCase):
         self.controller.settings = dataclass_replace(
             self.controller.settings.with_idle_dim_fraction(0.5),
             idle_auto_off_enabled=True,
-        ).with_idle_auto_off_after_minutes(30.0)
+            idle_auto_off_after_minutes=30.0,
+        )
         self.controller._presentation_scheduler_inputs = SimpleNamespace(display_asleep=False)
         self.controller.idle_since_monotonic = time.monotonic() - (31 * 60)
         self.assertEqual(
@@ -8273,7 +8217,7 @@ class SignalEngineTests(unittest.TestCase):
         from jrbar import signals
 
         style = signals.SignalStyle("#112233", signals.PATTERN_SWEEP, 2.0, 0.6)
-        configured = AgentMonitorSettings().with_signal_style("calendar", style)
+        configured = AgentMonitorSettings(signal_styles={"calendar": style.to_dict()})
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "settings.json"
             save_settings(configured, path)
@@ -8294,12 +8238,6 @@ class SignalEngineTests(unittest.TestCase):
         style = reloaded.signal_style("calendar")
         self.assertIn(style.pattern, signals.SIGNAL_PATTERNS)
         self.assertLessEqual(style.speed_seconds, signals.MAX_SPEED_SECONDS)
-
-    def test_unknown_signal_key_is_rejected(self) -> None:
-        from jrbar import signals
-
-        with self.assertRaises(ValueError):
-            AgentMonitorSettings().with_signal_style("nope", signals.DEFAULT_SIGNAL_STYLES["calendar"])
 
 
 class IdentityColorTests(unittest.TestCase):
@@ -8415,11 +8353,12 @@ class EscalationTests(unittest.TestCase):
         self.assertEqual(stage(300.0, tier="chime"), 3)
 
     def test_escalation_settings_round_trip_and_ordering(self) -> None:
-        configured = (
-            AgentMonitorSettings()
-            .with_escalation_tier("chime")
-            .with_escalation_thresholds(ramp_seconds=60, menu_bar_seconds=45, final_seconds=10)
-        )
+        configured = settings_from_mapping({
+            "escalation_tier": "chime",
+            "escalation_ramp_seconds": 60,
+            "escalation_menu_bar_seconds": 45,
+            "escalation_final_seconds": 10,
+        })
         # Thresholds can never be out of order: each floor is the prior.
         self.assertEqual(configured.escalation_ramp_seconds, 60.0)
         self.assertGreaterEqual(configured.escalation_menu_bar_seconds, 60.0)
@@ -9557,16 +9496,13 @@ class AskInboxAndActionsTests(unittest.TestCase):
 
         # --- scenario: focus_profile_rule_round_trips_and_validates
         self.setUp()  # fresh isolated controller per scenario
-        configured = AgentMonitorSettings().with_focus_profile_rule("com.apple.focus.work", "Day")
+        configured = AgentMonitorSettings(focus_profile_rules={"com.apple.focus.work": "Day"})
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "settings.json"
             save_settings(configured, path)
             reloaded = load_settings(path)
         self.assertEqual(reloaded.focus_profile_rules["com.apple.focus.work"], "Day")
-        cleared = reloaded.with_focus_profile_rule("com.apple.focus.work", None)
-        self.assertNotIn("com.apple.focus.work", cleared.focus_profile_rules)
-        with self.assertRaises(ValueError):
-            AgentMonitorSettings().with_focus_profile_rule("x", "Disco")
+        self.assertEqual(settings_from_mapping({"focus_profile_rules": {"x": "Disco"}}).focus_profile_rules, {})
 
 
 class CompletionBatchControllerTests(unittest.TestCase):
@@ -9736,16 +9672,14 @@ class DeferredRoadmapTests(unittest.TestCase):
     def test_per_device_blend_override_round_trips(self) -> None:
         from jrbar.settings import DeviceDisplaySetting
 
-        device = DeviceDisplaySetting(device_id="pro", name="Pro", path="/Volumes/Pro")
-        configured = AgentMonitorSettings(devices=(device,)).with_device_blend_mode("pro", "relay")
+        device = DeviceDisplaySetting(device_id="pro", name="Pro", path="/Volumes/Pro", blend_mode="relay")
+        configured = AgentMonitorSettings(devices=(device,))
         self.assertEqual(configured.device_blend_mode("pro"), "relay")
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "settings.json"
             save_settings(configured, path)
             reloaded = load_settings(path)
         self.assertEqual(reloaded.device_blend_mode("pro"), "relay")
-        cleared = reloaded.with_device_blend_mode("pro", None)
-        self.assertIsNone(cleared.device_blend_mode("pro"))
 
     def test_calibration_profiles_save_and_apply(self) -> None:
         from dataclasses import replace as dc_replace
@@ -10007,11 +9941,10 @@ class UsageGraphRangeTests(unittest.TestCase):
     def test_range_validation_and_round_trip(self) -> None:
         from jrbar.settings import AgentMonitorSettings, load_settings, save_settings
 
-        configured = (
-            AgentMonitorSettings()
-            .with_usage_graph_days(365)
-            .with_usage_display_mode("sessions")
-            .with_usage_graph_providers(("claude",))
+        configured = AgentMonitorSettings(
+            usage_graph_days=365,
+            usage_display_mode="sessions",
+            usage_graph_providers=("claude",),
         )
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "settings.json"
@@ -10020,10 +9953,10 @@ class UsageGraphRangeTests(unittest.TestCase):
             self.assertEqual(restored.usage_graph_days, 365)
             self.assertEqual(restored.usage_display_mode, "sessions")
             self.assertEqual(restored.usage_graph_providers, ("claude",))
-        with self.assertRaises(ValueError):
-            AgentMonitorSettings().with_usage_graph_days(14)
-        with self.assertRaises(ValueError):
-            AgentMonitorSettings().with_usage_graph_providers(())
+        default = AgentMonitorSettings()
+        refused = settings_from_mapping({"usage_graph_days": 14, "usage_graph_providers": []})
+        self.assertEqual(refused.usage_graph_days, default.usage_graph_days)
+        self.assertEqual(refused.usage_graph_providers, default.usage_graph_providers)
 
     def test_daily_buckets_scale_to_a_year(self) -> None:
         from jrbar import usage_stats
@@ -10329,7 +10262,7 @@ class FailureSignalProjectionContractTests(unittest.TestCase):
                 self.status_bar.LED_DISPLAY_FAILURE,
             )
         self.assertEqual(
-            self.controller.virtual_display_state(projection, active),
+            display_state_for_projection(projection, active),
             LedDisplayState.FAILED,
         )
         pinned = self.controller.projected_rows_for_device(projection, device)
@@ -10383,7 +10316,7 @@ class FailureSignalProjectionContractTests(unittest.TestCase):
             self.status_bar.LED_DISPLAY_AGENT,
         )
         self.assertEqual(
-            self.controller.virtual_display_state(projection, None),
+            display_state_for_projection(projection, None),
             LedDisplayState.ASK,
         )
         self.assertEqual(
@@ -10759,22 +10692,16 @@ class StudioLibraryTests(unittest.TestCase):
     def setUp(self) -> None:
         isolate_controller(self)
 
-    def test_save_load_delete_round_trip(self) -> None:
+    def test_save_load_round_trip(self) -> None:
         from jrbar.settings import load_settings, save_settings
 
-        settings = self.controller.settings.with_studio_saved_look("Aurora", "#00E5FF 500ms pulse\nrepeat")
-        settings = settings.with_studio_saved_look("Ember", "#FF9F0A 400ms pulse\nrepeat")
-        # Re-saving a name replaces, never duplicates.
-        settings = settings.with_studio_saved_look("Aurora", "#12E3B0 300ms pulse\nrepeat")
-        self.assertEqual(len(settings.studio_library), 2)
+        looks = (("Ember", "#FF9F0A 400ms pulse\nrepeat"), ("Aurora", "#12E3B0 300ms pulse\nrepeat"))
+        settings = dataclass_replace(self.controller.settings, studio_library=looks)
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "settings.json"
             save_settings(settings, path)
             loaded = load_settings(path)
-        self.assertEqual(dict(loaded.studio_library)["Aurora"], "#12E3B0 300ms pulse\nrepeat")
-        self.assertEqual(len(loaded.without_studio_look("Ember").studio_library), 1)
-        with self.assertRaises(ValueError):
-            settings.with_studio_saved_look("  ", "x")
+        self.assertEqual(loaded.studio_library, looks)
 
 class OvertimePatinaWebhookTests(unittest.TestCase):
     def setUp(self) -> None:
@@ -10962,15 +10889,14 @@ class DeviceSignalPolicyTests(unittest.TestCase):
 
     def test_policy_round_trips(self) -> None:
         settings = AgentMonitorSettings(
-            devices=(DeviceDisplaySetting(device_id="Dot", name="Dot", path="/Volumes/Dot"),)
-        ).with_device_signal_policy("Dot", "asks_only")
+            devices=(DeviceDisplaySetting(device_id="Dot", name="Dot", path="/Volumes/Dot", signal_policy="asks_only"),)
+        )
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "settings.json"
             save_settings(settings, path)
             self.assertEqual(load_settings(path).device_signal_policy("Dot"), "asks_only")
-        self.assertIsNone(settings.with_device_signal_policy("Dot", None).device_signal_policy("Dot"))
-        with self.assertRaises(ValueError):
-            settings.with_device_signal_policy("Dot", "sometimes")
+        unknown = settings_from_mapping({"devices": [{"id": "Dot", "signal_policy": "sometimes"}]})
+        self.assertIsNone(unknown.device_signal_policy("Dot"))
 
     def test_display_kind_error_logging_deduplicates_battery_claims(self) -> None:
         class BrokenDisplayDevice:
@@ -11844,8 +11770,7 @@ class FocusSignalPolicyTests(unittest.TestCase):
         inactive one holds nothing.'''
         # --- scenario: policy_defaults_to_all
         self.setUp()  # fresh isolated controller per scenario
-        self.assertEqual(self.controller.active_focus_policy(), "all")
-        self.assertFalse(self.controller.courtesy_signals_held())
+        self.assertTrue(self.controller.may_interrupt("completion"))
 
         # --- scenario: strictest_active_policy_wins
         self.setUp()  # fresh isolated controller per scenario
@@ -11871,18 +11796,17 @@ class FocusSignalPolicyTests(unittest.TestCase):
         )
         self.controller.dnd_controller._named_focus_reader = lambda: tuple(named)
         self.controller.dnd_controller.start()
-        self.assertEqual(self.controller.active_focus_policy(), "asks_only")
-        self.assertTrue(self.controller.courtesy_signals_held())
+        self.assertFalse(self.controller.may_interrupt("completion"))
+        self.assertTrue(self.controller.interrupt_grant("ask").audible)
         named.append("focus-sleep")
         self.controller.dnd_controller.refresh()
-        self.assertEqual(self.controller.active_focus_policy(), "silent")
+        self.assertFalse(self.controller.interrupt_grant("ask").audible)
 
         # --- scenario: inactive_policy_holds_nothing
         self.setUp()  # fresh isolated controller per scenario
         self.controller.settings = self.controller.settings.with_focus_signal_policy("focus-work", "silent")
         self.controller._focus_ids_cache = (float("inf"), [])
-        self.assertEqual(self.controller.active_focus_policy(), "all")
-        self.assertFalse(self.controller.courtesy_signals_held())
+        self.assertTrue(self.controller.may_interrupt("completion"))
 
     def test_focus_signal_policy_effects(self) -> None:
         '''A durable mute keeps visual truth while holding outbound axes; the
@@ -11901,7 +11825,7 @@ class FocusSignalPolicyTests(unittest.TestCase):
             )
         )
         self.controller.dnd_controller.start()
-        self.assertFalse(self.controller.courtesy_signals_held())
+        self.assertTrue(self.controller.may_interrupt("completion"))
         grant = self.controller.interrupt_grant("completion")
         self.assertFalse(grant.banner_allowed)
         self.assertFalse(grant.audible)
@@ -11921,13 +11845,13 @@ class QuotaAlertTests(unittest.TestCase):
         isolate_controller(self)
 
     def test_threshold_settings_normalise_and_round_trip(self) -> None:
-        from jrbar.settings import AgentMonitorSettings, load_settings, save_settings
+        from jrbar.settings import load_settings, save_settings
 
-        configured = AgentMonitorSettings().with_quota_alert_thresholds([90, 50.5, 90])
+        configured = settings_from_mapping({"quota_alert_thresholds": [90, 50.5, 90], "quota_alerts_enabled": True})
         self.assertEqual(configured.quota_alert_thresholds, (50.5, 90.0))
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "settings.json"
-            save_settings(configured.with_quota_alerts_enabled(True), path)
+            save_settings(configured, path)
             loaded = load_settings(path)
             payload = json.loads(path.read_text())
         # Alerts and thresholds persist (real, consumed, edited from the
@@ -11938,7 +11862,7 @@ class QuotaAlertTests(unittest.TestCase):
         self.assertIn("quota_alerts_enabled", payload)
         self.assertEqual(payload["quota_alert_thresholds"], [50.5, 90.0])
         self.assertEqual(
-            AgentMonitorSettings().with_quota_alert_thresholds([]).quota_alert_thresholds,
+            settings_from_mapping({"quota_alert_thresholds": []}).quota_alert_thresholds,
             (90.0, 95.0),
         )
 
@@ -12413,13 +12337,7 @@ class ReminderObservationRuntimeTests(unittest.TestCase):
         # --- scenario: reminder_intent_is_disabled_by_default_and_withdrawn_immediately
         self.setUp()  # fresh isolated controller per scenario
         self.controller.settings = self.controller.settings.with_reminder_alerts_enabled(False)
-        with (
-            patch.object(self.status_bar.reminders_watch, "fetch_due") as fetch_due,
-            patch.object(
-                self.status_bar.reminders_watch,
-                "request_access",
-            ) as request_access,
-        ):
+        with patch.object(self.status_bar.reminders_watch, "fetch_due") as fetch_due:
             self.controller.reconcile_presentation_timers(self._inputs())
             self.controller._reminders_observation_timer_fired()
 
@@ -12429,7 +12347,6 @@ class ReminderObservationRuntimeTests(unittest.TestCase):
             )
             self.assertEqual(self.controller._os_poll_worker.snapshot().submitted, 0)
             fetch_due.assert_not_called()
-            request_access.assert_not_called()
 
             self.controller.settings = self.controller.settings.with_reminder_alerts_enabled(True)
             for _ in range(100):

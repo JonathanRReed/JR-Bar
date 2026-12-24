@@ -200,57 +200,6 @@ extension WindowSearchField where Accessory == EmptyView {
     }
 }
 
-// MARK: - Lines
-
-/// A smooth line through chart points without the overshoot a plain
-/// curve has: a monotone cubic (Fritsch–Carlson), so a quiet day stays
-/// on the floor and a peak is never drawn taller than it was.
-enum SmoothLine {
-    /// `points` in ascending x.
-    static func path(through points: [CGPoint]) -> Path {
-        var path = Path()
-        guard let first = points.first else { return path }
-        path.move(to: first)
-        let count = points.count
-        guard count > 1 else { return path }
-        var slopes = [CGFloat](repeating: 0, count: count - 1)
-        for index in 0..<(count - 1) {
-            let dx = points[index + 1].x - points[index].x
-            slopes[index] = dx == 0 ? 0 : (points[index + 1].y - points[index].y) / dx
-        }
-        var tangents = [CGFloat](repeating: 0, count: count)
-        tangents[0] = slopes[0]
-        tangents[count - 1] = slopes[count - 2]
-        for index in 1..<(count - 1) {
-            let left = slopes[index - 1], right = slopes[index]
-            tangents[index] = left * right <= 0 ? 0 : (left + right) / 2
-        }
-        for index in 0..<(count - 1) {
-            let slope = slopes[index]
-            guard slope != 0 else {
-                tangents[index] = 0
-                tangents[index + 1] = 0
-                continue
-            }
-            let a = tangents[index] / slope, b = tangents[index + 1] / slope
-            let length = a * a + b * b
-            if length > 9 {
-                let scale = 3 / length.squareRoot()
-                tangents[index] = scale * a * slope
-                tangents[index + 1] = scale * b * slope
-            }
-        }
-        for index in 0..<(count - 1) {
-            let start = points[index], end = points[index + 1]
-            let third = (end.x - start.x) / 3
-            path.addCurve(to: end,
-                          control1: CGPoint(x: start.x + third, y: start.y + tangents[index] * third),
-                          control2: CGPoint(x: end.x - third, y: end.y - tangents[index + 1] * third))
-        }
-        return path
-    }
-}
-
 // MARK: - Render proofs
 
 private struct RenderSnapshotKey: EnvironmentKey {

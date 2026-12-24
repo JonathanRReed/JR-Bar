@@ -401,34 +401,6 @@ struct WaitEffectsTests {
         #expect(BeamGeometry.trailOpacity == BeamGeometry.trailOpacity.sorted(by: >), "the trail only fades")
     }
 
-    // MARK: The session row's slot
-
-    @Test("the mark slot is one size whatever it draws, so the trailing column never moves")
-    func rowSlotIsFixed() {
-        var sizes: Set<CGFloat> = []
-        for activity in SessionActivity.allCases {
-            let doings: [AgentActivity?] = [nil] + AgentActivity.allCases.map { $0 }
-            for doing in doings {
-                let kind = SessionRowMark.kind(activity: activity, agentActivity: doing)
-                let size = SessionRowMark.slotSize(for: kind)
-                sizes.insert(size.width)
-                sizes.insert(size.height)
-            }
-        }
-        #expect(sizes == [SessionRowMark.slot])
-    }
-
-    @Test("only a working row with an activity draws an orb")
-    func rowSlotKinds() {
-        #expect(SessionRowMark.kind(activity: .working, agentActivity: .writing) == .orb(.writing))
-        #expect(SessionRowMark.kind(activity: .working, agentActivity: nil) == .mark(.working))
-        for activity in SessionActivity.allCases where activity != .working {
-            for doing in AgentActivity.allCases {
-                #expect(SessionRowMark.kind(activity: activity, agentActivity: doing) == .mark(activity))
-            }
-        }
-    }
-
     // MARK: The clocks the placements read
 
     @Test("the desk keeps when each answer left, and forgets it when the answer lands")

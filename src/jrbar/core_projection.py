@@ -85,7 +85,6 @@ TERMINAL_APPS: Final = {
     "chatgpt": ("Codex", "com.openai.codex"),
     "cmux": ("cmux", "com.cmuxterm.app"),
 }
-TERMINAL_BUNDLE_IDS: Final = frozenset(bundle for _name, bundle in TERMINAL_APPS.values())
 
 _WORKING_MODES: Final = frozenset(
     {AgentMode.WORKING, AgentMode.TOOL_RUNNING, AgentMode.LONG_TASK_PROGRESS}
@@ -2341,7 +2340,6 @@ __all__ = [
     "READ_ONLY_SETTINGS",
     "SETTINGS_SCHEMA",
     "TERMINAL_APPS",
-    "TERMINAL_BUNDLE_IDS",
     "USAGE_WINDOW_NAMES",
     "WHY_VALUES",
     "DeviceFacts",

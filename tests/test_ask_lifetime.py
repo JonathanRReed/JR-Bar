@@ -12,7 +12,6 @@ import pytest
 
 from jrbar.ask_lifetime import (
     AskStanding,
-    ask_age_words,
     ask_dismissal_key,
     ask_standing,
     expire_after_seconds_for,
@@ -134,11 +133,3 @@ def test_the_dismissal_key_is_the_session_and_the_millisecond_it_opened() -> Non
     assert ask_dismissal_key("", OPENED) is None
     assert ask_dismissal_key("claude:session:a", None) is None
     assert ask_dismissal_key("claude:session:a", float("nan")) is None
-
-
-@pytest.mark.parametrize("seconds,words", [
-    (None, "a while"), (-1.0, "a while"), (59.0, "under a minute"), (60.0, "1 minute"), (12 * MINUTE, "12 minutes"),
-    (HOUR, "1 hour"), (2 * HOUR, "2 hours"), (47 * HOUR, "47 hours"), (2 * DAY, "2 days"),
-])
-def test_an_age_reads_the_way_a_person_says_it(seconds, words) -> None:
-    assert ask_age_words(seconds) == words

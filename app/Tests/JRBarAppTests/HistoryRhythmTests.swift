@@ -58,14 +58,4 @@ struct HistoryRhythmTests {
         #expect(days.map(\.rows) == [2, 0, 2])
         #expect(days.map(\.failed) == [0, 0, 1])
     }
-
-    @Test("the smooth line passes through its points and never overshoots them")
-    func monotoneLine() {
-        let points = [CGPoint(x: 0, y: 10), CGPoint(x: 10, y: 10), CGPoint(x: 20, y: 2), CGPoint(x: 30, y: 2), CGPoint(x: 40, y: 8)]
-        let path = SmoothLine.path(through: points)
-        let box = path.boundingRect
-        #expect(box.minY >= 2 - 0.001, "a dip never goes below the lowest point")
-        #expect(box.maxY <= 10 + 0.001, "a flat run never bulges past its level")
-        #expect(abs(box.minX) < 0.001 && abs(box.maxX - 40) < 0.001)
-    }
 }

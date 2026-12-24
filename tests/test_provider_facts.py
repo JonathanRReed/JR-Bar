@@ -9,6 +9,7 @@ import pytest
 from jrbar.capacity_types import (
     CapacityValidationError,
     QuotaEffect,
+    QuotaLaneKey,
 )
 from jrbar.provider_contracts import DiagnosticIdentifier
 from jrbar.provider_facts import (
@@ -21,12 +22,10 @@ from jrbar.provider_facts import (
     ProviderFactBatch,
     ProviderFactDiagnostic,
     ProviderFactValidationError,
-    ProviderQuotaWindow,
     ProviderRequestFact,
     ProviderRequestState,
     ProviderWatermark,
     ProviderWorkFact,
-    QuotaLaneKey,
     RequestIdentifier,
     RequestKey,
     RequestKind,
@@ -463,54 +462,13 @@ def test_fact_batch_rejects_cross_source_children_duplicates_and_oversize__and_2
         )
 
 
-
-def test_fact_types_validate_sources_parents_diagnostics_and_quota_windows() -> None:
+def test_fact_types_validate_sources_parents_diagnostics_and_quota_lanes() -> None:
     """Annotations alone must not admit cross-source facts or malformed quota values."""
     source = _source()
     sibling = _source(instance="local:02")
     sibling_work = _work_key(source=sibling)
-    lane = QuotaLaneKey(
-        source,
-        "all",
-        "requests",
-        None,
-        "session",
-        QuotaEffect.ALL_WORKLOADS,
-    )
-    window = ProviderQuotaWindow(
-        lane_key=lane,
-        used_percent=25.0,
-        window_minutes=300,
-        reset_epoch=1_800_003_600.0,
-        watermark=_watermark(source=source),
-        source_health=SourceHealth.HEALTHY,
-        partial=False,
-    )
-
-    assert window.used_percent == 25.0
-    assert window.lane_key.source == window.watermark.source_key
     with pytest.raises(ProviderFactValidationError, match="invalid work parent"):
         _work_fact(parent_key=sibling_work)
-    with pytest.raises(ProviderFactValidationError, match="invalid quota window"):
-        ProviderQuotaWindow(
-            lane_key=lane,
-            used_percent=101.0,
-            window_minutes=300,
-            reset_epoch=1_800_003_600.0,
-            watermark=_watermark(source=source),
-            source_health=SourceHealth.HEALTHY,
-            partial=False,
-        )
-    with pytest.raises(ProviderFactValidationError, match="invalid quota window"):
-        ProviderQuotaWindow(
-            lane_key=lane,
-            used_percent=25.0,
-            window_minutes=300,
-            reset_epoch=1_800_003_600.0,
-            watermark=_watermark(source=sibling),
-            source_health=SourceHealth.HEALTHY,
-            partial=False,
-        )
     with pytest.raises(ProviderFactValidationError, match="invalid diagnostic"):
         ProviderFactDiagnostic(DiagnosticIdentifier("partial"), 0)
     with pytest.raises(CapacityValidationError, match="invalid quota lane key"):

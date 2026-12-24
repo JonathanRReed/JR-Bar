@@ -361,18 +361,6 @@ final class MenuBarGlyphCache {
             .map(\.key)
     }
 
-    /// Drop the photographs `keep` refuses — it hears each one's owner
-    /// (the index keys carry it) and when it was taken.
-    func prune(keeping keep: (_ owner: String, _ capturedAt: Date) -> Bool) {
-        let gone = index.filter { key, entry in
-            !keep(String(key.split(separator: "|").first ?? ""),
-                  Date(timeIntervalSince1970: entry.capturedAt))
-        }
-        guard !gone.isEmpty else { return }
-        for key in gone.keys { drop(key) }
-        writeIndex()
-    }
-
     /// Forget one photograph, file and all. The caller writes the index.
     private func drop(_ storageKey: String) {
         guard let entry = index.removeValue(forKey: storageKey) else { return }

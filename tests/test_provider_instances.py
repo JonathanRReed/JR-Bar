@@ -11,10 +11,7 @@ from jrbar.provider_instances import (
     ProviderInstanceFutureSchemaError,
     ProviderInstanceKey,
     ProviderInstanceProfile,
-    default_provider_instance_key,
-    default_provider_instance_profile,
     deserialize_provider_instance_profile,
-    migrate_legacy_provider_document,
     provider_instance_profile_document,
     serialize_provider_instance_profile,
 )
@@ -39,7 +36,7 @@ def _profile(**changes: object) -> ProviderInstanceProfile:
     return ProviderInstanceProfile(**values)
 
 
-def test_same_provider_instances_are_distinct_routing_keys__and_2_more() -> None:
+def test_same_provider_instances_are_distinct_routing_keys__and_1_more() -> None:
     # --- scenario: same_provider_instances_are_distinct_routing_keys
     personal = _key("personal")
     work = _key("work")
@@ -48,13 +45,6 @@ def test_same_provider_instances_are_distinct_routing_keys__and_2_more() -> None
     assert {personal: "personal", work: "work"}[personal] == "personal"
     assert personal.provider_id.value == "codex"
     assert personal.source_instance_id.value == "personal"
-
-    # --- scenario: default_profile_uses_safe_v1_choices_and_explicit_legacy_instance
-    profile = default_provider_instance_profile("codex")
-
-    assert profile.key == ProviderInstanceKey("codex", "default")
-    assert profile.remote_sharing_choice == "never"
-    assert profile.open_session_action == "app"
 
     # --- scenario: instance_key_rejects_email_path_and_secret_like_identity
     for source_instance_id in (
@@ -67,7 +57,6 @@ def test_same_provider_instances_are_distinct_routing_keys__and_2_more() -> None
     ):
         with pytest.raises(ProviderInstanceError):
             ProviderInstanceKey("codex", source_instance_id)
-
 
 
 def test_profile_is_immutable_and_validates_bounded_choices__and_2_more() -> None:
@@ -88,7 +77,6 @@ def test_profile_is_immutable_and_validates_bounded_choices__and_2_more() -> Non
     ):
         with pytest.raises(ProviderInstanceError):
             _profile(**{field: value})
-
 
 
 def test_profile_document_is_deterministic_and_preserves_unknown_fields__and_2_more() -> None:
@@ -145,7 +133,6 @@ def test_profile_document_is_deterministic_and_preserves_unknown_fields__and_2_m
     assert "credential-ref:work-account" in serialize_provider_instance_profile(profile)
 
 
-
 def test_nested_secret_like_values_are_removed_from_unknown_fields__and_2_more() -> None:
     # --- scenario: nested_secret_like_values_are_removed_from_unknown_fields
     profile = _profile(
@@ -198,21 +185,3 @@ def test_nested_secret_like_values_are_removed_from_unknown_fields__and_2_more()
     assert loaded.unknown_fields[-1] == ("future_only", {"value": True})
     with pytest.raises(ProviderInstanceFutureSchemaError):
         serialize_provider_instance_profile(loaded.profile)
-
-
-
-def test_legacy_provider_document_gets_explicit_default_instance_without_losing_fields() -> None:
-    migrated = migrate_legacy_provider_document(
-        {
-            "provider_id": "codex",
-            "label": "Codex",
-            "legacy_setting": {"keep": True},
-        }
-    )
-
-    assert migrated["provider_id"] == "codex"
-    assert migrated["source_instance_id"] == "default"
-    assert migrated["legacy_setting"] == {"keep": True}
-    assert default_provider_instance_key("codex") == ProviderInstanceKey(
-        "codex", "default"
-    )

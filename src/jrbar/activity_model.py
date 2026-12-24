@@ -97,10 +97,6 @@ class Freshness(str, Enum):
     UNKNOWN = "unknown"
 
 
-OUTCOME_VALUES: Final = frozenset(member.value for member in Outcome)
-REVIEW_VALUES: Final = frozenset(member.value for member in Review)
-FRESHNESS_VALUES: Final = frozenset(member.value for member in Freshness)
-
 _FINISHED_LIFECYCLES: Final = frozenset({"completed", "ended", "failed"})
 
 
@@ -155,10 +151,7 @@ def row_has_open_ask(row: Mapping[str, Any]) -> bool:
 
 
 __all__ = [
-    "FRESHNESS_VALUES",
-    "OUTCOME_VALUES",
     "RECORD_SCHEMA_VERSION",
-    "REVIEW_VALUES",
     "Freshness",
     "Outcome",
     "Review",

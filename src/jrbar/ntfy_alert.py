@@ -54,7 +54,6 @@ AWAY_IDLE_SECONDS: Final = 300.0
 
 KIND_NEEDS_YOU: Final = "needs_you"
 KIND_FINISHED: Final = "finished"
-KINDS: Final = (KIND_NEEDS_YOU, KIND_FINISHED)
 TEST_MESSAGE: Final = "JR-Bar test: your phone will hear from your agents here."
 GENERIC_AGENT: Final = "An agent"
 

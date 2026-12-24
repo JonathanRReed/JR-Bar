@@ -693,14 +693,6 @@ class CoreServer:
             raise CoreSocketInUseError(f"another process already owns the core socket at {guard.target}")
         guard.unlink_socket(expected)
 
-    @staticmethod
-    def _unlink_stale(path: Path) -> None:
-        guard = _SocketPathGuard(path)
-        try:
-            CoreServer._clear_socket_path(guard)
-        finally:
-            guard.close()
-
     def hello_document(self) -> dict[str, Any]:
         with self._flush_condition:
             cursor = self._journal[-1]["cursor"] if self._journal else None

@@ -128,15 +128,6 @@ final class AlcoveFollower {
     /// Whether the next poll is waiting on its timer.
     var hasArmedTimer: Bool { timer != nil }
 
-    /// "following the capsule (212 pt)", "Alcove not running", "off", for the status menu.
-    var statusDescription: String {
-        guard enabled else { return "off" }
-        guard rendererIsChosen() else { return "off (JR-Bar draws the notch)" }
-        guard isAlcoveRunning else { return "Alcove not running" }
-        if let capsule { return "following the capsule (\(Int(capsule.width.rounded())) pt, \(source))" }
-        return "Alcove running, \(source)"
-    }
-
     func reconcile() {
         if following, isAlcoveRunning {
             noteActivity()

@@ -101,13 +101,6 @@ enum CartoonFish {
             self.ink = ink
         }
 
-        /// A coat grown from one colour: the proofs' hand-painted fish.
-        init(accent: NSColor, depth: Double = 0, floor: NSColor,
-             haze: Double = 1, vivid: Double = 0, ink: Double = 0) {
-            self.init(coat: .mono(Self.rgb(accent)), depth: depth, floor: floor,
-                      haze: haze, vivid: vivid, ink: ink)
-        }
-
         /// A colour pushed away from its own grey by `factor` (1 keeps
         /// it), clamped to the displayable range.
         private static func saturate(_ c: CartoonFish.RGB, by factor: Double) -> CartoonFish.RGB {

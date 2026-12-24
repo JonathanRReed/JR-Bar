@@ -1,4 +1,5 @@
 import json
+from dataclasses import replace
 
 from jrbar.colors import ColorSettings
 from jrbar.core_runtime import get_path, set_path
@@ -65,7 +66,7 @@ def test_old_spotlight_keeps_provider_turns_and_new_relay_survives_save(tmp_path
     save_settings(migrated, path)
     assert json.loads(path.read_text())["colors"]["mix_schema_version"] == 1
     chosen = migrated.with_colors(migrated.colors.with_blend_mode("relay"))
-    chosen = chosen.with_device_blend_mode("synthetic:strip", "relay")
+    chosen = replace(chosen, devices=tuple(replace(device, blend_mode="relay") for device in chosen.devices))
     save_settings(chosen, path)
     restored = load_settings(path)
     assert restored.colors.mix_mode == "relay"

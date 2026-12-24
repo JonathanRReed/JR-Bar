@@ -62,6 +62,12 @@ def status(
     )
 
 
+def _with_unmuted(settings, machine):
+    return dataclass_replace(
+        settings, remote_peers=dataclass_replace(settings.remote_peers, unmuted_machines=(machine,))
+    )
+
+
 class FakePopup:
     """Just enough NSPopUpButton for the library popup's real refresh path.
 
@@ -182,7 +188,6 @@ class RemotePeerWiringTests(unittest.TestCase):
         # Marked by origin: the SAME channel a cloud agent's row uses, so
         # every renderer that already prints an origin prints the machine.
         self.assertEqual(row.status.origin, "mac-b")
-        self.assertEqual(row.ledger_label, "there (mac-b)")
         self.assertTrue(row.status.agent_id.startswith("remote:mac-b:"))
 
     def test_a_peer_row_is_muted_in_the_interrupt_budget_by_default(self) -> None:
@@ -198,9 +203,7 @@ class RemotePeerWiringTests(unittest.TestCase):
         )
 
     def test_unmuting_one_machine_by_name_admits_only_that_machine(self) -> None:
-        self.controller.settings = self.controller.settings.with_remote_machine_muted(
-            "mac-b", False
-        )
+        self.controller.settings = _with_unmuted(self.controller.settings, "mac-b")
         self._refresh_with(
             local=(status("codex:session:here"),),
             remote=(status("codex:session:there"),),
@@ -221,9 +224,7 @@ class RemotePeerWiringTests(unittest.TestCase):
 
     def test_a_stale_peer_document_never_reaches_the_interrupt_budget(self) -> None:
         """An unmuted machine whose news is old is still not proof."""
-        self.controller.settings = self.controller.settings.with_remote_machine_muted(
-            "mac-b", False
-        )
+        self.controller.settings = _with_unmuted(self.controller.settings, "mac-b")
         self.controller._remote_refresh = PeerRefreshResult(
             ledgers=(
                 peer_ledger(
@@ -667,7 +668,7 @@ class RemotePeerRefreshCadenceTests(unittest.TestCase):
                 seen.append(tuple(kwargs["breakers"])) or PeerRefreshResult()
             ),
         ):
-            self.controller.refresh_remote_peers()
+            self.controller.collect_remote_peer_ledgers()
         self.assertEqual(len(seen), 1)
         self.assertEqual(seen[0][0].host, "mac-b")
 

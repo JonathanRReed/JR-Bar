@@ -13,31 +13,6 @@ enum UsageChartPreparation {
         case tokens, cost
     }
 
-    struct Bucket: Equatable, Sendable {
-        let date: Date
-        let input: Int
-        let output: Int
-        let cache: Int
-        let cost: Double?
-    }
-
-    struct Prepared: Equatable, Sendable {
-        let points: [UsagePoint]
-        let totals: [UsagePoint]
-        let selectedBucket: Bucket?
-    }
-
-    nonisolated static func prepare(_ history: UsageHistory, range: UsageHistoryRange,
-                                    metric: Metric, selected: Date? = nil,
-                                    calendar: Calendar = .current) -> Prepared {
-        let points = Self.points(history, range: range, metric: metric)
-        let totals = Self.totals(points)
-        let selectedBucket = selected.flatMap { Self.bucket(history, range: range, at: $0, calendar: calendar) }
-        return Prepared(points: points, totals: totals, selectedBucket: selectedBucket)
-    }
-
-    static let tokenKinds = ["Cache reads", "Input", "Output"]
-
     nonisolated static func usesHours(_ history: UsageHistory, range: UsageHistoryRange) -> Bool {
         range == .week && !history.hours.isEmpty
     }
@@ -53,31 +28,6 @@ enum UsageChartPreparation {
             guard let date = day.day else { return [] }
             return rows(date: date, input: day.tokensIn, output: day.tokensOut, cache: day.cacheRead, cost: day.costUsd, metric: metric)
         }
-    }
-
-    nonisolated static func totals(_ points: [UsagePoint]) -> [UsagePoint] {
-        let sums = Dictionary(grouping: points, by: \.date).compactMapValues { rows in
-            UsageNumber.sum(rows.lazy.map(\.value))
-        }
-        return sums.map { UsagePoint(date: $0.key, kind: "Total", value: $0.value) }.sorted { $0.date < $1.date }
-    }
-
-    nonisolated static func bucket(_ history: UsageHistory, range: UsageHistoryRange,
-                                   at date: Date, calendar: Calendar = .current) -> Bucket? {
-        if usesHours(history, range: range) {
-            for hour in history.hours {
-                guard let parsed = hour.date,
-                      calendar.isDate(parsed, equalTo: date, toGranularity: .hour) else { continue }
-                return Bucket(date: parsed, input: hour.tokensIn, output: hour.tokensOut, cache: hour.cacheRead, cost: hour.costUsd)
-            }
-            return nil
-        }
-        for day in history.days {
-            guard let parsed = day.day,
-                  calendar.isDate(parsed, equalTo: date, toGranularity: .day) else { continue }
-            return Bucket(date: parsed, input: day.tokensIn, output: day.tokensOut, cache: day.cacheRead, cost: day.costUsd)
-        }
-        return nil
     }
 
     nonisolated private static func rows(date: Date, input: Int, output: Int,

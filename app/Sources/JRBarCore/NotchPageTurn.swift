@@ -69,5 +69,4 @@ public enum NotchPageTurn {
     /// never past the peak, never on the other side of rest.
     public static let edgeOut: TimeInterval = 0.07
     public static let edgeBack: TimeInterval = 0.24
-    public static var edgeDuration: TimeInterval { edgeOut + edgeBack }
 }

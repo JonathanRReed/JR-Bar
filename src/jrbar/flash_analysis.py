@@ -74,10 +74,6 @@ class FlashAnalysis:
     span_ms: int
     peak_area: float
 
-    @property
-    def flashing(self) -> bool:
-        return self.flashes > 0
-
 
 def relative_luminance(color: tuple[int, int, int]) -> float:
     """IEC 61966-2-1 relative luminance of one 8-bit colour."""

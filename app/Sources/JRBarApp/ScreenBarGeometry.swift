@@ -68,17 +68,4 @@ extension ScreenBarGeometry {
         }
         return nil
     }
-
-    /// The Screen Bar panel's live frame — the surface whose housing,
-    /// tray and ear lobes draw black over whatever of the menu-bar row
-    /// it spans. Wider than the island: the wings' claims extend it past
-    /// the notch's edges, so an item clear of the island can still sit
-    /// under the band's face. nil while the band is ordered out.
-    @MainActor static var bandScreenRect: NSRect? {
-        for window in NSApp?.windows ?? [] where window is ScreenBarPanel {
-            guard window.isVisible else { continue }
-            return window.frame
-        }
-        return nil
-    }
 }

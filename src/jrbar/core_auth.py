@@ -330,10 +330,6 @@ def auth_proof(secret: bytes, nonce: str) -> str:
     return hmac.new(secret, AUTH_CONTEXT + nonce.encode("ascii"), hashlib.sha256).hexdigest()
 
 
-def new_secret() -> bytes:
-    return secrets.token_bytes(SECRET_BYTES)
-
-
 def loggable_name(name: object) -> str:
     """A command name safe to put in a log line (the sender chose it)."""
     return name if isinstance(name, str) and _LOGGABLE_NAME.fullmatch(name) else "(unnamed)"
@@ -522,17 +518,6 @@ def adopt_handoff(
     )
 
 
-def adopt_handoff_secret(
-    environ: Any = None,
-    *,
-    fd: int = 0,
-    wait_seconds: float = HANDOFF_WAIT_SECONDS,
-    log: Callable[[str], None] | None = None,
-) -> bytes | None:
-    """The secret alone; see ``adopt_handoff``."""
-    return adopt_handoff(environ, fd=fd, wait_seconds=wait_seconds, log=log).secret
-
-
 def authority_from_process(
     environ: Any = None,
     *,
@@ -587,11 +572,9 @@ __all__ = [
     "CoreAuthority",
     "Handoff",
     "adopt_handoff",
-    "adopt_handoff_secret",
     "auth_proof",
     "authority_from_process",
     "loggable_name",
-    "new_secret",
     "privilege_of",
     "requires_app",
     "setting_path_is_open",

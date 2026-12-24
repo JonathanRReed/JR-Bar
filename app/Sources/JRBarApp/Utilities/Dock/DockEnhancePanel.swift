@@ -1321,9 +1321,6 @@ struct DockPreviewCompactList: View {
         .frame(width: previewSize.contentWidth)
         .frame(height: min(CGFloat(windows.count) * (previewSize.rowHeight + previewSize.rowSpacing), previewSize.maximumCardHeight))
     }
-
-    /// Nine rows and half the tenth: a longer list shows it scrolls.
-    static let maxHeight: CGFloat = 276
 }
 
 /// One chip in a folder pop: the file's Quick Look face (its type icon

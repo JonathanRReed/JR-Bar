@@ -170,7 +170,6 @@ import JRBarCore
         await tray.refreshMetadata()
         let entry = tray.entries.first!
         #expect(await tray.presentURLs(of: [entry]).isEmpty, "nothing to drag, share or reveal")
-        #expect(!tray.canAttachCopy(entry))
     }
 
     @Test func aWebLinkDropMaterialisesAWebLoc() throws {

@@ -17,8 +17,6 @@ struct MenuBarElapsed: Comparable, Sendable {
 
     static func + (lhs: MenuBarElapsed, rhs: TimeInterval) -> MenuBarElapsed { MenuBarElapsed(lhs.seconds + rhs) }
 
-    static func - (lhs: MenuBarElapsed, rhs: TimeInterval) -> MenuBarElapsed { MenuBarElapsed(lhs.seconds - rhs) }
-
     /// The time between two moments on the same clock.
     static func - (lhs: MenuBarElapsed, rhs: MenuBarElapsed) -> TimeInterval { lhs.seconds - rhs.seconds }
 }

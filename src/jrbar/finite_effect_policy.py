@@ -125,48 +125,6 @@ class FiniteEffectPlan:
         return self.decision is FiniteEffectDecision.PLAY
 
 
-def plan_one_shot_intro(
-    effect_key: str,
-    animation: Animation,
-    *,
-    reduce_motion: bool = False,
-    static_fallback_key: str = "rest",
-    max_total_duration_ms: int = MAX_FINITE_TOTAL_DURATION_MS,
-) -> FiniteEffectPlan:
-    """Plan one animation as an introduction that is never repeated."""
-
-    return plan_finite_effect(
-        effect_key,
-        intro_animation=animation,
-        reduce_motion=reduce_motion,
-        static_fallback_key=static_fallback_key,
-        max_total_duration_ms=max_total_duration_ms,
-    )
-
-
-def plan_finite_loop(
-    effect_key: str,
-    animation: Animation,
-    *,
-    requested_repetitions: int | None = None,
-    reduce_motion: bool = False,
-    static_fallback_key: str = "rest",
-    max_repetitions: int = MAX_FINITE_REPETITIONS,
-    max_total_duration_ms: int = MAX_FINITE_TOTAL_DURATION_MS,
-) -> FiniteEffectPlan:
-    """Plan one animation as a bounded loop with no introduction."""
-
-    return plan_finite_effect(
-        effect_key,
-        loop_animation=animation,
-        requested_repetitions=requested_repetitions,
-        reduce_motion=reduce_motion,
-        static_fallback_key=static_fallback_key,
-        max_repetitions=max_repetitions,
-        max_total_duration_ms=max_total_duration_ms,
-    )
-
-
 def plan_finite_effect(
     effect_key: str,
     *,
@@ -456,6 +414,4 @@ __all__ = [
     "OneShotIntroPlan",
     "StaticSubstitutionReason",
     "plan_finite_effect",
-    "plan_finite_loop",
-    "plan_one_shot_intro",
 ]

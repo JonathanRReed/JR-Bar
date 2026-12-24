@@ -884,13 +884,6 @@ class DndController:
         candidate = settings.with_dnd_dim_fraction(fraction)
         return self._persist_candidate(candidate)
 
-    def set_follow_focus(self, enabled: bool) -> DndChangeResult:
-        if type(enabled) is not bool:
-            raise ValueError("Follow Focus edit must be a boolean")
-        settings = self._settings_getter()
-        candidate = settings.with_focus_sync_enabled(enabled)
-        return self._persist_candidate(candidate)
-
     def set_focus_mode(self, mode: DndMode) -> DndChangeResult:
         if type(mode) is not DndMode:
             raise ValueError("DND Focus mode edit must be canonical")

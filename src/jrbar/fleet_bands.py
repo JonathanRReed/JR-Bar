@@ -23,7 +23,6 @@ from typing import Final, Literal
 
 LED_COUNT: Final = 8
 MAX_INPUT_ROWS: Final = 4_096
-MAX_FLEET_MEMBERS: Final = LED_COUNT
 DEFAULT_SCREEN_BAR_WIDTH: Final = 1.0
 
 FleetMode = Literal["empty", "segmented", "shared", "refused"]
@@ -426,17 +425,12 @@ def plan_fleet_bands(
     )
 
 
-FleetLayout = FleetPlan
-
-
 __all__ = [
     "DEFAULT_SCREEN_BAR_WIDTH",
     "LED_COUNT",
-    "MAX_FLEET_MEMBERS",
     "MAX_INPUT_ROWS",
     "FleetBand",
     "FleetBandPlanningError",
-    "FleetLayout",
     "FleetMember",
     "FleetPlan",
     "plan_fleet_bands",

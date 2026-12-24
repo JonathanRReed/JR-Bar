@@ -160,14 +160,6 @@ enum AskVerb: CaseIterable, Hashable {
         case .approve: "Approve"
         }
     }
-
-    var verdict: AskVerdict {
-        switch self {
-        case .always: .always
-        case .deny: .deny
-        case .approve: .approve
-        }
-    }
 }
 
 /// The decide lane's hold as the verbs' ring: how much of the window the

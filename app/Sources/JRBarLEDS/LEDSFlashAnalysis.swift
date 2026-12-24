@@ -40,8 +40,6 @@ public enum LEDSFlashAnalysis {
         public let flashes: Int
         public let spanMs: Int
         public let peakArea: Double
-
-        public var flashing: Bool { flashes > 0 }
     }
 
     // MARK: Luminance

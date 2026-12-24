@@ -17,15 +17,6 @@ struct WholePercentTests {
         #expect(UsageWindowLabel.wholeUsed(0) == 0)
     }
 
-    @Test("0.4 left is 1 left, and only a spent window has none")
-    func neverEmptyEarly() {
-        #expect(UsageWindowLabel.wholeLeft(usedPct: 99.6) == 1)
-        #expect(UsageWindowLabel.wholeLeft(usedPct: 99.95) == 0)
-        #expect(UsageWindowLabel.wholeLeft(usedPct: 100) == 0)
-        #expect(UsageWindowLabel.wholeLeft(usedPct: 0) == 100)
-        #expect(UsageWindowLabel.wholeLeft(usedPct: 58.6) == 41)
-    }
-
     @Test("a value out of range or not a number is clamped, never trapped")
     func clamps() {
         #expect(UsageWindowLabel.wholeUsed(-5) == 0)
@@ -34,7 +25,6 @@ struct WholePercentTests {
         #expect(UsageWindowLabel.wholeUsed(.infinity) == 100)
         #expect(UsageWindowLabel.wholeUsed(-.infinity) == 0)
         #expect(UsageWindowLabel.wholeUsed(.nan) == 0)
-        #expect(UsageWindowLabel.wholeLeft(usedPct: 1e300) == 0)
     }
 
     @Test("the percent column and the spoken form use the same rule")

@@ -27,7 +27,6 @@ MAX_PROVIDER_INSTANCE_REFERENCE_LENGTH: Final = 128
 REMOTE_SHARING_NEVER: Final = "never"
 REMOTE_SHARING_STATUS_ONLY: Final = "status_only"
 REMOTE_SHARING_CHOICES: Final = (REMOTE_SHARING_NEVER, REMOTE_SHARING_STATUS_ONLY)
-REMOTE_SHARING_POLICY_CHOICES: Final = REMOTE_SHARING_CHOICES
 
 OPEN_SESSION_APP: Final = "app"
 OPEN_SESSION_TERMINAL: Final = "terminal"
@@ -37,8 +36,6 @@ OPEN_SESSION_ACTION_CHOICES: Final = (
     OPEN_SESSION_TERMINAL,
     OPEN_SESSION_VSCODE,
 )
-# Alternate spelling used by a few settings callers.
-SESSION_OPEN_ACTION_CHOICES: Final = OPEN_SESSION_ACTION_CHOICES
 SESSION_OPEN_CHOICES: Final = OPEN_SESSION_ACTION_CHOICES
 
 _COLOR = re.compile(r"#[0-9A-Fa-f]{6}(?:[0-9A-Fa-f]{2})?\Z")
@@ -92,10 +89,6 @@ class ProviderInstanceError(ValueError):
 
 class ProviderInstanceFutureSchemaError(ProviderInstanceError):
     """A profile was written by a newer schema and must not be overwritten."""
-
-
-class ProviderInstanceWriteRefusedError(ProviderInstanceFutureSchemaError):
-    """Compatibility name for callers that distinguish refused writes."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -349,23 +342,6 @@ def _validate_bounded_choice(
         raise ProviderInstanceError(f"invalid {description}")
 
 
-def default_provider_instance_key(provider_id: ProviderIdentifier | str) -> ProviderInstanceKey:
-    """Return the explicit instance identity for a legacy provider-only record."""
-    return ProviderInstanceKey(provider_id, DEFAULT_PROVIDER_INSTANCE_SOURCE_ID)
-
-
-legacy_default_instance_key = default_provider_instance_key
-
-
-def default_provider_instance_profile(
-    provider_id: ProviderIdentifier | str,
-    *,
-    label: str | None = None,
-) -> ProviderInstanceProfile:
-    key = default_provider_instance_key(provider_id)
-    return ProviderInstanceProfile(key, label or key.provider_id.value.title())
-
-
 def _is_sensitive_field(name: str) -> bool:
     normalized = re.sub(r"[^a-z0-9]+", "_", name.lower()).strip("_")
     return normalized in _SECRET_WORDS or any(
@@ -542,34 +518,6 @@ def deserialize_provider_instance_profile(
     return LoadedProviderInstanceProfile(profile, False, unknown)
 
 
-load_provider_instance_profile = deserialize_provider_instance_profile
-profile_from_document = deserialize_provider_instance_profile
-
-
-def migrate_legacy_provider_document(
-    document: Mapping[str, Any],
-    provider_id: ProviderIdentifier | str | None = None,
-) -> dict[str, Any]:
-    """Attach the explicit ``default`` instance to a provider-only document."""
-    if not isinstance(document, Mapping):
-        raise ProviderInstanceError("legacy provider document must be an object")
-    migrated = dict(document)
-    chosen_provider = provider_id if provider_id is not None else migrated.get("provider_id")
-    if chosen_provider is None:
-        raise ProviderInstanceError("legacy provider document has no provider id")
-    key = default_provider_instance_key(chosen_provider)
-    existing_source = migrated.get("source_instance_id")
-    if existing_source is None:
-        migrated["source_instance_id"] = key.source_instance_id.value
-    else:
-        ProviderInstanceKey(key.provider_id, existing_source)
-    migrated["provider_id"] = key.provider_id.value
-    return migrated
-
-
-migrate_legacy_instance_document = migrate_legacy_provider_document
-
-
 __all__ = [
     "DEFAULT_PROVIDER_INSTANCE_SOURCE_ID",
     "OPEN_SESSION_ACTION_CHOICES",
@@ -579,24 +527,14 @@ __all__ = [
     "PROVIDER_INSTANCE_PROFILE_SCHEMA_VERSION",
     "REMOTE_SHARING_CHOICES",
     "REMOTE_SHARING_NEVER",
-    "REMOTE_SHARING_POLICY_CHOICES",
     "REMOTE_SHARING_STATUS_ONLY",
-    "SESSION_OPEN_ACTION_CHOICES",
     "SESSION_OPEN_CHOICES",
     "LoadedProviderInstanceProfile",
     "ProviderInstanceError",
     "ProviderInstanceFutureSchemaError",
     "ProviderInstanceKey",
     "ProviderInstanceProfile",
-    "ProviderInstanceWriteRefusedError",
-    "default_provider_instance_key",
-    "default_provider_instance_profile",
     "deserialize_provider_instance_profile",
-    "legacy_default_instance_key",
-    "load_provider_instance_profile",
-    "migrate_legacy_instance_document",
-    "migrate_legacy_provider_document",
-    "profile_from_document",
     "provider_instance_profile_document",
     "serialize_provider_instance_profile",
 ]

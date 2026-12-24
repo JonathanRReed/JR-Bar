@@ -3,9 +3,7 @@ from __future__ import annotations
 from jrbar.device_identity import (
     DeviceHardwareFacts,
     DeviceKind,
-    RememberedDeviceRow,
     derive_device_identity,
-    migrate_remembered_devices,
     normalize_device_label,
 )
 
@@ -42,7 +40,6 @@ def test_serial_number_is_the_strongest_stable_identity__and_2_more() -> None:
     assert identity.key.startswith("sidepulse:dot:disk:")
 
 
-
 def test_virtual_screen_bar_has_one_fixed_identity__and_2_more() -> None:
     # --- scenario: virtual_screen_bar_has_one_fixed_identity
     identity = derive_device_identity(
@@ -69,61 +66,3 @@ def test_virtual_screen_bar_has_one_fixed_identity__and_2_more() -> None:
     assert normalize_device_label("SidePulse Dot Dot", DeviceKind.DOT) == "SidePulse Dot"
     assert normalize_device_label("SidePulse Pro Pro", DeviceKind.PRO) == "SidePulse Pro"
     assert normalize_device_label("SidePulse", DeviceKind.DOT) == "SidePulse Dot"
-
-
-
-def test_migration_merges_remounts_and_preserves_preferences__and_1_more() -> None:
-    # --- scenario: migration_merges_remounts_and_preserves_preferences
-    rows = (
-        RememberedDeviceRow(
-            device_id="/Volumes/SidePulse",
-            name="SidePulse Dot",
-            path="/Volumes/SidePulse",
-            preferences={"brightness": 90, "provider_pin": "grok"},
-            updated_at=10.0,
-        ),
-        RememberedDeviceRow(
-            device_id="/Volumes/SidePulse 1",
-            name="SidePulse Dot Dot",
-            path="/Volumes/SidePulse 1",
-            preferences={"brightness": 120, "resting_glow": 0.1},
-            updated_at=20.0,
-        ),
-        RememberedDeviceRow(
-            device_id="/var/folders/x/SidePulseDot",
-            name="SidePulse Dot",
-            path="/var/folders/x/SidePulseDot",
-            preferences={"brightness": 255},
-            updated_at=30.0,
-        ),
-    )
-    live = (
-        derive_device_identity(facts(mount_path="/Volumes/SidePulse 1")),
-    )
-    migrated = migrate_remembered_devices(rows, tuple(row for row in live if row))
-
-    assert len(migrated) == 1
-    row = migrated[0]
-    assert row.device_id.startswith("sidepulse:dot:volume:")
-    assert row.name == "SidePulse Dot"
-    assert row.path == "/Volumes/SidePulse 1"
-    assert row.preferences == {
-        "brightness": 120,
-        "provider_pin": "grok",
-        "resting_glow": 0.1,
-    }
-
-    # --- scenario: disconnected_legacy_rows_are_deduplicated_by_kind
-    rows = (
-        RememberedDeviceRow(
-            "/Volumes/Old", "SidePulse Dot", "/Volumes/Old", {"brightness": 50}, 1.0
-        ),
-        RememberedDeviceRow(
-            "/Volumes/Older", "SidePulse Dot Dot", "/Volumes/Older", {"brightness": 80}, 2.0
-        ),
-    )
-    migrated = migrate_remembered_devices(rows, ())
-    assert len(migrated) == 1
-    assert migrated[0].name == "SidePulse Dot"
-    assert migrated[0].preferences["brightness"] == 80
-

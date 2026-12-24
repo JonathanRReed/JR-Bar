@@ -94,10 +94,6 @@ struct ProviderTile: View {
     var size: CGFloat = 20
     @Environment(\.colorScheme) private var colorScheme
 
-    /// How much of the tile's side the mark's box takes. A symbol at half
-    /// the side in points carried its own padding; a mark's path does not.
-    static let markShare: CGFloat = 0.58
-
     var body: some View {
         ProviderLogoTile(provider: style.id, size: size, accent: style.accent)
     }
@@ -220,129 +216,6 @@ enum PanelPulses {
     @MainActor static var running = 0
 }
 
-/// A small count in a capsule. `symbol` names what is counted, so a bare
-/// "10" beside a session's model never reads as a version or a score.
-/// It rides a line of small type, so the capsule draws past the count's
-/// height instead of adding to it and the line keeps its height.
-struct CountBadge: View {
-    let text: String
-    var symbol: String? = nil
-
-    var body: some View {
-        StatusBadge(text, symbol: symbol).monospacedDigit()
-    }
-}
-
-/// A row that is a button: hover tint only under the pointer while the
-/// panel is open, a pressed tint only while the mouse is down, and the
-/// selection tint only for the keyboard's row.
-struct RowChrome<Content: View>: View {
-    let selected: Bool
-    let active: Bool
-    let height: CGFloat
-    let action: () -> Void
-    @ViewBuilder let content: () -> Content
-
-    var body: some View {
-        Button(action: action) {
-            content()
-                .padding(.horizontal, 8)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .frame(height: height)
-        }
-        .buttonStyle(PanelRowStyle(selected: selected, active: active))
-        .padding(.horizontal, 6)
-    }
-}
-
-struct PanelRowStyle: ButtonStyle {
-    let selected: Bool
-    let active: Bool
-    @ViewState private var hovering = false
-
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .background(
-                RoundedRectangle(cornerRadius: JRBarTokens.Radius.control, style: .continuous)
-                    .fill(Color.primary.opacity(fill(pressed: configuration.isPressed)))
-            )
-            .contentShape(RoundedRectangle(cornerRadius: JRBarTokens.Radius.control, style: .continuous))
-            .onHover { hovering = $0 }
-            .onChange(of: active) { _, isActive in if !isActive { hovering = false } }
-    }
-
-    private func fill(pressed: Bool) -> Double {
-        if pressed { return 0.13 }
-        if selected { return 0.10 }
-        if hovering && active { return 0.05 }
-        return 0
-    }
-}
-
-// MARK: - Header
-
-struct ConnectionDot: View {
-    let state: PanelStore.ConnectionDot
-    let reduced: Bool
-    var active: Bool = true
-
-    private var color: Color {
-        switch state {
-        case .live: return Tone.done.color
-        case .connecting: return Tone.neutral.color
-        case .fileFeeds: return Color.secondary.opacity(0.5)
-        case .crashed: return Tone.failure.color
-        }
-    }
-
-    static func pulses(_ state: PanelStore.ConnectionDot, reduced: Bool, active: Bool) -> Bool {
-        state == .connecting && !reduced && active
-    }
-
-    var body: some View {
-        Group {
-            if Self.pulses(state, reduced: reduced, active: active) {
-                // In the tree only while it may pulse, so closing the
-                // panel ends the repeating animation with the view.
-                PulsingConnectionDot(color: color)
-            } else {
-                // At rest a connecting dot shows its dim phase, as it did
-                // when the pulse was stopped in place.
-                Circle().fill(color)
-                    .opacity(state == .connecting && !reduced ? 0.3 : 1)
-            }
-        }
-        .frame(width: 6, height: 6)
-        .accessibilityLabel(Self.spokenLabel(state))
-    }
-
-    /// What VoiceOver says for the dot, in the shared monitor words.
-    static func spokenLabel(_ state: PanelStore.ConnectionDot) -> String {
-        switch state {
-        case .live: return "Background service connected"
-        case .connecting: return MonitorWords.reconnecting
-        case .crashed: return "Background service stopped"
-        case .fileFeeds: return MonitorWords.unavailable
-        }
-    }
-}
-
-struct PulsingConnectionDot: View {
-    let color: Color
-    @ViewState private var phase = false
-
-    var body: some View {
-        Circle()
-            .fill(color)
-            .opacity(phase ? 1 : 0.3)
-            .onAppear {
-                PanelPulses.running += 1
-                withAnimation(.easeInOut(duration: StateDot.State.live.breathDuration ?? 1).repeatForever(autoreverses: true)) { phase = true }
-            }
-            .onDisappear { PanelPulses.running -= 1 }
-    }
-}
-
 // MARK: - Sessions
 
 /// "Tell me when this finishes": the bell on a working row. Quiet until
@@ -354,8 +227,6 @@ struct DoneBell: View {
     let watched: Bool
     let revealed: Bool
     let toggle: () -> Void
-
-    static let spokenState = "will notify when done"
 
     static func actionName(watched: Bool) -> String {
         watched ? "Stop notifying when done" : "Notify when done"

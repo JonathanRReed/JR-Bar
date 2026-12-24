@@ -36,7 +36,6 @@ _PARAMETER_TYPES = frozenset(
     {"boolean", "integer", "number", "choice", "color", "palette"}
 )
 _HEX_COLOR = re.compile(r"#[0-9a-fA-F]{6}\Z")
-MAX_SAFE_BLINK_HZ = 1000.0 / colors_module.MIN_FLASH_CYCLE_MS
 
 
 @dataclass(frozen=True, slots=True)
@@ -861,16 +860,8 @@ EFFECT_REGISTRY = EffectRegistry(
 )
 
 
-def get_effect(identifier: str) -> EffectDefinition | None:
-    return EFFECT_REGISTRY.get(identifier)
-
-
 def list_effects(*, surface: str | None = None, safety: str | None = None) -> tuple[EffectDefinition, ...]:
     return EFFECT_REGISTRY.list(surface=surface, safety=safety)
-
-
-def reduced_motion_effect(identifier: str) -> EffectDefinition:
-    return EFFECT_REGISTRY.reduced_motion(identifier)
 
 
 def normalize_effect_parameters(
@@ -882,15 +873,8 @@ def normalize_effect_parameters(
     return EFFECT_REGISTRY.normalize_parameters(identifier, values)
 
 
-def provider_animation_effects() -> tuple[EffectDefinition, ...]:
-    """Return the authoritative provider-animation choices in UI order."""
-
-    return EFFECT_REGISTRY.catalog("provider_animation")
-
-
 __all__ = [
     "EFFECT_REGISTRY",
-    "MAX_SAFE_BLINK_HZ",
     "PROVIDER_ANIMATION_EFFECTS",
     "PROVIDER_ANIMATION_EFFECT_IDS",
     "SAFE_BLINK_CADENCES",
@@ -900,9 +884,6 @@ __all__ = [
     "EffectRegistry",
     "EffectRegistryError",
     "blink_cadence",
-    "get_effect",
     "list_effects",
     "normalize_effect_parameters",
-    "provider_animation_effects",
-    "reduced_motion_effect",
 ]

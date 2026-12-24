@@ -24,7 +24,6 @@ struct UsageWindowLabelTests {
                 #expect(UsageWindowLabel.short(id: id, name: "\(pool) \(suffix)") == label)
                 #expect(UsageWindowLabel.windowSpan(id: id, name: nil) == span)
                 #expect(UsageWindowLabel.cadence(id: id, name: nil) == label)
-                #expect(UsageWindowLabel.ringTitle(id: id, name: "unrelated") == pool.capitalized)
             }
         }
         #expect(UsageWindowLabel.long(id: "standard-5h", name: "Standard 5-hour") == "Standard 5-hour")

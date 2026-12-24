@@ -1503,28 +1503,6 @@ def notification_blink_program(color: str, brightness: float = 255) -> str:
     )
 
 
-def _steady_state_variant(program: str, *, single_track: bool = False) -> str:
-    """Drop marked approaches, or a known single track's classic settle."""
-    lines = program.splitlines()
-    body_start = 1 if lines and lines[0].startswith("brightness ") else 0
-    content = lines[body_start:]
-    if len(content) >= 3 and content[-1].strip().startswith("repeat"):
-        if content[0].strip() == "// approach":
-            return "\n".join(lines[:body_start] + content[2:])
-        # Classic arrival/settle producers predate the marker. A short
-        # cosine paint before a pulse or a roll is their approach frame.
-        # A breath with two cosine halves has no disposable first half.
-        first = content[0].split()
-        short_settle = (len(first) >= 3 and first[-1] == "cosine"
-                        and first[-2].endswith("ms")
-                        and first[-2][:-2].isdigit()
-                        and int(first[-2][:-2]) <= 250)
-        if single_track and short_settle and (content[1].startswith("roll-") or " pulse" in content[1]
-                or (len(content) >= 4 and "cosine" in content[1] and "cosine" in content[2])):
-            return "\n".join(lines[:body_start] + content[1:])
-    return program
-
-
 _BRIGHTNESS_LINE_RE = re.compile(r"(?im)^([ \t]*)brightness[ \t]+(\d{1,3})[ \t]*$")
 
 

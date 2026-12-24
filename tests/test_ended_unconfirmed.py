@@ -271,7 +271,6 @@ def test_replayed_normalized_records_keep_their_own_time__and_2_more() -> None:
         COMPLETED_RECENT_SECONDS,
         BootIdentifier,
         ClockSample,
-        completed_work_no_longer_recent,
         empty_operator_state,
         reduce_operator_state,
     )
@@ -351,6 +350,3 @@ def test_replayed_normalized_records_keep_their_own_time__and_2_more() -> None:
         row.lifecycle_mode is not LifecycleMode.COMPLETED_RECENTLY
         for row in stale_rows
     ), "done is a moment, not a state"
-    assert completed_work_no_longer_recent(
-        stale.works[0], stale.last_clock.wall_epoch
-    )

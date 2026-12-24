@@ -5,14 +5,12 @@ import pytest
 from jrbar.announcer_stack import AnnouncerAlertIdentity
 from jrbar.answer_in_place import (
     ANSWER_IN_PLACE_RUNTIME_SURFACE,
-    MAX_ANSWER_REPLY_LENGTH,
     AnswerActionKind,
     AnswerAttempt,
     AnswerAttemptState,
     answer_capability_for_request,
     project_answer_controls,
     reconcile_answer_attempt,
-    reduce_answer_intent,
 )
 from jrbar.provider_contracts import (
     ProductCapability,
@@ -113,29 +111,7 @@ def test_answer_capability_uses_exact_local_surface_for_binary_and_reply_request
     )
 
 
-
-def test_reduce_answer_intent_normalizes_reply_text_and_transitions_send_retry_cancel__and_2_more() -> None:
-    # --- scenario: reduce_answer_intent_normalizes_reply_text_and_transitions_send_retry_cancel
-    attempt = _attempt()
-    raw_text = "  Please\nreview this carefully  " + ("x" * 400)
-
-    sending = reduce_answer_intent(
-        attempt,
-        AnswerActionKind.REPLY,
-        draft_text=raw_text,
-    )
-    cancelled = reduce_answer_intent(sending, AnswerActionKind.CANCEL)
-    retried = reduce_answer_intent(cancelled, AnswerActionKind.RETRY)
-
-    assert sending.state is AnswerAttemptState.SENDING
-    assert sending.last_error is None
-    assert sending.draft_text.startswith("Please review this carefully")
-    assert "\n" not in sending.draft_text
-    assert len(sending.draft_text) == MAX_ANSWER_REPLY_LENGTH
-    assert cancelled.state is AnswerAttemptState.CANCELLED
-    assert cancelled.draft_text == sending.draft_text
-    assert retried.state is AnswerAttemptState.SENDING
-
+def test_project_answer_controls_for_binary_idle_state_keeps_jump_available__and_1_more() -> None:
     # --- scenario: project_answer_controls_for_binary_idle_state_keeps_jump_available
     capability = answer_capability_for_request(_supported_contract(), RequestKind.PERMISSION)
 
@@ -200,7 +176,6 @@ def test_reduce_answer_intent_normalizes_reply_text_and_transitions_send_retry_c
     assert timed_out.primary_actions == (AnswerActionKind.RETRY, AnswerActionKind.JUMP)
     assert sent.primary_actions == (AnswerActionKind.JUMP,)
     assert cancelled.primary_actions == (AnswerActionKind.REPLY, AnswerActionKind.JUMP)
-
 
 
 def test_answer_attempt_rejects_non_normalized_draft_text__and_1_more() -> None:

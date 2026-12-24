@@ -45,7 +45,7 @@ def _expected(rates, model: str, *, write_multiplier: float) -> float:
 
 def test_an_agent_running_a_gpt_model_is_priced_from_the_openai_table() -> None:
     model = "gpt-5.6-sol"
-    rates = usage_stats._gpt_pricing_for_model(model)
+    rates = usage_stats._table_price(usage_stats.GPT_MODEL_PRICING, model)
     assert rates is not None
 
     for provider in ("pi", "openclaw", "opencode"):
@@ -55,7 +55,7 @@ def test_an_agent_running_a_gpt_model_is_priced_from_the_openai_table() -> None:
 
 def test_agents_running_gemini_are_priced_from_the_gemini_table() -> None:
     model = "gemini-3.1-pro"
-    rates = usage_stats._gemini_pricing_for_model(model)
+    rates = usage_stats._table_price(usage_stats.GEMINI_MODEL_PRICING, model)
     assert rates is not None
 
     for provider in ("pi", "opencode"):
@@ -85,7 +85,7 @@ def test_claude_models_keep_the_anthropic_table_whoever_ran_them() -> None:
 
 def test_codex_keeps_the_openai_table() -> None:
     model = "gpt-5.4"
-    rates = usage_stats._gpt_pricing_for_model(model)
+    rates = usage_stats._table_price(usage_stats.GPT_MODEL_PRICING, model)
     assert _cost("codex", model) == pytest.approx(_expected(rates, model, write_multiplier=1.0))
 
 

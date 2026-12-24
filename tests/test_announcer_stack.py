@@ -9,9 +9,7 @@ from jrbar.announcer_stack import (
     AnnouncerStackIntent,
     AnnouncerStackState,
     AnnouncerStackVisibility,
-    collapse_announcer_stack,
     empty_announcer_stack_state,
-    expand_announcer_stack,
     mark_selected_announcer_alert_seen,
     project_announcer_stack,
     reconcile_announcer_stack,
@@ -253,8 +251,6 @@ def test_stable_order_selection_and_navigation_wrap__and_2_more() -> None:
     seen = mark_selected_announcer_alert_seen(stack)
 
     assert project_announcer_stack(seen, state, (row,), ()).visibility is AnnouncerStackVisibility.HIDDEN
-    assert expand_announcer_stack(seen).expanded is True
-    assert collapse_announcer_stack(expand_announcer_stack(seen)).expanded is False
     assert seen.ordered_identities == stack.ordered_identities
     opened = reduce_announcer_stack_intent(
         seen,

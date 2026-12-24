@@ -8,10 +8,8 @@ from unittest.mock import patch
 import pytest
 
 from jrbar.private_io import (
-    RetentionPolicy,
     append_private_text,
     atomic_private_write,
-    enforce_retention,
     ensure_private_directory,
     ensure_private_file,
     read_private_log_slice,
@@ -138,7 +136,6 @@ def test_existing_broad_file_and_parent_are_tightened_without_data_loss__and_2_m
 
     assert target.read_text() == "old state"
     assert list(target.parent.glob(f"{target.name}.*.tmp")) == []
-
 
 
 def test_append_is_private_and_refuses_preplanted_symlink(tmp_path: Path) -> None:
@@ -396,118 +393,7 @@ def test_private_file_helpers_refuse_hard_link_targets(
     assert mode(outside) == 0o644
 
 
-def test_retention_skips_hard_links_outside_selected_root(tmp_path: Path) -> None:
-    outside = tmp_path / "outside.jsonl"
-    outside.write_text("outside stays unchanged")
-    outside.chmod(0o644)
-    root = tmp_path / "retained"
-    root.mkdir()
-    linked = root / "linked.jsonl"
-    os.link(outside, linked)
-
-    removed = enforce_retention(root, RetentionPolicy(max_files=0))
-
-    assert removed == ()
-    assert linked.exists()
-    assert outside.read_text() == "outside stays unchanged"
-    assert mode(outside) == 0o644
-
-
-def test_retention_refuses_hard_link_created_after_scan(tmp_path: Path) -> None:
-    from jrbar import private_io
-
-    root = tmp_path / "retained"
-    root.mkdir()
-    target = root / "candidate.jsonl"
-    target.write_text("must stay")
-    outside_link = tmp_path / "outside-link.jsonl"
-    real_entries = private_io._retention_entries
-
-    def entries_then_link(*args, **kwargs):
-        entries = real_entries(*args, **kwargs)
-        os.link(target, outside_link)
-        return entries
-
-    with patch(
-        "jrbar.private_io._retention_entries",
-        side_effect=entries_then_link,
-    ):
-        removed = enforce_retention(root, RetentionPolicy(max_files=0))
-
-    assert removed == ()
-    assert target.read_text() == "must stay"
-    assert outside_link.read_text() == "must stay"
-
-
-
-
-
-
-def test_retention_removes_age_then_oldest_with_stable_path_tie(
-    tmp_path: Path,
-) -> None:
-    root = tmp_path / "retained"
-    root.mkdir()
-    nested = root / "nested"
-    nested.mkdir()
-    nested.chmod(0o755)
-    expired = root / "expired.jsonl"
-    same_age_a = root / "a.jsonl"
-    same_age_b = root / "b.jsonl"
-    newest = root / "c.jsonl"
-    for path, data, modified in (
-        (expired, b"x", 100.0),
-        (same_age_a, b"aaaa", 800.0),
-        (same_age_b, b"bbbb", 800.0),
-        (newest, b"cccc", 900.0),
-    ):
-        path.write_bytes(data)
-        os.utime(path, (modified, modified))
-
-    outside = tmp_path / "outside.jsonl"
-    outside.write_text("must survive")
-    outside.chmod(0o644)
-    linked = root / "linked.jsonl"
-    linked.symlink_to(outside)
-
-    removed = enforce_retention(
-        root,
-        RetentionPolicy(
-            max_age_seconds=500,
-            max_files=2,
-            max_total_bytes=8,
-            now_epoch=1000.0,
-        ),
-    )
-
-    assert removed == (expired, same_age_a)
-    assert sorted(path.name for path in root.iterdir()) == [
-        "b.jsonl",
-        "c.jsonl",
-        "linked.jsonl",
-        "nested",
-    ]
-    assert outside.read_text() == "must survive"
-    assert mode(outside) == 0o644
-    assert mode(root) == 0o700
-    assert mode(nested) == 0o700
-    assert mode(same_age_b) == 0o600
-    assert mode(newest) == 0o600
-
-
-def test_retention_refuses_symlink_root__and_2_more(tmp_path: Path) -> None:
-    # --- scenario: retention_refuses_symlink_root
-    outside = tmp_path / "outside"
-    outside.mkdir()
-    (outside / "keep.txt").write_text("keep")
-    linked_root = tmp_path / "linked-root"
-    linked_root.symlink_to(outside, target_is_directory=True)
-
-    with pytest.raises(OSError):
-        enforce_retention(linked_root, RetentionPolicy(max_files=0))
-
-    assert (outside / "keep.txt").read_text() == "keep"
-
+def test_tail_read_returns_newest_bytes_of_an_over_cap_file__and_1_more(tmp_path: Path) -> None:
     # --- scenario: tail_read_returns_newest_bytes_of_an_over_cap_file
     """tail=True on an over-cap file yields its newest max_bytes.
 
@@ -570,7 +456,6 @@ def test_retention_refuses_symlink_root__and_2_more(tmp_path: Path) -> None:
     capped, _ = read_private_log_slice(target, cursor=None, max_bytes=16)
     assert capped.endswith("tail-line\n")
     assert len(capped.encode("utf-8")) <= 16
-
 
 
 def test_a_restore_cache_can_skip_the_directory_fsync(tmp_path, monkeypatch) -> None:

@@ -360,13 +360,6 @@ final class ShelfUtilityModel {
 
     nonisolated private static let tintContext = CIContext(options: [.workingColorSpace: NSNull()])
 
-    /// The artwork's mean colour — one CIAreaAverage pass rendered to a
-    /// single pixel. Safe off the main thread.
-    nonisolated static func averageColor(of data: Data) -> (red: Double, green: Double, blue: Double)? {
-        guard let image = CIImage(data: data) else { return nil }
-        return averageColor(of: image)
-    }
-
     nonisolated static func averageColor(of image: CIImage) -> (red: Double, green: Double, blue: Double)? {
         guard !image.extent.isEmpty,
               let filter = CIFilter(name: "CIAreaAverage",

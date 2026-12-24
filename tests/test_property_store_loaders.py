@@ -13,7 +13,7 @@ from jrbar.effect_history_store import load_effect_history
 from jrbar.mailbox_preference_store import load_mailbox_preference_document
 from jrbar.operator_history_store import load_operator_history
 from jrbar.operator_triage_store import load_operator_triage_with_report
-from jrbar.provider_usage_event_store import load_reset_delivery_state, load_seen_reset_events
+from jrbar.provider_usage_event_store import load_reset_delivery_state
 from jrbar.provider_usage_store import load_provider_usage_state
 from tests.hook_sequence import HookSequence
 
@@ -35,7 +35,6 @@ STORES = (
     (load_operator_history, dict(version=1, days=[])),
     (load_operator_triage_with_report, dict(version=1, acknowledgements=[])),
     (load_provider_usage_state, dict(schema_version=3, snapshots=[], refreshed_at=0, next_refresh_at=0)),
-    (load_seen_reset_events, dict(schema_version=1, keys=[])),
     (reset_delivery, dict(version=1, deliveries=[], waiting=[])),
     (load_mailbox_preference_document, dict(version=2, preferences=[])),
     (load_effect_assignments, dict(version=1, assignments=[])),

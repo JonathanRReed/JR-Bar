@@ -30,11 +30,8 @@ struct LightMoment: Identifiable, Equatable {
         static let ask = "#FF3A00"
         static let notification = "#34C759"
         static let handoff = "#A45CFF"
-        static let work = "#00E5FF"
-        static let completion = "#00FF66"
         static let recovery = "#12E3B0"
         static let environment = "#FFB340"
-        static let idle = "#8B93A7"
     }
 
     /// Every moment, loudest first — the order the daemon layers them.

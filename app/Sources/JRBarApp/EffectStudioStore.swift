@@ -913,19 +913,6 @@ final class EffectStudioStore {
 
     func usage(of effect: EffectDefinition) -> [EffectAssignment] { assignments?.usage(of: effect.id) ?? [] }
 
-    /// "Used by Everywhere, Codex (provider)" — where the effect is
-    /// assigned, for the library row's tooltip.
-    func usageSummary(of effect: EffectDefinition) -> String? {
-        let uses = usage(of: effect)
-        guard !uses.isEmpty else { return nil }
-        let list = uses.map { assignment in
-            assignment.scope == .global
-                ? "Everywhere"
-                : "\(targetTitle(for: assignment)) (\(assignment.scope.label.lowercased()))"
-        }
-        return "Used by " + list.joined(separator: ", ")
-    }
-
     func beginAssigning(_ effect: EffectDefinition, scope: EffectScope? = nil, target: String? = nil) {
         assignmentSheetID = UUID()
         draftIsMix = false
@@ -937,11 +924,6 @@ final class EffectStudioStore {
         draftUsesParameters = true
         assigning = true
         hydrateDraftParameters(for: effect)
-    }
-
-    func beginAssigningMix(_ effect: EffectDefinition) {
-        beginAssigning(effect)
-        draftIsMix = true
     }
 
     private func writeMixEffect(_ effectID: String, parameters: [String: JSONValue]) async throws -> EffectAssignmentDocument {

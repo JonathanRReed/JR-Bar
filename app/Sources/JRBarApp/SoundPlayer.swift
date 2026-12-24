@@ -170,8 +170,6 @@ final class SoundPlayer {
     nonisolated static let systemSoundsFolder = "/System/Library/Sounds"
     nonisolated static let soundExtensions = ["aiff", "aif", "caf", "wav", "m4a", "mp3"]
 
-    static func url(for name: String) -> URL? { assets.value(for: name)?.url }
-
     nonisolated private static func resolveURL(for name: String) -> URL? {
         var candidates = [
             "\(systemSoundsFolder)/\(name).aiff",

@@ -51,15 +51,12 @@ struct PanelPulseTests {
         window.contentView = NSView()
     }
 
-    @Test("marks and the connection dot pulse only while open and moving")
+    @Test("marks pulse only while open and moving")
     func pulseRules() {
         #expect(ActivityMark.pulses(.working, reduced: false, active: true))
         #expect(ActivityMark.pulses(.waiting, reduced: false, active: true))
         #expect(!ActivityMark.pulses(.working, reduced: false, active: false))
         #expect(!ActivityMark.pulses(.waiting, reduced: true, active: true))
         #expect(!ActivityMark.pulses(.done, reduced: false, active: true))
-        #expect(ConnectionDot.pulses(.connecting, reduced: false, active: true))
-        #expect(!ConnectionDot.pulses(.connecting, reduced: false, active: false))
-        #expect(!ConnectionDot.pulses(.live, reduced: false, active: true))
     }
 }

@@ -14,7 +14,6 @@ struct UsageForecastTests {
         #expect(forecast.verdict == .comfortable)
         #expect(forecast.source == .daemon)
         #expect(forecast.ratePctPerHour == 0)
-        #expect(forecast.rateText == nil)
         #expect(forecast.headline(now: Date(timeIntervalSince1970: Self.now), timeZone: Self.utc) == "Comfortable: 39% used, nothing burning right now")
         #expect(!forecast.isCritical)
     }
@@ -35,7 +34,6 @@ struct UsageForecastTests {
         let window = CoreUsageWindow(name: "5h", usedPct: 60, resetsAt: Self.now + 20 * 60)
         let forecast = UsageForecaster.forecast(window: window, daemon: CoreUsageForecast(pace: "under", ratePctPerHour: 60), now: Self.now)
         #expect(forecast.verdict == .comfortable)
-        #expect(forecast.rateText == "60%/h")
         #expect(forecast.headline(now: Date(timeIntervalSince1970: Self.now), timeZone: Self.utc) == "Comfortable: 60% used, resets before you'd hit it")
     }
 

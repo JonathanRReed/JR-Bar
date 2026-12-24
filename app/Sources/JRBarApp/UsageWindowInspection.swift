@@ -125,11 +125,6 @@ struct UsageWindowInspection {
         return nil
     }
 
-    var inspectLabel: String {
-        let reading = hasAmount ? window.spokenPercent : "no quota reading"
-        return "Inspect \(window.longName) window, \(reading)"
-    }
-
     var verdictColor: Color {
         guard hasAmount, readingNotice == nil else { return .secondary }
         return UsageCardCopy.verdictTint(displayForecast)

@@ -158,23 +158,6 @@ def ask_dismissal_key(agent_id: object, opened_at_epoch: object) -> tuple[str, i
     return (agent_id, int(round(opened * 1000.0)))
 
 
-def ask_age_words(seconds: object) -> str:
-    """An age in the words a person says: "12 minutes", "9 hours", "3 days"."""
-    number = _finite(seconds)
-    if number is None or number < 0.0:
-        return "a while"
-    if number < 60.0:
-        return "under a minute"
-    minutes = int(number // 60)
-    if minutes < 60:
-        return "1 minute" if minutes == 1 else f"{minutes} minutes"
-    hours = int(number // 3600)
-    if hours < 48:
-        return "1 hour" if hours == 1 else f"{hours} hours"
-    days = int(number // 86_400)
-    return f"{days} days"
-
-
 def stretch_program_durations(program: str, factor: float = STALE_ASK_PULSE_STRETCH) -> str:
     """The same light program at a slower tempo.
 
@@ -206,7 +189,6 @@ __all__ = [
     "MIN_ASK_MAY_BE_STALE_SECONDS",
     "STALE_ASK_PULSE_STRETCH",
     "AskStanding",
-    "ask_age_words",
     "ask_dismissal_key",
     "ask_standing",
     "expire_after_seconds_for",

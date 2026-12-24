@@ -631,10 +631,6 @@ def install_companion_seals(seals: CompanionSeals | None) -> None:
     _INSTALLED = seals
 
 
-def installed_companion_seals() -> CompanionSeals | None:
-    return _INSTALLED
-
-
 def guard_companion(name: str, target: Path, document: dict[str, Any]) -> dict[str, Any]:
     seals = _INSTALLED
     if seals is None:
@@ -672,7 +668,6 @@ __all__ = [
     "CompanionSeals",
     "guard_companion",
     "install_companion_seals",
-    "installed_companion_seals",
     "normalize_companion_seals",
     "record_companion",
 ]

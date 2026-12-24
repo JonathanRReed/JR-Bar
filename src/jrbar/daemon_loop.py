@@ -155,10 +155,6 @@ class DaemonLoop:
     def currentRunLoop(cls):
         return application()
 
-    @classmethod
-    def mainRunLoop(cls):
-        return application()
-
     def run(self):
         try:
             self.delegate.applicationDidFinishLaunching_(None)

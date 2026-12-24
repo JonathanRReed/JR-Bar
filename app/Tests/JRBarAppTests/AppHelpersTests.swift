@@ -274,9 +274,7 @@ import JRBarUI
 
     @Test func panelRowLeadsWithTheExhaustedWindow() {
         let provider = Self.provider(nil, fiveHour: 30, sevenDay: 100)
-        let (primary, secondary) = PanelStore.windows(of: provider)
-        #expect(primary?.id == "seven_day")
-        #expect(secondary?.id == "five_hour")
+        #expect(UsageCenterStore.primaryWindow(of: provider)?.id == "seven_day")
     }
 }
 

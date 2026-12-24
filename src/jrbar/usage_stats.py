@@ -845,14 +845,6 @@ def _pricing_for_model(model: str) -> tuple[float, float] | None:
     return _table_price(MODEL_PRICING, model)
 
 
-def _gpt_pricing_for_model(model: str) -> tuple[float, float] | None:
-    return _table_price(GPT_MODEL_PRICING, model)
-
-
-def _gemini_pricing_for_model(model: str) -> tuple[float, float] | None:
-    return _table_price(GEMINI_MODEL_PRICING, model)
-
-
 _DATED_MODEL = re.compile(r"[-@]20\d{2}-?\d{2}-?\d{2}$")
 
 

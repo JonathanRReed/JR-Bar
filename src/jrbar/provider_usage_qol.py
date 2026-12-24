@@ -656,42 +656,6 @@ def threshold_crossings(
     return tuple(crossings)
 
 
-def usage_totals(
-    snapshots: tuple[ProviderUsageSnapshot, ...],
-) -> UsageTotals:
-    input_tokens = sum(snapshot.input_tokens for snapshot in snapshots)
-    cached_input_tokens = sum(snapshot.cached_input_tokens for snapshot in snapshots)
-    output_tokens = sum(snapshot.output_tokens for snapshot in snapshots)
-    providers_with_usage = sum(
-        1
-        for snapshot in snapshots
-        if snapshot.input_tokens
-        or snapshot.cached_input_tokens
-        or snapshot.output_tokens
-        or snapshot.estimated_cost_usd is not None
-    )
-    model_observations = sum(snapshot.model_count for snapshot in snapshots)
-    cost_values = tuple(
-        snapshot.estimated_cost_usd
-        for snapshot in snapshots
-        if snapshot.estimated_cost_usd is not None
-    )
-    saving_values = tuple(
-        snapshot.cache_savings_usd
-        for snapshot in snapshots
-        if snapshot.cache_savings_usd is not None
-    )
-    return UsageTotals(
-        input_tokens,
-        cached_input_tokens,
-        output_tokens,
-        providers_with_usage,
-        model_observations,
-        sum(cost_values) if cost_values else None,
-        sum(saving_values) if saving_values else None,
-    )
-
-
 __all__ = [
     "RESET_CANDIDATE_LIFETIME_S",
     "RESET_CONFIRM_MAX_S",
@@ -709,5 +673,4 @@ __all__ = [
     "detect_reset_events",
     "reset_confirm_deadline",
     "threshold_crossings",
-    "usage_totals",
 ]

@@ -16,7 +16,6 @@ from jrbar.status_bar_launch import (
     _validated_ghostty_executable,
     resolve_terminal_launch,
     terminal_launch_arguments,
-    terminal_navigation_requires_apple_events,
 )
 
 
@@ -209,28 +208,6 @@ def test_unavailable_ghostty_uses_terminal_with_specific_product_copy() -> None:
     assert plan.selected_bundle_identifier == TERMINAL_BUNDLE_IDENTIFIER
     assert plan.fallback_copy == (
         "JR-Bar could not verify Ghostty, so it opened Terminal."
-    )
-
-
-@pytest.mark.parametrize(
-    ("bundle_identifiers", "fallback_to_terminal", "expected"),
-    [
-        ((TERMINAL_BUNDLE_IDENTIFIER,), False, True),
-        ((GHOSTTY_BUNDLE_IDENTIFIER,), False, False),
-        ((GHOSTTY_BUNDLE_IDENTIFIER,), True, True),
-    ],
-)
-def test_apple_events_requirement_follows_only_reviewed_runtime_actions(
-    bundle_identifiers: tuple[str, ...],
-    fallback_to_terminal: bool,
-    expected: bool,
-) -> None:
-    assert (
-        terminal_navigation_requires_apple_events(
-            bundle_identifiers,
-            fallback_to_terminal=fallback_to_terminal,
-        )
-        is expected
     )
 
 

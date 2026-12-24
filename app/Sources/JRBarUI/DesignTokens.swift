@@ -85,12 +85,10 @@ public enum JRBarTokens {
     }
 
     public enum Radius {
-        public static let swatch: CGFloat = 4
         public static let tile: CGFloat = 6
         public static let control: CGFloat = 8
         public static let group: CGFloat = 12
         public static let panel: CGFloat = 16
-        public static let window: CGFloat = 18
         public static var pill: Capsule { Capsule() }
         public static func providerTile(size: CGFloat) -> CGFloat { size == 16 ? 5 : (size * 0.28).rounded() }
     }
@@ -123,11 +121,6 @@ public enum JRBarTokens {
 
         public func animation(reduceMotion: Bool) -> Animation {
             reduceMotion ? Self.reduced.animation : animation
-        }
-
-        /// Use for layout transitions so Reduce Motion never scales or resizes content.
-        public static func transition(reduceMotion: Bool) -> AnyTransition {
-            reduceMotion ? .opacity : .opacity.combined(with: .scale(scale: 0.98))
         }
 
         private var controlPoints: (Double, Double, Double, Double) {
@@ -181,17 +174,13 @@ public enum JRBarTokens {
         public static let resetText = text(.reset)
         public static let liveText = text(.live)
         public static let separator = Palette().separator
-        public static let strongSeparator = Palette().strongSeparator
         public static let fill = Palette().fill
         public static let secondaryFill = Palette().secondaryFill
-        public static let tertiaryFill = Palette().tertiaryFill
-        public static let quaternary = Palette().quaternary
         public static let hover = Palette().hover
         public static let group = Color(nsColor: NSColor(name: nil) { appearance in
             let dark = appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
             return NSColor(white: 1, alpha: dark ? 0.055 : 0.90)
         })
-        public static let groupEdge = Palette().groupEdge
         public static let accentSoft = Color(nsColor: NSColor(name: nil) { appearance in
             let dark = appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
             return NSColor.controlAccentColor.withAlphaComponent(dark ? 0.22 : 0.12)
@@ -218,7 +207,6 @@ public enum JRBarTokens {
             var fill: Color { neutral(light: 0.045, dark: 0.06, increasedContrast: increased) }
             var secondaryFill: Color { neutral(light: 0.075, dark: 0.10, increasedContrast: increased) }
             var tertiaryFill: Color { neutral(light: 0.11, dark: 0.15, increasedContrast: increased) }
-            var quaternary: Color { neutral(light: 0.18, dark: 0.20, increasedContrast: increased) }
             var hover: Color { neutral(light: 0.05, dark: 0.07, increasedContrast: increased) }
             var groupEdge: Color { neutral(light: 0.08, dark: 0.07, increasedContrast: increased) }
         }

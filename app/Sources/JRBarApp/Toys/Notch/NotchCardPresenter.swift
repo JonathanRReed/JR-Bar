@@ -13,7 +13,6 @@ final class NotchCardPresenter {
     /// The card's window. Internal so a test can name it as the card's own.
     let model: NotchCardModel
     private var ownedPanel: NotchCardPanel?
-    var ownsPanel: Bool { ownedPanel != nil }
     var panel: NotchCardPanel {
         if let ownedPanel { return ownedPanel }
         let panel = NotchCardPanel(model: model)

@@ -49,7 +49,6 @@ from .provider_cli import (
 
 _log = logging.getLogger(__name__)
 
-PHASES: Final = ("idle", "running", "updated", "unchanged", "failed", "needs_terminal")
 
 UPDATE_TIMEOUT_SECONDS: Final = 600.0
 #: At most this many updaters run at once, one per provider.
@@ -578,7 +577,6 @@ __all__ = [
     "CHECK_INTERVAL_SECONDS",
     "FORCED_CHECK_MIN_INTERVAL_SECONDS",
     "MAX_CONCURRENT_UPDATES",
-    "PHASES",
     "UPDATE_TIMEOUT_SECONDS",
     "ProviderUpdates",
     "UpdateRecord",

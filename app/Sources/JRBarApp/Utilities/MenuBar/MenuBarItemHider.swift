@@ -1640,9 +1640,6 @@ final class MenuBarItemHider {
     /// backend answers.
     private var abandonedProbe: (serial: Int, at: MenuBarElapsed)?
     private var blendProbeContext = ""
-    /// The wait R10's retry test gives a failed capture. There is no timed
-    /// retry: a failed context is read again only when the context changes.
-    nonisolated static let blendRetryDelay: TimeInterval = 30
 
     /// What a `.blend` cover fills with now, and whether to read the bar.
     /// A sample from another context stands in while the new one is read:

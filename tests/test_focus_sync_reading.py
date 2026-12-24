@@ -136,7 +136,6 @@ def test_separated_assertion_lists_share_the_complete_identifier_limit(
 @pytest.mark.parametrize("reader", [
     focus_sync.active_focus_mode_identifiers,
     focus_sync.configured_focus_modes,
-    focus_sync.is_focus_active,
 ])
 def test_deep_json_parse_is_reported_as_unavailable(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, reader,
@@ -155,7 +154,6 @@ def test_deep_json_parse_is_reported_as_unavailable(
 @pytest.mark.parametrize("reader", [
     focus_sync.active_focus_mode_identifiers,
     focus_sync.configured_focus_modes,
-    focus_sync.is_focus_active,
 ])
 def test_deep_decoded_tree_walk_is_reported_as_unavailable(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, reader,
@@ -177,7 +175,6 @@ def test_deep_decoded_tree_walk_is_reported_as_unavailable(
 @pytest.mark.parametrize("reader", [
     focus_sync.active_focus_mode_identifiers,
     focus_sync.configured_focus_modes,
-    focus_sync.is_focus_active,
 ])
 def test_all_focus_readers_reject_invalid_utf8(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, reader,
@@ -193,7 +190,6 @@ def test_all_focus_readers_reject_invalid_utf8(
 @pytest.mark.parametrize("reader, expected", [
     (focus_sync.active_focus_mode_identifiers, []),
     (focus_sync.configured_focus_modes, []),
-    (focus_sync.is_focus_active, False),
 ])
 def test_focus_json_exact_read_limit_accepts_padded_empty_document(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, reader, expected,
@@ -208,7 +204,6 @@ def test_focus_json_exact_read_limit_accepts_padded_empty_document(
 @pytest.mark.parametrize("reader", [
     focus_sync.active_focus_mode_identifiers,
     focus_sync.configured_focus_modes,
-    focus_sync.is_focus_active,
 ])
 def test_focus_json_one_byte_over_read_limit_is_unavailable(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, reader,

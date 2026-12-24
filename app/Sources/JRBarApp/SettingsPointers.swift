@@ -43,18 +43,6 @@ enum SettingsHome: String, CaseIterable, Sendable {
         }
     }
 
-    /// The line left where the control used to be.
-    var line: String {
-        switch self {
-        case .hotkeys: return "The panel key is in General."
-        case .meters: return "Choose providers in Agents."
-        case .brightness: return "Set brightness in Lights."
-        case .localTools: return "Share status in Advanced."
-        case .keepAwakeDisplay: return "Display sleep is on Keep Awake."
-        case .followAlcove: return "Follow Alcove is in Advanced."
-        }
-    }
-
     /// The link's own words.
     var linkTitle: String {
         switch self {
@@ -86,45 +74,4 @@ extension SettingsStore {
             open(chapter: home.chapter)
         }
     }
-
-    /// General's line about the summon keys: what each is now, and where
-    /// to change it. A key another app holds says so first.
-    var summonHotkeyLine: String {
-        if panelHotkeyEnabled, panelHotkeyRegistrationFailed {
-            return "\(panelHotkeyLabel) is taken. Rebind the panel's key on Shortcuts."
-        }
-        if shelfHotkeyEnabled, shelfHotkeyRegistrationFailed {
-            return "\(shelfHotkeyLabel) is taken. Rebind the shelf's key on Shortcuts."
-        }
-        let panel = panelHotkeyEnabled ? panelHotkeyLabel : "off"
-        let shelf = shelfHotkeyEnabled ? shelfHotkeyLabel : "off"
-        return "Panel key \(panel), shelf key \(shelf). Change them on Shortcuts."
-    }
-}
-
-/// The one line and its link. It reveals the home row the way a search
-/// hit does, so the page opens already scrolled to it.
-struct SettingsPointerRow: View {
-    @Bindable var store: SettingsStore
-    let home: SettingsHome
-    /// What the line says; the default is the home's own.
-    var line: String?
-
-    var body: some View {
-        HStack(spacing: 8) {
-            Text(line ?? home.line)
-                .foregroundStyle(JRBarTokens.Ink.secondary)
-                .jrbarType(.callout)
-                .fixedSize(horizontal: false, vertical: true)
-            Spacer(minLength: 8)
-            Button(home.linkTitle) { follow() }
-                .buttonStyle(.link)
-                .help("Go to \(home.page.title) › \(home.title)")
-        }
-        .settingRowStyle()
-        .accessibilityElement(children: .combine)
-        .accessibilityHint("Opens \(home.page.title) settings")
-    }
-
-    private func follow() { store.revealHome(home) }
 }

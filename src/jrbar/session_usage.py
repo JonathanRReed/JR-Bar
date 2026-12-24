@@ -35,7 +35,7 @@ cache writes and output, so the four parts sum to what was actually sent
 and received.
 
 Cost is the same local estimate the Usage Center shows
-(``core_usage_history.record_cost``): list prices from the versioned table,
+(``core_usage_history.quote_cost``): list prices from the versioned table,
 a stand-in rate marked ``cost_estimated`` for a model with no row, and no
 dollars at all for a provider without a table. Context is the size of the
 newest main-chain turn's prompt; Codex states its window

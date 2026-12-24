@@ -2,19 +2,6 @@ import JRBarCore
 import JRBarUI
 import SwiftUI
 
-/// The Agent Overview utility's card on the Utilities page —
-/// `ToyCard`'s shell (docs/UTILITIES.md: one visual language, two
-/// registries) over an `AgentUtility`. The Overview window is the
-/// roster; this is where each agent's loudness is set.
-struct AgentUtilityCard: View {
-    let utility: AgentUtility
-    let tint: Color
-
-    var body: some View {
-        ToyCard(toy: utility, tint: tint)
-    }
-}
-
 /// The card's disclosure body: the per-provider alert rules, "quiet
 /// while you watch", and the way into the Overview window, where every
 /// session and its verbs live.

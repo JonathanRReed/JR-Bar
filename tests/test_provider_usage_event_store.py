@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+from dataclasses import replace
 from pathlib import Path
 
 from jrbar.provider_reset_events import ResetDeliverySettings, ResetDeliveryState, begin_reset_delivery
@@ -35,9 +36,8 @@ def test_pending_reset_delivery_round_trips_across_restart__and_2_more(tmp_path:
 
     # --- scenario: reset_channel_preferences_are_durable_and_default_enabled
     target = tmp_path / "settings.json"
-    settings = default_provider_usage_settings().with_reset_channel(
-        "codex", "hardware", False
-    )
+    settings = default_provider_usage_settings()
+    settings = settings._replace(replace(settings.preference("codex"), reset_hardware=False))
     save_provider_usage_settings(settings, target)
     restored = load_provider_usage_settings(target)
     preference = restored.settings.preference("codex")

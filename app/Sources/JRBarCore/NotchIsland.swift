@@ -478,16 +478,6 @@ public enum NotchIslandLayout {
     /// edge instead of hugging it.
     public static let floatingTopInset: CGFloat = 6
 
-    /// The notch slot — centre and width — from the screen's menu-bar
-    /// areas (`auxiliaryTopLeftArea`/`auxiliaryTopRightArea`), nil where
-    /// there is no notch to measure.
-    public static func slot(left: CGRect?, right: CGRect?) -> (centerX: CGFloat, width: CGFloat)? {
-        guard let left, let right else { return nil }
-        let width = right.minX - left.maxX
-        guard width > 0 else { return nil }
-        return ((left.maxX + right.minX) / 2, width)
-    }
-
     /// Points the expanded card reaches past each side of the notch
     /// slot — modest symmetric wings, so the grown card reads as the
     /// notch itself swelling (Alcove-style), never a detached wide

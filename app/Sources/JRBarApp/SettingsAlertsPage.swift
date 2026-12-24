@@ -7,7 +7,6 @@ import SwiftUI
 
 struct NotificationsPage: View {
     @Bindable var store: SettingsStore
-    @Environment(\.renderSnapshot) private var renderSnapshot
 
     /// The Focus modes every Mac has, by their system identifiers.
     static let knownFocuses: [(id: String, name: String)] = [

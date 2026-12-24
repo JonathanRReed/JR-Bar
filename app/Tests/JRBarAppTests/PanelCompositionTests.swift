@@ -94,7 +94,6 @@ struct PanelCompositionTests {
         #expect(store.connectionDescription == "The background service stopped. A restart is scheduled.")
         store.supervisorState = .crashed(failures: 10)
         #expect(store.coreCrashDetail == "The background service crashed 10 times.")
-        #expect(ConnectionDot.spokenLabel(.fileFeeds) == MonitorWords.unavailable)
     }
 
     @Test func supervisedStartupKeepsLastKnownCounts() {
@@ -108,7 +107,7 @@ struct PanelCompositionTests {
 
         #expect(store.connectionTitle == MonitorWords.starting)
         #expect(store.connectionDescription == "Waiting for the first update.")
-        #expect(store.headerWord == "Needs you")
+        #expect(store.aggregate.label == "Needs you")
         #expect(store.titleDetail == "1 needs you · 2 working")
         #expect(store.screenBarFocus.word == "Needs you")
 
@@ -202,7 +201,6 @@ struct PanelCompositionTests {
                                   Self.session("codex:child", provider: "codex", group: "group", worker: true)],
                                  groups: [Self.group(["claude:root", "codex:child"])])
         #expect(grouped.currentPanelAgents.count == 1)
-        #expect(grouped.panelHasRunningAgents)
     }
 
     @Test func quotaStatesStayVisibleAndExpiredWindowsHaveNoCurrentPercent() {
@@ -216,7 +214,6 @@ struct PanelCompositionTests {
         #expect(store.panelWindowNames == ["5h", "7d"])
         let reading = UsageGaugeReading(window: readings[3].windows[0], provider: readings[3], now: Self.time)
         #expect(reading.elapsed && reading.percentUsed == nil)
-        #expect(!store.panelHasRunningAgents)
         let composition = PanelComposition(store: store)
         #expect(composition.usageLimit >= 1 && composition.usageLimit <= 4)
         #expect(store.panelUsage.count > composition.usageLimit)

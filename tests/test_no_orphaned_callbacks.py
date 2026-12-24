@@ -36,13 +36,7 @@ CONTROLLER_FILES = (
 # Cocoa invokes these itself (delegate/datasource/view overrides); they
 # legitimately have zero in-repo references. Exact names only -- a new
 # orphan must not be able to hide behind a prefix.
-FRAMEWORK_CALLBACKS = frozenset(
-    {
-        # NSApplication invokes this delegate callback directly during
-        # activation. It is intentionally framework-owned, not orphaned.
-        "applicationDidBecomeActive_",
-    }
-)
+FRAMEWORK_CALLBACKS: frozenset[str] = frozenset()
 
 
 def test_every_selector_shaped_callback_is_referenced__and_1_more() -> None:

@@ -28,7 +28,6 @@ struct PanelSessionRowTests {
         #expect(silent.help(now: Self.now)?.contains("the last signal was 1h 28m ago") == true)
         #expect(silent.dotLabel == "Silent")
         #expect(silent.activity == .idle)
-        #expect(silent.canWatchForDone, "its finish can still be asked for")
         // A long build says nothing for an hour and is not a stuck agent.
         let building = Self.row(mode: "tool_running", minutesAgo: 88, event: "PreToolUse", tool: "Bash")
         #expect(building.elapsedText(now: Self.now) == "1h 28m")

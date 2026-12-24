@@ -442,7 +442,6 @@ final class NotchToy: Toy {
         observers.removeAll()
     }
 
-    var ownsWindow: Bool { island != nil }
     var notificationObserverCount: Int { observers.count }
 
     var lifecycleResources: [String: Int] {

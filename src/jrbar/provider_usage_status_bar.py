@@ -43,7 +43,6 @@ else:
     from .provider_usage_feedback_actions import (
         alert_connection_loss,
         alert_new_critical_pace,
-        celebrate_quota_resets,
         report_reconnect_outcome,
     )
     from .provider_usage_qol import (
@@ -402,9 +401,6 @@ else:
         def _report_reconnect_outcome(self, state) -> None:
             report_reconnect_outcome(self, state, legacy=_legacy)
 
-        def _celebrate_quota_resets(self, events) -> None:
-            celebrate_quota_resets(self, events, legacy=_legacy)
-
         def _reset_persistence(self):
             from .reset_persistence import ResetPersistence
 
@@ -502,13 +498,6 @@ else:
 
         def _alert_connection_loss(self, previous_state, state) -> None:
             alert_connection_loss(self, previous_state, state, legacy=_legacy)
-
-        def _active_usage_providers(self) -> frozenset[str]:
-            """Providers with a MAIN session actually working right now --
-            they own the menu-bar glance while they run."""
-            from .provider_usage_status_projection import active_usage_providers
-
-            return active_usage_providers(self, _legacy)
 
         def open_session(self, status, action: str | None, *, remember: bool) -> None:
             _BaseStatusBarController.open_session(

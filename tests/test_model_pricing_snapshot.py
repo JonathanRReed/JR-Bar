@@ -54,7 +54,7 @@ def test_an_override_wins_and_the_rest_keeps_the_table() -> None:
     assert (quote.input_per_mtok, quote.output_per_mtok) == (1.0, 2.0)
     assert quote.cache_read_per_mtok == pytest.approx(0.05)
     assert usage_stats.cache_write_rate_for_model("opus") == pytest.approx(1.5)
-    cost = history.record_cost("claude", "opus", 1_000_000, 0, 1_000_000, 1_000_000)
+    cost = history.quote_cost("claude", quote, 1_000_000, 0, 1_000_000, 1_000_000)
     assert cost == pytest.approx(1.0 + 1.5 + 2.0)
     assert history.price_quote("claude", "sonnet-5").input_per_mtok == 2.0
     assert before.input_per_mtok == 5.0
@@ -63,8 +63,8 @@ def test_an_override_wins_and_the_rest_keeps_the_table() -> None:
 def test_the_longest_key_wins_and_keys_match_inside_the_name() -> None:
     model_pricing.OVERRIDES.pin({"gpt": {"input": 9.0, "output": 9.0}, "gpt-5.6-sol": {"input": 3.0, "output": 15.0}})
 
-    assert usage_stats._gpt_pricing_for_model("gpt-5.6-sol-2026") == (3.0, 15.0)
-    assert usage_stats._gpt_pricing_for_model("gpt-6-astra") == (9.0, 9.0)
+    assert usage_stats._table_price(usage_stats.GPT_MODEL_PRICING, "gpt-5.6-sol-2026") == (3.0, 15.0)
+    assert usage_stats._table_price(usage_stats.GPT_MODEL_PRICING, "gpt-6-astra") == (9.0, 9.0)
 
 
 def test_an_unknown_model_stays_unpriced() -> None:

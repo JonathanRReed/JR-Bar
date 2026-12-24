@@ -335,7 +335,6 @@ struct UsageHistoryLoadOrderTests {
         let stale = UsageCenterStore.forecast(for: provider, window: window, core: store.core, now: now)
         #expect(stale.verdict == .guarded(reason: "stale_samples"))
         #expect(stale.remainingPct == 58)
-        #expect(stale.rateText == nil)
         #expect(stale.projectedAtReset(now: now.timeIntervalSince1970) == nil)
         provider.state = "ready"
         store.core.handle(.disconnected(reason: "Monitor restarted"))

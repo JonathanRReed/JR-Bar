@@ -1,138 +1,46 @@
 from __future__ import annotations
 
-import pytest
-
 import jrbar.provider_feature_settings as feature_settings
-from jrbar.provider_feature_settings import (
-    ProviderSettingsChangeTracker,
-    project_provider_feature_settings,
-)
+from jrbar.provider_feature_settings import project_collection_settings, project_presentation_settings
 from jrbar.provider_usage_settings import default_provider_usage_settings
-from jrbar.provider_usage_sync_settings import default_provider_sync_settings
 
 
-def test_projection_separates_collection_presentation_and_sync_settings__and_2_more() -> None:
-    # --- scenario: projection_separates_collection_presentation_and_sync_settings
+def test_projection_separates_collection_and_presentation_settings__and_2_more() -> None:
+    # --- scenario: projection_separates_collection_and_presentation_settings
     usage = (
         default_provider_usage_settings()
         .with_enabled("cursor", False)
         .with_menu_visible("devin", False)
     )
-    sync = default_provider_sync_settings().with_device_id("mac-mini")
 
-    projection = project_provider_feature_settings(usage, sync)
+    assert project_collection_settings(usage).provider("cursor").enabled is False
+    presentation = project_presentation_settings(usage)
+    assert presentation.provider("devin").menu_visible is False
+    assert presentation.menu.privacy_mode is False
 
-    assert projection.collection.provider("cursor").enabled is False
-    assert projection.presentation.provider("devin").menu_visible is False
-    assert projection.presentation.menu.privacy_mode is False
-    assert projection.sync.device_id == "mac-mini"
-
-    # --- scenario: projections_are_immutable_and_do_not_cross_boundaries
-    projection = project_provider_feature_settings(
-        default_provider_usage_settings(),
-        default_provider_sync_settings(),
+    # --- scenario: projections_do_not_cross_boundaries
+    collection = project_collection_settings(
+        default_provider_usage_settings().with_menu_flag("privacy_mode", True)
+    )
+    presentation = project_presentation_settings(
+        default_provider_usage_settings().with_menu_flag("privacy_mode", True)
     )
 
-    assert not hasattr(projection.collection, "menu_display")
-    assert not hasattr(projection.collection, "sync")
-    assert not hasattr(projection.presentation, "peers")
-    assert not hasattr(projection.sync, "menu_display")
+    assert presentation.menu.privacy_mode is True
+    assert not hasattr(collection, "menu_display")
+    assert not hasattr(collection, "privacy_mode")
+    assert not hasattr(collection, "sync")
+    assert not hasattr(presentation, "peers")
 
     # --- scenario: reset_channel_defaults_reach_the_presentation_projection
-    projection = project_provider_feature_settings(
-        default_provider_usage_settings(),
-        default_provider_sync_settings(),
-    )
-    feature = projection.presentation.provider("codex")
+    feature = project_presentation_settings(default_provider_usage_settings()).provider("codex")
     assert feature.reset_overlay is True
     assert feature.reset_hardware is True
     assert feature.reset_notification is True
     assert feature.reset_sound is True
 
 
-
-def test_change_receipt_is_exact_bounded_and_monotonic__and_2_more() -> None:
-    # --- scenario: change_receipt_is_exact_bounded_and_monotonic
-    initial = project_provider_feature_settings(
-        default_provider_usage_settings(),
-        default_provider_sync_settings(),
-    )
-    changed = project_provider_feature_settings(
-        default_provider_usage_settings()
-        .with_enabled("cursor", False)
-        .with_menu_flag("show_cost", False),
-        default_provider_sync_settings(),
-        previous=initial,
-    )
-
-    assert changed.receipt.revision == initial.receipt.revision + 1
-    assert changed.receipt.changed_feature_ids == frozenset(
-        {
-            "collection.cursor.enabled",
-            "presentation.menu.show_cost",
-        }
-    )
-    # --- scenario: privacy_mode_is_a_presentation_only_setting
-    initial = project_provider_feature_settings(
-        default_provider_usage_settings(),
-        default_provider_sync_settings(),
-    )
-    changed = project_provider_feature_settings(
-        default_provider_usage_settings().with_menu_flag("privacy_mode", True),
-        default_provider_sync_settings(),
-        previous=initial,
-    )
-
-    assert changed.presentation.menu.privacy_mode is True
-    assert "presentation.menu.privacy_mode" in changed.receipt.changed_feature_ids
-    assert not hasattr(changed.collection, "privacy_mode")
-
-    # --- scenario: change_receipt_rejects_non_monotonic_revision
-    initial = project_provider_feature_settings(
-        default_provider_usage_settings(),
-        default_provider_sync_settings(),
-    )
-
-    with pytest.raises(ValueError, match="monotonic"):
-        project_provider_feature_settings(
-            default_provider_usage_settings(),
-            default_provider_sync_settings(),
-            previous=initial,
-            revision=initial.receipt.revision,
-        )
-
-
-
-def test_tracker_advances_revision_and_reports_empty_receipt_for_unchanged_values__and_2_more() -> None:
-    # --- scenario: tracker_advances_revision_and_reports_empty_receipt_for_unchanged_values
-    tracker = ProviderSettingsChangeTracker()
-    settings = default_provider_usage_settings()
-    sync = default_provider_sync_settings()
-
-    first = tracker.update(settings, sync)
-    second = tracker.observe(settings, sync)
-
-    assert first.receipt.revision == 0
-    assert second.receipt.revision == 1
-    assert second.receipt.changed_feature_ids == frozenset()
-    assert tracker.projection is second
-
-    # --- scenario: collection_options_and_sync_changes_have_domain_ids
-    before = project_provider_feature_settings(
-        default_provider_usage_settings(),
-        default_provider_sync_settings(),
-    )
-    after = project_provider_feature_settings(
-        default_provider_usage_settings().with_option("devin", "organization", "org"),
-        default_provider_sync_settings().with_device_id("mac-mini"),
-        previous=before,
-    )
-
-    assert after.receipt.changed_feature_ids == frozenset(
-        {"collection.devin.options", "sync.device_id"}
-    )
-
-    # --- scenario: instance_policy_projection_keeps_domains_exact_and_private
+def test_instance_policy_projection_keeps_domains_exact_and_private() -> None:
     settings = default_provider_usage_settings()
 
     projection = feature_settings.project_instance_policies(settings)
@@ -144,14 +52,8 @@ def test_tracker_advances_revision_and_reports_empty_receipt_for_unchanged_value
     assert not hasattr(projection.sharing.provider("claude"), "credential_account_reference")
 
 
+def test_the_retired_meter_switch_is_not_projected() -> None:
+    presentation = project_presentation_settings(default_provider_usage_settings())
 
-def test_the_retired_meter_switch_is_not_projected_or_announced() -> None:
-    initial = project_provider_feature_settings(
-        default_provider_usage_settings(),
-        default_provider_sync_settings(),
-    )
-
-    assert not hasattr(initial.presentation.menu, "show_meters")
-    assert not hasattr(initial.presentation, "show_meters")
-    assert "presentation.menu.show_meters" not in initial.receipt.changed_feature_ids
-    assert "presentation.menu.show_cost" in initial.receipt.changed_feature_ids
+    assert not hasattr(presentation.menu, "show_meters")
+    assert not hasattr(presentation, "show_meters")

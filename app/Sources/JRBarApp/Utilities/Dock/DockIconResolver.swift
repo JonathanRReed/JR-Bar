@@ -17,10 +17,6 @@ enum DockIconResolver {
         return image
     }
 
-    static func bundleIcon(for url: URL) -> NSImage? {
-        ExternalFileMetadata.shared.cachedIcon(url)
-    }
-
     /// Draw `source` into a fresh bitmap and return an image whose
     /// point size is `pointSize` — a real Retina asset instead of a
     /// rep SwiftUI rescales per frame. The pixel target is capped at

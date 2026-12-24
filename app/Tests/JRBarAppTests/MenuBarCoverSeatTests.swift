@@ -257,7 +257,6 @@ struct MenuBarCoverSeatTests {
         }
         var onBoundaryClick: (@MainActor () -> Void)?
         var onBoundarySeatChange: (@MainActor (CGRect?, CGFloat) -> Void)?
-        var hiddenItemsMenu: (@MainActor () -> NSMenu?)?
         var hiddenCount = 0
         var barAppearance: NSAppearance? { nil }
     }

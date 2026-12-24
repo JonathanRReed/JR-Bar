@@ -34,15 +34,6 @@ public enum StatusIconStyle: String, CaseIterable, Sendable {
         case .meters: return "Usage meters"
         }
     }
-
-    public var subtitle: String {
-        switch self {
-        case .mark: return "The JR-Bar mark, with a label when something needs you."
-        case .markNumbers: return "The mark, session counts and the tightest quota."
-        case .agents: return "Up to six session dots, coloured by what each session is doing."
-        case .meters: return "A column per provider selected under Providers > Menu bar, plus a state dot."
-        }
-    }
 }
 
 /// One provider's column in the menu bar: how full its primary usage

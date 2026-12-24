@@ -10,7 +10,6 @@ from jrbar.provider_contracts import (
     MAX_IDENTIFIER_LENGTH,
     MAX_UNKNOWN_FIELDS,
     MAX_VERSIONS_PER_CAPABILITY,
-    ActionIdentity,
     AdapterIdentifier,
     CapabilityAuthority,
     CapabilityIdentifier,
@@ -72,12 +71,6 @@ def _document(
 
 def _ids(capabilities) -> tuple[str, ...]:
     return tuple(capability.identifier.value for capability in capabilities)
-
-
-
-
-
-
 
 
 def test_static_registration_builds_the_exact_v1_contract_document__and_2_more() -> None:
@@ -486,8 +479,6 @@ def test_each_capability_negotiates_its_highest_exact_version__and_1_more() -> N
     assert result.discovery_capabilities == ()
     assert result.observation_capabilities == ()
     assert result.observation_invocation_allowed is False
-    with pytest.raises(ContractValidationError, match="capability is not negotiated"):
-        result.action_identity_for("account_switching")
 
 
 class _ExplodingCapabilities:
@@ -596,44 +587,7 @@ def test_same_major_unknown_fields_and_capabilities_are_inert_and_counted__and_2
     assert result.diagnostics[0].count == 1
 
 
-def test_action_identity_includes_the_opaque_source_instance__and_2_more() -> None:
-    # --- scenario: action_identity_includes_the_opaque_source_instance
-    """Dropping or splitting source identity could route an action to a sibling source."""
-    first = negotiate_provider_contract(
-        _document(
-            source_instance_id="opaque:a-b",
-            capabilities=[_capability("direct_navigation", (1, 0))],
-        )
-    )
-    second = negotiate_provider_contract(
-        _document(
-            source_instance_id="opaque-a:b",
-            capabilities=[_capability("direct_navigation", (1, 0))],
-        )
-    )
-
-    first_identity = first.action_identity_for("direct_navigation")
-    second_identity = second.action_identity_for("direct_navigation")
-
-    assert first_identity == ActionIdentity(
-        provider_id=ProviderIdentifier("codex"),
-        adapter_id=AdapterIdentifier("hooks"),
-        source_instance_id=SourceInstanceIdentifier("opaque:a-b"),
-        capability_id=CapabilityIdentifier("direct_navigation"),
-    )
-    assert first_identity != second_identity
-    assert first.source_instance_id.value == "opaque:a-b"
-    assert second.source_instance_id.value == "opaque-a:b"
-
-    # --- scenario: action_identity_rejects_capabilities_not_negotiated_for_that_source
-    """Constructing a target for an absent capability would bypass negotiation."""
-    result = negotiate_provider_contract(
-        _document(capabilities=[_capability("live_agent_events", (1, 1))])
-    )
-
-    with pytest.raises(ContractValidationError, match="capability is not negotiated"):
-        result.action_identity_for("direct_navigation")
-
+def test_identifier_types_reject_unbounded_or_ambiguous_values() -> None:
     # --- scenario: identifier_types_reject_unbounded_or_ambiguous_values
     for identifier_type, value in [
         (ProviderIdentifier, ""),
@@ -763,16 +717,8 @@ def test_duplicate_capability_identifier_fails_closed__and_2_more() -> None:
         for capability in capabilities
     )
 
-    # --- scenario: public_records_cannot_bypass_bounded_identifier_and_count_types
-    """Dataclass annotations alone would allow unvalidated action targets and counts."""
-    with pytest.raises(ContractValidationError, match="invalid action identity"):
-        ActionIdentity(
-            provider_id="codex",
-            adapter_id=AdapterIdentifier("hooks"),
-            source_instance_id=SourceInstanceIdentifier("source:local-01"),
-            capability_id=CapabilityIdentifier("direct_navigation"),
-        )
-
+    # --- scenario: public_records_cannot_bypass_bounded_count_types
+    """Dataclass annotations alone would allow unvalidated counts."""
     with pytest.raises(ContractValidationError, match="invalid diagnostic count"):
         ContractDiagnostic(
             DiagnosticIdentifier("unknown_capabilities_ignored"),

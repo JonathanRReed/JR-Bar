@@ -8,13 +8,6 @@ enum LightingPage {
     static let scenes: [(value: String, label: String)] = [
         ("calm", "Calm"), ("focus", "Focus"), ("night", "Night"), ("demo", "Demo"), ("travel", "Travel"), ("dnd", "Do Not Disturb"),
     ]
-
-    /// "Focus, Night and Calm" from the pack's scene ids.
-    static func sceneList(_ scenes: [String]) -> String {
-        let names = scenes.map { id in Self.scenes.first { $0.value == id }?.label ?? id.capitalized }
-        guard names.count > 1 else { return names.first ?? "" }
-        return names.dropLast().joined(separator: ", ") + " and " + (names.last ?? "")
-    }
 }
 
 struct ColorVisionNote: View {

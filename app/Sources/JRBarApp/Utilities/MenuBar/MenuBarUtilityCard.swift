@@ -3,29 +3,6 @@ import JRBarCore
 import JRBarUI
 import SwiftUI
 
-/// The Menu Bar utility's card on the Utilities page — `ToyCard`'s
-/// shell (docs/UTILITIES.md: one visual language, two registries) over
-/// a `MenuBarUtility` toy.
-struct MenuBarUtilityCard: View {
-    let utility: MenuBarUtility
-    let tint: Color
-
-    var body: some View {
-        ToyCard(toy: utility, tint: tint)
-    }
-}
-
-/// The Dock utility's card — same shell, a `Toy` conformance on
-/// `DockUtility` provides the rows (see `DockUtilityCard`'s controls).
-struct DockUtilityCard: View {
-    let utility: DockUtility
-    let tint: Color
-
-    var body: some View {
-        ToyCard(toy: utility, tint: tint)
-    }
-}
-
 /// Hiding status, everyday controls and one disclosure for the remaining options.
 struct MenuBarUtilityControls: View {
     let utility: MenuBarUtility

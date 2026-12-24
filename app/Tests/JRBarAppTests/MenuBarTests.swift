@@ -426,7 +426,6 @@ struct MenuBarTests {
         }
         var boundaryGlyphLength: CGFloat { appKitFrame.width - spacer }
         var onBoundaryClick: (@MainActor () -> Void)?
-        var hiddenItemsMenu: (@MainActor () -> NSMenu?)?
         var hiddenCount = 0
         var barAppearance: NSAppearance? { nil }
         init(frame: NSRect, spacer: CGFloat) {

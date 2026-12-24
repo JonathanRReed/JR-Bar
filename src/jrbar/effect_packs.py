@@ -357,19 +357,6 @@ def registry_with_pack(
     return EffectRegistry((*existing.values(), *definitions))
 
 
-def preview_pack(payload: Mapping[str, Any]) -> tuple[dict[str, Any], ...]:
-    """Return bounded, UI-ready effect descriptors for a safe preview."""
-    pack = validate_pack(payload)
-    return tuple(
-        {
-            "id": effect["id"],
-            "label": effect["label"],
-            "parameters": _thaw_json(effect),
-        }
-        for effect in pack.effects
-    )
-
-
 def export_pack(pack: EffectPack | Mapping[str, Any]) -> bytes:
     """Export canonical JSON with stable key ordering and no executable content."""
     validated = validate_pack(_pack_mapping(pack) if isinstance(pack, EffectPack) else pack)
@@ -388,7 +375,6 @@ __all__ = [
     "effect_definitions_from_pack",
     "export_pack",
     "migrate_pack",
-    "preview_pack",
     "registry_with_pack",
     "validate_pack",
 ]

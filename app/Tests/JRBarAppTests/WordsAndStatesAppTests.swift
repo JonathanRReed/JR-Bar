@@ -297,13 +297,11 @@ struct WordsAndStatesAppTests {
         let settings = SettingsStore(core: core)
         let overview = OverviewStore(core: core)
         let utility = AgentUtility.snapshot(of: core)
-        let dot = DotRoleReadout.make(chosen: .extend, includeCompletions: false, live: false,
-                                      service: headline, dot: nil)
         let bar = ScreenBarSourceLine.describe(live: false, mirrorSetting: false, stripPresent: false, phaseOffsetMs: nil,
                                                why: nil, rejection: nil, motionNote: nil, followingAlcove: false,
                                                service: headline)
         let agent = SetupAgent(id: "claude", name: "Claude", hookStatus: nil)
-        var words: [String] = [headline, dot.headline, bar, utility.service,
+        var words: [String] = [headline, bar, utility.service,
                                agent.statusWord(monitorLive: false, service: headline),
                                SettingsConnectionWords.line(core),
                                StatusMenuLines.monitor(core.connection, hasState: false, supervisor: state.supervisor)]
@@ -327,7 +325,7 @@ struct WordsAndStatesAppTests {
                 // A default value for a view or a closure no live app leaves unset.
                 let isDefault = code.contains("= MonitorWords.label") || code.contains("= { MonitorWords.label }")
                     || code.contains("SetupNote(MonitorWords.label") || code.contains("?? MonitorWords.label")
-                    || code.hasPrefix("case .fileFeeds") || code.hasPrefix("id: \"agents.offline\"")
+                    || code.hasPrefix("id: \"agents.offline\"")
                     || code.hasPrefix("//")
                 if !isDefault { offenders.append("\(file.lastPathComponent): \(code)") }
             }

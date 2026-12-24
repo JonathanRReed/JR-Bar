@@ -15,11 +15,6 @@ public enum AskDetailCopy {
         return "edit summary"
     }
 
-    /// "Show full command", "Hide plan": the chevron's tooltip and spoken label.
-    public static func toggleTitle(_ detail: CoreAskDetail, expanded: Bool) -> String {
-        "\(expanded ? "Hide" : "Show") \(noun(detail))"
-    }
-
     /// The chevron's spoken hint, for the state it is in.
     public static func toggleHint(expanded: Bool) -> String {
         expanded ? "Collapses the details. Nothing is answered." : "Expands the details. Nothing is answered."

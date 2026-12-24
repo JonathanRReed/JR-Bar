@@ -252,7 +252,8 @@ skipped.
    session's parent comes only from a link the provider states.
 4. **Instances and settings.** When accounts or sources can coexist, add
    `ProviderInstanceKey` profiles (`provider_instances.py`) and read
-   settings through `project_provider_feature_settings()`. Credentials and
+   settings through the `project_*` functions in
+   `provider_feature_settings.py`. Credentials and
    consent stay opaque references.
 5. **Usage.** A quota or token source follows [Consent](#consent) and the
    [three states of a reading](CORE-PROTOCOL.md#three-states-never-two): a

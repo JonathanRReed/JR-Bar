@@ -2,44 +2,41 @@ import pytest
 
 from jrbar import colors as colors_module
 from jrbar.effect_registry import (
+    EFFECT_REGISTRY,
     SAFE_BLINK_CADENCES,
     EffectDefinition,
     EffectParameter,
     EffectRegistry,
     EffectRegistryError,
     blink_cadence,
-    get_effect,
     normalize_effect_parameters,
-    provider_animation_effects,
-    reduced_motion_effect,
 )
 
 
 def test_catalog_is_deterministic_and_lookup_is_exact__and_2_more() -> None:
     # --- scenario: catalog_is_deterministic_and_lookup_is_exact
-    assert get_effect("missing") is None
+    assert EFFECT_REGISTRY.get("missing") is None
 
     # --- scenario: reduced_motion_uses_declared_fallback
-    assert reduced_motion_effect("rainbow").identifier == "none"
-    assert reduced_motion_effect("none").identifier == "none"
-
+    assert EFFECT_REGISTRY.reduced_motion("rainbow").identifier == "none"
+    assert EFFECT_REGISTRY.reduced_motion("none").identifier == "none"
 
 
 def test_provider_animation_catalog_is_authoritative_and_keeps_ui_order__and_2_more() -> None:
     # --- scenario: provider_animation_catalog_is_authoritative_and_keeps_ui_order
-    effects = provider_animation_effects()
+    effects = EFFECT_REGISTRY.catalog("provider_animation")
 
     assert tuple(effect.identifier for effect in effects) == (
         colors_module.PROVIDER_ANIMATION_CHOICES
     )
 
     # --- scenario: provider_animation_reduced_motion_fallback_is_steady
-    for effect in provider_animation_effects():
+    for effect in EFFECT_REGISTRY.catalog("provider_animation"):
         assert effect.reduce_motion_fallback == colors_module.MOTION_STEADY
-        assert reduced_motion_effect(effect.identifier).identifier == "steady"
+        assert EFFECT_REGISTRY.reduced_motion(effect.identifier).identifier == "steady"
 
     # --- scenario: provider_animation_metadata_is_structured_and_deterministic
-    effects = provider_animation_effects()
+    effects = EFFECT_REGISTRY.catalog("provider_animation")
 
     # Studio lists them as Calm, Moving and Bright, straight from this field.
     energy = {effect.identifier: effect.energy for effect in effects}
@@ -160,7 +157,7 @@ def test_offered_minimum_duration_keeps_shared_native_timing(motion):
         assert "share_fidelity" not in result.failures, (motion, counts, result.failures)
 
 
-@pytest.mark.parametrize("motion", [effect.identifier for effect in provider_animation_effects()])
+@pytest.mark.parametrize("motion", [effect.identifier for effect in EFFECT_REGISTRY.catalog("provider_animation")])
 def test_offered_duration_never_substitutes_a_different_motion(motion):
     from light_audit import Case, Firmware, catalogue, inspect
 

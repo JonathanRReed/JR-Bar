@@ -18,8 +18,6 @@ from jrbar.finite_effect_policy import (
     FiniteEffectDecision,
     StaticSubstitutionReason,
     plan_finite_effect,
-    plan_finite_loop,
-    plan_one_shot_intro,
 )
 
 
@@ -52,7 +50,7 @@ def test_one_shot_intro_is_never_repeated__and_2_more() -> None:
     # --- scenario: one_shot_intro_is_never_repeated
     animation = _animation(900)
 
-    plan = plan_one_shot_intro("completion-intro", animation)
+    plan = plan_finite_effect("completion-intro", intro_animation=animation)
 
     assert plan.decision is FiniteEffectDecision.PLAY
     assert plan.intro is not None
@@ -83,7 +81,7 @@ def test_one_shot_intro_is_never_repeated__and_2_more() -> None:
     # --- scenario: unbounded_firmware_repeat_becomes_a_finite_product_loop
     animation = _animation(800, repeat=None)
 
-    plan = plan_finite_loop("work-loop", animation)
+    plan = plan_finite_effect("work-loop", loop_animation=animation)
 
     assert plan.loop is not None
     assert plan.loop.source_animation is animation
@@ -104,9 +102,9 @@ def test_explicit_repeat_request_cannot_weaken_the_hard_bound__and_2_more() -> N
     # --- scenario: explicit_repeat_request_cannot_weaken_the_hard_bound
     animation = _animation(600)
 
-    plan = plan_finite_loop(
+    plan = plan_finite_effect(
         "notification-loop",
-        animation,
+        loop_animation=animation,
         requested_repetitions=999,
     )
 
@@ -120,7 +118,7 @@ def test_explicit_repeat_request_cannot_weaken_the_hard_bound__and_2_more() -> N
     # --- scenario: finite_source_repeat_count_is_preserved_when_within_bounds
     animation = _animation(750, repeat=2)
 
-    plan = plan_finite_loop("failure-loop", animation)
+    plan = plan_finite_effect("failure-loop", loop_animation=animation)
 
     assert plan.loop is not None
     assert plan.loop.source_repetitions == 2
@@ -130,7 +128,7 @@ def test_explicit_repeat_request_cannot_weaken_the_hard_bound__and_2_more() -> N
     # --- scenario: short_loop_receives_rest_to_enforce_safe_cadence
     animation = _animation(100, repeat=2)
 
-    plan = plan_finite_loop("ask-heartbeat", animation)
+    plan = plan_finite_effect("ask-heartbeat", loop_animation=animation)
 
     assert plan.loop is not None
     cadence = plan.loop.cadence
@@ -154,7 +152,7 @@ def test_cycle_at_safety_boundary_is_not_modified__and_2_more() -> None:
     # --- scenario: cycle_at_safety_boundary_is_not_modified
     animation = _animation(MIN_SAFE_CYCLE_MS, repeat=2)
 
-    plan = plan_finite_loop("boundary-loop", animation)
+    plan = plan_finite_effect("boundary-loop", loop_animation=animation)
 
     assert plan.loop is not None
     assert plan.loop.cadence.inserted_rest_ms == 0
@@ -164,7 +162,7 @@ def test_cycle_at_safety_boundary_is_not_modified__and_2_more() -> None:
     # --- scenario: steps_after_firmware_repeat_are_a_one_shot_tail
     animation = _animation(700, repeat=2, tail_duration_ms=250)
 
-    plan = plan_finite_loop("loop-with-tail", animation)
+    plan = plan_finite_effect("loop-with-tail", loop_animation=animation)
 
     assert plan.loop is not None
     assert plan.loop.cadence.source_cycle_ms == 700
@@ -174,9 +172,9 @@ def test_cycle_at_safety_boundary_is_not_modified__and_2_more() -> None:
     # --- scenario: duration_budget_can_reduce_repetitions_without_truncating_a_cycle
     animation = _animation(800, repeat=2, tail_duration_ms=200)
 
-    plan = plan_finite_loop(
+    plan = plan_finite_effect(
         "budgeted-loop",
-        animation,
+        loop_animation=animation,
         max_total_duration_ms=1100,
     )
 
@@ -192,9 +190,9 @@ def test_effect_that_cannot_fit_one_whole_cycle_uses_static_fallback__and_2_more
     # --- scenario: effect_that_cannot_fit_one_whole_cycle_uses_static_fallback
     animation = _animation(900, repeat=2, tail_duration_ms=300)
 
-    plan = plan_finite_loop(
+    plan = plan_finite_effect(
         "oversized-loop",
-        animation,
+        loop_animation=animation,
         static_fallback_key="failure-static",
         max_total_duration_ms=1000,
     )
@@ -207,9 +205,7 @@ def test_effect_that_cannot_fit_one_whole_cycle_uses_static_fallback__and_2_more
     assert plan.total_duration_ms == 0
 
     # --- scenario: intro_that_exceeds_duration_budget_uses_static_fallback
-    plan = plan_one_shot_intro(
-        "oversized-intro",
-        _animation(1200),
+    plan = plan_finite_effect("oversized-intro", intro_animation=_animation(1200),
         max_total_duration_ms=1000,
     )
 
@@ -238,9 +234,9 @@ def test_effect_that_cannot_fit_one_whole_cycle_uses_static_fallback__and_2_more
 
 def test_zero_duration_motion_fails_closed_to_static__and_2_more() -> None:
     # --- scenario: zero_duration_motion_fails_closed_to_static
-    plan = plan_finite_loop(
+    plan = plan_finite_effect(
         "zero-loop",
-        Animation(name="zero", steps=()),
+        loop_animation=Animation(name="zero", steps=()),
         static_fallback_key="rest",
     )
 
@@ -287,12 +283,11 @@ def test_effect_and_fallback_keys_are_bounded_opaque_text__and_2_more() -> None:
     )
 
     with pytest.raises(ValueError, match="at most one repeat"):
-        plan_finite_loop("invalid-loop", animation)
+        plan_finite_effect("invalid-loop", loop_animation=animation)
 
     # --- scenario: one_shot_intro_rejects_a_source_repeat_marker
     with pytest.raises(ValueError, match="one-shot introduction"):
-        plan_one_shot_intro("invalid-intro", _animation(600, repeat=1))
-
+        plan_finite_effect("invalid-intro", intro_animation=_animation(600, repeat=1))
 
 
 def test_invalid_source_repeat_count_is_rejected__and_1_more() -> None:
@@ -304,16 +299,16 @@ def test_invalid_source_repeat_count_is_rejected__and_1_more() -> None:
         )
 
         with pytest.raises(ValueError, match="invalid repeat count"):
-            plan_finite_loop("invalid-loop", animation)
+            plan_finite_effect("invalid-loop", loop_animation=animation)
 
     # --- scenario: explicit_repetition_override_must_be_a_positive_integer
     animation = _animation(600)
 
     for value in (0, -1, True, 1.5, "2"):
         with pytest.raises(ValueError, match="requested repetitions"):
-            plan_finite_loop(
+            plan_finite_effect(
                 "invalid-repeat",
-                animation,
+                loop_animation=animation,
                 requested_repetitions=value,  # type: ignore[arg-type]
             )
 
@@ -321,7 +316,7 @@ def test_invalid_source_repeat_count_is_rejected__and_1_more() -> None:
 def test_single_cycle_without_repeat_emits_its_planned_cadence_rest() -> None:
     animation = _animation(100)
 
-    plan = plan_finite_loop("single-cycle", animation)
+    plan = plan_finite_effect("single-cycle", loop_animation=animation)
 
     assert plan.loop is not None
     assert plan.loop.repetitions == 1

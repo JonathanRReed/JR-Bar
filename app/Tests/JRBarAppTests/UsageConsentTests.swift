@@ -50,8 +50,6 @@ struct UsageConsentTests {
         #expect(!off.offersSignInFix, "there is nothing to sign in to until the person turns it on")
         let consent = CoreProviderUsage(id: "cursor", state: "needs_consent", reason: "browser_consent_required")
         #expect(!consent.usageIsOff)
-        #expect(PanelStore.quietWord(off) == "usage off")
-        #expect(PanelStore.quietWord(consent) == "needs consent")
     }
 
     // MARK: Setup

@@ -73,18 +73,6 @@ struct FeatureLifecycleContract: Equatable, Sendable {
 }
 
 enum FeatureLifecycleRegistry {
-    static let daemonFeatures: [FeatureLifecycleContract] = [
-        .init(id: "provider-usage", resources: ["collection jobs", "credential reads", "local quota reads", "refresh wake"]),
-        .init(id: "ambient-cues", resources: ["event observers", "planners", "pending cue state"]),
-        .init(id: "remote-peers", resources: ["refresh timer", "peer refresh worker"]),
-        .init(id: "led-devices", resources: ["inventory jobs", "write jobs", "brightness reads"]),
-        .init(id: "lid-observation", resources: ["lid poll", "IORegistry reads"]),
-        .init(id: "phone-alerts", resources: ["delivery jobs", "HTTPS connections"]),
-        .init(id: "usage-hooks", resources: ["queued rules", "subprocess groups"]),
-        .init(id: "creator-micro", resources: ["HID connection", "input poll", "output worker", "automation runner"]),
-        .init(id: "provider-updates", resources: ["update check worker"]),
-    ]
-
     static let features: [FeatureLifecycleContract] = [
         .init(id: "aquarium", resources: ["window", "economy timer", "session observation", "connection observation", "save work", "wallpaper panels", "idle timers", "display observers"]),
         .init(id: "notch", resources: ["island window", "capsule tasks", "media subscription", "audio tap", "power monitor", "sensor monitor", "shake monitor", "meeting watcher"]),

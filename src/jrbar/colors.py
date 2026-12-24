@@ -565,19 +565,6 @@ BLEND_MODE_CHOICES: tuple[str, ...] = (
 # One mixed colour stays one calm light no matter how many agents report.
 DEFAULT_BLEND_MODE = BLEND_MODE_COLOR
 
-# What each blend mode looks like, in words. The app draws the mode names.
-BLEND_MODE_DESCRIPTIONS: dict[str, str] = {
-    BLEND_MODE_ROUND_ROBIN: "Every agent is lit at once, each in its own colour.",
-    BLEND_MODE_RELAY: "One agent flares bright at a time; the rest stay dim.",
-    BLEND_MODE_SPATIAL: "Each agent gets its own section, sized by how much it needs you.",
-    BLEND_MODE_COLOR: "One seamless light. Everyone's colours blend across the strip.",
-    BLEND_MODE_CYCLE: "The whole strip shows one agent, then the next.",
-    BLEND_MODE_CLASSIC: "One colour for whatever needs you most. Agents are not shown.",
-    BLEND_MODE_ALTERNATE: "Provider colours crossfade across the whole strip on a beat.",
-    BLEND_MODE_WEAVE: "Provider colours interleave and drift along the strip.",
-    BLEND_MODE_TIDE: "Provider colours flow in from both ends and meet.",
-    "effect": "A library effect takes turns in the active providers' colours.",
-}
 
 # NOTE on layout crossfades: every program swap already eases instead of
 # jump-cutting -- the firmware resumes from the current visible color and
@@ -1443,11 +1430,6 @@ class ColorSettings:
 
     def with_done_celebration_enabled(self, enabled: bool) -> ColorSettings:
         return replace(self, done_celebration_enabled=bool(enabled))
-
-    def with_done_celebration_style(self, style: str) -> ColorSettings:
-        from .celebrations import normalize_done_celebration_style
-
-        return replace(self, done_celebration_style=normalize_done_celebration_style(style))
 
     def with_color_by_project(self, enabled: bool) -> ColorSettings:
         return replace(self, color_by_project=bool(enabled))
@@ -4112,60 +4094,6 @@ MODE_ROW_LABELS: dict[str, str] = {
     MODE_ASK: "Ask (waiting on you)",
     MODE_ERROR: "Error (something broke)",
 }
-
-
-@dataclass
-class StudioPreviewSession:
-    """The "try it before you keep it" rule, as a value.
-
-    Hovering a swatch must show you the light and then take it back; only a
-    click keeps it. Doing that with a saved-settings round trip is how a
-    half-finished hover ends up persisted, so the candidate lives here and
-    NOTHING writes it: ``effective`` is what to render, ``committed`` is what
-    to save, and the only way the two converge is ``commit``.
-    """
-
-    committed: ColorSettings
-    candidate: ColorSettings | None = None
-
-    @property
-    def previewing(self) -> bool:
-        return self.candidate is not None
-
-    @property
-    def effective(self) -> ColorSettings:
-        return self.candidate if self.candidate is not None else self.committed
-
-    def preview(self, colors: ColorSettings) -> ColorSettings:
-        self.candidate = colors
-        return self.candidate
-
-    def preview_agent_color(self, provider: str, hex_value: str) -> ColorSettings:
-        return self.preview(self.committed.with_agent_color(provider, hex_value))
-
-    def preview_agent_animation(self, provider: str, motion: str) -> ColorSettings:
-        return self.preview(self.committed.with_agent_animation(provider, motion))
-
-    def revert(self) -> ColorSettings:
-        """Pointer left without clicking: the candidate never existed."""
-        self.candidate = None
-        return self.committed
-
-    def commit(self, colors: ColorSettings | None = None) -> ColorSettings:
-        """Keep it. With no argument, keeps whatever is being previewed."""
-        if colors is None:
-            colors = self.effective
-        self.committed = colors
-        self.candidate = None
-        return self.committed
-
-    def rebase(self, colors: ColorSettings) -> ColorSettings:
-        """The saved settings changed somewhere else (a palette button, a
-        reset). Drop any in-flight hover rather than letting it repaint over
-        the new baseline."""
-        self.committed = colors
-        self.candidate = None
-        return self.committed
 
 
 def studio_preview_program(

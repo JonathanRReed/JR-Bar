@@ -589,7 +589,7 @@ three layers):
   `AppMenuCatalog` — Command Palette…, History…, Events…, Overview…, Usage
   Center…, Effect Studio…, Creator Micro… once a pad has been seen, What's
   New…, Check for Updates…, Settings…, Quit JR-Bar — with Open Panel, the
-  persisted "Show Screen Bar" toggle and the hidden-items submenu among
+  persisted "Show Screen Bar" toggle and Show Hidden Items among
   them). `menu_bar_icon_style` picks the look
   (`StatusIconRenderer` in `JRBarUI`, cached per spec, redrawn only when
   the spec changes):
@@ -710,14 +710,8 @@ three layers):
   5h, `weekly`/`7d` → 7d, `daily`, `monthly`, `credits`, else the first
   six characters of the name) in the provider accent turning amber at
   80 % and red at 95 %, the percent right-aligned in its own column with
-  `~` when the fidelity is not `official`, one line of reset countdowns,
-  pace hint, and at the end of that line a seven-day tokens sparkline — no
-  axes, no numbers, the newest day brightest, a hairline for a day with
-  nothing in it (`UsageSparkline` in `JRBarCore`), fed from
-  `usage_history {range: 7d}` fetched in the background at most once every
-  ten minutes per provider, redrawn when a `usage_history_ready` event
-  says the scan landed, and simply absent for a provider with nothing to
-  show), Devices (Pro / Dot / Screen Bar chips; the Screen Bar chip
+  `~` when the fidelity is not `official`, one line of reset countdowns),
+  Devices (Pro / Dot / Screen Bar chips; the Screen Bar chip
   toggles the band; a brightness slider sends `set_brightness` for `all`,
   throttled to one command per 120 ms while dragging and flushed on
   release), and a footer (Clear finished → `clear_completed {sessions:
@@ -875,18 +869,9 @@ three layers):
   beside it with `companion`), applied through `apply_calibration`; the
   Dot's card also carries its
   **role** — a segmented Extend / Ask beacon / Status picker on `dot_role`
-  with what each one actually does, the "Also glow for finished runs"
-  switch on `dot_role_include_completions` enabled only for the beacon,
-  and a live row reading `lights.surfaces.dot.role` with a two-LED preview
-  of the program the Dot is really playing (`DotRole` / `DotRoleReadout`
-  in JRBarCore: "Extending the strip", "Beacon: amber, something needs
-  you", "Its own two-LED status code", plus the two cases that are not a
-  role — the core has not picked the choice up yet, and Pro + Dot
-  unlinked, where the daemon plans nothing for the Dot whatever the key
-  says); Pro + Dot link and `linked_dot_scale`, with a compact
-  cross-reference to that same live reading so one global key is never two
-  pickers on one page (with no Dot in `devices[]` that section carries the
-  controls instead); gap width, wing
+  with what each one actually does (`DotRole` in JRBarCore) and the "Also
+  glow for finished runs" switch on `dot_role_include_completions` enabled
+  only for the beacon; Pro + Dot link and `linked_dot_scale`; gap width, wing
   length (null = automatic), bracket style, minimum glow), Lighting
   (provider colour pickers, blend mode with descriptions, cycle speed, done
   celebration, pulse floor/ceiling per mode, idle/sleep dim, auto-off,
@@ -947,9 +932,7 @@ three layers):
   prices ($3.00 in / $15.00 out per M tokens, $0.30 cache), as of …
   Subscription plans are not billed per token."). A `quota_reset` event
   washes that card in its accent with a "Window reset" pill for ~1.5 s
-  (a fade under Reduce Motion) and reloads its history. Pace words are the
-  daemon's (`ahead`, `on`, `under`, `exhausted`), rendered by the same
-  `PanelStore.paceHint` as the panel ("on pace", "under pace", "used up"). A history is never allowed to look
+  (a fade under Reduce Motion) and reloads its history. A history is never allowed to look
   like a broken command on a cold start: the request waits 30 s rather
   than the usual 10, an answer marked `partial` keeps the skeleton (or
   draws what came with "Still reading transcripts — this will fill in."

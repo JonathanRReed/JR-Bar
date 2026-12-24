@@ -127,16 +127,6 @@ public struct UsageForecast: Hashable, Sendable {
         }
     }
 
-    /// "~2.4 %/h" for the card's pace column.
-    public var rateText: String? {
-        switch verdict {
-        case .comfortable, .runsOut: break
-        default: return nil
-        }
-        guard let rate = ratePctPerHour, rate.isFinite, rate > UsageForecaster.idleRate else { return nil }
-        return UsageNumber.rate(rate)
-    }
-
     /// The time of day in the reader's own clock: "10:47 PM" on a
     /// 12-hour Mac, "22:47" on a 24-hour one, as the menu bar says it.
     public static func clock(_ epoch: Double, timeZone: TimeZone = .current,

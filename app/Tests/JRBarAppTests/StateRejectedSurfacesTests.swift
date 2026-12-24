@@ -19,14 +19,12 @@ struct StateRejectedSurfacesTests {
         return (store, core)
     }
 
-    @Test("the header, the dot and the chip say the update could not be read, then recover")
+    @Test("the header and the chip say the update could not be read, then recover")
     func surfaces() {
         let (store, core) = store()
-        #expect(store.connectionDot == .live)
         #expect(store.headerCounts != PanelStore.stateRejectedDetail)
 
         core.handle(.stateRejected("frame of 2000000 bytes exceeds 1048576"))
-        #expect(store.connectionDot == .fileFeeds)
         #expect(store.headerCounts == PanelStore.stateRejectedDetail)
         #expect(store.connectionDescription.contains("could not be read"))
         // The decoder's own words stay in the log.
@@ -34,7 +32,6 @@ struct StateRejectedSurfacesTests {
 
         core.apply(.state(CoreState(
             sessions: [CoreSession(id: "claude:a", provider: "claude", mode: "working")])))
-        #expect(store.connectionDot == .live)
         #expect(store.headerCounts != PanelStore.stateRejectedDetail)
     }
 }

@@ -86,18 +86,4 @@ struct SettingsHomesTests {
         store.revealHome(.meters)
         #expect(store.page == .agents)
     }
-
-    @Test("General's line about the summon keys says what they are and where to change them")
-    func summonLine() {
-        let store = SettingsStore(core: CoreModel())
-        store.panelHotkeyEnabled = true
-        store.shelfHotkeyEnabled = false
-        store.panelHotkeyRegistrationFailed = false
-        store.shelfHotkeyRegistrationFailed = false
-        let line = store.summonHotkeyLine
-        #expect(line.contains("Shortcuts"))
-        #expect(line.contains("shelf key off"))
-        store.panelHotkeyRegistrationFailed = true
-        #expect(store.summonHotkeyLine.contains("is taken"))
-    }
 }

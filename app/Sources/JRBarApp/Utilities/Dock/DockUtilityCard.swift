@@ -57,20 +57,6 @@ extension DockUtility: Toy {
     }
 
     var controls: AnyView { AnyView(DockUtilityControls(utility: self)) }
-
-    var settingsStatus: String {
-        Self.settingsStatus(settings: settings(), status: status)
-    }
-
-    nonisolated static func settingsStatus(settings current: DockSettings, status state: ToyStatus) -> String {
-        let text: String
-        if state == .on {
-            text = current.previewsWanted ? "Previews on" : "Previews off"
-        } else {
-            text = state.text
-        }
-        return "\(text) · \(current.enhance.previewSize.title) widgets"
-    }
 }
 
 /// Dock settings use the existing app-state bindings and shared feature groups.
