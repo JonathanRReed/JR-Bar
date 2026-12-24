@@ -242,7 +242,7 @@ extension PanelStore {
 extension SessionRow {
     /// What VoiceOver says for the row's dot. Stale, idle and ended rows
     /// share a grey dot, so the word tells them apart.
-    var dotLabel: String { stale ? "Stale" : (quiet ? "Quiet" : activity.word) }
+    var dotLabel: String { stale ? "Stale" : (quiet ? "Silent" : activity.word) }
 
     /// The one quiet line under a row's title. A warning a stuck or muted
     /// row needs (stale, snoozed, its hook feed quiet, ended) comes first;
@@ -260,7 +260,7 @@ extension SessionRow {
         return cwdTail
     }
 
-    /// `feedQuiet` is the panel's "feed quiet 15m" for this row, if any.
+    /// `feedQuiet` is the panel's "feed silent 15m" for this row, if any.
     func caption(now: Date, feedQuiet: String? = nil) -> Caption? {
         func annotated(_ text: String) -> String {
             observedFacts.map { text + " · " + $0 } ?? text

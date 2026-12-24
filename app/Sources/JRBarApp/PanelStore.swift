@@ -196,14 +196,14 @@ struct SessionRow: Identifiable, Equatable {
         return parts.isEmpty ? nil : parts.joined(separator: "\n")
     }
 
-    /// "Quiet 12m" / "Quiet 3h" on a row the daemon calls quiet, else nil.
+    /// "Silent 12m" / "Silent 3h" on a row the daemon marks `quiet`, else nil.
     func quietText(now: Date) -> String? {
         guard quiet else { return nil }
-        return PanelStore.elapsed(since: since, now: now).map { "Quiet \($0)" }
+        return PanelStore.elapsed(since: since, now: now).map { "Silent \($0)" }
     }
 
-    /// The elapsed column's text: the plain age, prefixed "Quiet" on a
-    /// quiet row.
+    /// The elapsed column's text: the plain age, prefixed "Silent" on a
+    /// silent row.
     func elapsedText(now: Date) -> String? {
         quietText(now: now) ?? PanelStore.elapsed(since: since, now: now)
     }
@@ -708,7 +708,7 @@ final class PanelStore {
         }
         switch core.connection {
         case .connected where core.state != nil:
-            if let stale = staleUpdateText { return "\(MonitorWords.connected), quiet: \(stale)" }
+            if let stale = staleUpdateText { return "\(MonitorWords.connected), silent: \(stale)" }
             return MonitorWords.connected
         case .connected: return MonitorWords.waiting
         case .connecting:
@@ -743,10 +743,10 @@ final class PanelStore {
         return "last update \(text) ago"
     }
 
-    /// "Monitor is quiet — last update 3m ago": the one-line disclosure
+    /// "Background service is silent: last update 3m ago": the one-line disclosure
     /// that takes the header's count slot and the empty state's detail
     /// while the frame on screen is old.
-    var staleDetail: String? { staleUpdateText.map { "Background service is quiet: \($0)" } }
+    var staleDetail: String? { staleUpdateText.map { "Background service is silent: \($0)" } }
 
     var aggregate: AgentAggregateState {
         if core.isLive, let state = core.state { return AgentAggregateState.from(state: state, now: providerClock()) }
@@ -772,7 +772,7 @@ final class PanelStore {
         if aggregate.failed > 0 { parts.append("\(aggregate.failed) failed") }
         if parts.isEmpty {
             let total = state.mainSessions.count
-            return total == 0 ? "No agents running" : (total == 1 ? "1 agent, quiet" : "\(total) agents, quiet")
+            return total == 0 ? "No agents running" : (total == 1 ? "1 agent, idle" : "\(total) agents, idle")
         }
         return Self.countLine(parts: parts, headerWord: SurfaceWords.agents, total: state.mainSessions.count)
     }
@@ -1773,7 +1773,7 @@ final class PanelStore {
         return result
     }
 
-    /// "feed quiet 15m" for the topmost live row of a provider whose hook
+    /// "feed silent 15m" for the topmost live row of a provider whose hook
     /// feed stopped arriving; nil on every other row, so the marker is
     /// once per provider, on the row that proves the silence matters.
     func quietFeedText(for row: SessionRow) -> String? {
@@ -1784,7 +1784,7 @@ final class PanelStore {
               })?.id == row.id
         else { return nil }
         let elapsed = Self.elapsed(since: now.addingTimeInterval(-age), now: now) ?? "\(Int(age))s"
-        return "feed quiet \(elapsed)"
+        return "feed silent \(elapsed)"
     }
 
     /// The two windows a usage row draws: the leading window — the

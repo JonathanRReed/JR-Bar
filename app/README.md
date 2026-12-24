@@ -899,7 +899,7 @@ three layers):
   `AutoDimReadout`: "Ambient: 12 lux → 45 %", "Sensor unavailable,
   following display: 62 % → 62 %", "Schedule: 23:10, inside the window →
   30 %", "Display unreadable → 100 %"), scene, and Effects…), Notifications &
-  Focus (the Alerts profile — Quiet, Balanced, Loud, Custom — over the
+  Focus (the Alert style: Minimal, Balanced, Loud, Custom — over the
   completion banner, quota alerts and escalation tier; the silent-session
   banner; completion sweep, escalation timings, alert burst,
   quiet schedule with time pickers, focus sync with per-Focus dim rules,

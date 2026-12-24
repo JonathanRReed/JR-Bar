@@ -409,8 +409,8 @@ struct OverviewView: View {
                             .foregroundStyle(JRBarTokens.Ink.secondary).lineLimit(1).truncationMode(.tail)
                     }
                     .width(min: 120, ideal: 200)
-                    TableColumn("Quiet", value: \.elapsedSortKey) { entry in
-                        OverviewQuietCell(entry: entry, store: store)
+                    TableColumn("Silent", value: \.elapsedSortKey) { entry in
+                        OverviewSilentCell(entry: entry, store: store)
                     }
                     .width(min: 48, ideal: 64)
                     TableColumn("Project", value: \.projectSortKey) { entry in
@@ -581,9 +581,9 @@ struct OverviewSnoozedTag: View {
     }
 }
 
-/// The "Quiet" column: how long since the session last spoke — `since`
+/// The "Silent" column: how long since the session last spoke — `since`
 /// is the last-event stamp, not a start time.
-struct OverviewQuietCell: View {
+struct OverviewSilentCell: View {
     let entry: CoreRosterEntry
     let store: OverviewStore
 

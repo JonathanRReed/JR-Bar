@@ -91,7 +91,7 @@ enum OverviewLinkage {
         var inFlight = 0
         /// Last-state-frame age and the stale verdict (`CoreModel`'s
         /// `stateAge`/`stateIsStale`) — an open socket with no frames is
-        /// "quiet", not healthy.
+        /// "silent", not healthy.
         var stateAge: TimeInterval?
         var stateStale = false
         var localName = "This Mac"
@@ -142,7 +142,7 @@ enum OverviewLinkage {
             facts.append(.init("Connected for", AgentMonitorFeed.ageText(now.timeIntervalSince(at))))
         }
         if s.connected, s.stateStale, let age = s.stateAge {
-            facts.append(.init("Last update", "\(AgentMonitorFeed.ageText(age)) ago: the background service is quiet"))
+            facts.append(.init("Last update", "\(AgentMonitorFeed.ageText(age)) ago: the background service is silent"))
         }
         if s.inFlight > 0 { facts.append(.init("In flight", "\(s.inFlight)")) }
         if let reason = s.offlineReason, !reason.isEmpty, !s.connected {
@@ -159,7 +159,7 @@ enum OverviewLinkage {
             subtitle = s.stateRejected == nil ? "Connected · waiting for an update" : "Connected · update unreadable"
         } else if s.connected {
             tone = s.stateStale ? .warn : .good
-            subtitle = s.stateStale ? "Connected · quiet" : "Connected"
+            subtitle = s.stateStale ? "Connected · silent" : "Connected"
         } else {
             tone = s.connecting ? .busy : .down
             subtitle = s.service

@@ -437,8 +437,8 @@ enum QuietPaletteRows {
         let toMorning = PanelStore.secondsUntilTomorrowMorning(from: now)
         let presets: [(id: String, label: String, seconds: Int)] =
             fixedPresets.map { ($0.id, PaletteArguments.durationLabel($0.seconds), $0.seconds) }
-            + [("morning", "Until tomorrow", toMorning),
-               ("forever", "Until I turn it off", -1)]
+            + [("morning", "until tomorrow", toMorning),
+               ("forever", "until I turn it off", -1)]
         let current = PanelStore.quietModes.first { $0.id == mode } ?? PanelStore.quietModes[0]
         var items: [PaletteItem] = []
         if let quietLabel, quietIsOurs {

@@ -220,7 +220,7 @@ struct PaletteSourcesTests {
         _ = hour.primary?.run()
         _ = hour.actions.first { $0.id == "mute" }?.run()
         #expect(log.calls == ["dark:3600", "mute:3600"])
-        #expect(items[1].title.hasPrefix("Quiet Until"))
+        #expect(items[1].title == "Quiet until tomorrow")
     }
 
     @Test("Turn off quiet appears only for a quiet this app set")

@@ -420,7 +420,7 @@ struct PaletteTagView: View {
     let tag: PaletteTag
 
     var body: some View {
-        if tag.text.hasPrefix("Quiet ") {
+        if tag.text.hasPrefix("Silent ") {
             Text(tag.text).foregroundStyle(JRBarTokens.Ink.secondary).jrbarType(.callout)
         } else {
             StatusBadge(tag.text, tint: tag.tone.color)

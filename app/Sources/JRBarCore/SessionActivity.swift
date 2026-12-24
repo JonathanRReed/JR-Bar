@@ -258,7 +258,7 @@ public enum AgentMonitorFeed {
 
     public static func staleDetail(expiredAt: Date, now: Date) -> String {
         let age = now.timeIntervalSince(expiredAt) + staleAfter
-        return "Background service quiet. Last update \(ageText(age)) ago"
+        return "Background service silent. Last update \(ageText(age)) ago"
     }
 
     /// A `works` entry is a sub-agent when it names a parent. The daemon

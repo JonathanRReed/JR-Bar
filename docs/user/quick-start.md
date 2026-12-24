@@ -60,9 +60,9 @@ shows one banner with a short sound. A failure is not an ask and never
 escalates.
 
 How loud JR-Bar is about the rest is one choice: **Settings > Alerts >
-Alerts profile**.
+Alert style**.
 
-- **Quiet** is asks only: no finish banner, no quota alerts, and an ignored
+- **Minimal** is asks only: no finish banner, no quota alerts, and an ignored
   ask stays on the light.
 - **Balanced** is the default for a new install. A banner when a session
   finishes ("jr-bar finished in 4m 12s", then the first line of what the agent
@@ -72,7 +72,7 @@ Alerts profile**.
   that is still running has said nothing for ten minutes.
 
 The switches below the picker stay yours. When they differ from all three it
-reads **Custom**. A profile only changes those local switches; it never turns
+reads **Custom**. A style only changes those local switches; it never turns
 on a webhook, a provider request or anything that leaves the Mac. If you had
 already turned a banner on or off before this picker existed, JR-Bar keeps
 that choice. A finish banner is skipped while that session's terminal is
@@ -82,7 +82,7 @@ To hear about one run without turning banners on for every run, hover a
 working row and click its bell (or choose **Notify When Done** from its menu).
 You get one banner when that run ends, then the bell turns itself off. A row
 that has sent nothing for ten minutes, with no tool call running, shows
-"quiet 12m" in amber; a long build does not count.
+"Silent 12m"; a long build does not count.
 
 On a notched Mac, the Screen Bar sits flush with the menu bar when dark.
 A lit band runs just below the camera cutout. Hover over the band to peek

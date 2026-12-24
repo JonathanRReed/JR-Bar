@@ -2000,8 +2000,8 @@ extension CoreRosterEntry {
     var costSortKey: Double { SessionUsageIndex.shared.cost(for: id) ?? -1 }
     var activitySortKey: String { session.event ?? session.tool ?? "" }
     /// `since` is the row's last-event stamp (updated_at), not a start
-    /// time — the column is "Quiet": how long since the session last
+    /// time — the column is "Silent": how long since the session last
     /// spoke. Negated so ascending puts the most recently heard-from
-    /// first (quietest last), matching how a stale row should sink.
+    /// first (longest silent last), matching how a stale row should sink.
     var elapsedSortKey: Double { -(session.since ?? 0) }
 }

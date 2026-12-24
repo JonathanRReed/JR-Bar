@@ -213,25 +213,25 @@ a Claude prompt in `bypassPermissions` outside T3: Claude raises that hook only
 for what the mode refuses to approve, so a person is being asked. Missing or
 unreadable evidence always means the ask alerts.
 
-### Quiet agents
+### Silent agents
 
-Additive, 2026-12-23. `quiet: true` marks a main session or worker that is
+Additive, 2026-12-23. The key is `quiet: true`, and people read "Silent". It marks a main session or worker that is
 listed as working, has sent nothing for ten minutes and has no tool call
 open. Only the daemon decides it, and a client shows it without a rule of
 its own. `mode` stays the agent's last word and `updated_at` is its last
-signal. A quiet agent is still listed. It leaves `aggregate.active`, the
+signal. A silent agent is still listed. It leaves `aggregate.active`, the
 root's `workers`, the light's `why_detail` and the forecast's `working`
 count. It causes no event, alert, sound or light.
 
-An agent inside a tool call is not quiet, however long the call takes, and
+An agent inside a tool call is not silent, however long the call takes, and
 neither is a Claude session whose turn ended with a background job running.
-A root is not quiet while one of its workers is heard from. A root whose
-only working members are quiet is quiet too. Stale rows, rows with an ask
+A root is not silent while one of its workers is heard from. A root whose
+only working members are silent is silent too. Stale rows, rows with an ask
 and another Mac's rows never carry the key.
 
 Where the daemon cannot be sure that no tool is open, it waits an hour:
 
-| Provider | Quiet after | Why |
+| Provider | Silent after | Why |
 |---|---|---|
 | Claude, Codex | 10 minutes | Every tool call is named at its start and its finish. |
 | Claude, Codex with a call whose finish may be lost, or after a restart that lost the turn | 1 hour | The call may still be running. |
@@ -699,7 +699,7 @@ Vocabulary:
   or null ([Failure signals](#failure-signals)). Three keys appear only when
   they hold: `quota_working` is `false` on a root whose working state only
   summarises its workers ([Agent groups](#agent-groups)), `quiet` is `true`
-  on an agent that has gone silent ([Quiet agents](#quiet-agents)), and
+  on an agent that has gone silent ([Silent agents](#silent-agents)), and
   `source_integration` is `t3code` when the session's validated work
   identity names that adapter.
 - Additive, 2026-12-03. Each session has `started_at` (number or null),
@@ -2165,11 +2165,11 @@ today keeps working exactly as configured:
 - `completion_notification_enabled`, `quota_alerts_enabled` (both on for a
   new install and for a file that never wrote them; a stored value, off
   included, is kept) and `escalation_tier`: the three switches the app's
-  Alerts profile (Quiet, Balanced, Loud) sets together. None is sealed
+  Alert style (Minimal, Balanced, Loud) sets together. None is sealed
   and none sends anything off the Mac.
 - `silent_session_banner_enabled` (default off): the app posts one local
-  banner when a main session goes [quiet](#quiet-agents). The daemon says
-  which session is quiet and stores the choice; the banner is the app's.
+  banner when a main session goes [silent](#silent-agents). The daemon says
+  which session is silent and stores the choice; the banner is the app's.
 - `screen_bar_gauges_enabled`: the Screen Bar's wing-tip micro-gauges.
 - `screen_bar_bracket_style`: how the Alcove bracket colours itself
   (`auto`/`spatial`/`identity`/`bracket`).

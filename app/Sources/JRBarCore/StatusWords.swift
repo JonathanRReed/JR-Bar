@@ -258,7 +258,7 @@ public enum HookStatus: String, CaseIterable, Sendable {
     public var word: String {
         switch self {
         case .live: "Live"
-        case .quiet: "Quiet"
+        case .quiet: "Connected, nothing yet"
         case .notInstalled: "Not installed"
         case .off: "Off"
         case .notReported: "Not reported"

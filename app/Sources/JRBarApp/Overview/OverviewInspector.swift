@@ -649,7 +649,7 @@ struct OverviewRowState: Equatable {
         if shown == .waiting, entry.session.ask?.isDecided == true {
             calmWord = Self.answeredWord
         } else if entry.session.quiet, shown == .idle {
-            calmWord = "Quiet"
+            calmWord = "Silent"
         } else if entry.session.stale, shown == .working || shown == .idle {
             calmWord = "Stale"
         }
