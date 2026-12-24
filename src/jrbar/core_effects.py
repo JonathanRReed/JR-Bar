@@ -268,21 +268,6 @@ def registry_with_packs(packs: Iterable[EffectPack], base: EffectRegistry = EFFE
     return registry
 
 
-#: Parameters retired on 2026-09-24 because nothing could ever make them
-#: do anything (no meaning in the firmware's language, or no data to show).
-#: A stored assignment or a pack that still carries one is not an error:
-#: the value is dropped quietly.
-RETIRED_PARAMETERS: Final = frozenset(
-    {
-        "smooth_morph",
-        "sample_interval_seconds",
-        "max_cluster",
-        "data_mapping",
-        "urgent_overrides",
-    }
-)
-
-
 def _migrated_spacing(effect: EffectDefinition, values: dict[str, Any]) -> dict[str, Any]:
     """``spacing`` (LEDs between crests, chase 1-6 and marquee 1-8) became
     ``crests`` (how many waves, 1-3). An old value keeps the look it had

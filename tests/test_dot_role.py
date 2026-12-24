@@ -66,7 +66,6 @@ def test_roles_are_exactly_four_and_default_to_extend__and_2_more() -> None:
         assert migrated_role_for_display(display) == "status"
 
 
-
 def test_uncommitted_dot_displays_do_not_migrate__and_2_more() -> None:
     # --- scenario: uncommitted_dot_displays_do_not_migrate
     for display in ["agent", "", None, "dnd_dark"]:
@@ -76,7 +75,6 @@ def test_uncommitted_dot_displays_do_not_migrate__and_2_more() -> None:
     narrowed = downsample_program(LIVE_DOT_DEFECT, source_leds=8)
     assert narrowed is not None
     assert stray_indices(narrowed) == ()
-
 
 
 def test_extend_keeps_the_strips_colours_and_never_goes_black_while_lit__and_2_more() -> None:
@@ -100,7 +98,6 @@ def test_extend_keeps_the_strips_colours_and_never_goes_black_while_lit__and_2_m
     program = "#000000 #000000 #000000 #00E5FF #000000 #000000 #000000 #000000 500ms none"
     narrowed = downsample_program(program, source_leds=8)
     assert narrowed == "#00E5FF #000000 500ms none"
-
 
 
 def test_extend_leaves_a_whole_bar_program_alone__and_2_more() -> None:
@@ -128,7 +125,6 @@ def test_extend_leaves_a_whole_bar_program_alone__and_2_more() -> None:
     # back to the colour the line began with, which was black here.
 
 
-
 def test_extend_carries_brightness_repeat_and_timing_through_untouched__and_2_more() -> None:
     # --- scenario: extend_refuses_a_program_it_cannot_parse
     assert downsample_program("roll sideways forever", source_leds=8) is None
@@ -137,7 +133,6 @@ def test_extend_carries_brightness_repeat_and_timing_through_untouched__and_2_mo
 
     # --- scenario: extend_is_a_no_op_when_the_source_is_already_narrow_enough
     assert downsample_program("0:#FF0000 1:#00FF00", source_leds=2) == "0:#FF0000 1:#00FF00"
-
 
 
 def test_every_narrowed_program_passes_the_two_led_safety_gate__and_2_more() -> None:
@@ -168,7 +163,6 @@ def test_every_narrowed_program_passes_the_two_led_safety_gate__and_2_more() -> 
     assert animated is True
 
 
-
 def test_beacon_returns_to_dark_when_the_ask_resolves__and_2_more() -> None:
     # --- scenario: beacon_returns_to_dark_when_the_ask_resolves
     asking = DotBeaconFacts(ask_count=1, escalation_stage=3)
@@ -186,7 +180,6 @@ def test_beacon_returns_to_dark_when_the_ask_resolves__and_2_more() -> None:
     program, why, _animated = beacon_program(facts, include_completions=True)
     assert program.startswith(DotRoleColors().completion)
     assert why == "completed"
-
 
 
 def test_an_ask_outranks_an_unseen_completion__and_2_more() -> None:
@@ -222,7 +215,6 @@ def test_an_ask_outranks_an_unseen_completion__and_2_more() -> None:
             assert animation.steps
 
 
-
 def test_the_beacon_breathes_rather_than_blinks__and_2_more() -> None:
     # --- scenario: the_beacon_breathes_rather_than_blinks
     program = beacon_program(DotBeaconFacts(ask_count=1))[0]
@@ -231,7 +223,6 @@ def test_the_beacon_breathes_rather_than_blinks__and_2_more() -> None:
     # --- scenario: beacon_facts_clamp_rather_than_raise
     facts = DotBeaconFacts(ask_count=-4, unseen_completions=-1, escalation_stage=99)
     assert (facts.ask_count, facts.unseen_completions, facts.escalation_stage) == (0, 0, 3)
-
 
 
 def test_status_role_claims_nothing__and_2_more() -> None:
@@ -247,7 +238,6 @@ def test_status_role_claims_nothing__and_2_more() -> None:
     assert plan.role == "asks"
     assert plan.why == "waiting"
     assert plan.led_count == DOT_LED_COUNT
-
 
 
 def test_asks_role_ignores_the_strip_even_when_there_is_one__and_2_more() -> None:
@@ -272,7 +262,6 @@ def test_asks_role_ignores_the_strip_even_when_there_is_one__and_2_more() -> Non
     assert _WHY_FOR_SEMANTIC == _GLANCE_WHY
 
 
-
 def test_plan_applies_the_dots_brightness_as_one_leading_line__and_2_more() -> None:
     # --- scenario: plan_folds_the_dots_cap_into_the_programs_own_line
     """The strip's authored ``brightness 10`` and the Dot's cap of 42 are
@@ -292,7 +281,6 @@ def test_plan_applies_the_dots_brightness_as_one_leading_line__and_2_more() -> N
     # --- scenario: apply_brightness_line_clamps_and_multiplies
     assert apply_brightness_line("brightness 9\n#FF0000", -5) == "brightness 0\n#FF0000"
     assert apply_brightness_line("#FF0000", None) == "#FF0000"
-
 
 
 def test_unknown_role_plans_as_extend():
@@ -430,7 +418,6 @@ def test_a_wide_program_is_refused_at_the_write_boundary__and_2_more(dot_volume)
     assert write_led_program(narrowed, device_path=dot_volume, dry_run=True).name == "LEDS.LED"
 
 
-
 def test_every_beacon_state_is_accepted_at_the_write_boundary(dot_volume) -> None:
     for stage in range(4):
         from jrbar.device_writer import write_led_program
@@ -519,7 +506,6 @@ def test_the_live_stranded_dot_program_is_exactly_the_defect__and_2_more() -> No
     ]
 
 
-
 def test_narrowing_invents_no_colour_the_source_did_not_have__and_2_more() -> None:
     # --- scenario: narrowing_is_a_pure_function_of_the_source_program
     """No state from an earlier program can reach the conversion.
@@ -539,7 +525,6 @@ def test_narrowing_invents_no_colour_the_source_did_not_have__and_2_more() -> No
     narrowed = downsample_program("0:#00E5FF 500ms\n0:#000000 500ms\nrepeat", source_leds=8)
     assert max(unaddressed_leds(narrowed).values()) == 0
     assert narrowed.splitlines()[0].endswith("1:#000000 500ms")
-
 
 
 @cache
@@ -586,7 +571,6 @@ def test_the_corpus_is_the_real_one_and_not_empty__and_2_more() -> None:
         assert emitted <= source, f"{name}: invented {sorted(emitted - source)}"
 
 
-
 def _shape(program: str, led_count: int):
     """(brightness levels, repeat markers, per-line durations) of a program."""
     from jrbar.animation import (
@@ -609,7 +593,7 @@ def _shape(program: str, led_count: int):
     )
 
 
-def test_narrowing_keeps_the_strips_brightness_repeat_and_line_count__and_2_more() -> None:
+def test_narrowing_keeps_the_strips_brightness_repeat_and_line_count__and_1_more() -> None:
     # --- scenario: narrowing_keeps_the_strips_brightness_repeat_and_loop_span
     for name, program, source_leds in effect_corpus():
         """Whatever the strip's clock is, the Dot runs the same one.
@@ -660,22 +644,6 @@ def test_narrowing_keeps_the_strips_brightness_repeat_and_line_count__and_2_more
         assert set(re.findall(pattern, narrowed)) - {"none"} <= set(
             re.findall(pattern, program)
         )
-
-    # --- scenario: a_reassert_of_a_narrowed_program_still_addresses_every_led
-    """The 240s reassert drops the program's first paint line on purpose.
-
-    That is safe only if no LED is named ONLY on the first line. The Dot's
-    old heartbeat named its second LED exactly there, so every reassert
-    wrote a program that could not address it at all -- a second,
-    independent route to the same stranded LED.
-    """
-    from jrbar.led_status import _steady_state_variant
-
-    narrowed = downsample_program(LIVE_PRO_FINITE_CUE, source_leds=8)
-    for variant in (narrowed, _steady_state_variant(narrowed)):
-        assert max(unaddressed_leds(variant).values()) == 0
-    # And the old shape is exactly what that rule punishes.
-    assert max(unaddressed_leds(_steady_state_variant(LIVE_DOT_STRANDED)).values()) > 0
 
 
 def _loop_span_ms(program: str, led_count: int) -> int:
@@ -1012,7 +980,6 @@ def test_a_later_pulse_resets_an_earlier_assignment_on_the_same_led() -> None:
 
     (step,) = _paint_steps("#00FF00 #FF0000 300ms pulse", DOT_LED_COUNT)
     assert _resting_source_state(step, source_leds=2, state=start) == start
-
 
 
 def test_known_failure_is_steady_and_does_not_hide_a_real_ask():

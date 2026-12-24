@@ -860,16 +860,8 @@ EFFECT_REGISTRY = EffectRegistry(
 )
 
 
-def get_effect(identifier: str) -> EffectDefinition | None:
-    return EFFECT_REGISTRY.get(identifier)
-
-
 def list_effects(*, surface: str | None = None, safety: str | None = None) -> tuple[EffectDefinition, ...]:
     return EFFECT_REGISTRY.list(surface=surface, safety=safety)
-
-
-def reduced_motion_effect(identifier: str) -> EffectDefinition:
-    return EFFECT_REGISTRY.reduced_motion(identifier)
 
 
 def normalize_effect_parameters(
@@ -879,12 +871,6 @@ def normalize_effect_parameters(
     """Validate and normalize user parameters against the built-in registry."""
 
     return EFFECT_REGISTRY.normalize_parameters(identifier, values)
-
-
-def provider_animation_effects() -> tuple[EffectDefinition, ...]:
-    """Return the authoritative provider-animation choices in UI order."""
-
-    return EFFECT_REGISTRY.catalog("provider_animation")
 
 
 __all__ = [
@@ -898,9 +884,6 @@ __all__ = [
     "EffectRegistry",
     "EffectRegistryError",
     "blink_cadence",
-    "get_effect",
     "list_effects",
     "normalize_effect_parameters",
-    "provider_animation_effects",
-    "reduced_motion_effect",
 ]

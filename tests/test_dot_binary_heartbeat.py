@@ -5,8 +5,6 @@ from __future__ import annotations
 import pytest
 
 from jrbar.dot_binary_heartbeat import (
-    DOT_BINARY_HEARTBEAT_ACCESSIBILITY,
-    DOT_BINARY_HEARTBEAT_LEGEND,
     MAX_ACTIVE_SEMANTICS,
     MAX_FLASH_HZ,
     MAX_FLEET_SIZE,
@@ -78,7 +76,6 @@ def test_led_one_uses_the_existing_highest_priority_semantic_order__and_2_more()
     assert ask.non_color_cue != failure.non_color_cue
 
 
-
 def test_led_two_fleet_policy_uses_broad_bounded_static_bands__and_2_more() -> None:
     # --- scenario: led_two_fleet_policy_uses_broad_bounded_static_bands
     for fleet_size, expected_band, expected_mode, expected_intensity in (
@@ -141,8 +138,7 @@ def test_led_two_fleet_policy_uses_broad_bounded_static_bands__and_2_more() -> N
     assert idle.primary.non_color_cue == "steady faint"
 
 
-
-def test_every_pulsed_legend_state_is_capped_at_two_hertz__and_2_more() -> None:
+def test_every_pulsed_legend_state_is_capped_at_two_hertz__and_1_more() -> None:
     # --- scenario: every_pulsed_legend_state_is_capped_at_two_hertz
     pulse_rates = []
     for semantic in SemanticEventKind:
@@ -158,27 +154,10 @@ def test_every_pulsed_legend_state_is_capped_at_two_hertz__and_2_more() -> None:
     with pytest.raises(DotBinaryHeartbeatError, match="2 Hz"):
         DotPulseCadence(100, 100, 1, 0)
 
-    # --- scenario: public_legend_and_accessibility_contract_are_immutable_and_complete
-    codes = {entry.code for entry in DOT_BINARY_HEARTBEAT_LEGEND}
-
-    assert {semantic.value for semantic in SemanticEventKind} <= codes
-    assert {
-        "none",
-        "fleet:none",
-        "fleet:solo",
-        "fleet:small",
-        "fleet:large",
-        "unseen:none",
-        "unseen:present",
-    } <= codes
-    assert all(entry.normal_cue and entry.reduce_motion_cue for entry in DOT_BINARY_HEARTBEAT_LEGEND)
-    assert DOT_BINARY_HEARTBEAT_ACCESSIBILITY.color_is_supplemental
-    assert DOT_BINARY_HEARTBEAT_ACCESSIBILITY.reduce_motion_is_static
     # --- scenario: fleet_size_is_strictly_bounded
     for value in (-1, MAX_FLEET_SIZE + 1, True):
         with pytest.raises(DotBinaryHeartbeatError, match="fleet size"):
             fleet_size_band(value)  # type: ignore[arg-type]
-
 
 
 def test_planner_rejects_mutable_unknown_or_unbounded_inputs__and_1_more() -> None:

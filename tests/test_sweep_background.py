@@ -3,12 +3,12 @@
 import pytest
 
 from jrbar.core_effects import normalize_parameters, render_effect
-from jrbar.effect_registry import get_effect
+from jrbar.effect_registry import EFFECT_REGISTRY
 from jrbar.led_wasm import RawSdLedWasmController
 
 
 def frames(effect_id, led_count, background=None):
-    effect = get_effect(effect_id)
+    effect = EFFECT_REGISTRY.require(effect_id)
     values = {} if background is None else {"background_glow": background}
     program = render_effect(effect, normalize_parameters(effect, values), led_count=led_count, color="#0088FF")
     engine = RawSdLedWasmController(led_count)

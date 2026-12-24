@@ -21,7 +21,7 @@ from jrbar import motion_shapes as shapes
 from jrbar.accessibility_display import AccessibilityDisplayPreferences
 from jrbar.animation import parse_animation
 from jrbar.effect_packs import validate_pack
-from jrbar.effect_registry import PROVIDER_ANIMATION_EFFECTS, get_effect
+from jrbar.effect_registry import EFFECT_REGISTRY, PROVIDER_ANIMATION_EFFECTS
 from jrbar.flash_analysis import analyse
 from jrbar.presentation_compiler import compile_presentation_program
 from jrbar.presentation_policy import (
@@ -88,7 +88,7 @@ def test_one_long_knob_does_not_undo_the_others(knob: str) -> None:
     a reversed fill, and choosing a reversed fill keeps the decay: a value
     that fits is never thrown back to its default because another one was
     chosen alongside it."""
-    stack = get_effect("stack")
+    stack = EFFECT_REGISTRY.require("stack")
     both = core_effects.normalize_parameters(
         stack, {"fill_direction": "reverse", "release_behavior": "decay"}
     )
@@ -176,14 +176,13 @@ def test_saturated_red_never_passes_one_hertz() -> None:
 
 
 def test_retired_parameters_are_ignored_not_rejected() -> None:
-    gradient = get_effect("gradient")
-    assert gradient is not None
+    gradient = EFFECT_REGISTRY.require("gradient")
     normalized = core_effects.normalize_parameters(
         gradient, {"smooth_morph": False, "hue_span_degrees": 90.0}
     )
     assert "smooth_morph" not in normalized
     assert normalized["hue_span_degrees"] == 90.0
-    for retired in core_effects.RETIRED_PARAMETERS:
+    for retired in ("smooth_morph", "sample_interval_seconds", "max_cluster", "data_mapping", "urgent_overrides"):
         for effect in PROVIDER_ANIMATION_EFFECTS:
             assert retired not in effect.parameters
     # A pack written before the retirement still loads and still renders.
@@ -218,8 +217,8 @@ def test_retired_parameters_are_ignored_not_rejected() -> None:
 def test_spacing_becomes_crests() -> None:
     """An old ``spacing`` keeps the look it showed (its default of 1 is on
     every saved assignment) and a wider one never means more crests."""
-    chase = get_effect("chase")
-    marquee = get_effect("marquee")
+    chase = EFFECT_REGISTRY.require("chase")
+    marquee = EFFECT_REGISTRY.require("marquee")
     for effect in (chase, marquee):
         crests = [
             core_effects.normalize_parameters(effect, {"spacing": spacing})["crests"]
@@ -336,7 +335,7 @@ def test_a_provider_assignment_with_parameters_reaches_the_live_light() -> None:
         _core_legacy=lambda: SimpleNamespace(save_settings=saved.append),
         _core_publish_settings=lambda: None,
     )
-    comet = get_effect("comet")
+    comet = EFFECT_REGISTRY.require("comet")
     plain = core_effects.normalize_parameters(comet, {})
     tuned = core_effects.normalize_parameters(
         comet, {"head_width": 3, "duration_seconds": 4.0, "pass_mode": "once"}
@@ -408,7 +407,7 @@ def test_opencode_swings_its_own_motion_until_told_otherwise() -> None:
     assert defaults.agent_cycle_ms("opencode", 500) == 2200
     # The tempo it swings at is the one Effect Studio's Pendulum opens at,
     # so the Assign sheet previews what the strip is already playing.
-    pendulum = get_effect("pendulum")
+    pendulum = EFFECT_REGISTRY.require("pendulum")
     studio = next(p.default for p in pendulum.parameter_metadata if p.name == "duration_seconds")
     assert defaults.agent_animation_parameters("opencode") == {"duration_seconds": studio}
     automatic = defaults.with_agent_animation("opencode", colors_module.PROVIDER_ANIMATION_AUTO)
@@ -446,7 +445,7 @@ def test_clearing_an_assignment_gives_back_the_providers_own_motion() -> None:
             self.published += 1
 
     host = Host()
-    comet = get_effect("comet")
+    comet = EFFECT_REGISTRY.require("comet")
     values = core_effects.normalize_parameters(comet, {"duration_seconds": 0.5})
     for provider in ("opencode", "claude"):
         assert core_runtime._apply_provider_motion_assignment(

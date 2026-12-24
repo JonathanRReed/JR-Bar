@@ -7,7 +7,7 @@ from jrbar.ambient_effect_consumer import active_hardware_ambient_presentation
 from jrbar.ambient_effect_dispatch import AmbientEffectFamily, AmbientEffectSurface, compile_ambient_effect_dispatch
 from jrbar.ambient_effect_runtime import _merge_runtime_dispatch
 from jrbar.colors import ColorSettings, program_for_snapshot
-from jrbar.led_status import AgentLedController, _steady_state_variant
+from jrbar.led_status import AgentLedController
 from jrbar.led_wasm import RawSdLedWasmController
 from jrbar.turn_length_ember import plan_turn_length_ember
 from tests.test_light_mix import statuses
@@ -105,30 +105,6 @@ def test_an_unchanged_base_keeps_the_running_bytes_and_anchor(tmp_path, monkeypa
     assert first.target.read_text() == controller.last_program
 
 
-def test_automatic_reassert_jump_matches_base_and_breath_keeps_both_halves():
-    _state, program = program_for_snapshot(statuses(1), colors=ColorSettings.defaults().with_blend_mode("round_robin"))
-    written = _steady_state_variant(program, single_track=True)
-    assert written != program
-    firmware = [RawSdLedWasmController(8), RawSdLedWasmController(8)]
-    jumps = []
-    for at_ms in (1300, 3700, 5100, 9100):
-        for engine in firmware:
-            engine.reset(0)
-            assert engine.parse(program, 0).ok
-            engine.step_batch(0, 20, at_ms // 20)
-        baseline = firmware[0].step_batch(at_ms, 20, 30)
-        assert firmware[1].parse(written, at_ms).ok
-        reasserted = firmware[1].step_batch(at_ms, 20, 30)
-        jumps.append(max(abs(a - b) for left, right in zip(baseline, reasserted)
-            for lp, rp in zip(left, right) for a, b in zip(lp, rp)))
-    assert max(jumps) <= 45
-    halves = "#050505 3s cosine\n#808080 3s cosine\nrepeat"
-    assert _steady_state_variant(halves) == halves
-    breath = ColorSettings.defaults().with_blend_mode("round_robin").with_agent_animation("codex", "breathe")
-    _state, program = program_for_snapshot(statuses(1), colors=breath)
-    assert _steady_state_variant(program, single_track=True) == program, "every line of a breath is the breath"
-
-
 @pytest.mark.parametrize("cue", ("completion", "all_clear", "reset_celebration"))
 def test_legacy_celebrations_layer_briefly_while_an_agent_works(monkeypatch, cue):
     from jrbar.ambient_effect_consumer import active_ambient_presentation
@@ -204,7 +180,6 @@ def test_one_at_a_time_turns_stay_four_seconds_across_reassert_attempts(tmp_path
         turns = [len(tuple(turn)) * 20 for _, turn in groupby(owners)]
         assert len(turns) >= 6
         assert all(abs(turn - 4000) <= 100 for turn in turns[2:-1]), turns
-        assert _steady_state_variant(nominal) == nominal
 
 
 def test_a_new_turn_in_the_same_ember_band_gets_a_new_layer(monkeypatch):

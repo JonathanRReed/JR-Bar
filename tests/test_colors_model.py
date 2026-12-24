@@ -27,7 +27,6 @@ from jrbar.colors import (
     MOTION_STEADY,
     PROVIDER_ANIMATION_AUTO,
     ColorSettings,
-    StudioPreviewSession,
     agent_motion,
     program_for_snapshot,
     studio_preview_program,
@@ -78,7 +77,6 @@ def test_provider_animation_defaults_to_automatic_and_round_trips__and_2_more() 
     assert ColorSettings.from_dict(legacy) == ColorSettings.defaults()
 
 
-
 def test_garbage_provider_animation_reads_as_automatic_and_is_not_persisted__and_2_more() -> None:
     # --- scenario: garbage_provider_animation_reads_as_automatic_and_is_not_persisted
     payload = ColorSettings.defaults().to_dict()
@@ -121,7 +119,6 @@ def test_garbage_provider_animation_reads_as_automatic_and_is_not_persisted__and
         )
 
         assert first == second
-
 
 
 def test_a_providers_animation_replaces_the_states_rhythm__and_2_more() -> None:
@@ -169,7 +166,6 @@ def test_a_providers_animation_replaces_the_states_rhythm__and_2_more() -> None:
     )
 
 
-
 def _round_robin(colors: ColorSettings) -> str:
     statuses = (
         _status("claude", AgentMode.WORKING),
@@ -215,12 +211,11 @@ def test_one_provider_on_steady_changes_only_its_own_leds__and_1_more() -> None:
     assert "pulse" not in after
 
 
-
 def _segments(program: str, line: int) -> list[str]:
     return program.splitlines()[line].split("; ")
 
 
-def test_spatial_split_blocks_follow_the_providers_animation__and_2_more() -> None:
+def test_spatial_split_blocks_follow_the_providers_animation__and_1_more() -> None:
     # --- scenario: spatial_split_blocks_follow_the_providers_animation
     base = ColorSettings.defaults().with_blend_mode(colors_module.BLEND_MODE_SPATIAL)
     changed = base.with_agent_animation("claude", MOTION_STEADY)
@@ -260,43 +255,8 @@ def test_spatial_split_blocks_follow_the_providers_animation__and_2_more() -> No
     }
     assert len(programs) == 1
 
-    # --- scenario: hovering_never_changes_what_is_saved
-    committed = ColorSettings.defaults()
-    session = StudioPreviewSession(committed)
-    assert not session.previewing
 
-    candidate = session.preview_agent_color("claude", "#10A37F")
-    assert session.previewing
-    assert session.effective is candidate
-    assert candidate.agent_color("claude") == "#10A37F"
-    assert session.committed is committed
-    assert session.committed.agent_color("claude") == "#D97757"
-
-    assert session.revert() is committed
-    assert not session.previewing
-    assert session.effective is committed
-
-
-
-def test_committing_keeps_whatever_is_being_previewed__and_2_more() -> None:
-    # --- scenario: committing_keeps_whatever_is_being_previewed
-    session = StudioPreviewSession(ColorSettings.defaults())
-    session.preview_agent_animation("claude", MOTION_CHASE)
-    kept = session.commit()
-    assert kept.agent_animation("claude") == MOTION_CHASE
-    assert not session.previewing
-    assert session.effective is kept
-
-    # --- scenario: rebasing_drops_an_in_flight_hover
-    """A palette button or Reset changes the ground under an open hover. The
-    candidate is stale the moment that happens and must not repaint over it."""
-    session = StudioPreviewSession(ColorSettings.defaults())
-    session.preview_agent_color("claude", "#10A37F")
-    fresh = ColorSettings.defaults().with_agent_color("claude", "#FF3A00")
-    assert session.rebase(fresh) is fresh
-    assert not session.previewing
-    assert session.effective is fresh
-
+def test_a_preview_program_reflects_the_candidate_not_the_saved_settings() -> None:
     # --- scenario: a_preview_program_reflects_the_candidate_not_the_saved_settings
     committed = ColorSettings.defaults()
     candidate = committed.with_agent_color("claude", "#10A37F")

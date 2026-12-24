@@ -9,7 +9,6 @@ from jrbar.effect_packs import (
     effect_definitions_from_pack,
     export_pack,
     migrate_pack,
-    preview_pack,
     registry_with_pack,
     validate_pack,
 )
@@ -26,7 +25,7 @@ def test_validates_and_previews_data_only_pack__and_2_more() -> None:
     # --- scenario: validates_and_previews_data_only_pack
     result = validate_pack(pack())
     assert result.pack_id == "ambient"
-    assert preview_pack(pack())[0]["label"] == "Pulse"
+    assert result.effects[0]["label"] == "Pulse"
 
     # --- scenario: migrates_v1_defaults
     migrated = migrate_pack({"id": "old", "name": "Old", "version": 1, "effects": []})
@@ -144,8 +143,6 @@ def test_license_metadata_is_absent_for_legacy_manifests__and_2_more() -> None:
     with pytest.raises(AttributeError):
         validated.effects[0]["settings"]["colors"].append("green")
 
-    preview = preview_pack(validated)
-    preview[0]["parameters"]["settings"]["colors"].append("green")
     assert export_pack(validated) == original_export
 
     # --- scenario: adapts_data_only_pack_to_namespaced_registry_definitions
@@ -218,4 +215,3 @@ def test_rejects_duplicate_effects_unknown_fallbacks_and_registry_collisions__an
 
     with pytest.raises(EffectPackError, match="executable content"):
         effect_definitions_from_pack(unsafe)
-

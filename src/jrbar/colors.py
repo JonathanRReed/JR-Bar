@@ -4101,60 +4101,6 @@ MODE_ROW_LABELS: dict[str, str] = {
 }
 
 
-@dataclass
-class StudioPreviewSession:
-    """The "try it before you keep it" rule, as a value.
-
-    Hovering a swatch must show you the light and then take it back; only a
-    click keeps it. Doing that with a saved-settings round trip is how a
-    half-finished hover ends up persisted, so the candidate lives here and
-    NOTHING writes it: ``effective`` is what to render, ``committed`` is what
-    to save, and the only way the two converge is ``commit``.
-    """
-
-    committed: ColorSettings
-    candidate: ColorSettings | None = None
-
-    @property
-    def previewing(self) -> bool:
-        return self.candidate is not None
-
-    @property
-    def effective(self) -> ColorSettings:
-        return self.candidate if self.candidate is not None else self.committed
-
-    def preview(self, colors: ColorSettings) -> ColorSettings:
-        self.candidate = colors
-        return self.candidate
-
-    def preview_agent_color(self, provider: str, hex_value: str) -> ColorSettings:
-        return self.preview(self.committed.with_agent_color(provider, hex_value))
-
-    def preview_agent_animation(self, provider: str, motion: str) -> ColorSettings:
-        return self.preview(self.committed.with_agent_animation(provider, motion))
-
-    def revert(self) -> ColorSettings:
-        """Pointer left without clicking: the candidate never existed."""
-        self.candidate = None
-        return self.committed
-
-    def commit(self, colors: ColorSettings | None = None) -> ColorSettings:
-        """Keep it. With no argument, keeps whatever is being previewed."""
-        if colors is None:
-            colors = self.effective
-        self.committed = colors
-        self.candidate = None
-        return self.committed
-
-    def rebase(self, colors: ColorSettings) -> ColorSettings:
-        """The saved settings changed somewhere else (a palette button, a
-        reset). Drop any in-flight hover rather than letting it repaint over
-        the new baseline."""
-        self.committed = colors
-        self.candidate = None
-        return self.committed
-
-
 def studio_preview_program(
     colors: ColorSettings,
     *,

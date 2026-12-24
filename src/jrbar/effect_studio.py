@@ -11,12 +11,11 @@ import json
 import math
 import re
 from collections.abc import Iterable, Mapping
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from enum import Enum
 from itertools import islice
 from typing import TYPE_CHECKING, Any
 
-from .colors import ColorSettings, StudioPreviewSession
 from .effect_registry import EFFECT_REGISTRY, EffectDefinition, EffectRegistry
 from .scenes import ScenePolicy, policy_for_scene, scene_from_value
 
@@ -24,9 +23,6 @@ if TYPE_CHECKING:
     from .effect_packs import EffectPack, LicenseMetadata
 
 MAX_SEARCH_CHARACTERS = 120
-MAX_SYNTHETIC_EVENTS = 32
-MAX_SYNTHETIC_TIMELINE_SECONDS = 300.0
-MAX_PHYSICAL_PREVIEW_SECONDS = 30.0
 MAX_ASSIGNMENT_TARGET_CHARACTERS = 160
 MAX_SUPPRESSED_SIGNALS = 16
 MAX_POLICY_DECISIONS = 16
@@ -35,12 +31,6 @@ MAX_SOURCE_AGE_SECONDS = 30.0 * 24.0 * 60.0 * 60.0
 MAX_EFFECT_EXPIRATION_SECONDS = MAX_SOURCE_AGE_SECONDS
 FRESH_SOURCE_AGE_SECONDS = 60.0
 
-PHYSICAL_PREVIEW_RELEASE_TRIGGERS: tuple[str, ...] = (
-    "close",
-    "sleep",
-    "app_termination",
-    "error",
-)
 
 _OPAQUE_IDENTIFIER = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:/@+-]*\Z")
 
@@ -69,36 +59,6 @@ class StudioSurface(str, Enum):
     GLANCE_LIGHT = "glance_light"
 
 
-class SyntheticScenario(str, Enum):
-    ONE_AGENT = "one_agent"
-    SEVERAL_AGENTS = "several_agents"
-    ASKING = "asking"
-    FAILURE = "failure"
-    HANDOFF = "handoff"
-    COMPLETION = "completion"
-    QUOTA_RESET = "quota_reset"
-    DND = "dnd"
-    LOW_POWER = "low_power"
-    SLEEP = "sleep"
-    LID_TRANSITION = "lid_transition"
-    REMOTE_FLEET_CHANGE = "remote_fleet_change"
-
-
-class ColorVisionMode(str, Enum):
-    STANDARD = "standard"
-    PROTANOPIA = "protanopia"
-    DEUTERANOPIA = "deuteranopia"
-    TRITANOPIA = "tritanopia"
-    MONOCHROMACY = "monochromacy"
-
-
-class StudioSessionAction(str, Enum):
-    PREVIEW = "preview"
-    COMPARE = "compare"
-    COMMIT = "commit"
-    REVERT = "revert"
-
-
 class AssignmentScope(str, Enum):
     GLOBAL = "global"
     SEMANTIC = "semantic"
@@ -107,11 +67,6 @@ class AssignmentScope(str, Enum):
     PROJECT = "project"
     DEVICE = "device"
     SCENE = "scene"
-
-
-class PhysicalPreviewDecision(str, Enum):
-    ALLOWED = "allowed"
-    CONSENT_REQUIRED = "consent_required"
 
 
 class SourceFreshness(str, Enum):
@@ -137,42 +92,6 @@ _SURFACE_REGISTRY_KEYS: dict[StudioSurface, frozenset[str]] = {
     StudioSurface.SIDEPULSE_DOT: frozenset({"sidepulse_dot", "dot"}),
     StudioSurface.GLANCE_LIGHT: frozenset({"glance_light"}),
 }
-_SURFACE_LED_COUNTS: dict[StudioSurface, int] = {
-    StudioSurface.SCREEN_BAR: 24,
-    StudioSurface.SIDEPULSE_PRO: 24,
-    StudioSurface.SIDEPULSE_DOT: 2,
-    StudioSurface.GLANCE_LIGHT: 1,
-}
-_SCENARIO_SEMANTICS: dict[SyntheticScenario, SemanticFamily] = {
-    SyntheticScenario.ONE_AGENT: SemanticFamily.WORKING,
-    SyntheticScenario.SEVERAL_AGENTS: SemanticFamily.WORKING,
-    SyntheticScenario.ASKING: SemanticFamily.ASKING,
-    SyntheticScenario.FAILURE: SemanticFamily.FAILURE,
-    SyntheticScenario.HANDOFF: SemanticFamily.TRANSITION,
-    SyntheticScenario.COMPLETION: SemanticFamily.COMPLETION,
-    SyntheticScenario.QUOTA_RESET: SemanticFamily.QUOTA,
-    SyntheticScenario.DND: SemanticFamily.IDLE,
-    SyntheticScenario.LOW_POWER: SemanticFamily.ENVIRONMENT,
-    SyntheticScenario.SLEEP: SemanticFamily.IDLE,
-    SyntheticScenario.LID_TRANSITION: SemanticFamily.TRANSITION,
-    SyntheticScenario.REMOTE_FLEET_CHANGE: SemanticFamily.TRANSITION,
-}
-_SCENARIO_AGENT_COUNTS: dict[SyntheticScenario, int] = {
-    SyntheticScenario.ONE_AGENT: 1,
-    SyntheticScenario.SEVERAL_AGENTS: 4,
-    SyntheticScenario.ASKING: 1,
-    SyntheticScenario.FAILURE: 1,
-    SyntheticScenario.HANDOFF: 2,
-    SyntheticScenario.COMPLETION: 1,
-    SyntheticScenario.QUOTA_RESET: 0,
-    SyntheticScenario.DND: 1,
-    SyntheticScenario.LOW_POWER: 1,
-    SyntheticScenario.SLEEP: 0,
-    SyntheticScenario.LID_TRANSITION: 1,
-    SyntheticScenario.REMOTE_FLEET_CHANGE: 4,
-}
-
-DEFAULT_SYNTHETIC_SCENARIOS: tuple[SyntheticScenario, ...] = tuple(SyntheticScenario)
 
 
 def _bounded_number(
@@ -354,14 +273,6 @@ def build_gallery_index(
     )
 
 
-def build_gallery_projection(
-    packs: Iterable[EffectPack | Mapping[str, Any]],
-) -> tuple[GalleryPackProjection, ...]:
-    """Descriptive alias for callers treating the index as a projection."""
-
-    return build_gallery_index(packs)
-
-
 def build_gallery_rows(
     registry: EffectRegistry = EFFECT_REGISTRY,
     *,
@@ -429,351 +340,6 @@ def _query_rank(row: GalleryRow, needle: str) -> int:
     if needle in row.effect_id.casefold() or needle in row.label.casefold():
         return 1
     return 2
-
-
-@dataclass(frozen=True, slots=True)
-class SurfaceSimulation:
-    surface: StudioSurface
-    requested_effect_id: str
-    rendered_effect_id: str
-    supported: bool
-    led_count: int
-    reduce_motion: bool
-
-
-def build_surface_simulations(
-    effect_id: object,
-    registry: EffectRegistry = EFFECT_REGISTRY,
-    *,
-    reduce_motion: object = False,
-) -> tuple[SurfaceSimulation, ...]:
-    """Describe all four Studio surfaces in their fixed side-by-side order."""
-
-    selected_registry = _registry(registry)
-    requested = _require_effect(selected_registry, effect_id)
-    if type(reduce_motion) is not bool:
-        raise EffectStudioError("reduce_motion must be bool")
-    rendered = requested
-    if reduce_motion:
-        try:
-            rendered = selected_registry.reduced_motion(requested.identifier)
-        except KeyError as error:
-            raise EffectStudioError("effect has an unknown reduced-motion fallback") from error
-    supported = frozenset(_supported_surfaces(rendered))
-    return tuple(
-        SurfaceSimulation(
-            surface=surface,
-            requested_effect_id=requested.identifier,
-            rendered_effect_id=rendered.identifier,
-            supported=surface in supported,
-            led_count=_SURFACE_LED_COUNTS[surface],
-            reduce_motion=reduce_motion,
-        )
-        for surface in StudioSurface
-    )
-
-
-@dataclass(frozen=True, slots=True)
-class SyntheticEvent:
-    scenario: SyntheticScenario
-    offset_seconds: float
-    semantic_family: SemanticFamily
-    agent_count: int
-
-    def __post_init__(self) -> None:
-        if type(self.scenario) is not SyntheticScenario:
-            raise EffectStudioError("scenario must be SyntheticScenario")
-        _bounded_number(
-            self.offset_seconds,
-            field_name="offset_seconds",
-            minimum=0.0,
-            maximum=MAX_SYNTHETIC_TIMELINE_SECONDS,
-        )
-        if self.semantic_family is not _SCENARIO_SEMANTICS[self.scenario]:
-            raise EffectStudioError("synthetic event semantic does not match its scenario")
-        if type(self.agent_count) is not int or self.agent_count != _SCENARIO_AGENT_COUNTS[self.scenario]:
-            raise EffectStudioError("synthetic event agent count does not match its scenario")
-
-
-@dataclass(frozen=True, slots=True)
-class SyntheticTimeline:
-    events: tuple[SyntheticEvent, ...]
-    duration_seconds: float
-    cursor_seconds: float
-    paused: bool
-    reduce_motion: bool
-    color_vision_mode: ColorVisionMode
-
-    def __post_init__(self) -> None:
-        if type(self.events) is not tuple or not self.events or len(self.events) > MAX_SYNTHETIC_EVENTS:
-            raise EffectStudioError("events must be a non-empty bounded tuple")
-        if not all(type(event) is SyntheticEvent for event in self.events):
-            raise EffectStudioError("events must contain SyntheticEvent values")
-        offsets = tuple(event.offset_seconds for event in self.events)
-        if offsets != tuple(sorted(offsets)) or len(set(offsets)) != len(offsets):
-            raise EffectStudioError("event offsets must be strictly increasing")
-        duration = _bounded_number(
-            self.duration_seconds,
-            field_name="duration_seconds",
-            minimum=0.0,
-            maximum=MAX_SYNTHETIC_TIMELINE_SECONDS,
-        )
-        cursor = _bounded_number(
-            self.cursor_seconds,
-            field_name="cursor_seconds",
-            minimum=0.0,
-            maximum=duration,
-        )
-        if duration != offsets[-1] or cursor != self.cursor_seconds:
-            raise EffectStudioError("timeline duration or cursor does not match its events")
-        if type(self.paused) is not bool or type(self.reduce_motion) is not bool:
-            raise EffectStudioError("timeline flags must be bool")
-        if type(self.color_vision_mode) is not ColorVisionMode:
-            raise EffectStudioError("color_vision_mode must be ColorVisionMode")
-
-
-def build_synthetic_timeline(
-    scenarios: tuple[SyntheticScenario, ...] = DEFAULT_SYNTHETIC_SCENARIOS,
-    *,
-    step_seconds: object = 2.0,
-    cursor_seconds: object = 0.0,
-    paused: object = True,
-    reduce_motion: object = False,
-    color_vision_mode: ColorVisionMode = ColorVisionMode.STANDARD,
-) -> SyntheticTimeline:
-    """Build a bounded deterministic timeline without clocks or live events."""
-
-    if type(scenarios) is not tuple or not scenarios or len(scenarios) > MAX_SYNTHETIC_EVENTS:
-        raise EffectStudioError("scenarios must be a non-empty bounded tuple")
-    if not all(type(scenario) is SyntheticScenario for scenario in scenarios):
-        raise EffectStudioError("scenarios must contain SyntheticScenario values")
-    step = _bounded_number(
-        step_seconds,
-        field_name="step_seconds",
-        minimum=0.001,
-        maximum=MAX_SYNTHETIC_TIMELINE_SECONDS,
-    )
-    duration = step * (len(scenarios) - 1)
-    if duration > MAX_SYNTHETIC_TIMELINE_SECONDS:
-        raise EffectStudioError("synthetic timeline exceeds its duration bound")
-    cursor = _bounded_number(
-        cursor_seconds,
-        field_name="cursor_seconds",
-        minimum=0.0,
-        maximum=duration,
-    )
-    if type(paused) is not bool or type(reduce_motion) is not bool:
-        raise EffectStudioError("timeline flags must be bool")
-    if type(color_vision_mode) is not ColorVisionMode:
-        raise EffectStudioError("color_vision_mode must be ColorVisionMode")
-    events = tuple(
-        SyntheticEvent(
-            scenario=scenario,
-            offset_seconds=step * index,
-            semantic_family=_SCENARIO_SEMANTICS[scenario],
-            agent_count=_SCENARIO_AGENT_COUNTS[scenario],
-        )
-        for index, scenario in enumerate(scenarios)
-    )
-    return SyntheticTimeline(
-        events=events,
-        duration_seconds=duration,
-        cursor_seconds=cursor,
-        paused=paused,
-        reduce_motion=reduce_motion,
-        color_vision_mode=color_vision_mode,
-    )
-
-
-@dataclass(frozen=True, slots=True)
-class StudioSessionPlan:
-    action: StudioSessionAction
-    baseline_effect_id: str
-    candidate_effect_id: str | None
-    result_effect_id: str
-    committed_colors: ColorSettings
-    effective_colors: ColorSettings
-    previewing: bool
-    comparison_enabled: bool
-    settings_write_required: bool
-
-
-def _detached_color_settings(colors: ColorSettings) -> ColorSettings:
-    """Copy a color-settings value without sharing its mutable mappings."""
-
-    return replace(
-        colors,
-        mode_colors=dict(colors.mode_colors),
-        agent_colors=dict(colors.agent_colors),
-        session_colors=dict(colors.session_colors),
-        fade_floor=dict(colors.fade_floor),
-        fade_ceiling=dict(colors.fade_ceiling),
-        mode_animation=dict(colors.mode_animation),
-        provider_animation=dict(colors.provider_animation),
-        speed_overrides=dict(colors.speed_overrides),
-        provider_animation_parameters={
-            provider: dict(values)
-            for provider, values in colors.provider_animation_parameters.items()
-        },
-    )
-
-
-def plan_session_action(
-    session: object,
-    action: StudioSessionAction,
-    baseline_effect_id: object,
-    candidate_effect_id: object | None = None,
-    registry: EffectRegistry = EFFECT_REGISTRY,
-) -> StudioSessionPlan:
-    """Inspect a color preview session and describe one action without taking it."""
-
-    if not isinstance(session, StudioPreviewSession):
-        raise EffectStudioError("session must be StudioPreviewSession")
-    if type(action) is not StudioSessionAction:
-        raise EffectStudioError("action must be StudioSessionAction")
-    selected_registry = _registry(registry)
-    baseline = _require_effect(selected_registry, baseline_effect_id)
-    candidate: EffectDefinition | None = None
-    if action is StudioSessionAction.REVERT:
-        if candidate_effect_id is not None:
-            raise EffectStudioError("revert cannot name a candidate effect")
-    else:
-        candidate = _require_effect(selected_registry, candidate_effect_id)
-    if not isinstance(session.committed, ColorSettings) or not isinstance(session.effective, ColorSettings):
-        raise EffectStudioError("session contains invalid color settings")
-    result = baseline.identifier if candidate is None else candidate.identifier
-    return StudioSessionPlan(
-        action=action,
-        baseline_effect_id=baseline.identifier,
-        candidate_effect_id=candidate.identifier if candidate is not None else None,
-        result_effect_id=result,
-        committed_colors=_detached_color_settings(session.committed),
-        effective_colors=_detached_color_settings(session.effective),
-        previewing=session.previewing,
-        comparison_enabled=(
-            action is StudioSessionAction.COMPARE
-            and candidate is not None
-            and (candidate.identifier != baseline.identifier or session.previewing)
-        ),
-        settings_write_required=action is StudioSessionAction.COMMIT,
-    )
-
-
-def plan_preview(
-    session: object,
-    baseline_effect_id: object,
-    candidate_effect_id: object,
-    registry: EffectRegistry = EFFECT_REGISTRY,
-) -> StudioSessionPlan:
-    return plan_session_action(
-        session,
-        StudioSessionAction.PREVIEW,
-        baseline_effect_id,
-        candidate_effect_id,
-        registry,
-    )
-
-
-def plan_compare(
-    session: object,
-    baseline_effect_id: object,
-    candidate_effect_id: object,
-    registry: EffectRegistry = EFFECT_REGISTRY,
-) -> StudioSessionPlan:
-    return plan_session_action(
-        session,
-        StudioSessionAction.COMPARE,
-        baseline_effect_id,
-        candidate_effect_id,
-        registry,
-    )
-
-
-def plan_commit(
-    session: object,
-    baseline_effect_id: object,
-    candidate_effect_id: object,
-    registry: EffectRegistry = EFFECT_REGISTRY,
-) -> StudioSessionPlan:
-    return plan_session_action(
-        session,
-        StudioSessionAction.COMMIT,
-        baseline_effect_id,
-        candidate_effect_id,
-        registry,
-    )
-
-
-def plan_revert(
-    session: object,
-    baseline_effect_id: object,
-    registry: EffectRegistry = EFFECT_REGISTRY,
-) -> StudioSessionPlan:
-    return plan_session_action(
-        session,
-        StudioSessionAction.REVERT,
-        baseline_effect_id,
-        None,
-        registry,
-    )
-
-
-@dataclass(frozen=True, slots=True)
-class PhysicalPreviewPlan:
-    decision: PhysicalPreviewDecision
-    effect_id: str
-    device_id: str
-    allowed: bool
-    duration_seconds: float
-    status_label: str
-    release_triggers: tuple[str, ...]
-
-
-def plan_physical_preview(
-    effect_id: object,
-    device_id: object,
-    *,
-    consent_granted: object,
-    duration_seconds: object = 10.0,
-    registry: EffectRegistry = EFFECT_REGISTRY,
-) -> PhysicalPreviewPlan:
-    """Guard a bounded hardware preview, returning data for a runtime owner."""
-
-    effect = _require_effect(_registry(registry), effect_id)
-    device = _bounded_text(
-        device_id,
-        field_name="device_id",
-        maximum=MAX_ASSIGNMENT_TARGET_CHARACTERS,
-    )
-    if _OPAQUE_IDENTIFIER.fullmatch(device) is None:
-        raise EffectStudioError("device_id must be an opaque identifier")
-    if type(consent_granted) is not bool:
-        raise EffectStudioError("consent_granted must be bool")
-    duration = _bounded_number(
-        duration_seconds,
-        field_name="duration_seconds",
-        minimum=0.001,
-        maximum=MAX_PHYSICAL_PREVIEW_SECONDS,
-    )
-    if not consent_granted:
-        return PhysicalPreviewPlan(
-            decision=PhysicalPreviewDecision.CONSENT_REQUIRED,
-            effect_id=effect.identifier,
-            device_id=device,
-            allowed=False,
-            duration_seconds=0.0,
-            status_label="Physical preview requires consent",
-            release_triggers=(),
-        )
-    return PhysicalPreviewPlan(
-        decision=PhysicalPreviewDecision.ALLOWED,
-        effect_id=effect.identifier,
-        device_id=device,
-        allowed=True,
-        duration_seconds=duration,
-        status_label="Previewing, not saved",
-        release_triggers=PHYSICAL_PREVIEW_RELEASE_TRIGGERS,
-    )
 
 
 @dataclass(frozen=True, slots=True)
@@ -1017,56 +583,33 @@ def project_why_effect(
 
 
 __all__ = [
-    "DEFAULT_SYNTHETIC_SCENARIOS",
     "FRESH_SOURCE_AGE_SECONDS",
     "MAX_ASSIGNMENT_TARGET_CHARACTERS",
     "MAX_EFFECT_EXPIRATION_SECONDS",
     "MAX_GALLERY_PACKS",
-    "MAX_PHYSICAL_PREVIEW_SECONDS",
     "MAX_POLICY_DECISIONS",
     "MAX_SEARCH_CHARACTERS",
     "MAX_SOURCE_AGE_SECONDS",
     "MAX_SUPPRESSED_SIGNALS",
     "MAX_SUPPRESSED_SIGNAL_COUNT",
-    "MAX_SYNTHETIC_EVENTS",
-    "MAX_SYNTHETIC_TIMELINE_SECONDS",
-    "PHYSICAL_PREVIEW_RELEASE_TRIGGERS",
     "AssignmentScope",
-    "ColorVisionMode",
     "EffectAssignmentPlan",
     "EffectStudioError",
     "GalleryPackProjection",
     "GalleryRow",
     "PackExportPlan",
     "PackImportPlan",
-    "PhysicalPreviewDecision",
-    "PhysicalPreviewPlan",
     "PolicyDecision",
     "SemanticFamily",
     "SourceFreshness",
-    "StudioSessionAction",
-    "StudioSessionPlan",
     "StudioSurface",
     "SuppressedSignal",
-    "SurfaceSimulation",
-    "SyntheticEvent",
-    "SyntheticScenario",
-    "SyntheticTimeline",
     "WhyEffectProjection",
     "build_gallery_index",
-    "build_gallery_projection",
     "build_gallery_rows",
-    "build_surface_simulations",
-    "build_synthetic_timeline",
     "plan_assignment",
-    "plan_commit",
-    "plan_compare",
     "plan_pack_export",
     "plan_pack_import",
-    "plan_physical_preview",
-    "plan_preview",
-    "plan_revert",
-    "plan_session_action",
     "project_gallery_pack",
     "project_why_effect",
 ]

@@ -123,44 +123,6 @@ class DotLedInstruction:
             raise DotBinaryHeartbeatError("a pulse Dot instruction requires a safe cadence")
         object.__setattr__(self, "intensity", float(self.intensity))
 
-@dataclass(frozen=True, slots=True)
-class DotLegendEntry:
-    """One immutable row in the public Dot binary-heartbeat legend."""
-
-    led_index: int
-    code: str
-    label: str
-    normal_cue: str
-    reduce_motion_cue: str
-    meaning: str
-
-    def __post_init__(self) -> None:
-        if self.led_index not in {1, 2}:
-            raise DotBinaryHeartbeatError("Dot legend LED index must be 1 or 2")
-        if not all(
-            type(value) is str and value
-            for value in (
-                self.code,
-                self.label,
-                self.normal_cue,
-                self.reduce_motion_cue,
-                self.meaning,
-            )
-        ):
-            raise DotBinaryHeartbeatError("Dot legend fields must be non-empty text")
-
-
-@dataclass(frozen=True, slots=True)
-class DotAccessibilityContract:
-    """Stable accessibility promises shared by previews and device adapters."""
-
-    legend_version: int
-    color_is_supplemental: bool
-    reduce_motion_is_static: bool
-    max_flash_hz: float
-    asking_failure_distinction: str
-    companion_ui_requirement: str
-
 
 @dataclass(frozen=True, slots=True)
 class DotBinaryHeartbeatPlan:
@@ -197,62 +159,6 @@ _NOTIFICATION_CADENCE: Final = DotPulseCadence(250, 750, 1, 2_000)
 _HANDOFF_CADENCE: Final = DotPulseCadence(500, 500, 2, 1_000)
 _COMPLETION_CADENCE: Final = DotPulseCadence(250, 250, 1, 3_500)
 _RECOVERY_CADENCE: Final = DotPulseCadence(400, 600, 2, 3_000)
-
-
-DOT_BINARY_HEARTBEAT_LEGEND: Final = (
-    DotLegendEntry(1, "ask", "Asking", "two short pulses", "steady medium", "An answer or decision is needed."),
-    DotLegendEntry(1, "failure", "Failure", "steady high", "steady high", "The highest-priority source failed."),
-    DotLegendEntry(
-        1,
-        "notification",
-        "Notification",
-        "one short pulse, three-second phrase",
-        "steady medium-low",
-        "An active notification is the highest-priority state.",
-    ),
-    DotLegendEntry(1, "handoff", "Handoff", "two long pulses", "steady medium", "A supported handoff is active."),
-    DotLegendEntry(1, "work", "Working", "steady low", "steady low", "Work is active."),
-    DotLegendEntry(
-        1,
-        "completion",
-        "Completion",
-        "one short pulse, four-second phrase",
-        "steady medium-low",
-        "A completion is visible.",
-    ),
-    DotLegendEntry(1, "recovery", "Recovery", "two slow pulses", "steady low", "A source recovered."),
-    DotLegendEntry(1, "environment", "Environment", "steady dim", "steady dim", "An ambient system state is active."),
-    DotLegendEntry(1, "idle", "Idle", "steady faint", "steady faint", "JR-Bar is alive and watching."),
-    DotLegendEntry(1, "none", "No state", "dark", "dark", "No semantic state is active."),
-    DotLegendEntry(2, "fleet:none", "Fleet: none", "dark", "dark", "No main fleet member is visible."),
-    DotLegendEntry(2, "fleet:solo", "Fleet: solo", "steady dim", "steady dim", "One main fleet member is visible."),
-    DotLegendEntry(2, "fleet:small", "Fleet: small", "steady medium", "steady medium", "Two or three members are visible."),
-    DotLegendEntry(2, "fleet:large", "Fleet: large", "steady high", "steady high", "Four or more members are visible."),
-    DotLegendEntry(2, "unseen:none", "Unseen: none", "dark", "dark", "No unseen notification is present."),
-    DotLegendEntry(
-        2,
-        "unseen:present",
-        "Unseen: present",
-        "steady high",
-        "steady high",
-        "At least one unseen notification is present.",
-    ),
-)
-
-DOT_BINARY_HEARTBEAT_ACCESSIBILITY: Final = DotAccessibilityContract(
-    legend_version=LEGEND_VERSION,
-    color_is_supplemental=True,
-    reduce_motion_is_static=True,
-    max_flash_hz=MAX_FLASH_HZ,
-    asking_failure_distinction=(
-        "Asking uses two short pulses and failure uses a steady high marker. "
-        "Under Reduce Motion, asking becomes steady medium while failure remains steady high."
-    ),
-    companion_ui_requirement=(
-        "The Agent Browser or Screen Bar must name the selected state and identity; "
-        "the two LEDs are a glanceable summary, not the only accessible status surface."
-    ),
-)
 
 
 def fleet_size_band(fleet_size: int) -> FleetSizeBand:
@@ -403,19 +309,15 @@ def plan_dot_binary_heartbeat(
 
 
 __all__ = [
-    "DOT_BINARY_HEARTBEAT_ACCESSIBILITY",
-    "DOT_BINARY_HEARTBEAT_LEGEND",
     "DOT_LED_COUNT",
     "LEGEND_VERSION",
     "MAX_ACTIVE_SEMANTICS",
     "MAX_FLASH_HZ",
     "MAX_FLEET_SIZE",
-    "DotAccessibilityContract",
     "DotBinaryHeartbeatError",
     "DotBinaryHeartbeatPlan",
     "DotLedInstruction",
     "DotLedMode",
-    "DotLegendEntry",
     "DotPulseCadence",
     "DotSecondaryPolicy",
     "FleetSizeBand",
