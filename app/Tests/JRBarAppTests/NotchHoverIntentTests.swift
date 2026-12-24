@@ -149,9 +149,10 @@ struct NotchHoverIntentTests {
     func drawnCardClosesUp() throws {
         let (toy, store, timers) = makeToy(reduceMotion: true)
         defer { withExtendedLifetime(store) {} }
-        toy.cardProbe = { 900 }
+        // Taller than the rows, and short enough for a 768 point screen.
+        toy.cardProbe = { 600 }
         toy.expand(held: true)
-        #expect(toy.desiredFrame?.height == toy.cardTopPad + 900)
+        #expect(toy.desiredFrame?.height == toy.cardTopPad + 600)
         let host = NSHostingView(rootView: NotchIslandView(toy: toy))
         host.frame = CGRect(x: 0, y: 0, width: 400, height: 960)
         host.layoutSubtreeIfNeeded()
