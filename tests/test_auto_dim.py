@@ -104,8 +104,6 @@ def test_settings_document_round_trips_and_normalises_bad_values(tmp_path: Path)
     save_settings(loaded, target)
     assert load_settings(target).auto_dim == loaded.auto_dim
     assert AutoDimSettings.from_dict({"mode": "warm"}).mode == "off"
-    with pytest.raises(ValueError):
-        AutoDimSettings().with_mode("warm")
 
 
 def test_controller_feeds_the_factor_into_the_night_dim_stage(headless, monkeypatch: pytest.MonkeyPatch) -> None:  # noqa: F811

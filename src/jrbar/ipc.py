@@ -141,9 +141,6 @@ _TURN_END_HOOK_EVENTS = frozenset(
     }
 )
 LIFECYCLE_HOOK_EVENTS = _TURN_START_HOOK_EVENTS | _TURN_END_HOOK_EVENTS
-# Retained name: the exemption is no longer terminal-only, and callers that
-# import it should see the wider set rather than the old half.
-TERMINAL_HOOK_EVENTS = LIFECYCLE_HOOK_EVENTS
 # Consecutive failures before we stop trying non-terminal sends, and how
 # long that suppression lasts before we probe again.
 HOOK_BREAKER_TRIP_AFTER = 3

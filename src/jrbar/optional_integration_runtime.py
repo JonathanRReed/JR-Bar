@@ -727,18 +727,10 @@ def start_optional_integration_runtime(target: object) -> OptionalIntegrationRun
     return runtime
 
 
-def set_creator_micro_output_enabled_async(target: object, enabled: bool) -> None:
-    """Persist an explicit output choice and reconcile without blocking AppKit."""
-    from .creator_micro_settings import save_creator_micro_choice_async
-
-    save_creator_micro_choice_async(target, enabled)
-
-
 __all__ = [
     "CreatorMicroOutputReceipt",
     "CreatorMicroOutputService",
     "OptionalIntegrationRuntime",
     "creator_semantic_state",
-    "set_creator_micro_output_enabled_async",
     "start_optional_integration_runtime",
 ]

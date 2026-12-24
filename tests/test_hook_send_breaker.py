@@ -15,7 +15,7 @@ import pytest
 
 from jrbar.ipc import (
     HOOK_BREAKER_TRIP_AFTER,
-    TERMINAL_HOOK_EVENTS,
+    LIFECYCLE_HOOK_EVENTS,
     _HookSendBreaker,
 )
 
@@ -38,7 +38,7 @@ def test_ordinary_sends_stop_after_repeated_failure__and_2_more(breaker) -> None
     now = 100.0
     for _ in range(HOOK_BREAKER_TRIP_AFTER * 5):
         breaker.record(delivered=False, now=now)
-    for event in sorted(TERMINAL_HOOK_EVENTS):
+    for event in sorted(LIFECYCLE_HOOK_EVENTS):
         assert breaker.should_attempt(event, now) is True, event
     # ...while ordinary chatter stays suppressed.
     assert breaker.should_attempt("PostToolUse", now) is False

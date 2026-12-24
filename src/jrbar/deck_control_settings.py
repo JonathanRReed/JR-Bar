@@ -149,16 +149,6 @@ class DeckControlSettings:
             return None
         return next((scope for index, scope in self.layer_map if index == layer), None)
 
-    def owner_for_layer(self, layer: int | None) -> str:
-        """Who may paint a hardware layer: ``jrbar`` — the auto layer — for
-        every layer the map does not hand to an external writer."""
-        if type(layer) is not int:
-            return LAYER_OWNER_JRBAR
-        return next(
-            (owner for index, owner in self.layer_owners if index == layer),
-            LAYER_OWNER_JRBAR,
-        )
-
     def all_scopes(self) -> tuple[str, ...]:
         """Provider scopes in cycle order: mapped layers first, then extras."""
         ordered = []

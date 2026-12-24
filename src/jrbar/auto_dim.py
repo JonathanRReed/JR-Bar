@@ -31,7 +31,7 @@ import math
 import threading
 import time
 from collections.abc import Callable
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from typing import Any, Final
 
 AUTO_DIM_MODES: Final = ("off", "schedule", "display", "ambient")
@@ -144,11 +144,6 @@ class AutoDimSettings:
             ambient_lux_floor=floor,
             ambient_lux_ceiling=ceiling,
         )
-
-    def with_mode(self, mode: str) -> AutoDimSettings:
-        if mode not in AUTO_DIM_MODES:
-            raise ValueError(f"unknown auto-dim mode {mode!r}")
-        return replace(self, mode=mode)
 
 
 @dataclass(frozen=True, slots=True)

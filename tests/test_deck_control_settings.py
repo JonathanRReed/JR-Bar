@@ -39,8 +39,7 @@ def test_ownership_and_layer_owners_roundtrip_and_validate(tmp_path) -> None:
     loaded = load_deck_controls(path)
     assert loaded == settings
     assert loaded.ownership == "yield"
-    assert loaded.owner_for_layer(1) == "codex" and loaded.owner_for_layer(2) == "everything"
-    assert loaded.owner_for_layer(0) == "jrbar" and loaded.owner_for_layer(None) == "jrbar"
+    assert loaded.layer_owners == ((1, "codex"), (2, "everything"))
 
     # --- scenario: a_v3_document_decodes_to_the_feature_defaults
     from jrbar.deck_control_settings import decode_deck_controls
@@ -93,4 +92,3 @@ def test_save_refuses_changed_settings_instead_of_losing_another_edit__and_1_mor
         with pytest.raises(ValueError):
             save_deck_controls(DeckControlSettings(), path, expected=DeckControlSettings())
         assert json.loads(path.read_text()) == document
-

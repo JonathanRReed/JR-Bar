@@ -164,10 +164,6 @@ def test_t3_read_only_projection_preserves_provider_and_thread_identity(
     assert thread.model == "gpt-5.6-codex"
     assert thread.reasoning_effort == "high"
     assert thread.deep_link == "t3code://threads/local-env/thread-1"
-    assert thread.deep_link_candidate is not None
-    assert thread.deep_link_candidate.uri == thread.deep_link
-    assert thread.deep_link_candidate.experimental is True
-    assert thread.deep_link_candidate.desktop_handler_verified is False
 
     status = snapshot.agent_statuses()[0]
     assert status.provider == "codex"
@@ -261,40 +257,6 @@ def test_t3_snapshot_interrupts_an_expensive_compatible_query(
 
     with pytest.raises(sqlite3.OperationalError, match="interrupted"):
         read_t3_snapshot(base_dir=tmp_path)
-
-
-@pytest.mark.parametrize(
-    ("session_status", "approval_count", "expected_state"),
-    (
-        ("running", 1, "attention"),
-        ("running", 0, "active"),
-        ("error", 0, "failed"),
-        ("ready", 0, "idle"),
-    ),
-)
-def test_t3_threads_expose_a_small_observation_state_vocabulary(
-    tmp_path: Path,
-    session_status: str,
-    approval_count: int,
-    expected_state: str,
-) -> None:
-    database = _database(tmp_path)
-    _insert_thread(database)
-    connection = sqlite3.connect(database)
-    connection.execute(
-        "UPDATE projection_thread_sessions SET status = ?",
-        (session_status,),
-    )
-    connection.execute(
-        "UPDATE projection_threads SET pending_approval_count = ?",
-        (approval_count,),
-    )
-    connection.commit()
-    connection.close()
-
-    thread = read_t3_snapshot(base_dir=tmp_path).threads[0]
-
-    assert thread.observation_state.value == expected_state
 
 
 def test_t3_missing_required_column_is_visible_as_unsupported(
@@ -432,7 +394,6 @@ def test_failed_observation_marks_last_known_good_statuses_stale__and_2_more() -
 
     assert policy.should_poll is True
     assert policy.may_scan_activity_statistics is True
-
 
 
 def test_runtime_self_detects_without_the_legacy_toggle():

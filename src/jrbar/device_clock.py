@@ -186,11 +186,6 @@ class DeviceStatus:
         return uptime if uptime is not None else self.ticks
 
     @property
-    def leds_applies(self) -> int | None:
-        value = self.number("leds_applies")
-        return None if value is None else int(value)
-
-    @property
     def serial(self) -> str | None:
         return self.fields.get("serial")
 

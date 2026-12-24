@@ -19,7 +19,6 @@ from collections.abc import Callable
 from contextvars import ContextVar
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta, timezone
-from enum import Enum
 from pathlib import Path
 from urllib.parse import quote
 
@@ -203,22 +202,6 @@ def project_t3_read_only_policy(
 
 
 @dataclass(frozen=True, slots=True)
-class T3DeepLinkCandidate:
-    """A navigation hint, not a verified desktop control channel."""
-
-    uri: str
-    experimental: bool = True
-    desktop_handler_verified: bool = False
-
-
-class T3ObservationState(str, Enum):
-    ATTENTION = "attention"
-    ACTIVE = "active"
-    FAILED = "failed"
-    IDLE = "idle"
-
-
-@dataclass(frozen=True, slots=True)
 class T3ThreadView:
     thread_id: str
     project_id: str
@@ -258,23 +241,6 @@ class T3ThreadView:
             or self.pending_user_input_count
             or self.has_actionable_plan
         )
-
-    @property
-    def deep_link_candidate(self) -> T3DeepLinkCandidate | None:
-        if self.deep_link is None:
-            return None
-        return T3DeepLinkCandidate(uri=self.deep_link)
-
-    @property
-    def observation_state(self) -> T3ObservationState:
-        mode, _event, _message = _agent_state_for_thread(self)
-        if mode is AgentMode.WAITING_FOR_INPUT:
-            return T3ObservationState.ATTENTION
-        if mode is AgentMode.WORKING:
-            return T3ObservationState.ACTIVE
-        if mode is AgentMode.BLOCKED_ERROR:
-            return T3ObservationState.FAILED
-        return T3ObservationState.IDLE
 
     def to_agent_status(self, *, stale: bool = False) -> AgentStatus:
         if self._agent_status is not None:
@@ -1724,9 +1690,7 @@ __all__ = [
     "T3_MINIMUM_VERSION",
     "T3_PROTOCOL_FINGERPRINT",
     "T3_SOURCE_COMMIT",
-    "T3DeepLinkCandidate",
     "T3Observation",
-    "T3ObservationState",
     "T3ReadOnlyPolicy",
     "T3Snapshot",
     "T3SnapshotService",

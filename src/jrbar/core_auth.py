@@ -518,17 +518,6 @@ def adopt_handoff(
     )
 
 
-def adopt_handoff_secret(
-    environ: Any = None,
-    *,
-    fd: int = 0,
-    wait_seconds: float = HANDOFF_WAIT_SECONDS,
-    log: Callable[[str], None] | None = None,
-) -> bytes | None:
-    """The secret alone; see ``adopt_handoff``."""
-    return adopt_handoff(environ, fd=fd, wait_seconds=wait_seconds, log=log).secret
-
-
 def authority_from_process(
     environ: Any = None,
     *,
@@ -583,7 +572,6 @@ __all__ = [
     "CoreAuthority",
     "Handoff",
     "adopt_handoff",
-    "adopt_handoff_secret",
     "auth_proof",
     "authority_from_process",
     "loggable_name",

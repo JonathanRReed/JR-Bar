@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import socket
@@ -848,7 +849,8 @@ def test_event_queue_is_bounded_and_drops_oldest__and_1_more(sock_dir: Path,
 
     monkeypatch.setattr(ipc, "socket", _SocketModule)
     with pytest.raises(TimeoutError, match="probe timed out under load"):
-        core_server.CoreServer._unlink_stale(path)
+        with contextlib.closing(core_server._SocketPathGuard(path)) as guard:
+            core_server.CoreServer._clear_socket_path(guard)
     monkeypatch.undo()
     assert path.exists(), "an ambiguous probe must never remove the path"
 

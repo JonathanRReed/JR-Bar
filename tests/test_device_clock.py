@@ -60,7 +60,6 @@ def test_both_status_formats_parse__and_2_more() -> None:
     dot = DeviceStatus(10.0, parse_status(DOT_STATUS))
     assert dot.uptime_ms is None
     assert dot.clock_ms == dot.ticks == 60153710.0
-    assert dot.leds_applies == 976
 
     # --- scenario: garbage_is_no_number
     junk = DeviceStatus(1.0, parse_status("ticks lots\nuptime_ms nan\n\n  \nnoise"))

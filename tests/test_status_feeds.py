@@ -10,12 +10,11 @@ from jrbar.status_feeds import (
     STATUS_FEED_THREAD_NAME,
     FeedState,
     StatusFeedPoller,
-    incidents_from_documents,
     parse_statuspage_indicator,
 )
 
 
-def test_parse_accepts_statuspage_shape_only__and_2_more() -> None:
+def test_parse_accepts_statuspage_shape_only__and_1_more() -> None:
     # --- scenario: parse_accepts_statuspage_shape_only
     good = {"status": {"indicator": "major", "description": "Elevated errors"}}
     assert parse_statuspage_indicator(good) == ("major", "Elevated errors")
@@ -28,16 +27,6 @@ def test_parse_accepts_statuspage_shape_only__and_2_more() -> None:
         )
         is None
     )
-
-    # --- scenario: healthy_feeds_produce_no_incident
-    documents = {
-        "claude": {"status": {"indicator": "none", "description": "All good"}},
-        "codex": {"status": {"indicator": "minor", "description": "API errors"}},
-        "unknown-provider": {"status": {"indicator": "major", "description": "x"}},
-        "cursor": {"broken": True},
-    }
-    incidents = incidents_from_documents(documents)
-    assert set(incidents) == {"codex"}
 
     # --- scenario: poller_exposes_only_fresh_confirmed_incidents
     now = {"value": 100.0}
@@ -83,7 +72,6 @@ def test_parse_accepts_statuspage_shape_only__and_2_more() -> None:
     poller.poll_once()
     assert poller.incident_for("codex", now=101.0) is None
     assert poller.feed_state("codex", now=101.0) is FeedState.UNAVAILABLE
-
 
 
 def test_poller_distinguishes_healthy_and_stale_feeds() -> None:
@@ -379,7 +367,6 @@ def test_a_feed_whose_gate_closes_ends_without_asking_again() -> None:
     assert fetched == ["https://status.example/codex"]
     # The thread took itself off the books, so the feed can start again.
     assert poller.stop() == ()
-
 
 
 def test_stop_does_not_join_a_thread_that_has_not_started_running(monkeypatch) -> None:
