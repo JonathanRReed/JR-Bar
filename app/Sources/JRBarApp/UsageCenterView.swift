@@ -20,6 +20,13 @@ struct UsageCenterView: View {
                     .jrbarSidebarSelection(visibleSelection == "overview")
                     .listRowBackground(Color.clear)
                     .tag("overview")
+                Label {
+                    Text("Projects")
+                        .foregroundStyle(visibleSelection == "projects" ? JRBarTokens.Ink.onAccent : JRBarTokens.Ink.label)
+                } icon: { Image(systemName: "folder") }
+                    .jrbarSidebarSelection(visibleSelection == "projects")
+                    .listRowBackground(Color.clear)
+                    .tag("projects")
                 Section("Providers") {
                     ForEach(store.providers, id: \.identity) { provider in
                         HStack(spacing: JRBarTokens.Space.sm) {
@@ -50,6 +57,8 @@ struct UsageCenterView: View {
                         if store.resetSaveFailure != nil { ResetSaveNotice { store.loadResetStatus(retry: true) } }
                         if visibleSelection == "overview" {
                             UsageOverviewTable(store: store, showCost: showCost) { selection = $0 }
+                        } else if visibleSelection == "projects" {
+                            UsageProjectsPage(store: store, showCost: showCost)
                         } else if let provider = store.providers.first(where: { $0.identity == visibleSelection }) {
                             UsageProviderDetail(provider: provider, store: store, showCost: showCost)
                         }
@@ -74,7 +83,7 @@ struct UsageCenterView: View {
             ToolbarItem {
                 Toggle("Estimated cost", isOn: $showCost)
             }
-            if visibleSelection != "overview" {
+            if visibleSelection != "overview", visibleSelection != "projects" {
                 ToolbarItem {
                     Picker("Chart", selection: Binding(get: { showCost ? store.metric : .tokens }, set: { store.metric = $0 })) {
                         ForEach(UsageCenterStore.Metric.allCases.filter { showCost || $0 == .tokens }) { Text($0.label).tag($0) }
@@ -103,7 +112,7 @@ struct UsageCenterView: View {
     }
 
     private var visibleSelection: String {
-        guard selection != "overview" else { return selection }
+        guard selection != "overview", selection != "projects" else { return selection }
         let identity = UsageCenterStore.identity(for: selection, in: store.providers)
         return store.providers.contains(where: { $0.identity == identity }) ? identity : "overview"
     }

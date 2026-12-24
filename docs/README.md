@@ -14,7 +14,7 @@ install it. This page lists everything else.
   behind Advanced, and where the older pages went
 - [Updating a SidePulse's firmware](user/firmware.md): one click, checked
   download, honest result
-- [The command line](user/cli.md): `jrbar usage`, `jrbar status`,
+- [The command line](user/cli.md): `jrbar usage`, `jrbar report`, `jrbar status`,
   `jrbar hooks doctor`, settings by dot path, `jrbar://` links
 - [Providers](user/providers.md): hooks, usage cards and what each state
   means
