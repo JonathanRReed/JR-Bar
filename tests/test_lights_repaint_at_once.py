@@ -14,9 +14,14 @@ _STRIP = r"""
 import dataclasses
 import datetime
 
+from jrbar import colors, presentation_policy
 from jrbar.accessibility_display import AccessibilityDisplayPreferences
 from jrbar.device_writer import DeviceCandidate
 from jrbar.dnd_policy import DndMode
+
+# A running light starts where the clock puts it, a step each 200 ms. Hold it
+# still, so two readings differ only when the light does.
+colors.relay_phase_index = presentation_policy.relay_phase_index = lambda *_, **__: 0
 
 root = tmp / "SidePulse"
 root.mkdir()

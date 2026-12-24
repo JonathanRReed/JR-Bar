@@ -210,13 +210,13 @@ def _changes(rig: Rig, path: str, value: object, *, field: str, before: object =
 
 def _inert_on_a_linked_dot(rig: Rig, leaf: str, value: object) -> None:
     """The Dot's own display control does nothing while its role drives it
-    -- which is why the card switches it off and says so -- and does work
-    once the Dot is on its own."""
+    -- which is why Studio leaves it out and says so -- and does work once
+    the Dot is on its own."""
     rig.plan()
     baseline = rig.plan()["dot"]
     rig.set(f"{DOT}.{leaf}", value)
     assert rig.plan()["dot"] == baseline, f"{leaf} reached a role-driven Dot"
-    assert ".disabled(linked" in studio_device_controls()
+    assert f"{leaf}\")" in studio_device_controls().split("if !linked {", 1)[1].split("if device.kind ==", 1)[0]
 
 
 def check_led_display(rig: Rig) -> None:
