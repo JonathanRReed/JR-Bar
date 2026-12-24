@@ -18,6 +18,28 @@ struct ScreenBarGradientFrames: @unchecked Sendable {
     let loop: Track?
     let locations: [NSNumber]
 
+    /// The same colours, written in `space`. Core Animation converts every
+    /// colour of every keyframe to the window's colour space on the main
+    /// thread when an animation is added, some 14,000 of them for one
+    /// program. Colours already in that space are copied as they are.
+    func converted(to space: CGColorSpace) -> Self {
+        var made: [ObjectIdentifier: CGColor] = [:]
+        func convert(_ color: CGColor) -> CGColor {
+            if let known = made[ObjectIdentifier(color)] { return known }
+            let value = color.converted(to: space, intent: .defaultIntent, options: nil) ?? color
+            made[ObjectIdentifier(color)] = value
+            return value
+        }
+        func convert(_ track: Track?) -> Track? {
+            track.map {
+                Track(colors: $0.colors.map { $0.map(convert) }, times: $0.times, opacities: $0.opacities,
+                      opacityTimes: $0.opacityTimes, stepsPerSecond: $0.stepsPerSecond)
+            }
+        }
+        return Self(rest: rest.map(convert), restingOpacity: restingOpacity, lead: convert(lead),
+                    loop: convert(loop), locations: locations)
+    }
+
     static func build(plan: LEDSKeyframePlan, width: CGFloat, reduced: Bool,
                       displayFloor: Double = LEDSTransfer.linearToSRGB(Double(ScreenBarDesign.minGlow)),
                       allowsSlowerCadence: Bool = false) -> Self {

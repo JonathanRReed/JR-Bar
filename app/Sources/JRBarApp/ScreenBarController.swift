@@ -672,7 +672,7 @@ final class ScreenBarController {
         view = ScreenBarView(frame: NSRect(origin: .zero, size: frame.size))
         view.relayout()
         view.gradientRenderer = gradientRenderer
-        view.onKeyframesInstalled = { [weak self] in self?.updateClock() }
+        view.onKeyframesChanged = { [weak self] in self?.updateClock() }
         view.installsHeld = { [weak self] in self?.islandBusy() ?? false }
         if let reduceMotionOverride { reduceMotion = reduceMotionOverride }
         planQueue.onResult = { [weak self] generation, sampler, plan in
