@@ -25,7 +25,7 @@ kept](outcomes.md) explains what it records and how to delete it.
 The menu bar offers Mark, Mark and numbers, and Session dots. The mark
 shows words for asks, failures and quota alerts. Quota percentages show
 how much is used. The panel keeps Needs you, Agents and Usage in that order.
-Open Usage Center for Summary and provider history. Open Agents with ⌘O
+Open Usage Center for Summary, Projects and provider history. Open Agents with ⌘O
 to see sessions in List or Map.
 
 Render with hands the selected utility to another installed app. JR-Bar

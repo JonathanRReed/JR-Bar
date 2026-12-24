@@ -397,6 +397,35 @@ Anthropic's. Codex uses OpenAI's prices. When the cost graph meets a model with 
 says "No price for" and names it: those tokens are still counted, and only
 their dollars are left out.
 
+## Cost by project
+
+**Usage Center › Projects** shows what each project used in the range you
+choose: tokens, estimated cost, its share of the cost, and how many agents
+worked on it. A sub-agent with its own transcript counts as one agent.
+`jrbar report` prints or exports the same numbers
+([command line](cli.md#cost-reports)). The rows add up to the total exactly.
+
+- A project is the Git repository of the folder a session started in. All its
+  worktrees and subfolders count under it, also after a worktree is deleted
+  when its path names the repository (`.claude/worktrees`, `.worktrees`, and
+  T3 Code's own folder). Outside Git, the folder itself is the project.
+- A session that moves to another folder stays under the one it started in.
+- Two projects with the same folder name show part of their path:
+  `work/website` and `clients/website`.
+- **Unknown project** holds sessions whose folder is gone, unreadable or
+  temporary, and those that record no folder. OpenCode, Pi, Grok and OpenClaw
+  sessions are all there.
+- JR-Bar does not open folders in Desktop, Documents, Downloads or Library, or
+  on another disk, to look for a repository, because macOS would ask you for
+  access. A session started in a subfolder there counts under that subfolder.
+
+**What is stored.** JR-Bar keeps one folder path for each session in
+`token-history.sqlite3`, in its state folder on this Mac, readable only by you.
+It is kept as long as the session's token counts, about a year. The path never
+leaves that file. Only the project's name does, in the Projects table and in
+`jrbar report`. Neither is part of the dashboard feed, the hub or usage sync,
+and nothing is sent anywhere. Turning token history off stops both.
+
 ## Reset credits
 
 Some providers give an account a few credits that reset a limit early.

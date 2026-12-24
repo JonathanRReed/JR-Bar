@@ -2751,6 +2751,31 @@ def _cmd_usage_graph(self, args):
         raise CommandError("unavailable", "The local usage graph could not be read. Try again.") from None
 
 
+@command("usage_report", main_thread=False)
+def _cmd_usage_report(self, args):
+    """Tokens and estimated cost by project, model, provider or day."""
+    from datetime import date
+
+    from .core_usage_history import FAILURE_MESSAGE, UsageHistoryScanError
+    from .usage_index_worker import UsageIndexUnavailable, in_process, report_document
+    from .usage_report import GROUPS, read_usage_report, report_days
+
+    if not self.settings.token_history_enabled:
+        raise CommandError("disabled", "Token history is off.")
+    by = args.get("by", "project")
+    if by not in GROUPS:
+        raise CommandError("invalid_args", "by must be one of " + ", ".join(GROUPS))
+    try:
+        first, last = report_days(args.get("from"), args.get("to"), date.today())
+        if in_process():
+            return read_usage_report(first, last, by)
+        return report_document(self.settings, first, last, by)
+    except ValueError as error:
+        raise CommandError("invalid_args", str(error)) from None
+    except (UsageHistoryScanError, UsageIndexUnavailable):
+        raise CommandError("unavailable", FAILURE_MESSAGE) from None
+
+
 @command("refresh_usage")
 def _cmd_refresh_usage(self, args):
     providers = tuple(p for p in (args.get("providers") or []) if isinstance(p, str))

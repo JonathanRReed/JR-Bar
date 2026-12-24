@@ -100,7 +100,7 @@ MOCK_OPEN_COMMANDS = frozenset({
     "ping", "list_commands", "replay_events", "doctor", "hooks_doctor", "list_history", "list_roster",
     "list_providers", "list_effects", "list_assignments", "list_lid_presets", "list_finish_looks",
     "list_scene_packs", "list_cues", "what_plays", "list_light_log", "usage_history", "usage_graph",
-    "usage_hooks_status", "session_energy", "dashboard_feed", "session_timeline", "compare_sessions", "session_usage", "firmware_status",
+    "usage_report", "usage_hooks_status", "session_energy", "dashboard_feed", "session_timeline", "compare_sessions", "session_usage", "firmware_status",
     "outcomes_report",
     "quiet", "quiet_lease", "scene_lease", "snooze", "confetti", "hold_awake", "release_awake", "refresh_usage", "set_brightness",
 })
@@ -1000,6 +1000,25 @@ def usage_history(provider: str, range_name: str, now: float, *, partial: bool =
 
 
 _HEATMAP_COLORS = ["#E5E7EB", "#DDD6FE", "#C4B5FD", "#A78BFA", "#7C3AED"]
+
+
+def mock_usage_report(first: str, last: str) -> dict:
+    """The daemon's `usage_report` by project, with invented projects."""
+    def row(tokens: int, cost: float, agents: int, unpriced: int = 0) -> dict:
+        return {"tokens": tokens, "tokens_in": tokens // 10, "tokens_out": tokens // 100,
+                "cache_read": tokens - tokens // 10 - tokens // 100, "cost_usd": cost,
+                "estimated_tokens": 0, "unpriced_tokens": unpriced, "agents": agents}
+
+    rows = [("parser", row(90_000_000, 60.0, 14)), ("work/website", row(30_000_000, 30.0, 5)),
+            ("field-notes", row(50_000, 0.0, 1, unpriced=50_000)), (None, row(9_000_000, 10.0, 2))]
+    return {
+        "version": 1, "from": first, "to": last, "timezone": "UTC", "by": "project",
+        "prices_as_of": "2026-12-23", "price_table_version": "mock",
+        "rows": [{"name": name, **counts, "cost_share_pct": counts["cost_usd"]} for name, counts in rows],
+        "total": {key: sum(counts[key] for _, counts in rows) for key in rows[0][1]},
+        "estimated_models": [], "unpriced_models": ["fixture-model"],
+        "reading_files": 0, "unread_files": 0, "unread_providers": [],
+    }
 
 
 def mock_usage_graph(provider_ids: list, range_name: str, metric: str, now: float) -> dict:
@@ -3454,6 +3473,9 @@ class World:
                 "usage": {"providers": []},
                 "history": {"days": [], "hours": [0] * 24, "streak": {"current": 0, "best": 0}},
             }
+        elif name == "usage_report":
+            today = time.strftime("%Y-%m-%d")
+            result = mock_usage_report(str(args.get("from") or today), str(args.get("to") or today))
         elif name == "usage_graph":
             # The shared-axis chart the Overview's Usage pane shows —
             # same document shape as the daemon's scan, built from the

@@ -40,7 +40,7 @@ REQUIRED_COMMANDS = {
     # app-proposed extensions (app/README.md): Effect Studio and Usage Center
     "list_effects", "render_effect", "list_assignments", "set_assignment", "clear_assignment",
     "import_effect_pack", "export_effect_pack", "remove_effect_pack", "usage_history",
-    "usage_graph",
+    "usage_graph", "usage_report",
     # History/remote/Scene-pack extensions the app's stores already call.
     "mark_history_seen", "dismiss_session", "serve_token",
     "list_scene_packs", "import_scene_pack", "preview_scene_pack",

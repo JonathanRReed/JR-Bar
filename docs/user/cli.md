@@ -61,6 +61,30 @@ rest. It exits 0 when it wrote at least one provider and 1 when it wrote
 none; `jrbar agent-monitor install <provider>` exits 1 when that provider
 could not be written.
 
+## Cost reports
+
+```sh
+jrbar report                              # the last 30 days by project
+jrbar report --from 2026-12-01 --to 2026-12-31 --by model
+jrbar report --by day --csv > december.csv   # for a spreadsheet (or --json)
+```
+
+`--by` takes `project`, `model`, `provider` or `day`. Both dates are included,
+in this Mac's time zone, and `--from` can be up to 366 days back. JR-Bar must be
+running. The report goes to your terminal or the file you name, and nowhere
+else.
+
+Costs are list-price estimates, not a bill. Every form gives the date of the
+prices, and how many tokens use a stand-in price or have none. With `--csv` the
+explanation goes to stderr, so the file holds only rows. While JR-Bar is still
+reading local history the command waits for up to two minutes, then prints what
+it has and says so. [Cost by project](usage-sources.md#cost-by-project) says
+what counts as a project, and the [core
+protocol](../CORE-PROTOCOL.md#usage-report) lists the JSON fields.
+
+This is the only usage export. `jrbar usage` prints quota left, and `jrbar
+outcomes` which sessions you kept.
+
 ## Outcomes
 
 ```sh

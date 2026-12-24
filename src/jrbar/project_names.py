@@ -117,11 +117,67 @@ def _main_repository(root: str, pointer: str, home: str, fs) -> str:
         return main
 
 
+def _worktree_owner(path: str) -> tuple[str, bool] | None:
+    """The folder a worktree's own path says it belongs to, and whether that
+    is the repository. T3 Code's layout holds only the repository's name, so
+    there it is the folder all of that repository's worktrees share."""
+    parts = os.path.normpath(path).split("/")
+    for index in range(2, len(parts) - 1):
+        if parts[index] == ".worktrees":
+            return "/".join(parts[:index]), True
+        if parts[index + 1] == "worktrees" and len(parts) > index + 2:
+            if parts[index] == ".claude":
+                return "/".join(parts[:index]), True
+            if parts[index] == ".t3" and len(parts) > index + 3:
+                return "/".join(parts[:index + 3]), False
+    return None
+
+
+def _t3_name(folder: str) -> str | None:
+    """The repository name in a folder ``_worktree_owner`` read from T3 Code's layout."""
+    parts = folder.split("/")
+    return parts[-1] if parts[-3:-1] == [".t3", "worktrees"] else None
+
+
+def project_labels(folders, home: str | None = None) -> dict[str, str]:
+    """A short name for every stored project folder. Two projects never share
+    one: a folder's parents are added until it differs from all the others.
+    Worktrees known only by T3 Code's layout take the name of the one project
+    called that."""
+    home = home or os.path.expanduser("~")
+    folders = set(folders)
+    named: dict[str, list[str]] = {}
+    for folder in folders:
+        if _t3_name(folder) is None:
+            named.setdefault(os.path.basename(folder), []).append(folder)
+    owners = {}
+    for folder in folders:
+        name = _t3_name(folder)
+        same = named.get(name, ()) if name else ()
+        owners[folder] = same[0] if len(same) == 1 else folder
+    parts = {
+        folder: ("~" + folder[len(home):] if folder.startswith(home + "/") else folder).split("/")
+        for folder in set(owners.values()) if folder != home
+    }
+    labels, left, length = {home: "Home folder"}, set(parts), 1
+    while left:
+        tails: dict[str, list[str]] = {}
+        for folder, words in parts.items():
+            tails.setdefault("/".join(words[-length:]), []).append(folder)
+        for tail, same in tails.items():
+            if len(same) == 1 and same[0] in left:
+                labels[same[0]] = tail or "/"
+                left.discard(same[0])
+        length += 1
+    return {folder: labels[owner] for folder, owner in owners.items()}
+
+
 @lru_cache(maxsize=512)
 def project_folder(cwd: str, *, home: str | None = None, fs=os) -> str | None:
     """The folder that identifies the project ``cwd`` belongs to: its main
     repository, whichever worktree or subfolder it is, or the folder itself
     outside git. None when the folder cannot be read or is a temporary root.
+    A worktree that is gone still counts under the owner its path names.
 
     Indexing asks this about every past session, so a guarded folder is never
     touched: the recorded path is returned as it is.
@@ -129,12 +185,22 @@ def project_folder(cwd: str, *, home: str | None = None, fs=os) -> str | None:
     if is_temp_root(cwd) or not os.path.isabs(cwd):
         return None
     home = home or os.path.expanduser("~")
+    owner = _worktree_owner(cwd)
     if _guarded(cwd, home):
-        return cwd
+        return owner[0] if owner else cwd
+    folder = _git_folder(cwd, home, fs)
+    if owner is None or (folder is not None and folder[1]):
+        return folder[0] if folder else None
+    return project_folder(owner[0], home=home, fs=fs) if owner[1] else owner[0]
+
+
+def _git_folder(cwd: str, home: str, fs) -> tuple[str, bool] | None:
+    """``cwd``'s main repository, or itself, and whether git said so. None
+    when it cannot be read."""
     try:
         folder, guarded = _real_path(cwd, home, fs)
         if guarded:
-            return folder
+            return folder, False
         if not stat.S_ISDIR(fs.lstat(folder).st_mode) or not fs.access(folder, os.R_OK | os.X_OK):
             return None
     except (OSError, ValueError):
@@ -145,7 +211,7 @@ def project_folder(cwd: str, *, home: str | None = None, fs=os) -> str | None:
             git, guarded = _real_path(os.path.join(root, ".git"), home, fs)
             mode = None if guarded else fs.lstat(git).st_mode
             if mode is None or stat.S_ISDIR(mode):
-                return root
+                return root, True
             if stat.S_ISREG(mode):
                 descriptor = fs.open(git, os.O_RDONLY | os.O_NOFOLLOW)
                 try:
@@ -153,9 +219,9 @@ def project_folder(cwd: str, *, home: str | None = None, fs=os) -> str | None:
                 finally:
                     os.close(descriptor)
                 if pointer.startswith("gitdir: "):
-                    return _main_repository(root, pointer[8:], home, fs)
+                    return _main_repository(root, pointer[8:], home, fs), True
         except (OSError, ValueError):
             pass
         if root == "/":
-            return folder
+            return folder, False
         root = os.path.dirname(root)

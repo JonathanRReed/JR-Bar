@@ -84,6 +84,7 @@ _OPEN_COMMANDS: Final = (
     "list_light_log",
     "usage_history",
     "usage_graph",
+    "usage_report",
     "usage_hooks_status",
     "session_energy",
     "dashboard_feed",
