@@ -100,7 +100,8 @@ def test_without_a_map_there_is_no_pick(repo) -> None:
     assert test_map.pick(repo) is None
 
 
-def test_the_recorder_notes_what_each_test_enters_and_joins_cases(tmp_path) -> None:
+def test_the_recorder_notes_what_each_test_enters_and_joins_cases(tmp_path, monkeypatch) -> None:
+    monkeypatch.setattr(test_map.Recorder, "TOOL", 3)  # `make test-full` records this test too, in the usual slot
     recorder = test_map.Recorder(tmp_path / "part")
     recorder.start()
     try:
