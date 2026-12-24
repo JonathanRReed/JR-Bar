@@ -15,7 +15,7 @@ from collections import Counter
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from datetime import datetime
-from functools import partial
+from functools import lru_cache, partial
 from typing import Any, Final
 
 from .activity_model import session_axes
@@ -388,16 +388,36 @@ def session_label(
     project: str | None = None, started_at: float | None = None,
 ) -> str:
     """The session name for every output: own task, group worker, or context."""
+    label, untitled = _session_label(
+        provider, session_id, agent_id, display_name, cwd, extras.cwd if extras else None,
+        extras.name if extras else None, is_worker, parent_label, worker_ordinal, title, project,
+    )
+    if untitled and started_at is not None:
+        # Outside the cache: the clock text also depends on the Mac's time zone.
+        try:
+            label += datetime.fromtimestamp(started_at).strftime(" · %H:%M:%S")
+        except (ValueError, OSError, OverflowError):
+            pass
+    return label
+
+
+@lru_cache(maxsize=4096)
+def _session_label(
+    provider: str, session_id: str | None, agent_id: str, display_name: str | None, cwd: str | None,
+    extras_cwd: str | None, extras_name: str | None, is_worker: bool, parent_label: str | None,
+    worker_ordinal: int, title: str | None, project: str | None,
+) -> tuple[str, bool]:
+    """The name, and whether it is only "<provider> session" and its project."""
     from .project_names import project_name
 
     provider_label = PROVIDER_LABELS.get(provider, provider.title() if provider else "Agent")
-    project = project or project_name((extras.cwd if extras else None) or cwd)
+    project = project or project_name(extras_cwd or cwd)
     if project and project.strip().lower() == "unknown project":
         project = None
     owns_title = not is_worker or session_id == agent_id.rsplit(":", 1)[-1]
     own = human_session_title(title, provider)
-    if own is None and owns_title and extras is not None:
-        own = human_session_title(extras.name, provider)
+    if own is None and owns_title:
+        own = human_session_title(extras_name, provider)
     if own is None:
         candidate = human_session_title(strip_session_short_id(display_name or "", session_id), provider)
         contexts = {project, parent_label, session_id, agent_id.rsplit(":", 1)[-1],
@@ -412,18 +432,13 @@ def session_label(
         if candidate not in contexts and candidate and not generated:
             own = candidate
     if own:
-        return own
+        return own, False
     if is_worker and human_session_title(parent_label, provider):
-        return f"{parent_label} worker {max(1, worker_ordinal)}"
+        return f"{parent_label} worker {max(1, worker_ordinal)}", False
     label = f"{provider_label} session"
     if project:
         label += f" in {project}"
-    if started_at is not None:
-        try:
-            label += datetime.fromtimestamp(started_at).strftime(" · %H:%M:%S")
-        except (ValueError, OSError, OverflowError):
-            pass
-    return label
+    return label, True
 
 
 def session_names(statuses, *, extras_by_id=None, group_resolution=None, now=None) -> dict[str, str]:

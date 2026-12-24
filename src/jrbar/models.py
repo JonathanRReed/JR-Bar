@@ -3,6 +3,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from enum import Enum
+from functools import lru_cache
 from typing import TYPE_CHECKING, Any, Final
 
 from .provider_facts import (
@@ -112,6 +113,7 @@ class HookEvent:
         return f"{self.provider}:unknown"
 
 
+@lru_cache(maxsize=8192)
 def worker_id(provider: str | None, agent_id: str) -> str | None:
     """The worker's own id inside a status key, or ``None`` when the key is
     not a worker's.

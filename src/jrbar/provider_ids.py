@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import re
+from functools import lru_cache
 
 PROVIDER_ALIASES = {
     "claude": ("claude", "claude-code", "claudeAgent", "anthropic", "claude-cli"),
@@ -39,6 +40,7 @@ def _alias_key(value: str) -> str:
 ALIAS_IDS = {_alias_key(alias): provider for provider, aliases in PROVIDER_ALIASES.items() for alias in aliases}
 
 
+@lru_cache(maxsize=512)
 def canonical_provider_id(value: str) -> str:
     """Match explicit names only. Custom instance labels and models confer no identity."""
     return ALIAS_IDS.get(_alias_key(value), value.strip().lower())
