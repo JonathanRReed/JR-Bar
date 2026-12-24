@@ -1451,8 +1451,13 @@ def _antigravity_event_rule(record: HookEvent) -> tuple[_EventRule | None, str |
     if error is not None and type(error) is not str:
         return None, "invalid_provider_outcome"
 
+    # The documentation writes the reasons in lower case; T3 Code's sessions
+    # report them in upper case (upstream SidePulse #111).
+    reason = reason.strip().lower() if reason else reason
     if reason == "error" or (not reason and error):
         return _STOP_FAILURE, None
+    if reason in {"user_canceled", "user_cancelled"}:
+        return _STOP_INTERRUPTED, None
     if fully_idle is False:
         return _STOP_INCOMPLETE, None
     if not reason or reason == "model_stop":
