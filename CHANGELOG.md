@@ -2,7 +2,7 @@
 
 All notable changes to JR-Bar are documented here.
 
-## Unreleased
+## 0.16.0
 
 ### Menu bar and notch
 
@@ -14,6 +14,7 @@ All notable changes to JR-Bar are documented here.
 - After you unplug a display, JR-Bar's icon returns sooner and keeps hidden icons off the bar straight away.
 - A sub-agent launch, or an approval that the agent's own mode, a reviewer or T3 Code settles, no longer opens the notch or plays a sound. If a person has to answer, the ask alerts as before.
 - A failed agent's red mark leaves the notch after its five seconds.
+- When an ask's sentence and its command do not both fit on the notch, the command or file path is what you see beside Approve.
 
 ### Agents
 
@@ -23,6 +24,7 @@ All notable changes to JR-Bar are documented here.
 - A row says which tool runs, when the agent is compacting and when it waits for a background job.
 - An agent with no signal for ten minutes and no running tool reads Silent and leaves the working count. A Hermes turn gets 15 minutes, because Hermes reports only the start and the end.
 - Asks that arrive together, or that T3 Code shows late, are no longer lost or delayed.
+- Pressing a Creator Micro key approves only the ask that key has been showing. If the ask just changed, the press does nothing and a second press answers the new one.
 - When you stop sharing your agent list with your other Macs, JR-Bar deletes the shared file. It used to leave the last one behind.
 - History says when JR-Bar was not running and keeps the turns that finished meanwhile.
 
@@ -45,6 +47,7 @@ All notable changes to JR-Bar are documented here.
 - Effects are grouped Calm, Moving and Bright. Cues are named for what happened, with the same names in Studio, Settings and search.
 - Lights change at once when quiet begins, the Mac wakes, a preview ends or you pick a motion.
 - JR-Bar stops writing to the lights before the Mac sleeps and starts again when the drive answers.
+- JR-Bar offers firmware 1.1.18 for the SidePulse Pro, which is more reliable when the Mac wakes. You start the update yourself.
 - A SidePulse Dot is offered a firmware update only when its hardware revision is known. Earlier versions could offer the wrong one.
 
 ### Staying on and using less
