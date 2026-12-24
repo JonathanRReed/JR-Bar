@@ -228,6 +228,50 @@ recreates the item when it cannot find it (`status-item` in the log).
 Opening JR-Bar.app while it runs brings up Settings, so the way in never
 depends on the icon.
 
+### Hiding with macOS's switches
+
+Off by default, in the Menu Bar card. System Settings > Menu Bar has a switch
+for every app that has shown an icon. With this option on, JR-Bar turns off
+the switches of the apps you pick. Other icons can come and go without moving
+the bar, the JR-Bar icon keeps its natural width, and the hidden apps open
+from the Hidden Items List, which never moves the bar. The spacer stands down
+while the switches work and takes over again when they cannot.
+
+- **You see the list first.** Turning the option on drafts the list from the
+  apps JR-Bar already hid. Nothing is switched until you press Hide These
+  Apps. Turning it off and on again asks again.
+- **What is left alone.** Apple's entries, JR-Bar's own, any switch that also
+  covers one of those, and every app you switched off yourself. JR-Bar only
+  changes `isAllowed` on an entry macOS already made and writes the rest of
+  the list back as it read it. If it does not recognise any part of the
+  format, it writes nothing and the card says so.
+- **One switch can cover several icons.** They hide together, and the row
+  says so. An app macOS has not listed yet has no switch, so its icon stays.
+- **Putting them back.** Every switch JR-Bar turned off goes back on at quit
+  (an update's relaunch included), on Show everything, and when the option or
+  the utility is turned off. Before each write JR-Bar saves a note of what it
+  is about to switch in `~/.local/state/jrbar/menubar-switches.json`. After a
+  crash those apps stay hidden until JR-Bar opens again and works from that
+  note, or until you turn them on in System Settings.
+- **Your switch wins.** An app you turn back on in System Settings leaves
+  JR-Bar's list. If macOS itself turns one back on, JR-Bar switches it off
+  once more and then lets it be.
+- **Permission.** macOS keeps the list private. The card opens a file panel
+  where you allow that one file, and JR-Bar keeps the permission in
+  `menubar-switches.bookmark`. Nothing is read before you turn the option on.
+- **No timer.** JR-Bar looks at the list when a setting changes, when the
+  file changes, when an app that had no switch launches, and when System
+  Settings closes.
+- **Limits.** The whole list is replaced on each write, so a change another
+  program makes in the instant between JR-Bar's last look and its write can
+  be lost. Live activities are not hidden. "Show items when they update" does
+  not open hidden apps while the switches do the hiding.
+
+The code is in `Utilities/MenuBar/Switches/`: `MenuBarSwitchList` reads the
+format, `MenuBarSwitchPlan` decides, `MenuBarSwitches` writes and restores,
+`MenuBarSwitchFile` holds the permission, and `MenuBarSwitchHider` ties it to
+the utility. An imported settings file never turns the option on.
+
 ### ⌘-drag across the icon
 
 Bartender's, Ice's and Hidden Bar's habit. Hold ⌘ and drag an item left of
@@ -378,10 +422,13 @@ them on). A key another app already owns is named, not taken.
 
 ### One status item
 
-JR-Bar has exactly one status item, the icon, and writes no Creator Micro
-preference. An older build drew a second "one system item" (and an agent item
-and spacer items) and hid Creator Micro's own Battery, Wi-Fi, Bluetooth,
-Sound, Now Playing and Focus items while it showed. All three are gone. The
+JR-Bar has exactly one status item, the icon, and never changes whether an
+Apple item shows: Battery, Wi-Fi and the rest are left alone. The one Control
+Center setting it can write is an app's own switch, and only when you turn on
+[hiding with macOS's switches](#hiding-with-macoss-switches). An older build
+drew a second "one system item" (and an agent item and spacer items) and hid
+Control Center's own Battery, Wi-Fi, Bluetooth, Sound, Now Playing and Focus
+items while it showed. All three are gone. The
 icon's own Agents and Orbit styles carry the state and the counts; there is
 no separate agent item.
 
@@ -389,10 +436,10 @@ no separate agent item.
 `agentStatusItem` or `spacers` on has them read once, named in a one-time
 launch notice (`retiredExtras`), and never written back. At launch
 `ControlCenterRestore` undoes what the old build did, once: if the saved
-record `jrbar.menubar.ccOriginals` exists, each of the six Creator Micro keys
+record `jrbar.menubar.ccOriginals` exists, each of the six Control Center keys
 that still holds the `false` JR-Bar wrote gets its saved original back (a key
 that was never set is removed again), a key the person has changed since is
-left alone, the record is removed, Creator Micro is relaunched so it reads the
+left alone, the record is removed, Control Center is relaunched so it reads the
 values, and one log line says which items came back. With no record it does
 nothing. `OneItemMigration` runs it and posts the notice; a test pins that the
 app creates an `NSStatusItem` nowhere but `StatusItemController`.

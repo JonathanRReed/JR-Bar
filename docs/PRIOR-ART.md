@@ -396,6 +396,25 @@ agent reorders the bar on its own — and wrote our own implementation
 below): no code was copied from any of them. Our probe on this Mac
 confirmed the concealment and the allowlist rule.
 
+Superseded 2026-12-23: that mode is no longer the only way, and macOS 27.4
+beta (26D5036g) refuses it to third-party apps. See the next section.
+
+## CapyBar, Thaw, bar27 — macOS's own menu bar switches
+
+Studied 2026-12-23 for hiding apps with the switches in System Settings >
+Menu Bar. CapyBar (MIT, <https://github.com/stepn1k/CapyBar>, `981b2b6b`)
+documents the method in `docs/HOW_IT_WORKS.md`: where the list lives, that it
+alternates keys and entries, that only existing entries can be flipped, that
+an Open panel limited to the one file is enough access, that a switched-off
+app keeps its item in its own Accessibility extras, and that a note saved
+before each write is what makes a crash repairable. Thaw (GPL-3,
+<https://github.com/thaw-app/Thaw>, release 3.0.2) and bar27 (GPL-3,
+<https://github.com/ATTILA-KRB/bar27>) use the same switches; bar27 notes that
+MenuBarAgent hears only CoreFoundation's container calls. Our own probe on
+26D5036g agreed with bar27: the public calls changed the file and nothing on
+the bar, and the container calls took effect within 0.2 s. We took these
+facts and wrote our own implementation; no code was copied from any of them.
+
 ## Ice, Thaw, Pelmet, Stash, Ellipsis, Hidden Bar, SaneBar, Dozer, Bartender — the position model
 
 Studied 2026-10-07 for the Menu Bar utility's divider engine; the notes,

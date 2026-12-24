@@ -127,6 +127,10 @@ an item across the icon to change it. If the bar looks wrong:
   no room for the icon on a crowded bar. Each has its button or its fix.
 - **Show everything** brings every item back and keeps your picks; its menu
   also offers 5 minutes or an hour. **Turn Menu Bar off** stops all hiding.
+- **Hiding with macOS's switches** (an option on the card) turns apps off in
+  System Settings > Menu Bar. If JR-Bar crashed, open it again and it puts
+  them right. Without JR-Bar, turn the apps back on in System Settings >
+  Menu Bar.
 - The `menubar` log lines above name what Menu Bar hiding decided.
 - Without a mouse, turn on the Item Bar hotkey ⌘⌥B on the card (it is off
   until you do) to open the hidden apps from the keyboard.
