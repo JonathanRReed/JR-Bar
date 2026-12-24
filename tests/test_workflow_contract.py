@@ -105,8 +105,8 @@ def test_the_swift_parts_stay_serial_and_are_added_up() -> None:
 
     total = _job(text, "swift")
     assert "needs: [swift-build, swift-tests]" in total
-    assert "if: always()" in total
-    assert "scripts/swift_test_parts.py check" in total
+    assert "if: ${{ !cancelled() }}" in total
+    assert f"scripts/swift_test_parts.py check {len(selected) + 1} " in total
 
 
 def test_fork_workflow_does_not_publish_upstream_pypi_name__and_2_more() -> None:

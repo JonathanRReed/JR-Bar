@@ -13,7 +13,7 @@ import re
 import sys
 from pathlib import Path
 
-_RUN = re.compile(r"Test run with (\d+) tests? in \d+ suites? (?:passed|failed)")
+_RUN = re.compile(r"Test run with (\d+) tests?(?: in \d+ suites?)? (?:passed|failed)")
 
 
 def count(logs: list[str]) -> int:
@@ -27,24 +27,30 @@ def count(logs: list[str]) -> int:
     return total
 
 
-def check(listed: str, counts: list[str]) -> str:
+def check(listed: str, parts: int, counts: list[str]) -> str:
     expected = len({line for line in listed.splitlines() if line.strip()})
     ran = sum(int(value) for value in counts)
     if not expected:
         raise SystemExit("the test list is empty")
+    if len(counts) != parts:
+        raise SystemExit(f"expected counts from {parts} parts, found {len(counts)}")
     if ran != expected:
         raise SystemExit(f"the parts ran {ran} tests, but the build holds {expected}")
     return f"All {expected} tests ran once, in {len(counts)} parts."
 
 
+def _read(names: list[str]) -> list[str]:
+    return [Path(name).read_text(encoding="utf-8") for name in names]
+
+
 def main(argv: list[str]) -> None:
-    texts = [Path(name).read_text(encoding="utf-8") for name in argv[1:]]
-    if argv[:1] == ["count"] and texts:
-        print(count(texts))
-    elif argv[:1] == ["check"] and len(texts) > 1:
-        print(check(texts[0], texts[1:]))
+    if argv[:1] == ["count"] and len(argv) > 1:
+        print(count(_read(argv[1:])))
+    elif argv[:1] == ["check"] and len(argv) > 3 and argv[1].isdigit():
+        listed, *counts = _read(argv[2:])
+        print(check(listed, int(argv[1]), counts))
     else:
-        raise SystemExit("usage: swift_test_parts.py count LOG... | check LIST COUNT...")
+        raise SystemExit("usage: swift_test_parts.py count LOG... | check PARTS LIST COUNT...")
 
 
 if __name__ == "__main__":
