@@ -15,11 +15,15 @@ import time
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from .capacity_types import SourceKey
 from .private_io import ensure_private_directory
 from .provider_facts import EventToken, ProviderWatermark
 from .providers import candidate_state_dirs, default_state_dir
+
+if TYPE_CHECKING:
+    from .live_captions import LiveCaption
 
 _REPLAY_AUTHORITY = object()
 # A late event older than this is history, and its admission is dropped.
@@ -170,6 +174,8 @@ class ProviderRefreshHint:
     source_key: SourceKey
     event_token: EventToken
     _replay: _ReplayAdmission | None = None
+    #: What this event says the agent is doing now. In process only.
+    _caption: LiveCaption | None = None
 
     def __post_init__(self) -> None:
         if not (

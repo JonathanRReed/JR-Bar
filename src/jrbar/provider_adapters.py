@@ -217,6 +217,8 @@ class NormalizedProviderRecord:
     permission_transcript: PermissionTranscript | None = None
     #: No person will be asked about this permission (ask_authority.py).
     host_settles: bool = False
+    #: For the live caption only (live_captions.py). Never saved or logged.
+    _tool_name: str | None = dataclass_field(default=None, compare=False, repr=False)
 
     def __post_init__(self) -> None:
         if type(self.host_settles) is not bool or (
@@ -1808,6 +1810,7 @@ def minimize_hook_event(
         tool_result_id=tool_result_id,
         permission_transcript=permission_transcript,
         _terminal_provenance=record._terminal_provenance,
+        _tool_name=record.tool_name,
         parent_links=hook_parent_links(record),
         identity_aliases=hermes_identity_aliases(record.raw) if record.provider == "hermes" else (),
         terminal_cause=terminal_cause,
@@ -1858,9 +1861,17 @@ def hook_watermark_ends_session(watermark: ProviderWatermark) -> bool:
     return watermark.source_key.adapter_id == "hooks" and watermark.tie_break_rank == _SESSION_END.tie_break_rank
 
 
-def hook_watermark_is_background_wait(watermark: ProviderWatermark) -> bool:
-    """Whether the turn ended with a job still running, from the saved hook watermark."""
-    return watermark.source_key.adapter_id == "hooks" and watermark.tie_break_rank == _STOP_BACKGROUND.tie_break_rank
+_WORKING_EVENT_BY_RANK: Final = {
+    rule.tie_break_rank: rule.event_name for rule in (_PRE_TOOL, _POST_TOOL, _FAILURE, _STOP_BACKGROUND)
+}
+
+
+def hook_watermark_working_event(watermark: ProviderWatermark) -> ProviderEventName | None:
+    """What a working row last heard, from the saved hook watermark: a tool
+    call, its result, or a Stop with a job still running."""
+    if watermark.source_key.adapter_id != "hooks":
+        return None
+    return _WORKING_EVENT_BY_RANK.get(watermark.tie_break_rank)
 
 
 def hook_watermark_is_cursor_worker_stop(watermark: ProviderWatermark) -> bool:

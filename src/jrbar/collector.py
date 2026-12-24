@@ -45,6 +45,7 @@ from .latest_state_timing import (
     source_timing_from_payload,
     source_timing_payloads,
 )
+from .live_captions import captioned_status, current_captions
 from .models import (
     _CODEX_TRANSCRIPT_USAGE_LIMIT_PROVENANCE,
     MODE_PRIORITY,
@@ -100,8 +101,8 @@ from .provider_adapters import (
     ProviderEventName,
     hook_stop_failure_outcome,
     hook_watermark_ends_session,
-    hook_watermark_is_background_wait,
     hook_watermark_is_cursor_worker_stop,
+    hook_watermark_working_event,
     is_compaction_boundary,
     minimize_hook_event,
     normalized_provider_record_from_payload,
@@ -601,6 +602,14 @@ def _canonical_agent_id(
     return f"{canonical_provider_id(provider)}:{'agent' if is_worker else 'session'}:{work.key.work_id.value}"
 
 
+_WORKING_EVENTS = {
+    ProviderEventName.PRE_TOOL_USE: (AgentMode.TOOL_RUNNING, "PreToolUse"),
+    ProviderEventName.POST_TOOL_USE: (AgentMode.WORKING, "PostToolUse"),
+    ProviderEventName.POST_TOOL_USE_FAILURE: (AgentMode.WORKING, "PostToolUseFailure"),
+    ProviderEventName.STOP_BACKGROUND: (AgentMode.LONG_TASK_PROGRESS, "Stop"),
+}
+
+
 def agent_status_from_canonical_work(
     work: CanonicalWorkTruth,
     *,
@@ -636,8 +645,8 @@ def agent_status_from_canonical_work(
             else (AgentMode.UNKNOWN, "Unknown")
         ),
     }[work.lifecycle]
-    if work.lifecycle is WorkLifecycle.ACTIVE and hook_watermark_is_background_wait(work.watermark):
-        mode, event_name = AgentMode.LONG_TASK_PROGRESS, "Stop"
+    if work.lifecycle is WorkLifecycle.ACTIVE:
+        mode, event_name = _WORKING_EVENTS.get(hook_watermark_working_event(work.watermark), (mode, event_name))
     provider = work.key.source_key.provider_id
     matching_overlay = overlay is not None and (
         overlay.watermark == work.watermark
@@ -1003,6 +1012,9 @@ def _snapshot_from_operator_state(
         if request.phase
         in {RequestPhase.LIVE_UNACKNOWLEDGED, RequestPhase.LIVE_ACKNOWLEDGED}
     )
+    if not canonical_projected_uses_age_windows and post_tool_working_visible_seconds >= 0:
+        # A finished tool is not a sign the turn is over: the model may think for minutes.
+        post_tool_working_visible_seconds = max(post_tool_working_visible_seconds, WORKING_SILENCE_SECONDS)
     # Hour-silent rows are history, not presence.
     presence_horizon = max(PRESENCE_HORIZON_SECONDS, float(stale_after_seconds or 0.0))
     fresh: list[AgentStatus] = []
@@ -2107,6 +2119,8 @@ class LiveAgentMonitor(LiveSessionMemory):
         self._status_metadata_by_session: dict[str, StatusMetadata] = {}
         self._status_metadata_by_status: dict[str, StatusMetadata] = {}
         self._status_overlays_by_work_key: dict[WorkKey, CanonicalStatusOverlay] = {}
+        #: Overlays for this second's captions. Unlike the ones above, never saved.
+        self._caption_overlays: dict[WorkKey, CanonicalStatusOverlay] = {}
         self._compatibility_statuses_by_agent_id: dict[str, AgentStatus] = {}
         self._compatibility_status_authority_by_agent_id: dict[
             str, ObservationAuthority
@@ -2465,6 +2479,7 @@ class LiveAgentMonitor(LiveSessionMemory):
                     else:
                         self._permission_gaps.add(key)
                 self._ingest_hint_lines(hint, source, lines, permission_overlap=overlap)
+                self._caption_row(hint._caption)
 
     def reconcile_appended_line(
         self,
@@ -2507,8 +2522,26 @@ class LiveAgentMonitor(LiveSessionMemory):
                         # its inode between persistence and publication.
                         lines = line.splitlines()
                 self._ingest_hint_lines(hint, source, lines)
+                self._caption_row(hint._caption)
                 return
             self.reconcile_refresh_hint(hint, log_path=log_path)
+
+    def _caption_row(self, caption) -> None:
+        if caption is None:
+            return
+        with self.lock:
+            works = self.operator_state.works_by_key
+            work = works.get(caption.key)
+            if work is None:
+                return
+            captions = current_captions(self._caption_overlays, works)
+            captions.pop(caption.key, None)
+            plain = agent_status_from_canonical_work(work, overlay=self._status_overlays_by_work_key.get(caption.key))
+            status = captioned_status(caption, work, plain)
+            if status is not None:
+                captions[caption.key] = CanonicalStatusOverlay(work.watermark, status, preserve_details=True)
+            self._caption_overlays = captions
+            self.revision += 1
 
     def _hint_source(self, hint):
         return next(
@@ -2805,7 +2838,9 @@ class LiveAgentMonitor(LiveSessionMemory):
             self.revision += 1
 
     def _snapshot_inputs_locked(self, state: CanonicalOperatorState, now: datetime):
-        overlays = MappingProxyType(dict(self._status_overlays_by_work_key))
+        overlays = MappingProxyType({
+            **self._status_overlays_by_work_key, **current_captions(self._caption_overlays, state.works_by_key),
+        })
         supplemental = self._supplemental_statuses_locked(state)
         works, supplemental = self._canonical_projection.select(
             state, overlays, supplemental, now,

@@ -1045,7 +1045,7 @@ def test_only_resumed_autonomous_codex_quiets_an_unmatched_permission(tmp_path, 
 
     assert not session.asks()
     projected = session.snapshot()
-    assert projected.statuses[0].mode is AgentMode.WORKING
+    assert projected.statuses[0].mode is AgentMode.TOOL_RUNNING
     assert projected.operator_state.requests[0].quieted
     session.at(61)
     session.send("PermissionRequest", tool_name="Read", tool_input={"file_path": "example"})

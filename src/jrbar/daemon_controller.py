@@ -1457,15 +1457,16 @@ def local_ledger_signature(statuses) -> tuple:
     Publishing on every tick would rewrite the file 4 times a minute to
     say the same thing; publishing only on change would let a quiet desk
     look dead. The signature answers "did anything change", the heartbeat
-    answers "are we still here", and together they bound the writes.
+    answers "are we still here", and together they bound the writes. One
+    tool call after another is still one agent working, so it waits for the
+    heartbeat.
     """
     return tuple(
         (
             status.agent_id,
-            status.mode.value,
             status.display_name,
-            status.event_name,
-            status.tool_name or "",
+            *(("working",) if status.mode in {AgentMode.WORKING, AgentMode.TOOL_RUNNING}
+              else (status.mode.value, status.event_name, status.tool_name or "")),
         )
         for status in sorted(
             (

@@ -139,7 +139,7 @@ def _outcome(session):
         return "none"
     (card,), (row,) = document["asks"], document["sessions"]
     assert bool(card.get("quieted")) is not alerting
-    assert row["mode"] == ("waiting_for_input" if alerting else "working")
+    assert row["mode"] in ({"waiting_for_input"} if alerting else {"working", "tool_running"})
     assert alerting or (card["dismissible"] and not card["answerable"])
     return "alert" if alerting else "quiet"
 

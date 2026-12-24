@@ -655,7 +655,9 @@ Vocabulary:
 - Each session's `since` and `updated_at` are the Unix time of its newest
   event; they are equal, and `updated_at` is the name new readers use.
 - `event` and `tool` are the newest hook event's name and tool, and
-  `message` its message, each null when the source sent none.
+  `message` its message, each null when the source sent none. The tool name
+  lives in the daemon's memory only: it is never logged or saved, so after a
+  restart `event` can say a tool is running while `tool` is null.
   `failure_signal_until` is when a failed row's five-second signal ends,
   or null ([Failure signals](#failure-signals)). Two keys appear only when
   they hold: `quota_working` is `false` on a root whose working state only
