@@ -352,7 +352,11 @@ from .provider_contracts import NegotiatedProviderContract, ProviderIdentifier
 from .provider_facts import NextActor, RequestKey, SourceFreshness, WorkKey
 from .power_assertion import CaffeinateHold
 from .power_policy import apply_power_hold_settings
-from .quota_power_hold import QuotaPowerHoldCoordinator, quota_adjusted_work_mode
+from .quota_power_hold import (
+    QuotaPowerHoldCoordinator,
+    quota_adjusted_work_mode,
+    quota_hold_evidence,
+)
 from .providers import (
     HOOK_PROVIDERS,
     default_state_dir,
@@ -8727,17 +8731,15 @@ class StatusBarController(NSObject):
         quota_holds = getattr(self, "_quota_power_holds", None)
         snapshot = getattr(self, "last_snapshot", None)
         if isinstance(quota_holds, QuotaPowerHoldCoordinator) and snapshot is not None:
-            # Nothing has handed this a quota reading since 2026-09-30, so an
-            # empty quota does not release the hold. What still acts here is
-            # its check that some agent is really working.
+            now = time.time()
+            usage = getattr(self, "provider_usage_state", None)
             mode = quota_adjusted_work_mode(
                 mode,
                 statuses=snapshot.statuses,
                 bindings_by_work={},
-                capacity_by_provider={},
-                context=None,
                 coordinator=quota_holds,
-                now=time.time(),
+                now=now,
+                **quota_hold_evidence(getattr(usage, "snapshots", ()), now=now),
             )
         was_running = self.keep_awake.process_running()
         apply_power_hold_settings(self.keep_awake, self.closed_lid_awake, self.settings)

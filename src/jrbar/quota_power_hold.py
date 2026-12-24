@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import math
 from collections import deque
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 DEFAULT_QUIET_WINDOW_SECONDS = 45.0
 MIN_QUIET_WINDOW_SECONDS = 30.0
@@ -263,6 +263,89 @@ class QuotaPowerHoldCoordinator:
         return tuple(self._receipts)
 
 
+#: Quota the provider's own service stated. A copy found on this Mac or read
+#: through a proxy is not enough to let the Mac sleep. These two providers
+#: also name every tool call, so a silent agent is not a hidden long command.
+_OFFICIAL_LANE_SOURCES = {"claude": "claude-oauth", "codex": "codex-app-server"}
+
+
+def quota_hold_evidence(snapshots, *, now: float) -> dict:
+    """The live usage readings as evidence for ``quota_adjusted_work_mode``.
+
+    Each provider gives one reading: its tightest window that is still
+    running. A provider with a second account gives none, because nothing
+    says which account an agent uses.
+    """
+    from .capacity_types import (
+        CapacityEvidenceClass,
+        CapacitySnapshot,
+        CapacitySourceHealth,
+        CapacityUnit,
+        CapacityValue,
+        ExecutionContext,
+        ObservationState,
+        QuotaEffect,
+        QuotaHorizon,
+        QuotaLaneKey,
+        QuotaLaneObservation,
+        ResetFact,
+        ResetState,
+        SourceHealthKind,
+        SourceKey,
+        is_safe_opaque_account_discriminator,
+    )
+    from .provider_usage_platform import ProviderSourceState, most_constrained_lane
+
+    capacity = {}
+    for provider_id, source_id in _OFFICIAL_LANE_SOURCES.items():
+        accounts = [item for item in snapshots if item.provider_id == provider_id]
+        if len(accounts) != 1 or accounts[0].state is not ProviderSourceState.READY:
+            continue
+        reading = accounts[0]
+        if not is_safe_opaque_account_discriminator(reading.account_discriminator):
+            continue
+        read_at = reading.effective_read_at
+        whole_account = tuple(
+            lane for lane in reading.lanes
+            if lane.source_id == source_id and lane.model is None and lane.feature is None
+        )
+        lane = most_constrained_lane(replace(reading, lanes=whole_account), now=now)
+        if lane is None or lane.reset_at is None or lane.reset_at <= read_at:
+            continue
+        source = SourceKey(provider_id, "usage", reading.source_instance_id, "live_quota")
+        health = CapacitySourceHealth(
+            source, SourceHealthKind.HEALTHY, read_at, read_at, None, None, False,
+        )
+        observation = QuotaLaneObservation(
+            QuotaLaneKey(source, "account", "plan", None, "tightest", QuotaEffect.ALL_WORKLOADS),
+            "Tightest window",
+            QuotaHorizon.OTHER,
+            CapacityValue(
+                CapacityUnit.PERCENT_REMAINING,
+                lane.remaining_percent,
+                ObservationState.OBSERVED if lane.remaining_percent else ObservationState.OBSERVED_ZERO,
+            ),
+            ResetFact(ResetState.FUTURE, lane.reset_at, lane.window_minutes, read_at),
+            read_at,
+            health,
+            reading.account_discriminator,
+            "account",
+        )
+        capacity[provider_id] = CapacitySnapshot(read_at, (observation,), (health,))
+    sources = tuple(item.lanes[0].key.source for item in capacity.values())
+    return {
+        "capacity_by_provider": capacity,
+        "evidence_class_by_source": dict.fromkeys(sources, CapacityEvidenceClass.OFFICIAL_API),
+        "context": ExecutionContext(
+            tuple(capacity),
+            tuple(dict.fromkeys(source.source_instance_id for source in sources)),
+            None,
+            None,
+            source_keys=sources,
+        ),
+    }
+
+
 def quota_adjusted_work_mode(
     mode,
     *,
@@ -355,6 +438,10 @@ def quota_adjusted_work_mode(
         if (getattr(status, "stale", False) or getattr(status, "quota_working", None) is False
                 or getattr(status, "mode", None) not in work_modes):
             continue
+        if status.mode is not AgentMode.WORKING:
+            # A command it started still runs on this Mac, whatever the quota.
+            has_unbound_work = True
+            continue
         work_key = getattr(status, "work_key", None)
         binding = bindings_by_work.get(work_key)
         source = getattr(work_key, "source_key", None)
@@ -423,4 +510,5 @@ __all__ = [
     "PowerHoldReceipt",
     "QuotaPowerHoldCoordinator",
     "quota_adjusted_work_mode",
+    "quota_hold_evidence",
 ]

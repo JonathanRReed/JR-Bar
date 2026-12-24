@@ -79,7 +79,9 @@ Open Options… from Notch & Tools or Toys to change how a feature works:
   timed session ends, one notice says so, and +30 min carries on. Turn off
   Heads-up before it ends if you'd rather not get it. Focus and quiet hours
   hold the notice the way they hold other banners. The cup's steam thins as
-  the time runs out. If a hold doesn't take, the card says "Couldn't hold
+  the time runs out. The automatic hold also lets go when the only agents
+  working are Claude or Codex ones that went quiet with no quota left. If a
+  hold doesn't take, the card says "Couldn't hold
   the Mac awake" and offers Try again.
 - **Dock:** Never preview hides an app's Dock previews. Never switch to
   excludes it from JR-Bar's ⌥⇥ window switcher and ⌘⇥ app switcher. The two
