@@ -1175,7 +1175,8 @@ def session_document(
     # A dead process without an end event is a session that stopped being
     # delivered, whatever its last mode said. A run that ended itself and
     # then exited -- every one-shot CLI turn -- is not stale, it is over.
-    if process_alive is False and event_name not in END_EVENT_NAMES:
+    # A Stop that left a job running (long_task_progress) has not ended.
+    if process_alive is False and (event_name not in END_EVENT_NAMES or mode is AgentMode.LONG_TASK_PROGRESS):
         stale = True
     # And the mirror, for the modes the silence timer acts on. ``stale``
     # means "the source stopped delivering and nobody can vouch for this

@@ -100,6 +100,7 @@ from .provider_adapters import (
     ProviderEventName,
     hook_stop_failure_outcome,
     hook_watermark_ends_session,
+    hook_watermark_is_background_wait,
     hook_watermark_is_cursor_worker_stop,
     is_compaction_boundary,
     minimize_hook_event,
@@ -635,6 +636,8 @@ def agent_status_from_canonical_work(
             else (AgentMode.UNKNOWN, "Unknown")
         ),
     }[work.lifecycle]
+    if work.lifecycle is WorkLifecycle.ACTIVE and hook_watermark_is_background_wait(work.watermark):
+        mode, event_name = AgentMode.LONG_TASK_PROGRESS, "Stop"
     provider = work.key.source_key.provider_id
     matching_overlay = overlay is not None and (
         overlay.watermark == work.watermark

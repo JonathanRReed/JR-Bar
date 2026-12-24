@@ -1858,6 +1858,11 @@ def hook_watermark_ends_session(watermark: ProviderWatermark) -> bool:
     return watermark.source_key.adapter_id == "hooks" and watermark.tie_break_rank == _SESSION_END.tie_break_rank
 
 
+def hook_watermark_is_background_wait(watermark: ProviderWatermark) -> bool:
+    """Whether the turn ended with a job still running, from the saved hook watermark."""
+    return watermark.source_key.adapter_id == "hooks" and watermark.tie_break_rank == _STOP_BACKGROUND.tie_break_rank
+
+
 def hook_watermark_is_cursor_worker_stop(watermark: ProviderWatermark) -> bool:
     return (
         watermark.source_key.provider_id == "cursor"
