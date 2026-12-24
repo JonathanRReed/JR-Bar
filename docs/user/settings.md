@@ -161,18 +161,32 @@ Open Studio from **Settings › Lights › Open Studio…**. It opens on the lig
 playing now, and the line at the top says why: "Claude is working. You chose
 Heartbeat for Claude."
 
-Pick an agent at the top. Every effect in the list then plays in that agent's
-colour. The list has three groups: Calm, Moving and Bright. Click **Use** on a
-row, or **Use for Claude** beside the preview, and the agent has it. A line says
-what it replaced, with **Undo** beside it until you change it again or close
-Studio.
+Pick an agent at the top. Every effect then plays in that agent's colour, as
+Calm, Moving and Bright. Click one, or use the arrow keys, to see it large beside
+the gallery. **Use for Claude**, a double click or Return gives it to the agent,
+and a tick marks it. A line says what it replaced, with **Undo** beside it until
+you change it again or close Studio. **Try it** plays it on your real light for
+five seconds.
 
-A few effects play once, on an event such as a finish. They say so. Use
-**Assign…** to put one on a state, a scene, a project or a device.
+**Adjust** has the agent's colour and the sliders that effect has. Press **Save
+for Claude** to keep what you changed.
 
-**Scenes › Cues** lists the short lights JR-Bar adds when something happens,
-such as "An agent finished" or "A Mac joined or left". Each has a switch.
-**What the lights mean** explains the ones that always show.
+The last group, **For finishes and notices**, plays once when something happens.
+**Choose when it plays…** gives one to an event, a scene, a project or a device.
+For any other effect that choice is **Use it somewhere else…**, in the menu beside
+**Try it**.
+
+The other pages:
+
+| Page | What it is for |
+| --- | --- |
+| Several agents | How agents share the strip when more than one is working |
+| Moments | The short lights for things that happen, such as "An agent finished", each with a switch. **What the lights mean** explains the ones that always show |
+| Colours | The colour of each agent and of each state, and how far the light dims |
+| Devices | What each light shows, what it plays now, and brightness profiles |
+| Scenes | The scene that is on, and the light each scene uses for finishes and notices. Agents keep the lights you chose for them |
+| Rules | Every light you have placed, and which one wins when several fit |
+| Program | A light written by hand |
 
 ## Sweep background
 

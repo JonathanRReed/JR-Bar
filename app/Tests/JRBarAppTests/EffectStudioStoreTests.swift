@@ -14,9 +14,9 @@ import Testing
     static func makeEffect(_ id: String, label: String? = nil, meaning: String = "general", energy: EffectEnergy = .low,
                            pack: String? = nil, fallback: String? = nil,
                            parameters: [EffectParameter] = [],
-                           program: String? = nil, ledCount: Int = 8) -> EffectDefinition {
+                           program: String? = nil, ledCount: Int = 8, catalog: String = "provider_animation") -> EffectDefinition {
         EffectDefinition(id: id, label: label ?? id, meaning: meaning, parameters: parameters, energy: energy,
-                         reduceMotionFallback: fallback, pack: pack,
+                         reduceMotionFallback: fallback, catalog: catalog, pack: pack,
                          preview: program.map { EffectPreview(program: $0, ledCount: ledCount) })
     }
 
@@ -45,6 +45,47 @@ import Testing
         #expect(used[0].effects.map(\.id) == ["z"])
         let all = EffectStudioStore.libraryGroups(from: catalog, matching: "", filter: .all) { _ in false }
         #expect(all.map(\.title) == ["Calm", "Bright"])
+    }
+
+    @Test func lightsThatOnlyPlayOnAnEventComeLastUnderTheirOwnHeading() {
+        let catalog = EffectCatalog(effects: [
+            Self.makeEffect("flash", label: "A flash", energy: .high, catalog: "ambient"),
+            Self.makeEffect("breathe", label: "Breathe"),
+            Self.makeEffect("bell", label: "Bell", catalog: "ambient"),
+        ])
+        let groups = EffectStudioStore.libraryGroups(from: catalog, matching: "", filter: .all) { _ in false }
+        #expect(groups.map(\.title) == ["Calm", "For finishes and notices"])
+        #expect(groups.last?.effects.map(\.id) == ["flash", "bell"])
+    }
+
+    @Test func arrowKeysFollowTheCardsAsTheySit() {
+        let rows = EffectGallery.rows([["a", "b", "c", "d"], ["e", "f"]], columns: 3)
+        #expect(rows == [["a", "b", "c"], ["d"], ["e", "f"]])
+        #expect(EffectGallery.step(.right, from: "c", in: rows) == "d")
+        #expect(EffectGallery.step(.left, from: "e", in: rows) == "d")
+        #expect(EffectGallery.step(.down, from: "c", in: rows) == "d", "a shorter row gives its last card")
+        #expect(EffectGallery.step(.up, from: "f", in: rows) == "d")
+        #expect(EffectGallery.step(.up, from: "a", in: rows) == nil)
+        #expect(EffectGallery.step(.right, from: "f", in: rows) == nil)
+        #expect(EffectGallery.step(.down, from: nil, in: rows) == "a")
+        #expect(EffectGallery.step(.down, from: nil, in: []) == nil)
+        #expect(EffectGallery.columns(width: 0) == 1)
+    }
+
+    @Test func anAgentsLightOffersNoControlThatDoesNothing() {
+        let parameters = ["pass_mode", "repeat", "color", "glow"].map {
+            EffectParameter(name: $0, type: .number, defaultValue: 1, minimum: 0, maximum: 2)
+        }
+        let light = Self.makeEffect("light", parameters: parameters)
+        let event = Self.makeEffect("event", parameters: parameters, catalog: "ambient")
+        #expect(EffectInspectorPane.adjustable(light).map(\.name) == ["glow"])
+        #expect(EffectInspectorPane.adjustable(event).count == 4)
+    }
+
+    @Test func everyPageIsInTheSidebarOnce() {
+        let listed = EffectStudioStore.Mode.sections.flatMap(\.pages)
+        #expect(listed.count == EffectStudioStore.Mode.allCases.count)
+        #expect(Set(listed) == Set(EffectStudioStore.Mode.allCases))
     }
 
     @Test func packFilterKeepsOnlyPackInstalledEffects() {

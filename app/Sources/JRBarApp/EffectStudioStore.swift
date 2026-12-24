@@ -435,17 +435,17 @@ final class EffectStudioStore {
         Self.libraryGroups(from: catalog, matching: search, filter: filter) { !usage(of: $0).isEmpty }
     }
 
-    /// Calm, Moving and Bright with the filter applied. In each, the lights
-    /// an agent can have come first, then the ones that play on an event,
-    /// both by name.
+    /// The lights an agent can have, as Calm, Moving and Bright, each by
+    /// name. The ones that only play on an event follow in a group of
+    /// their own, so nobody meets them while choosing for an agent.
     static func libraryGroups(from catalog: EffectCatalog?, matching search: String, filter: LibraryFilter,
                               used: (EffectDefinition) -> Bool) -> [(title: String, effects: [EffectDefinition])] {
-        (catalog?.groups(matching: search) ?? []).compactMap { group in
-            let effects = group.effects
-                .filter { filter.includes($0, used: used($0)) }
-                .sorted { $0.isAgentLight == $1.isAgentLight ? Self.libraryOrder($0, $1) : $0.isAgentLight }
-            return effects.isEmpty ? nil : (group.look.label, effects)
+        let found = (catalog?.groups(matching: search) ?? []).map { group in
+            (title: group.look.label, effects: group.effects.filter { filter.includes($0, used: used($0)) }.sorted(by: Self.libraryOrder))
         }
+        let agentLights = found.map { (title: $0.title, effects: $0.effects.filter(\.isAgentLight)) }
+        let events = found.flatMap(\.effects).filter { !$0.isAgentLight }.sorted(by: Self.libraryOrder)
+        return (agentLights + [(title: "For finishes and notices", effects: events)]).filter { !$0.effects.isEmpty }
     }
 
     /// Alphabetical by display label; the id breaks ties so the order is
@@ -764,45 +764,57 @@ final class EffectStudioStore {
 
     // MARK: Studio modes
 
-    /// The light pages and the existing effect and program editors.
+    /// Studio's pages. Every one is in the sidebar.
     enum Mode: String, CaseIterable, Identifiable {
-        case providers, mix, moments, colours, profiles, scenes, devices, effects, assignments, program
+        case effects, mix, moments, colours, devices, scenes, assignments, program
         var id: String { rawValue }
-        var destination: Self {
-            switch self {
-            case .colours: .providers
-            case .assignments: .effects
-            case .moments: .scenes
-            case .mix, .profiles: .devices
-            default: self
-            }
-        }
+
+        static let sections: [(title: String, pages: [Self])] = [
+            ("Lights", [.effects, .mix, .moments, .colours]),
+            ("Setup", [.devices, .scenes]),
+            ("Advanced", [.assignments, .program]),
+        ]
+
         var label: String {
             switch self {
-            case .providers: return "Colours"
-            case .mix: return "Mix"
-            case .colours: return "State colours"
-            case .profiles: return "Calibration profiles"
-            case .assignments: return "Assignments"
-            case .scenes: return "Scenes"
-            case .devices: return "Devices"
             case .effects: return "Effects"
+            case .mix: return "Several agents"
+            case .moments: return "Moments"
+            case .colours: return "Colours"
+            case .devices: return "Devices"
+            case .scenes: return "Scenes"
+            case .assignments: return "Rules"
             case .program: return "Program"
-            case .moments: return "Cues"
             }
         }
+
+        /// What the page is for. Effects opens on what plays now instead.
+        var line: String? {
+            switch self {
+            case .effects: return nil
+            case .mix: return "How agents share the strip when more than one is working."
+            case .moments: return "Short lights that play when something happens. Quiet and low power hold them back."
+            case .colours: return "The colour of each agent, and of what is happening."
+            case .devices: return "What each light shows."
+            case .scenes: return "A scene gives the lights for finishes and notices a different look. Agents keep the lights you chose for them."
+            case .assignments: return "Every light you have placed, and which one wins when several fit."
+            case .program: return "Write a light by hand, in the language SidePulse reads."
+            }
+        }
+
+        /// The pages whose choices change how several agents look together.
+        var showsStage: Bool { self == .mix || self == .colours }
+
         var symbol: String {
             switch self {
-            case .providers: return "person.2"
-            case .mix: return "slider.horizontal.3"
+            case .effects: return "sparkles"
+            case .mix: return "person.2"
+            case .moments: return "bell"
             case .colours: return "paintpalette"
-            case .profiles: return "slider.horizontal.3"
-            case .assignments: return "arrow.triangle.branch"
-            case .scenes: return "moon"
             case .devices: return "light.beacon.max"
-            case .effects: return "sparkles.rectangle.stack"
+            case .scenes: return "moon"
+            case .assignments: return "arrow.triangle.branch"
             case .program: return "chevron.left.forwardslash.chevron.right"
-            case .moments: return "sparkle"
             }
         }
     }
@@ -1035,8 +1047,8 @@ final class EffectStudioStore {
         guard canCommitAssignment, let draft else { return nil }
         let request = AssignmentSubmission(sheetID: assignmentSheetID, draft: draft, snapshot: nextAssignmentSnapshot(), isMix: draftIsMix)
         let effectName = assignmentEffect?.label ?? draft.effectID
-        let destination = draftIsMix ? "when several providers work" : draft.scope == .global
-            ? "everywhere"
+        let destination = draftIsMix ? "several agents at work" : draft.scope == .global
+            ? "everything"
             : "\(draft.scope.label.lowercased()) \(targetTitle(for: draft))"
         pendingAssignment = request
         assignmentError = nil
@@ -1057,9 +1069,9 @@ final class EffectStudioStore {
                 self.acceptAssignments(document, snapshot: request.snapshot)
                 guard self.ownsAssignmentSheet(request) else { return }
                 self.assigning = false
-                self.show(status: "\(effectName) assigned to \(destination)")
+                self.show(status: "\(effectName) now plays for \(destination)")
                 if let warning = document.motionWarning, !warning.isEmpty {
-                    self.fail("Assigned, but the provider's motion did not change: \(warning)")
+                    self.fail("Saved, but the agent's light did not change: \(warning)")
                 }
             } catch {
                 guard self.pendingAssignment?.id == request.id, !Task.isCancelled,

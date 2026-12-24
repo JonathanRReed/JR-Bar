@@ -231,7 +231,7 @@ extension SettingsRenderProofTests {
         fixture.core.apply(.settings(CoreSettings(generation: 2, schema: CoreProtocol.knownSettingsSchema, document: customShape.root)))
 
         var homes: [String: Set<String>] = [:]
-        let renderedOwners = expected.merging(["calibration_profiles": "studio.profiles"]) { current, _ in current }
+        let renderedOwners = expected.merging(["calibration_profiles": "studio.devices"]) { current, _ in current }
         let sheetOwners = Set(SettingsAdvancedGroup.allCases.map { "sheet.\($0)" })
         func record(_ paths: Set<String>, at route: String) {
             for key in paths.map(SettingsCatalogueHomes.normalized) where renderedOwners[key] != nil {

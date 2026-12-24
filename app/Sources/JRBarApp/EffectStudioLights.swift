@@ -107,11 +107,11 @@ final class EffectStudioLights {
         var id: String { rawValue }
         var label: String {
             switch self {
-            case .live: "Live"
-            case .one: "1 provider"
-            case .two: "2"
-            case .three: "3"
-            case .ask: "An ask"
+            case .live: "Now"
+            case .one: "One agent working"
+            case .two: "Two agents working"
+            case .three: "Three agents"
+            case .ask: "An agent that needs you"
             }
         }
     }
@@ -120,8 +120,6 @@ final class EffectStudioLights {
     let settings: SettingsStore
     private let ownsSettings: Bool
     var scenario: Scenario = .three
-    var playOnDevices = true
-    var inspector = false
     private(set) var playing = false
     private(set) var playFailure: String?
     private(set) var auditions: [String: StudioFleetPreview] = [:]
@@ -277,14 +275,14 @@ final class EffectStudioLights {
             completedSupportingKey = key
         } catch {
             guard revision == supportingRevision, !Task.isCancelled else { return }
-            supportingFailure = "Provider previews or cues unavailable: \(EffectStudioStore.describe(error))"
+            supportingFailure = "Agent previews or moments unavailable: \(EffectStudioStore.describe(error))"
         }
     }
 
     @discardableResult
     func playPreview() -> Task<Void, Never>? {
         guard core.isLive, scenario != .live, failure == nil, !refreshing, !playing, program != nil else { return nil }
-        let devices = playOnDevices ? core.devices.filter { $0.isPresent && ($0.kind == "pro" || $0.kind == "dot") } : []
+        let devices = core.devices.filter { $0.isPresent && ($0.kind == "pro" || $0.kind == "dot") }
         let scenario = self.scenario
         let sourceKey = previewKey
         playing = true

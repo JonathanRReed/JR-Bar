@@ -10,8 +10,22 @@ struct StudioMixPage: View {
     ]
     private let groups: [(String, [String])] = [
         ("Share the strip", ["spatial_split", "cycle", "round_robin"]),
-        ("Mix animations", ["alternate", "relay", "weave", "tide"]),
-        ("Calm", ["color_blend", "classic"]),
+        ("Take turns", ["alternate", "relay", "weave", "tide"]),
+        ("Hold still", ["color_blend", "classic"]),
+    ]
+
+    /// What each one looks like, in a line. An id this version does not
+    /// know gets none.
+    static let lines: [String: String] = [
+        "spatial_split": "Each agent gets its own part of the strip.",
+        "cycle": "Each agent gets the whole strip for 4 seconds.",
+        "round_robin": "The agents repeat along the strip, light by light.",
+        "alternate": "The whole strip fades from one agent's colour to the next.",
+        "relay": "A beam crosses the strip, each pass in the next agent's colour.",
+        "weave": "Stripes in every agent's colour roll along the strip.",
+        "tide": "The colours move in from both ends.",
+        "color_blend": "One colour mixed from the working agents. Holds still. Asks still blink.",
+        "classic": "One colour for what is happening, whoever is working. Holds still. Asks still blink.",
     ]
 
     var body: some View {
@@ -19,25 +33,22 @@ struct StudioMixPage: View {
             SnapshotScrollView {
                 VStack(alignment: .leading, spacing: JRBarTokens.Space.xl) {
                     if lights.mix == "cycle", !store.spotlightExplained {
-                        StatusBanner("Spotlight is now One at a time", detail: "Each provider gets the whole strip for 4 seconds.") {
+                        StatusBanner("Spotlight is now One at a time", detail: "Each agent gets the whole strip for 4 seconds.") {
                             Button("Dismiss") { store.spotlightExplained = true }
                         }
                     }
-                    if store.mixSupported { libraryEffect }
                     ForEach(groups, id: \.0) { title, ids in
                         VStack(alignment: .leading, spacing: JRBarTokens.Space.sm) {
                             Text(title).jrbarType(.section)
                             cards(ids, columns: ids.count == 4 && geometry.size.width < 640 ? 2 : ids.count)
                         }
                     }
-                    if lights.plan == nil { Text(lights.planFailure ?? "Waiting for the mix catalog.").foregroundStyle(JRBarTokens.Ink.secondary) }
+                    if lights.plan == nil { Text(lights.planFailure ?? "Waiting for the background service.").foregroundStyle(JRBarTokens.Ink.secondary) }
                     if let selected = lights.plan?.mixes.first(where: { $0.id == lights.mix }),
-                       !selected.parameters.isEmpty || selected.id == "spatial_split" || selected.id == "cycle" {
+                       !selected.parameters.isEmpty || selected.id == "spatial_split" {
                         VStack(alignment: .leading, spacing: JRBarTokens.Space.sm) {
                             if selected.id == "spatial_split" {
-                                Text("The extra LED goes to the provider that needs you most, then the one that started first.")
-                            } else if selected.id == "cycle" {
-                                Text("Each provider holds the strip for 4 seconds.")
+                                Text("The extra LED goes to the agent that needs you most, then the one that started first.")
                             }
                             ForEach(selected.parameters, id: \.key) { parameter in
                                 let path = "colors.mix_parameters.\(selected.id).\(parameter.key)"
@@ -50,6 +61,7 @@ struct StudioMixPage: View {
                         .padding(JRBarTokens.Space.md)
                         .background(JRBarTokens.Ink.fill, in: RoundedRectangle(cornerRadius: JRBarTokens.Radius.group))
                     }
+                    if store.mixSupported { libraryEffect }
                 }
                 .padding(JRBarTokens.Space.lg)
             }
@@ -60,7 +72,7 @@ struct StudioMixPage: View {
     private var libraryEffect: some View {
         VStack(alignment: .leading, spacing: JRBarTokens.Space.sm) {
             HStack {
-                Text("Play an effect").jrbarType(.section)
+                Text("One light for everyone").jrbarType(.section)
                 Spacer()
                 if lights.mix == "effect" { Image(systemName: "checkmark.circle.fill").foregroundStyle(.tint) }
             }
@@ -69,8 +81,8 @@ struct StudioMixPage: View {
             }, set: { id in
                 if let effect = store.catalog?.effect(id) { _ = store.chooseMixEffect(effect) }
             })) {
-                Text("Choose effect").tag("")
-                ForEach(store.catalog?.effects ?? []) { effect in Text(effect.label).tag(effect.id) }
+                Text("Choose a light").tag("")
+                ForEach((store.catalog?.effects ?? []).filter(\.isAgentLight).sorted(by: EffectStudioStore.libraryOrder)) { effect in Text(effect.label).tag(effect.id) }
             }
             .disabled(store.mixSaving)
             LEDStripPreview(program: lights.preview("effect")?.program ?? "off", ledCount: 8,
@@ -106,7 +118,7 @@ struct StudioMixPage: View {
     }
 
     private func cards(_ ids: [String], columns: Int) -> some View {
-        LazyVGrid(columns: Array(repeating: GridItem(.flexible(minimum: 140)), count: columns), spacing: JRBarTokens.Space.sm) {
+        LazyVGrid(columns: Array(repeating: GridItem(.flexible(minimum: 140), alignment: .top), count: columns), spacing: JRBarTokens.Space.sm) {
             ForEach(ids, id: \.self) { id in
                 if let mix = lights.plan?.mixes.first(where: { $0.id == id }) {
                     StudioMixCard(mix: mix, preview: lights.preview(id), selected: lights.mix == id,
@@ -137,11 +149,12 @@ private struct StudioMixCard: View {
                     if selected { Image(systemName: "checkmark.circle.fill").foregroundStyle(.tint) }
                 }
                 LEDStripPreview(program: preview?.program ?? "off", ledCount: 8, style: .dots,
-                                dotSize: 6, spacing: 5, paused: !connected)
+                                dotSize: 9, spacing: 7, paused: !connected)
                     .frame(maxWidth: .infinity)
                     .accessibilityLabel("\(mix.name) background service preview")
-                if mix.id == "classic" || mix.id == "color_blend" {
-                    Text(mix.id == "color_blend" ? "One colour mixed from the working providers. Holds still. Asks still blink." : "The state colour only. Holds still. Asks still blink.").foregroundStyle(JRBarTokens.Ink.secondary).jrbarType(.caption)
+                if let line = StudioMixPage.lines[mix.id] {
+                    Text(line).foregroundStyle(JRBarTokens.Ink.secondary).jrbarType(.caption)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
                 if let warning = preview?.playbackWarnings.first {
                     Label(warning, systemImage: "exclamationmark.triangle")
@@ -151,7 +164,7 @@ private struct StudioMixCard: View {
                     Text("Preview unavailable").foregroundStyle(JRBarTokens.Ink.secondary).jrbarType(.caption)
                 }
             }
-            .frame(maxWidth: .infinity, minHeight: 76, alignment: .topLeading)
+            .frame(maxWidth: .infinity, minHeight: 92, maxHeight: .infinity, alignment: .topLeading)
             .padding(JRBarTokens.Space.md)
             .background(selected ? JRBarTokens.Ink.accentSoft : JRBarTokens.Ink.content,
                         in: RoundedRectangle(cornerRadius: JRBarTokens.Radius.group))

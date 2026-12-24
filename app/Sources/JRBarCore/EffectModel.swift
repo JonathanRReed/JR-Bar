@@ -480,10 +480,10 @@ public enum EffectScope: String, Codable, Hashable, Sendable, CaseIterable, Iden
     public var label: String {
         switch self {
         case .global: return "Everywhere"
-        case .semantic: return "State"
+        case .semantic: return "Event"
         case .scene: return "Scene"
-        case .provider: return "Provider"
-        case .providerInstance: return "Provider instance"
+        case .provider: return "Agent"
+        case .providerInstance: return "Agent account"
         case .project: return "Project"
         case .device: return "Device"
         }

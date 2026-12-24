@@ -43,11 +43,13 @@ All notable changes to JR-Bar are documented here.
 - Quiet turns every light off, the Dot included. You can also choose quiet that keeps the lights on, or quiet until a macOS Focus ends. That one waits up to twelve hours for the Focus to start, then lasts twelve hours at most.
 - Five new effects: Water fills as an agent works and sloshes when you move the lid, Falling Blocks drops pieces until the row is full, and Newton's Cradle, Rain and Caterpillar join them.
 - The older effects fade evenly, keep their hue when dim and no longer blink at each repeat. On the Dot, each motion has its own look.
-- Studio opens on the light playing now and says why. Every effect moves in your agent's colour. One click uses it, and Undo puts the old one back.
-- Effects are grouped Calm, Moving and Bright. Cues are named for what happened, with the same names in Studio, Settings and search.
+- Studio is easier to use. It opens on the light playing now and says why. Every effect is a card that moves in your agent's colour; click one to see it large, then use it. Undo puts the old one back.
+- Studio's sidebar shows every page, each says what it is for, and an agent's light and colour have one place to change them. Controls that did nothing are gone.
+- Effects are grouped Calm, Moving and Bright, and the ones that only play for finishes and notices are apart. Cues are named for what happened, with the same names in Studio, Settings and search.
 - Lights change at once when quiet begins, the Mac wakes, a preview ends or you pick a motion.
 - JR-Bar stops writing to the lights before the Mac sleeps and starts again when the drive answers.
 - JR-Bar offers firmware 1.1.18 for the SidePulse Pro, which is more reliable when the Mac wakes. You start the update yourself.
+- When a connected SidePulse can be updated, the panel says so once for each release, with a button that opens the review. Settings > Lights shows it too.
 - A SidePulse Dot is offered a firmware update only when its hardware revision is known. Earlier versions could offer the wrong one.
 
 ### Staying on and using less

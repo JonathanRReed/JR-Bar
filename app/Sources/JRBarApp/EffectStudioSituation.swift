@@ -128,7 +128,7 @@ struct ResolvedEffectReply: Decodable {
     }
 }
 
-/// Studio › assignments › "Try a situation": pick an event, a
+/// Studio › Rules › "What would play?": pick an event, a
 /// provider, a scene and a surface, and see which assignment wins — the
 /// deciding scope named — and which rows it shadows.
 struct EffectSituationPanel: View {
@@ -143,7 +143,7 @@ struct EffectSituationPanel: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: JRBarTokens.Space.sm) {
-            Text("Try a situation").foregroundStyle(JRBarTokens.Ink.secondary).jrbarType(.caption).fontWeight(.semibold)
+            Text("What would play?").jrbarType(.section)
             Grid(alignment: .leading, horizontalSpacing: JRBarTokens.Space.sm, verticalSpacing: JRBarTokens.Space.xs) {
                 GridRow {
                     picker("Event", selection: $situation.semantic) {
@@ -154,7 +154,7 @@ struct EffectSituationPanel: View {
                     }
                 }
                 GridRow {
-                    picker("Provider", selection: Binding(get: { situation.provider ?? "" },
+                    picker("Agent", selection: Binding(get: { situation.provider ?? "" },
                                                           set: { situation.provider = $0.isEmpty ? nil : $0 })) {
                         Text("Any").tag("")
                         ForEach(store.providerTargets, id: \.id) { Text($0.label).tag($0.id) }
@@ -175,7 +175,7 @@ struct EffectSituationPanel: View {
                     }
                 }
             }
-            Text("Device, project, provider account, provider, scene, event, then Everywhere. The first matching assignment wins. Asks and failures keep their reserved alerts.")
+            Text("When several rules fit, the first of these wins: device, project, agent account, agent, scene, event, everywhere. An ask and a failure always play their own lights.")
                 .foregroundStyle(JRBarTokens.Ink.secondary).jrbarType(.caption)
             outcome
         }
@@ -233,7 +233,7 @@ struct EffectSituationPanel: View {
             ?? EffectSituationResolver.resolve(resolved, in: store.assignments)
         VStack(alignment: .leading, spacing: JRBarTokens.Space.xs) {
             if outcome.reserved {
-                Text("\(situation.semantic == .asking ? "An ask" : "A failure") plays its reserved alert in every scene. No assignment can replace it.")
+                Text("\(situation.semantic == .asking ? "An ask" : "A failure") always plays its own light. No rule can replace it.")
                     .foregroundStyle(JRBarTokens.Ink.secondary).jrbarType(.caption)
             } else if let winner = outcome.winner {
                 let effect = store.catalog?.effect(winner.effectID)
@@ -258,7 +258,7 @@ struct EffectSituationPanel: View {
                         .foregroundStyle(JRBarTokens.Ink.tertiary).jrbarType(.caption)
                 }
             } else {
-                Text("No assignment names this; the background service's own \(situation.semantic.label.lowercased()) light plays.")
+                Text("No rule fits, so JR-Bar's own light for \(situation.semantic.label.lowercased()) plays.")
                     .foregroundStyle(JRBarTokens.Ink.secondary).jrbarType(.caption)
             }
             if resolved.device != nil, resolved.device != surface {
@@ -276,11 +276,11 @@ struct EffectSituationPanel: View {
         "\(title) also has \(effect), which waits behind this one."
     }
 
-    /// "Plays Aurora — Provider · Codex decides."
+    /// "Plays Aurora: the rule for agent Codex wins."
     static func sentence(winner: EffectAssignment, effect: EffectDefinition?, where title: String) -> String {
-        let decider = winner.scope == .global ? "the Everywhere row decides" : "\(winner.scope.label) · \(title) decides"
+        let decider = winner.scope == .global ? "the rule for everywhere wins" : "the rule for \(winner.scope.label.lowercased()) \(title) wins"
         if winner.effectID == "none" { return "Nothing plays: \(decider)." }
-        guard let effect else { return "\(decider.prefix(1).uppercased() + decider.dropFirst()), but its effect is not installed, so the background service's default plays." }
+        guard let effect else { return "\(decider.prefix(1).uppercased() + decider.dropFirst()), but its effect is not installed, so JR-Bar's own light plays." }
         return "Plays \(effect.label): \(decider)."
     }
 

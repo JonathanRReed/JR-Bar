@@ -199,26 +199,19 @@ struct LightMomentsView: View {
     var body: some View {
         SnapshotScrollView {
             VStack(alignment: .leading, spacing: 14) {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("Cues").jrbarType(.heading)
-                    Text("A short light over whatever is playing when something happens. Quiet and low power hold them back.")
-                        .foregroundStyle(JRBarTokens.Ink.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
                 if let failure = store.lightsStudio.supportingFailure { StatusBanner(failure, kind: .attention) }
-                StudioCueControls(settings: store.lightsStudio.settings)
                 let known = cues ?? store.lightsStudio.cues
                 let fixed = LightMoment.all.filter { MomentSwitch.of($0, cues: known) == .always }
                 rows(LightMoment.all.filter { moment in !fixed.contains(moment) }, cues: known)
                 DisclosureGroup("What the lights mean", isExpanded: $showsMeanings) {
                     rows(fixed, cues: known).padding(.top, JRBarTokens.Space.sm)
                 }
+                StudioCueControls(settings: store.lightsStudio.settings)
                 LidMomentsSection(store: store)
                 FinishMomentsSection(store: store, loader: store.finishLookLoader)
             }
-            .padding(WindowMetrics.margin)
-            .frame(maxWidth: 820, alignment: .leading)
-            .frame(maxWidth: .infinity)
+            .padding(JRBarTokens.Space.lg)
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
         // The settings generation moves when a cue is switched from
         // anywhere; the list follows it.

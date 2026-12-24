@@ -86,7 +86,7 @@ covers the first useful checks.
   spelled out. Claude's official usage endpoint is opt-in.
 - **Studio.** A library of motions (Breathe, Heartbeat, Chase,
   Gradient, Knight Rider, Comet, Twinkle, …) and data-only JSON packs,
-  assignable by device, project, provider, scene or state, with parameters
+  for an agent, an event, a scene, a project or a device, with parameters
   as native controls, a live strip preview, a 5 s preview on the real
   hardware, and import/export. Scene packs — a data-only bundle that
   re-themes every scene's effect policy at once — install, update and

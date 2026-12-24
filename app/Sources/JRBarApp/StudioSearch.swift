@@ -7,9 +7,9 @@ extension EffectStudioStore {
         let settings = lightsStudio.settings
         let target: (Mode, String)
         switch entry.group {
-        case "Calibration profiles": target = (.profiles, "calibration_profiles")
+        case "Calibration profiles": target = (.devices, "calibration_profiles")
         case "Provider colours", "Provider colours and animations":
-            target = (.providers, "colors.agent_colors.claude")
+            target = (.colours, "colors.agent_colors.claude")
         case "State colours": target = (.colours, "colors.mode_colors.idle")
         case "Pulse range": target = (.colours, "colors.fade_floor.idle")
         case "Dimming":

@@ -2,7 +2,7 @@ import JRBarUI
 import JRBarCore
 import SwiftUI
 
-/// Studio › Profiles: the daemon's Day, Night and
+/// Studio › Devices: the daemon's Day, Night and
 /// Travel slots, and the Focus rules that apply one when that Focus
 /// starts. A profile is a snapshot of every device's brightness, channel
 /// gains and resting glow; applying it restores brightness and gains —

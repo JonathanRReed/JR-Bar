@@ -18,7 +18,6 @@ struct StudioLightsTests {
         do {
             try await fixture.start()
             let lights = EffectStudioLights(core: fixture.core)
-            #expect(lights.playOnDevices)
             lights.scenario = .two
             let read = Task { await lights.refreshPreviews() }
             let request = try await fixture.request()

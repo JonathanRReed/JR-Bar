@@ -2,66 +2,49 @@ import JRBarCore
 import JRBarUI
 import SwiftUI
 
-struct StudioCuesPage: View {
-    @Bindable var store: EffectStudioStore
-    var body: some View { LightMomentsView(store: store) }
-}
-
 struct StudioCueControls: View {
     @Bindable var settings: SettingsStore
     var body: some View {
-        SettingsGroup {
-            SettingsRow("Celebrate completions") {
-                Toggle("Celebrate completions", isOn: settings.bool("colors.done_celebration_enabled", default: true))
-                    .labelsHidden().toggleStyle(.switch)
-                    .settingControl("colors.done_celebration_enabled")
-            }
-            SettingsRow("Tint by tool") {
-                Toggle("Tint by tool", isOn: settings.bool("colors.tint_by_tool"))
-                    .labelsHidden().toggleStyle(.switch)
-                    .settingControl("colors.tint_by_tool")
-            }
-        }
-        SettingSlider(settings, "Automatic speed", path: "colors.cycle_speed_seconds", in: 0.5...8,
-                      step: 0.1, default: 2.2, format: SettingsStore.seconds)
-        SettingToggle(settings, "All quiet, at night too", path: "rainstick_night_enabled")
-        MilestoneStepsField(store: settings)
-    }
-}
-
-struct StudioStateColours: View {
-    @Bindable var settings: SettingsStore
-    var body: some View {
-        SnapshotScrollView {
-            VStack(alignment: .leading, spacing: JRBarTokens.Space.lg) {
-                SettingsGroup {
-                    ForEach(SettingsKey.modes, id: \.self) { mode in
-                        ModeSwatch(store: settings, mode: mode)
-                            .frame(maxWidth: .infinity, alignment: .leading).settingsRowInsets()
-                    }
-                }
-                ColorVisionNote(store: settings, colors: StudioPalette.states(settings), others: StudioPalette.providers(settings))
-                SettingGroup("Pulse range") {
-                    ForEach(SettingsKey.fadeModes, id: \.self) { FadeRow(store: settings, mode: $0) }
-                }
-
-            }.padding(JRBarTokens.Space.lg)
+        SettingGroup("More") {
+            SettingToggle(settings, "Celebrate completions", path: "colors.done_celebration_enabled", default: true)
+            SettingToggle(settings, "Tint by tool", path: "colors.tint_by_tool")
+            SettingToggle(settings, "All quiet, at night too", path: "rainstick_night_enabled")
+            SettingSlider(settings, "Automatic speed", path: "colors.cycle_speed_seconds", in: 0.5...8,
+                          step: 0.1, default: 2.2, format: SettingsStore.seconds)
+            MilestoneStepsField(store: settings)
         }
     }
 }
 
 struct StudioScenesPage: View {
     @Bindable var store: EffectStudioStore
+
+    /// Lights that play once on an event: the only kind a scene changes.
+    private var choices: [EffectDefinition] {
+        (store.catalog?.effects ?? []).filter { !$0.isAgentLight }.sorted(by: EffectStudioStore.libraryOrder)
+    }
+
     var body: some View {
         SnapshotScrollView {
             VStack(alignment: .leading, spacing: JRBarTokens.Space.lg) {
                 sceneControls
+                SettingGroup("The light each scene uses") {
+                    ForEach(EffectScene.allCases) { scene in
+                        StudioSceneRow(store: store, scene: scene, choices: choices)
+                    }
+                }
                 missingPack
-                scenePacks
-                importButton
-                    .settingControl("studio.scenePacks")
+                SettingGroup("Scene packs") {
+                    if store.scenePacks.isEmpty {
+                        Text("None yet. A pack is a file with ready-made scenes.")
+                            .foregroundStyle(JRBarTokens.Ink.secondary).settingsRowInsets()
+                    }
+                    scenePacks
+                    importButton.settingControl("studio.scenePacks").settingsRowInsets()
+                }
             }.padding(JRBarTokens.Space.lg)
         }
+        .disabled(!store.isLive)
     }
     private var importButton: some View {
         let action: () -> Void = store.importScenePack
@@ -70,16 +53,16 @@ struct StudioScenesPage: View {
 
     private var scenePacks: some View {
         let packs: [ScenePackSummary] = store.scenePacks
-        return ForEach(packs) { pack in ScenePackRow(pack: pack, store: store) }
+        return ForEach(packs) { pack in ScenePackRow(pack: pack, store: store).settingsRowInsets() }
             .settingControl(packs.isEmpty ? [] : ["active_scene_pack"])
     }
 
     private var sceneControls: some View {
         SettingsGroup {
-            SettingsRow("Saved scene") { scenePicker }
+            SettingsRow("Scene") { scenePicker }
             if store.activeSceneIsAutomatic {
                 let name = EffectScene(rawValue: store.activeScene)?.label ?? store.activeScene
-                SettingsRow("Playing now: \(name)") {
+                SettingsRow("\(name) is on for now", subtitle: "It started by itself. Keep it to stay in it.") {
                     Button("Keep") { _ = store.setActiveScene(store.activeScene) }
                         .disabled(store.sceneChanging)
                 }
@@ -100,36 +83,58 @@ struct StudioScenesPage: View {
     }
 
     private var scenePicker: some View {
-        Picker("Saved scene", selection: Binding(get: { store.selectedScene }, set: { _ = store.setActiveScene($0) })) {
+        Picker("Scene", selection: Binding(get: { store.selectedScene }, set: { _ = store.setActiveScene($0) })) {
             ForEach(EffectScene.allCases) { Text($0.label).tag($0.rawValue) }
         }.labelsHidden().disabled(store.sceneChanging).settingControl("active_scene")
     }
 }
 
+/// One scene: the light its events play, and the menu that changes it.
+private struct StudioSceneRow: View {
+    @Bindable var store: EffectStudioStore
+    let scene: EffectScene
+    let choices: [EffectDefinition]
+    @ViewState private var program: String?
+
+    var body: some View {
+        let rule = store.assignments?.assignment(scope: .scene, targetID: scene.rawValue)
+        let effect = rule.flatMap { store.catalog?.effect($0.effectID) }
+        let light = rule.map { $0.effectID == "none" ? "Nothing plays" : effect?.label ?? "Effect unavailable: \($0.effectID)" }
+        let title = store.activeScene == scene.rawValue ? "\(scene.label) (on now)" : scene.label
+        SettingsRow(title) {
+            HStack(spacing: JRBarTokens.Space.sm) {
+                if let effect {
+                    LEDStripPreview(program: program ?? effect.preview?.program ?? "off", ledCount: 8, style: .band,
+                                    dotSize: 6, paused: !store.isLive, showsBackground: true, cornerRadius: JRBarTokens.Radius.tile)
+                        .frame(width: 96)
+                        .accessibilityHidden(true)
+                        .task(id: store.rowKey(for: effect)) {
+                            if let drawn = await store.rowProgram(for: effect) { program = drawn }
+                        }
+                }
+                Menu(light ?? "Each event's own") {
+                    if let rule {
+                        Button("Each event's own") { _ = store.remove(rule) }.disabled(store.assignmentChanging(rule))
+                        Divider()
+                    }
+                    ForEach(choices) { choice in
+                        Button(choice.label) { store.beginAssigning(choice, scope: .scene, target: scene.rawValue) }
+                    }
+                }
+                .fixedSize()
+                .accessibilityLabel("Light for \(scene.label): \(light ?? "each event's own")")
+            }
+        }
+    }
+}
+
 struct StudioDevicesPage: View {
     @Bindable var store: EffectStudioStore
-    @ViewState private var mixOptions = false
     private var settings: SettingsStore { store.lightsStudio.settings }
     var body: some View {
         SnapshotScrollView {
             VStack(alignment: .leading, spacing: JRBarTokens.Space.lg) {
-                SettingsRow("Mix") {
-                    Picker("Mix", selection: Binding(get: { store.lightsStudio.mix }, set: {
-                        settings.set("colors.blend_mode", .string($0))
-                    })) {
-                        if let mixes = store.lightsStudio.plan?.mixes, !mixes.isEmpty {
-                            ForEach(mixes) { Text($0.name).tag($0.id) }
-                        } else {
-                            Text("Mix choices unavailable").tag(store.lightsStudio.mix)
-                        }
-                    }
-                    .labelsHidden().disabled(!store.isLive || store.lightsStudio.plan == nil)
-                    Button("Options…") { mixOptions = true }
-                        .popover(isPresented: WindowPresenter.presentation($mixOptions)) {
-                            StudioMixPage(store: store).frame(width: 720, height: 560)
-                        }
-                }
-
+                EffectLiveOutput(lights: store.core.lights, connected: store.isLive)
                 ForEach(settings.deviceEntries) { device in
                     StudioDeviceRows(settings: settings, device: device, mixes: store.lightsStudio.plan?.mixes ?? [])
                 }
@@ -144,6 +149,7 @@ struct StudioDevicesPage: View {
                     .padding(JRBarTokens.Space.md)
                 }
                 if settings.deviceEntries.isEmpty { Text("No devices configured").foregroundStyle(JRBarTokens.Ink.secondary) }
+                CalibrationProfilesSection(store: settings)
             }.padding(JRBarTokens.Space.lg)
         }
     }
@@ -162,33 +168,36 @@ private struct StudioDeviceRows: View {
     }
     var body: some View {
         SettingGroup {
-            SettingsRow("Display", subtitle: linked ? "Follows the strip." : nil) {
-                Picker("\(device.name) display", selection: settings.string("\(device.prefix).led_display", default: "agent")) {
-                    ForEach(DevicesPage.displayModes, id: \.value) { Text($0.label).tag($0.value) }
-                }.labelsHidden().disabled(linked).settingControl("\(device.prefix).led_display")
-            }
-            SettingsRow("Mix", subtitle: linked ? "Follows the strip." : mirrorsHardware ? "Mirrors the strip." : nil) {
-                Picker("\(device.name) mix", selection: settings.optionalString("\(device.prefix).blend_mode")) {
-                    Text("Global mix").tag("")
-                    ForEach(mixes) { Text($0.name).tag($0.id) }
-                }.labelsHidden().disabled(linked || mirrorsHardware).settingControl("\(device.prefix).blend_mode")
-            }
-            SettingsRow("Asks only", subtitle: linked ? "Follows the strip." : nil) {
-                Toggle("\(device.name) asks only", isOn: Binding(
-                    get: { settings.values.string(SettingsPath("\(device.prefix).signal_policy")) == "asks_only" },
-                    set: { settings.set("\(device.prefix).signal_policy", $0 ? .string("asks_only") : .null) }
-                )).labelsHidden().toggleStyle(.switch).disabled(linked).settingControl("\(device.prefix).signal_policy")
-            }
-            SettingsRow("Provider", subtitle: linked ? "Follows the strip." : nil) {
-                Picker("\(device.name) provider", selection: settings.optionalString("\(device.prefix).provider_pin")) {
-                    Text("All providers").tag("")
-                    ForEach(SettingsKey.providers.filter { $0 != "t3code" }, id: \.self) {
-                        Text(ProviderPalette.displayName(for: $0)).tag($0)
-                    }
-                }.labelsHidden().disabled(linked).settingControl("\(device.prefix).provider_pin")
+            // A linked Dot has no choices of its own but its role.
+            if !linked {
+                SettingsRow("Display") {
+                    Picker("\(device.name) display", selection: settings.string("\(device.prefix).led_display", default: "agent")) {
+                        ForEach(DevicesPage.displayModes, id: \.value) { Text($0.label).tag($0.value) }
+                    }.labelsHidden().settingControl("\(device.prefix).led_display")
+                }
+                SettingsRow("Several agents", subtitle: mirrorsHardware ? "Mirrors the strip." : nil) {
+                    Picker("\(device.name) mix", selection: settings.optionalString("\(device.prefix).blend_mode")) {
+                        Text("Same as everywhere").tag("")
+                        ForEach(mixes) { Text($0.name).tag($0.id) }
+                    }.labelsHidden().disabled(mirrorsHardware).settingControl("\(device.prefix).blend_mode")
+                }
+                SettingsRow("Asks only") {
+                    Toggle("\(device.name) asks only", isOn: Binding(
+                        get: { settings.values.string(SettingsPath("\(device.prefix).signal_policy")) == "asks_only" },
+                        set: { settings.set("\(device.prefix).signal_policy", $0 ? .string("asks_only") : .null) }
+                    )).labelsHidden().toggleStyle(.switch).settingControl("\(device.prefix).signal_policy")
+                }
+                SettingsRow("Agent") {
+                    Picker("\(device.name) agent", selection: settings.optionalString("\(device.prefix).provider_pin")) {
+                        Text("All agents").tag("")
+                        ForEach(SettingsKey.providers.filter { $0 != "t3code" }, id: \.self) {
+                            Text(ProviderPalette.displayName(for: $0)).tag($0)
+                        }
+                    }.labelsHidden().settingControl("\(device.prefix).provider_pin")
+                }
             }
             if device.kind == "dot", device.id == settings.deviceEntries.first(where: { $0.kind == "dot" })?.id {
-                SettingsRow("Role") {
+                SettingsRow("Role", subtitle: linked ? "It follows the strip, so it shows what the strip shows." : nil) {
                     Picker("Dot role", selection: settings.string("dot_role", default: DotRole.extend.rawValue)) {
                         ForEach(DotRole.allCases) { Text($0.label).tag($0.rawValue) }
                     }.labelsHidden().disabled(!(settings.values.bool("devices_linked") ?? true)).settingControl("dot_role")

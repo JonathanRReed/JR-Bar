@@ -106,11 +106,11 @@ struct EffectStudioSituationTests {
     @Test func theSentenceNamesTheDecidingScope() {
         let aurora = EffectDefinition(id: "aurora", label: "Aurora", meaning: "provider animation: aurora")
         let row = EffectAssignment(effectID: "aurora", scope: .provider, targetID: "codex")
-        #expect(EffectSituationPanel.sentence(winner: row, effect: aurora, where: "Codex") == "Plays Aurora: Provider · Codex decides.")
+        #expect(EffectSituationPanel.sentence(winner: row, effect: aurora, where: "Codex") == "Plays Aurora: the rule for agent Codex wins.")
         let hide = EffectAssignment(effectID: "none", scope: .scene, targetID: "night")
-        #expect(EffectSituationPanel.sentence(winner: hide, effect: nil, where: "Night") == "Nothing plays: Scene · Night decides.")
+        #expect(EffectSituationPanel.sentence(winner: hide, effect: nil, where: "Night") == "Nothing plays: the rule for scene Night wins.")
         let gone = EffectAssignment(effectID: "pack:old:glow", scope: .global)
         #expect(EffectSituationPanel.sentence(winner: gone, effect: nil, where: "Everywhere")
-                == "The Everywhere row decides, but its effect is not installed, so the background service's default plays.")
+                == "The rule for everywhere wins, but its effect is not installed, so JR-Bar's own light plays.")
     }
 }
