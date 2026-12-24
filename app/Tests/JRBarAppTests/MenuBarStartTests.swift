@@ -187,15 +187,25 @@ struct MenuBarStartTests {
         await bar.end()
     }
 
-    @Test("a display is added")
-    func displayAdded() async {
+    @Test("a display is added and taken away")
+    func displayComesAndGoes() async {
         let bar = StartedBar()
         await bar.start()
+        let home = (row: bar.bar.row, notch: bar.bar.notchRight, right: bar.bar.restRight)
         bar.bar.row = CGRect(x: 0, y: 0, width: 1920, height: 24)
         (bar.bar.notchRight, bar.bar.restRight) = (nil, 1_515)
         bar.utility.hider.displaysChanged()
         await bar.run(60)
         check(bar, "display added", writes: 1, missing: 4)
+        #expect(!bar.inSight("Alpha") && !bar.inSight("Beta"))
+        bar.forgetCounts()
+        (bar.bar.row, bar.bar.notchRight, bar.bar.restRight) = home
+        bar.utility.hider.displaysChanged()
+        await bar.run(60)
+        // Longer than the new screen draws, the icon waits out the change (0.35 s), the quiet (2.5 s)
+        // and the bar holding still (1.5 s), each up to the next look.
+        check(bar, "display taken away", writes: 1, missing: 5.5)
+        #expect(bar.utility.lastPlan.hiddenCovers.isEmpty, "the space is back, so nothing is left there to cover")
         #expect(!bar.inSight("Alpha") && !bar.inSight("Beta"))
         await bar.end()
     }

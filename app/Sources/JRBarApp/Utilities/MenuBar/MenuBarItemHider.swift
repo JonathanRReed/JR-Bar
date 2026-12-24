@@ -463,7 +463,6 @@ final class MenuBarItemHider {
             self.forgetGeometry()
             self.seat.forget()
             self.extraInset = 0
-            self.neighbors = []
             self.systemItemsSeen = []
             self.systemItemLeftName = nil
             self.noteBarReformed("the displays changed")
