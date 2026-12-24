@@ -260,6 +260,7 @@ class DeferredRefreshHints:
     A hint only wakes the monitor, which rereads the provider's log for
     whatever was appended (``LiveAgentMonitor.reconcile_refresh_hint``), so
     the last hint of a source covers every line the drain wrote before it.
+    Each line's right to count late is held by its own watermark (``ipc``).
     Applied per hook, a 12-hook backlog opened, read and reconciled the same
     log twelve times in front of the first client (84 ms a hook measured)."""
 

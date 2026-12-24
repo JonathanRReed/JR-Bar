@@ -2588,8 +2588,8 @@ class LiveAgentMonitor(LiveSessionMemory):
                 self.replace_external_statuses(source_id, hook_lineage_statuses(lineage, previous, now=clock.wall_epoch))
         equal_watermark_confirmed = False
         for batch in sorted(batches, key=_batch_sort_key):
-            from .ipc import _admits_replay
-            replay = hint._replay if _admits_replay(hint._replay, batch.watermark) else None
+            from .ipc import _claim_admission
+            replay = _claim_admission(hint._replay, batch.watermark)
             if retained_watermark is not None:
                 order = compare_watermarks(batch.watermark, retained_watermark)
                 if order is WatermarkOrder.OLDER and replay is None and not any(

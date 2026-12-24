@@ -22,6 +22,8 @@ from .provider_facts import EventToken, ProviderWatermark
 from .providers import candidate_state_dirs, default_state_dir
 
 _REPLAY_AUTHORITY = object()
+# A late event older than this is history, and its admission is dropped.
+_REPLAY_WINDOW_SECONDS = 1800
 
 
 @dataclass(frozen=True, slots=True)
@@ -32,10 +34,39 @@ class _ReplayAdmission:
     failed_live_write: bool = False
 
 
+_open_admissions: dict[ProviderWatermark, _ReplayAdmission] = {}
+_open_admissions_lock = threading.Lock()
+
+
 def _replay_admission(
     watermark: ProviderWatermark, observed_at_epoch: float, *, failed_live_write: bool = False,
 ) -> _ReplayAdmission:
-    return _ReplayAdmission(watermark, observed_at_epoch, _REPLAY_AUTHORITY, failed_live_write)
+    """Mint the right to apply one late event, held until its log line is read.
+
+    A pass over the spool writes many lines before the monitor reads any, and
+    whichever hint reads the log first reads all of them. The admission is
+    therefore looked up by the line's own watermark, not carried by a hint.
+    It is minted before the line is written, so no reader can get there first.
+    """
+    admission = _ReplayAdmission(watermark, observed_at_epoch, _REPLAY_AUTHORITY, failed_live_write)
+    with _open_admissions_lock:
+        while _open_admissions:
+            oldest = next(iter(_open_admissions))
+            if observed_at_epoch - _open_admissions[oldest].observed_at_epoch <= _REPLAY_WINDOW_SECONDS:
+                break
+            del _open_admissions[oldest]
+        _open_admissions[watermark] = admission
+    return admission
+
+
+def _claim_admission(admission: object, watermark: ProviderWatermark) -> _ReplayAdmission | None:
+    """The unused admission for exactly this event, spent by asking."""
+    held = None
+    if _open_admissions:
+        with _open_admissions_lock:
+            held = _open_admissions.pop(watermark, None)
+    candidate = held if held is not None else admission
+    return candidate if _admits_replay(candidate, watermark) else None
 
 
 def _admits_replay(admission: object, watermark: ProviderWatermark,
@@ -45,12 +76,12 @@ def _admits_replay(admission: object, watermark: ProviderWatermark,
             and admission.watermark == watermark
             and type(admission.observed_at_epoch) in {int, float}
             and math.isfinite(admission.observed_at_epoch)
-            and 0 <= admission.observed_at_epoch - watermark.occurred_at_epoch <= 1800)
+            and 0 <= admission.observed_at_epoch - watermark.occurred_at_epoch <= _REPLAY_WINDOW_SECONDS)
     if not valid or now_epoch is None:
         return valid
     return (type(now_epoch) in {int, float} and math.isfinite(now_epoch)
-            and 0 <= now_epoch - admission.observed_at_epoch <= 1800
-            and 0 <= now_epoch - watermark.occurred_at_epoch <= 1800)
+            and 0 <= now_epoch - admission.observed_at_epoch <= _REPLAY_WINDOW_SECONDS
+            and 0 <= now_epoch - watermark.occurred_at_epoch <= _REPLAY_WINDOW_SECONDS)
 
 MAX_HINT_BYTES = 512
 MAX_EVENT_BYTES = MAX_HINT_BYTES
