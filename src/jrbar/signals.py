@@ -257,11 +257,10 @@ def presence_escalation_stage(
     return stage
 
 
-# The owner's numbers: a nudge at 90, a real warning at 95. Edge detection
-# itself already lives in quota_crossings/quota_resets below -- these are the
-# thresholds it is fed, and the burst budget spent when one fires ("a couple
-# of times means a burst of three"). The budget that SPENDS it is the
-# interrupt budget further down; DEFAULT_ALERT_BURST is its default.
+# The owner's numbers: a nudge at 90, a real warning at 95, and the burst
+# budget spent when one fires ("a couple of times means a burst of three").
+# The budget that SPENDS it is the interrupt budget further down;
+# DEFAULT_ALERT_BURST is its default.
 DEFAULT_QUOTA_THRESHOLDS: tuple[float, ...] = (90.0, 95.0)
 DEFAULT_ALERT_BURST = 3
 MAX_QUOTA_THRESHOLDS = 4
@@ -294,25 +293,6 @@ def normalize_alert_burst(value: object) -> int:
         return DEFAULT_ALERT_BURST
     number = int(value)
     return DEFAULT_ALERT_BURST if number < 1 else min(number, MAX_ALERT_BURST)
-
-
-def quota_crossings(
-    previous: dict[str, float],
-    current: dict[str, float],
-    thresholds: tuple[float, ...],
-) -> list[tuple[str, float]]:
-    """(window key, threshold) pairs newly crossed UPWARD since the last
-    observation. A key seen for the first time never fires -- the T3
-    rule: transitions alert, repaints and restarts never do."""
-    fired: list[tuple[str, float]] = []
-    for key, percent in current.items():
-        prior = previous.get(key)
-        if prior is None:
-            continue
-        for threshold in thresholds:
-            if prior < threshold <= percent:
-                fired.append((key, float(threshold)))
-    return fired
 
 
 # --- The interrupt budget ---------------------------------------------

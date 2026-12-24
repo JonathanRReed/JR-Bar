@@ -114,13 +114,7 @@ class HeadlessScreenBar:
     def set_geometry_overrides(self, gap_width: float | None, wing_length: float | None) -> None:
         return None
 
-    def set_bracket_style(self, style: str) -> None:
-        return None
-
     def set_show_in_full_screen(self, enabled: bool) -> None:
-        return None
-
-    def set_standing_gauges(self, left_level: float, right_on: bool) -> None:
         return None
 
     def set_click_handler(self, handler) -> None:

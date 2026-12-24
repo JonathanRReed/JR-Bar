@@ -11,6 +11,7 @@ import json
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -476,3 +477,34 @@ def test_a_clock_set_back_does_not_freeze_the_hub(hub: FakeHub) -> None:
 
     source(NOW - 86_400.0)
     assert len(hub.paths) > asked, "a read dated before the last one is not 'a moment ago'"
+
+
+def test_the_daemon_builds_the_hub_reader_once_and_only_while_the_hub_is_on(monkeypatch):
+    from jrbar import cliproxy_hub
+    from jrbar.provider_usage_status_bar import JRProviderUsageStatusBarController
+
+    built, asked = [], []
+
+    class Source:
+        def __init__(self, *, settings_loader):
+            built.append(settings_loader)
+
+        def __call__(self, now, *, force=False):
+            asked.append((now, force))
+            return ("account",)
+
+    monkeypatch.setattr(cliproxy_hub, "HubSource", Source)
+    controller = SimpleNamespace(settings=SimpleNamespace(cliproxy_hub={"enabled": False}))
+    read = JRProviderUsageStatusBarController._cliproxy_hub_snapshots
+
+    assert read(controller, 1.0, force=True) == ()
+    assert built == []
+
+    controller.settings = SimpleNamespace(cliproxy_hub={"enabled": True})
+    assert read(controller, 2.0) == read(controller, 3.0, force=True) == ("account",)
+    assert len(built) == 1 and built[0]() is controller.settings
+
+    # Turned off again, the reader is still asked, so it can drop what it held.
+    controller.settings = SimpleNamespace(cliproxy_hub={"enabled": False})
+    read(controller, 4.0)
+    assert asked == [(2.0, False), (3.0, True), (4.0, False)]

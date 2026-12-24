@@ -49,7 +49,7 @@ from .provider_usage_store import (
     default_provider_usage_state_path,
 )
 from .providers import default_state_dir
-from .request_deadline import RequestDeadlines
+from .request_deadline import LoopbackHTTPServer, RequestDeadlines
 
 SERVE_DEFAULT_PORT = 8737
 SERVE_SCHEMA_VERSION = 2
@@ -367,7 +367,7 @@ class ServeConfiguration:
             raise ValueError("invalid answer source")
 
 
-class _ServeServer(ThreadingHTTPServer):
+class _ServeServer(LoopbackHTTPServer):
     def __init__(
         self,
         address,

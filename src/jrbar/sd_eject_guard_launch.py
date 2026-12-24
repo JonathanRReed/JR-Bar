@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Any, Literal
 
 from .providers import default_state_dir
+from .state_paths import default_user_data_dir
 from .trusted_tools import trusted_system_tool
 
 SD_EJECT_GUARD_LABEL = "com.jonathanreed.jrbar.sdejectguard"
@@ -408,15 +409,6 @@ def system_sd_eject_guard_paths() -> SdEjectGuardPaths:
         stdout_path=Path("/Library/Logs/JR-Bar/sd-eject-guard.out.log"),
         stderr_path=Path("/Library/Logs/JR-Bar/sd-eject-guard.err.log"),
     )
-
-
-def default_user_data_dir(home: Path | None = None) -> Path:
-    if home is None:
-        xdg_data_home = os.environ.get("XDG_DATA_HOME")
-        if xdg_data_home:
-            return Path(xdg_data_home).expanduser()
-    base = home or Path.home()
-    return base / ".local" / "share"
 
 
 def validate_volume_uuid(value: str | None) -> str | None:

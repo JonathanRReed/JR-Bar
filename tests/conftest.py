@@ -86,6 +86,11 @@ try:  # pragma: no cover - environment-dependent, no AppKit on CI
 except Exception:
     pass
 
+# ``HTTPServer`` asks DNS for the name of its own address. On the hosted Macs
+# nobody answers, and the first test to open a server waited 35 seconds.
+_getfqdn = socket.getfqdn
+socket.getfqdn = lambda name="": "localhost" if name == "127.0.0.1" else _getfqdn(name)
+
 _LIVE_VOLUME_ROOT = Path("/Volumes")
 _WORKER_TEMP_LEAKS: list[str] = []
 _WORKER_SANDBOXES: set[Path] = set()

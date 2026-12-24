@@ -1,16 +1,12 @@
 from __future__ import annotations
 
 from dataclasses import replace
-from itertools import permutations
 
 import pytest
 
 from jrbar.capacity_authority import (
     MAX_CAPACITY_BINDING_AGE_SECONDS,
-    classify_applicability,
     evaluate_lane_authority,
-    project_source_health,
-    select_binding_lanes,
 )
 from jrbar.capacity_types import (
     CapacityAccountBinding,
@@ -133,7 +129,7 @@ def _binding(*, pool: str = "general", account: str = "acct:primary") -> Capacit
     )
 
 
-def test_authority_refuses_a_bound_lane_when_its_account_or_pool_differs__and_2_more() -> None:
+def test_authority_refuses_a_bound_lane_when_its_account_or_pool_differs__and_1_more() -> None:
     # --- scenario: authority_refuses_a_bound_lane_when_its_account_or_pool_differs
     """Ignoring account or pool binding would release an unrelated account's quota."""
     lane = replace(_lane(), account_discriminator="acct:other")
@@ -161,30 +157,6 @@ def test_authority_refuses_a_bound_lane_when_its_account_or_pool_differs__and_2_
 
         assert authority.bindable is False
         assert authority.refusal_code == "capacity_not_observable"
-
-    # --- scenario: compact_projection_does_not_release_an_unbound_account_lane
-    """Looking up bindings by source alone would merge two accounts in one source family."""
-    primary = replace(
-        _lane(window="primary"),
-        account_discriminator="acct:primary",
-        auth_mode="chatgpt-plan",
-    )
-    other = replace(
-        _lane(window="other"),
-        account_discriminator="acct:other",
-        auth_mode="chatgpt-plan",
-    )
-
-    projection = select_binding_lanes(
-        _snapshot(primary, other),
-        _context(),
-        NOW,
-        bindings=(_binding(),),
-    )
-
-    assert [row.lane.key.window for row in projection.binding_lanes] == ["primary"]
-    assert projection.detail_lanes[0].refusal_code == "account_binding_required"
-
 
 
 def test_authority_requires_exact_auth_mode_and_fresh_binding_time__and_2_more() -> None:
@@ -216,16 +188,14 @@ def test_authority_requires_exact_auth_mode_and_fresh_binding_time__and_2_more()
     assert stale.refusal_code == "binding_stale"
     assert future.refusal_code == "binding_clock_uncertain"
 
-    # --- scenario: compact_projection_requires_explicit_legacy_opt_in_when_unbound
+    # --- scenario: an_unbound_lane_needs_the_explicit_legacy_opt_in
     """An omitted bindings argument must not silently become capacity authority."""
-    projection = select_binding_lanes(_snapshot(_lane()), _context(), NOW)
-    legacy_projection = select_binding_lanes(
-        _snapshot(_lane()), _context(), NOW, allow_unbound_legacy=True
-    )
+    unbound = evaluate_lane_authority(_lane(), _context(), NOW)
+    legacy = evaluate_lane_authority(_lane(), _context(), NOW, allow_unbound_legacy=True)
 
-    assert projection.binding_lanes == ()
-    assert projection.detail_lanes[0].refusal_code == "account_binding_required"
-    assert len(legacy_projection.binding_lanes) == 1
+    assert unbound.bindable is False
+    assert unbound.refusal_code == "account_binding_required"
+    assert legacy.bindable is True
 
     # --- scenario: observed_zero_binds_but_missing_capacity_does_not
     for lane, expected_bindable, expected_reason in [
@@ -251,24 +221,7 @@ def test_authority_requires_exact_auth_mode_and_fresh_binding_time__and_2_more()
         assert authority.refusal_code == expected_reason
 
 
-
-def test_fresh_lane_outranks_stale_lower_remaining_lane__and_2_more() -> None:
-    # --- scenario: fresh_lane_outranks_stale_lower_remaining_lane
-    fresh = _lane(window="fresh", remaining=40.0)
-    stale = _lane(
-        window="stale",
-        remaining=1.0,
-        state=ObservationState.STALE,
-        health_kind=SourceHealthKind.STALE,
-    )
-
-    projection = select_binding_lanes(
-        _snapshot(stale, fresh), _context(), NOW, limit=1, allow_unbound_legacy=True
-    )
-
-    assert [row.lane.key.window for row in projection.binding_lanes] == ["fresh"]
-    assert projection.detail_lanes[1].freshness == ObservationState.STALE
-
+def test_model_lane_requires_an_exact_selected_model__and_1_more() -> None:
     # --- scenario: model_lane_requires_an_exact_selected_model
     for selected_model, expected, reason in [
         (None, LaneApplicability.AMBIGUOUS, "model_unknown"),
@@ -282,8 +235,8 @@ def test_fresh_lane_outranks_stale_lower_remaining_lane__and_2_more() -> None:
         )
         context = _context(model=selected_model)
 
-        assert classify_applicability(lane, context) is expected
         authority = evaluate_lane_authority(lane, context, NOW, allow_unbound_legacy=True)
+        assert authority.applicability is expected
         assert authority.bindable is (expected is LaneApplicability.APPLICABLE)
         assert authority.refusal_code == reason
 
@@ -296,14 +249,12 @@ def test_fresh_lane_outranks_stale_lower_remaining_lane__and_2_more() -> None:
         lane = _lane(opaque_scope="fable", effect=QuotaEffect.FEATURE)
         context = _context(feature=selected_feature)
 
-        assert classify_applicability(lane, context) is expected
-        assert evaluate_lane_authority(
-            lane, context, NOW, allow_unbound_legacy=True
-        ).refusal_code == reason
+        authority = evaluate_lane_authority(lane, context, NOW, allow_unbound_legacy=True)
+        assert authority.applicability is expected
+        assert authority.refusal_code == reason
 
 
-
-def test_all_workloads_lane_binds_only_for_its_execution_source__and_2_more() -> None:
+def test_all_workloads_lane_binds_only_for_its_execution_source() -> None:
     # --- scenario: all_workloads_lane_binds_only_for_its_execution_source
     lane = _lane()
 
@@ -325,171 +276,26 @@ def test_all_workloads_lane_binds_only_for_its_execution_source__and_2_more() ->
     assert wrong_provider.refusal_code == "source_out_of_context"
     assert wrong_instance.refusal_code == "source_out_of_context"
 
-    # --- scenario: selection_prefers_one_short_and_one_long_lane
-    tighter_short = _lane(window="short-tight", remaining=20.0)
-    looser_short = _lane(window="short-loose", remaining=70.0)
-    long = _lane(
-        window="weekly",
-        horizon=QuotaHorizon.LONG,
-        remaining=90.0,
-        reset_epoch=8_000.0,
-    )
 
-    projection = select_binding_lanes(
-        _snapshot(looser_short, long, tighter_short),
-        _context(),
-        NOW,
-        allow_unbound_legacy=True,
-    )
-
-    assert [row.lane.key.window for row in projection.binding_lanes] == [
-        "short-tight",
-        "weekly",
-    ]
-
-    # --- scenario: compact_projection_never_contains_more_than_two_lanes
-    lanes = tuple(
-        _lane(window=f"window-{index}", remaining=float(index + 1))
-        for index in range(6)
-    )
-
-    projection = select_binding_lanes(_snapshot(*lanes), _context(), NOW, allow_unbound_legacy=True)
-
-    assert len(projection.binding_lanes) <= 2
-    assert len(projection.detail_lanes) == 6
-    with pytest.raises(ValueError, match="at most two"):
-        select_binding_lanes(
-            _snapshot(*lanes), _context(), NOW, limit=3, allow_unbound_legacy=True
-        )
-
-
-
-def test_second_provider_can_bind_without_losing_its_provider_identity__and_2_more() -> None:
-    # --- scenario: second_provider_can_bind_without_losing_its_provider_identity
-    codex_short = _lane(window="codex-short", remaining=60.0)
-    claude_short = _lane(
-        provider_id="claude",
-        source_instance_id="remote:primary",
-        window="claude-short",
-        remaining=10.0,
-    )
-    codex_long = _lane(
-        window="codex-weekly",
-        horizon=QuotaHorizon.LONG,
-        remaining=50.0,
-        reset_epoch=9_000.0,
-    )
-    context = _context(
-        providers=("codex", "claude"),
-        instances=("local:primary", "remote:primary"),
-        # Pairs, not a cross product: this build never registered
-        # codex/remote:primary or claude/local:primary.
-        scopes=(("codex", "local:primary"), ("claude", "remote:primary")),
-    )
-
-    projection = select_binding_lanes(
-        _snapshot(codex_short, claude_short, codex_long),
-        context,
-        NOW,
-        allow_unbound_legacy=True,
-    )
-
-    assert [row.lane.key.window for row in projection.binding_lanes] == [
-        "claude-short",
-        "codex-weekly",
-    ]
-    assert [row.provider_name for row in projection.binding_lanes] == [
-        "claude",
-        "codex",
-    ]
-
-    # --- scenario: tied_selection_and_detail_order_are_stable_across_input_permutations
-    lanes = (
-        _lane(window="alpha", remaining=25.0),
-        _lane(window="bravo", remaining=25.0),
-        _lane(window="charlie", remaining=25.0),
-    )
-
-    selections = {
-        tuple(
-            row.lane.key.window
-            for row in select_binding_lanes(
-                _snapshot(*ordering), _context(), NOW, allow_unbound_legacy=True
-            ).binding_lanes
-        )
-        for ordering in permutations(lanes)
-    }
-    details = {
-        tuple(
-            row.lane.key.window
-            for row in select_binding_lanes(
-                _snapshot(*ordering), _context(), NOW, allow_unbound_legacy=True
-            ).detail_lanes
-        )
-        for ordering in permutations(lanes)
-    }
-
-    assert selections == {("alpha",)}
-    assert details == {("alpha", "bravo", "charlie")}
-
-    # --- scenario: one_horizon_fills_second_slot_only_from_another_source
-    codex_tight = _lane(window="codex-tight", remaining=10.0)
-    codex_loose = _lane(window="codex-loose", remaining=20.0)
-    claude = _lane(
-        provider_id="claude",
-        source_instance_id="remote:primary",
-        window="claude-short",
-        remaining=30.0,
-    )
-    context = _context(
-        providers=("codex", "claude"),
-        instances=("local:primary", "remote:primary"),
-        # Pairs, not a cross product: this build never registered
-        # codex/remote:primary or claude/local:primary.
-        scopes=(("codex", "local:primary"), ("claude", "remote:primary")),
-    )
-
-    codex_only = select_binding_lanes(
-        _snapshot(codex_tight, codex_loose),
-        context,
-        NOW,
-        allow_unbound_legacy=True,
-    )
-    cross_source = select_binding_lanes(
-        _snapshot(codex_tight, codex_loose, claude),
-        context,
-        NOW,
-        allow_unbound_legacy=True,
-    )
-
-    assert [row.lane.key.window for row in codex_only.binding_lanes] == ["codex-tight"]
-    assert [row.lane.key.window for row in cross_source.binding_lanes] == [
-        "codex-tight",
-        "claude-short",
-    ]
-
-
-
-def test_partial_quota_evidence_stays_in_detail_and_never_binds__and_2_more() -> None:
-    # --- scenario: partial_quota_evidence_stays_in_detail_and_never_binds
+def test_partial_quota_evidence_never_binds__and_2_more() -> None:
+    # --- scenario: partial_quota_evidence_never_binds
     partial = _lane(
         remaining=20.0,
         state=ObservationState.PARTIAL,
         health_kind=SourceHealthKind.PARTIAL,
     )
 
-    projection = select_binding_lanes(_snapshot(partial), _context(), NOW, allow_unbound_legacy=True)
+    authority = evaluate_lane_authority(partial, _context(), NOW, allow_unbound_legacy=True)
 
-    assert projection.binding_lanes == ()
-    assert projection.detail_lanes[0].refusal_code == "usage_partial"
+    assert authority.bindable is False
+    assert authority.refusal_code == "usage_partial"
 
-    # --- scenario: failed_source_with_last_known_good_shows_but_never_binds
-    """A dead source's last good reading is a ledger row, not authority.
+    # --- scenario: failed_source_with_last_known_good_never_binds
+    """A dead source's last good reading is not authority.
 
     `_value_refusal` forgives an unhealthy source that still holds a
-    last-known-good number, which is right for DISPLAY -- the card renders it
-    marked stale. It used to make the lane BINDABLE too, so a FAILED source
-    could have driven an effect off evidence it could no longer confirm.
+    last-known-good number. That used to make the lane BINDABLE too, so a
+    FAILED source could have acted on evidence it could no longer confirm.
     """
     lane = _lane(remaining=12.0, health_kind=SourceHealthKind.FAILED)
     lane = replace(
@@ -500,17 +306,15 @@ def test_partial_quota_evidence_stays_in_detail_and_never_binds__and_2_more() ->
     authority = evaluate_lane_authority(lane, _context(), NOW, allow_unbound_legacy=True)
 
     assert authority.freshness is ObservationState.LAST_KNOWN_GOOD
-    assert authority.presentable is True
     assert authority.bindable is False
     assert authority.refusal_code == "source_failed"
 
-    # --- scenario: reset_credibility_uses_the_injected_clock_without_blocking_present_capacity
-    """A reset we cannot believe blocks binding, never the present number.
+    # --- scenario: reset_credibility_uses_the_injected_clock
+    """A reset we cannot believe blocks binding.
 
     `reset_credible` was computed and then never consulted by `bindable`, so a
     window with no reset at all -- and one whose boundary had already passed
-    -- bound exactly like a live one. Both are refused now, and both are still
-    shown: the value is observed, only the boundary is missing.
+    -- bound exactly like a live one. Both are refused now.
     """
     future = _lane(reset_epoch=1_100.0)
     unknown = replace(
@@ -528,15 +332,12 @@ def test_partial_quota_evidence_stays_in_detail_and_never_binds__and_2_more() ->
     assert expired.reset_credible is False
     assert expired.bindable is False
     assert expired.refusal_code == "reset_not_credible"
-    assert expired.presentable is True
 
     reset_less = evaluate_lane_authority(
         unknown, _context(), NOW, allow_unbound_legacy=True
     )
     assert reset_less.bindable is False
     assert reset_less.refusal_code == "reset_not_credible"
-    assert reset_less.presentable is True
-
 
 
 def test_a_dead_source_never_binds_even_with_a_perfectly_credible_reset__and_2_more() -> None:
@@ -556,7 +357,6 @@ def test_a_dead_source_never_binds_even_with_a_perfectly_credible_reset__and_2_m
     authority = evaluate_lane_authority(lane, _context(), NOW, allow_unbound_legacy=True)
 
     assert authority.reset_credible is True
-    assert authority.presentable is True
     assert authority.bindable is False
     assert authority.refusal_code == "source_failed"
 
@@ -585,12 +385,12 @@ def test_a_dead_source_never_binds_even_with_a_perfectly_credible_reset__and_2_m
     )
 
     for lane in registered:
-        assert classify_applicability(lane, context) is LaneApplicability.APPLICABLE
+        authority = evaluate_lane_authority(lane, context, NOW, allow_unbound_legacy=True)
+        assert authority.applicability is LaneApplicability.APPLICABLE
     for lane in crossed:
         authority = evaluate_lane_authority(lane, context, NOW, allow_unbound_legacy=True)
         assert authority.applicability is LaneApplicability.INAPPLICABLE
         assert authority.refusal_code == "source_out_of_context"
-        assert authority.presentable is False
 
     # --- scenario: a_context_naming_several_providers_and_instances_must_say_which_pairs
     """The flat form cannot express two sources, so it must not pretend to."""
@@ -617,22 +417,3 @@ def test_a_dead_source_never_binds_even_with_a_perfectly_credible_reset__and_2_m
             None,
             (("claude", "local:primary"),),
         )
-
-
-
-def test_source_health_projection_is_stably_ordered() -> None:
-    codex = _lane()
-    claude = _lane(
-        provider_id="claude",
-        source_instance_id="remote:primary",
-        window="weekly",
-    )
-    snapshot = CapacitySnapshot(
-        NOW,
-        (codex, claude),
-        (codex.source_health, claude.source_health),
-    )
-
-    projected = project_source_health(snapshot, NOW)
-
-    assert [health.source.provider_id for health in projected] == ["claude", "codex"]

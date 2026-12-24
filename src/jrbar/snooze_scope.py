@@ -1,15 +1,12 @@
-"""One snooze rule for every surface beyond the dropdown.
+"""One snooze rule for every surface.
 
-Snoozing a session from the mailbox used to filter ONLY the dropdown:
-the same session kept claiming the LEDs and kept delivering completion
-banners. Decision (2026-08-26): a snoozed session is silent everywhere
+Snoozing a session once filtered only its row: the same session kept
+claiming the LEDs and kept delivering completion banners. Decision
+(2026-08-26): a snoozed session is silent everywhere
 -- lights and notification delivery included -- EXCEPT a genuine ask
 (WAITING_FOR_INPUT with PermissionRequest/Notification, the raised
-hand that already wakes the dropdown), which breaks through every
-surface. The Agent Browser window deliberately keeps showing snoozed
-sessions; the mailbox keeps its own richer wake semantics in
-mailbox_preferences. This module owns only the lights/notifications
-scope, so the rule lives once for both consumers.
+hand), which breaks through every surface. This module owns that rule, so it lives once for the lights and
+the notifications.
 
 A snooze has a scope (``MailboxSnoozeScope``). The mailbox's own snooze is
 the family's: it sits on the root key and quiets every run in it. "Quiet

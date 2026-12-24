@@ -14,7 +14,6 @@ from jrbar.usage_stats import (
     UsageSourceStatus,
     scan_usage,
 )
-from jrbar.usage_view import source_text_for_coverage
 
 
 def _claude_row(message_id: str, *, tokens: int = 7) -> dict:
@@ -143,7 +142,6 @@ def test_missing_roots_are_not_reported_as_observed_empty_usage__and_2_more(tmp_
         assert coverage.files_discovered == 1
         assert coverage.files_read == 1
         assert coverage.cache_hits == 0
-
 
 
 def test_warm_unchanged_physical_files_are_cache_hits_not_parser_reads(
@@ -645,19 +643,6 @@ def test_wrong_cache_container_shapes_fall_back_to_cold_scan(
     assert coverage.cache_hits == 0
 
 
-def test_coverage_source_text_uses_only_bounded_counts_and_status(tmp_path: Path) -> None:
-    root = tmp_path / "private-root-name"
-    _write_rows(root / "valid.jsonl", _claude_row("valid"))
-    (root / "bad.jsonl").write_text('{"usage":BROKEN}\n')
-    coverage = _coverage(scan_usage(root), "claude")
-
-    text = source_text_for_coverage(coverage)
-
-    assert text == "Local transcripts · 2 files · partial"
-    assert str(root) not in text
-    assert len(text) <= 120
-
-
 def test_one_frozen_inventory_supplies_usage_and_codex_rate_evidence(
     tmp_path: Path,
 ) -> None:
@@ -685,38 +670,6 @@ def test_one_frozen_inventory_supplies_usage_and_codex_rate_evidence(
         {
             "label": "primary",
             "used_percent": 37.0,
-            "window_minutes": 300,
-            "resets_at": 1_777_777_777,
-            "limit_id": None,
-            "limit_name": None,
-            "account_limit": True,
-        }
-    ]
-
-
-def test_cached_codex_rate_evidence_does_not_wait_for_a_historical_rescan(
-    tmp_path: Path,
-) -> None:
-    claude_root = tmp_path / "claude"
-    codex_root = tmp_path / "codex"
-    cache_path = tmp_path / "state" / "usage-cache.json"
-    claude_root.mkdir()
-    _write_rows(codex_root / "rollout.jsonl", _codex_rate_row(used_percent=41))
-    scan_usage(claude_root, cache_path, codex_root=codex_root)
-
-    with (
-        patch("jrbar.usage_stats.os.walk", side_effect=AssertionError("rescan")),
-        patch(
-            "jrbar.usage_stats._parse_codex_file",
-            side_effect=AssertionError("transcript"),
-        ),
-    ):
-        limits = usage_stats.cached_codex_rate_limits(cache_path)
-
-    assert usage_stats.codex_windows_from_limits(limits) == [
-        {
-            "label": "primary",
-            "used_percent": 41.0,
             "window_minutes": 300,
             "resets_at": 1_777_777_777,
             "limit_id": None,
@@ -791,10 +744,6 @@ def test_unknown_models_count_activity_but_have_no_estimated_price(tmp_path: Pat
     assert totals.pricing_coverage.total_records == 2
     assert totals.pricing_coverage.priced_token_count == 1_000_000
     assert totals.pricing_coverage.total_token_count == 3_000_000
-    summary = usage_stats.usage_summary_line(totals, "cost")
-    assert summary is not None
-    assert "estimated" in summary.lower()
-    assert "pricing coverage 33%" in summary.lower()
 
 
 def test_persisted_usage_cache_contains_no_paths_titles_or_message_ids(
@@ -852,20 +801,3 @@ def test_codex_rate_limit_labels_are_product_owned_and_bounded(tmp_path: Path) -
 
     assert len(windows) <= 32
     assert all(raw_label not in window["label"] for window in windows)
-
-
-def test_the_claude_summary_line_counts_cache_writes_like_the_graph() -> None:
-    # The heatmap and the Codex totals count input, cache reads, cache writes
-    # and output; the summary line left cache writes out, so the line and the
-    # graph disagreed about the same window.
-    totals = usage_stats.UsageTotals()
-    totals.sessions.add("s1")
-    totals.input_tokens = 1_000_000
-    totals.cached_input_tokens = 500_000
-    totals.cache_creation_tokens = 1_500_000
-    totals.output_tokens = 0
-
-    line = usage_stats.usage_summary_line(totals, "tokens")
-
-    assert line is not None
-    assert "3M tokens" in line

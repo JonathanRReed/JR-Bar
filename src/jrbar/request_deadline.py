@@ -14,10 +14,25 @@ from __future__ import annotations
 import socket
 import threading
 from collections.abc import Callable
+from http.server import ThreadingHTTPServer
+from socketserver import TCPServer
 from typing import Any
 
 #: From accept to the end of the headers. A real client needs milliseconds.
 REQUEST_HEADER_DEADLINE_SECONDS = 10.0
+
+
+class LoopbackHTTPServer(ThreadingHTTPServer):
+    """A loopback server that opens without asking DNS for its own name.
+
+    ``HTTPServer`` looks the address up in reverse for a ``server_name`` nothing
+    here reads. Where no resolver answers, that holds the caller for 35 seconds,
+    and the daemon opens its servers on the main thread.
+    """
+
+    def server_bind(self) -> None:
+        TCPServer.server_bind(self)
+        self.server_name, self.server_port = self.server_address[:2]
 
 
 class RequestDeadlines:

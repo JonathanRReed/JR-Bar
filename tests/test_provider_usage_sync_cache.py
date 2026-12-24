@@ -1,7 +1,11 @@
 from __future__ import annotations
 
 import ast
+from dataclasses import replace
 from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
 
 from jrbar import provider_usage_sync_cache as sync_cache
 from jrbar.provider_feature_settings import ProviderInstanceSharingProjection
@@ -116,11 +120,50 @@ def test_policy_invalidation_drops_worker_result_that_finishes_late(monkeypatch)
     assert sync_cache.cached_merged_sync(state, monotonic=lambda: 100.0) is None
 
 
+def _sync_settings(monkeypatch, *, enabled: bool, peers: int) -> None:
+    from jrbar import provider_usage_sync_settings as sync_settings
+
+    paired = sync_settings.ProviderSyncPeer(
+        peer_id="macbook",
+        host="person@macbook.tailnet.example",
+        remote_path="~/sync/local.packet",
+        known_hosts="/synthetic/known_hosts",
+        identity_file="/synthetic/identity",
+        secret_account="pairing-macbook",
+    )
+    settings = replace(
+        sync_settings.default_provider_sync_settings(),
+        enabled=enabled,
+        device_id="studio",
+        peers=(paired,) * peers,
+    )
+    monkeypatch.setattr(
+        sync_settings, "load_provider_sync_settings", lambda _path: SimpleNamespace(settings=settings)
+    )
+
+
+@pytest.mark.parametrize(("enabled", "peers"), [(False, 1), (True, 0)])
+def test_worker_refresh_reads_no_packets_with_sync_off_or_no_other_mac(monkeypatch, enabled, peers) -> None:
+    from jrbar import provider_usage_sync_runtime
+
+    def refuse(*_args, **_kwargs):
+        raise AssertionError("sync is not set up, so nothing may be read")
+
+    monkeypatch.setattr(sync_cache, "_memo", None)
+    monkeypatch.setattr(provider_usage_sync_runtime, "load_cached_merged_sync", refuse)
+    _sync_settings(monkeypatch, enabled=enabled, peers=peers)
+    state = ProviderUsageState((_snapshot(),), 1000.0, 1100.0, False)
+
+    assert sync_cache.refresh_cached_merged_sync(state) is None
+    assert sync_cache._memo is not None, "the answer is still published"
+
+
 def test_default_worker_refresh_injects_privacy_safe_sharing_projection(
     monkeypatch,
 ) -> None:
     from jrbar import provider_usage_sync_runtime
 
+    _sync_settings(monkeypatch, enabled=True, peers=1)
     captured = {}
 
     def load_cached(_state, **kwargs):

@@ -32,6 +32,8 @@ from jrbar import _status_bar_production, core_power, core_runtime, daemon_contr
 from jrbar.application_composition import compose_status_bar_application
 from jrbar.battery import BatterySnapshot
 from jrbar.battery_runtime import BatteryObservationService
+from jrbar import provider_usage_sync_cache
+from jrbar.provider_usage_runtime import ProviderUsageState
 
 daemon_controller.discover_devices = lambda **_: ()
 daemon_controller.sleep_helper_installed = lambda: False
@@ -46,11 +48,15 @@ def witness(self, timer):
     deferred(self, timer)
     assert self._core is not None
     core_power.set_presence(self, {})
+    assert self._cliproxy_hub_snapshots(0.0) == ()
+    assert provider_usage_sync_cache.refresh_cached_merged_sync(ProviderUsageState((), None, None, False)) is None
     expected_off = {
       "jrbar.cloud_ingest", "jrbar.serve", "jrbar.ntfy_alert", "jrbar.webhook_delivery",
       "jrbar.calendar_watch", "jrbar.reminders_watch", "jrbar.native_eventkit", "jrbar.firmware_update",
       "jrbar.remote_peers", "jrbar.effect_pack_store", "jrbar.effect_packs",
       "jrbar.creator_micro_hidapi", "jrbar.optional_integration_runtime",
+      "jrbar.cliproxy_hub", "jrbar.sd_eject_guard_launch", "jrbar.provider_usage_sync",
+      "jrbar.provider_usage_sync_runtime", "jrbar.provider_usage_sync_transport",
     }
     owned_threads = [thread.name for thread in threading.enumerate()]
     unexpected = sorted(expected_off & sys.modules.keys())

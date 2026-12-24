@@ -100,7 +100,8 @@ jobs:
           print("codex cli:", codex_cli_path())
           PY
       - name: pytest tests
-        run: .venv/bin/python -m pytest tests -q --durations=25
+        # One file per worker, as `make test-full` runs it.
+        run: .venv/bin/python -m pytest tests -q -n auto --dist loadfile --durations=25
 
   swift:
     name: Swift build and test

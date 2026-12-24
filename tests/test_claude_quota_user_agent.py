@@ -30,7 +30,7 @@ def _session(home: Path, pid: int, version: object, *, age: float = 0.0) -> None
 
 def _agent(monkeypatch, home: Path) -> str:
     monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(home))
-    claude_quota.forget_installed_claude_version()
+    monkeypatch.setattr(claude_quota, "_installed_version_memo", None)
     seen: dict = {}
 
     def requester(url, *, method, headers, timeout):

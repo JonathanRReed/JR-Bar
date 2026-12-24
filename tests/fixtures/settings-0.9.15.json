@@ -1,0 +1,255 @@
+{
+ "a_setting_from_elsewhere": {
+  "kept": [
+   1,
+   2
+  ]
+ },
+ "active_scene": "calm",
+ "active_scene_pack": null,
+ "agent_keep_awake_enabled": true,
+ "alert_burst": 5,
+ "ambient_cues_disabled": [],
+ "auto_dim": {
+  "ambient": {
+   "lux_ceiling": 150.0,
+   "lux_floor": 15.0,
+   "min_fraction": 0.35
+  },
+  "display": {
+   "min_fraction": 0.15
+  },
+  "mode": "off",
+  "schedule": {
+   "end_minutes": 420,
+   "fraction": 0.3,
+   "start_minutes": 1320
+  }
+ },
+ "away_quiet_mode": "asks_only",
+ "battery_monitoring": {
+  "charging_idle_enabled": true,
+  "full_charge_watts": null,
+  "low_battery_alert_enabled": true,
+  "low_battery_threshold_minutes": 0.0,
+  "low_battery_threshold_percent": 5.0,
+  "power_change_preview_seconds": 7.0,
+  "show_on_power_change": true
+ },
+ "calendar_alerts_enabled": false,
+ "calendar_lead_minutes": 5.0,
+ "calibration_profiles": {},
+ "call_quiet_mode": "sounds",
+ "capacity_history_enabled": false,
+ "capacity_history_retention_days": 7,
+ "claude_plan_limits_consent_version": 0,
+ "claude_plan_limits_enabled": false,
+ "claude_statusline_source": false,
+ "cliproxy_hub": {
+  "enabled": false,
+  "min_interval_seconds": 300,
+  "url": "http://127.0.0.1:8317"
+ },
+ "closed_lid_awake_policy": "never",
+ "closed_lid_grace_minutes": 5.0,
+ "cloud_ingest_enabled": false,
+ "codex_percent_enabled": false,
+ "colors": {
+  "agent_colors": {
+   "antigravity": "#ABE17E",
+   "claude": "#D97757",
+   "codex": "#2B8FFF",
+   "cursor": "#FFCC00",
+   "devin": "#5C84B0",
+   "gemini": "#3BB056",
+   "grok": "#636366",
+   "hermes": "#FF9500",
+   "kiro": "#A00848",
+   "openclaw": "#B23400",
+   "opencode": "#AF52DE",
+   "pi": "#914130"
+  },
+  "blend_mode": "color_blend",
+  "color_by_project": false,
+  "cycle_speed_seconds": 2.2,
+  "done_celebration_enabled": true,
+  "done_celebration_style": "bloom",
+  "fade_ceiling": {
+   "ask": 0.5,
+   "idle": 0.5,
+   "working": 0.5
+  },
+  "fade_floor": {
+   "ask": 0.01,
+   "idle": 0.01,
+   "working": 0.01
+  },
+  "mode_animation": {
+   "ask": "pulse",
+   "idle": "pulse",
+   "working": "roll"
+  },
+  "mode_colors": {
+   "ask": "#FF3A00",
+   "done": "#00FF66",
+   "error": "#B00020",
+   "idle": "#020204",
+   "working": "#00E5FF"
+  },
+  "provider_animation": {},
+  "provider_animation_parameters": {},
+  "round_robin_urgency_alert": true,
+  "session_colors": {},
+  "speed_overrides": {},
+  "tint_by_tool": false
+ },
+ "completion_notification_enabled": false,
+ "completion_sweep_enabled": true,
+ "devices": [],
+ "devices_linked": true,
+ "dismissed_tips": [
+  "a synthetic tip"
+ ],
+ "dnd_dim_fraction": 0.15,
+ "dnd_focus_mode": "pause",
+ "dnd_override_created_epoch": null,
+ "dnd_override_mode": null,
+ "dnd_override_until_epoch": null,
+ "dnd_schedule_enabled": false,
+ "dnd_schedule_end_minutes": 420,
+ "dnd_schedule_mode": "dark",
+ "dnd_schedule_start_minutes": 1320,
+ "dot_extend_side": "after_last",
+ "dot_extend_style": "continue",
+ "dot_role": "extend",
+ "dot_role_include_completions": false,
+ "escalation_final_seconds": 300.0,
+ "escalation_menu_bar_seconds": 120.0,
+ "escalation_ramp_seconds": 30.0,
+ "escalation_tier": "menu_bar",
+ "escalation_tier_by_provider": {},
+ "escalation_webhook_url": "",
+ "focus_dim_rules": {},
+ "focus_profile_rules": {},
+ "focus_signal_policy": {},
+ "focus_sync_enabled": false,
+ "global_action_shortcuts": {},
+ "global_brightness_scale": 1.0,
+ "idle_auto_off_after_minutes": 60.0,
+ "idle_auto_off_enabled": false,
+ "idle_dim_after_minutes": 10.0,
+ "idle_dim_enabled": true,
+ "idle_dim_fraction": 0.3,
+ "keep_awake_on_battery": true,
+ "keep_awake_yield_low_power_mode": true,
+ "keep_display_awake": true,
+ "led_display": "agent",
+ "lid_closed_active_animation": {
+  "duration_seconds": 1.5,
+  "program": "#FF9F0A 300ms pulse\n#FF9F0A 250ms cosine\n#5A3A00 350ms cosine\n#1A1200 600ms cosine",
+  "shape": null
+ },
+ "lid_closed_animation": {
+  "duration_seconds": 0.9,
+  "program": "off 90ms cosine\n0:#FF7A00 180ms ease; 7:#FF7A00 180ms ease; 1:#FF7A00 180ms ease 80ms; 6:#FF7A00 180ms ease 80ms\n2:#FF4A00 180ms ease; 5:#FF4A00 180ms ease; 3:#FF3000 180ms ease 80ms; 4:#FF3000 180ms ease 80ms\noff 360ms ease-out",
+  "shape": null
+ },
+ "lid_open_active_animation": {
+  "duration_seconds": 1.5,
+  "program": "#12E3B0 200ms pulse\n#00E5FF 300ms cosine\n#00E5FF 700ms pulse\noff 300ms ease-out",
+  "shape": null
+ },
+ "lid_open_animation": {
+  "duration_seconds": 1.0,
+  "program": "off 90ms cosine\n3:#00E5FF 180ms ease; 4:#00E5FF 180ms ease; 2:#00E5FF 180ms ease 80ms; 5:#00E5FF 180ms ease 80ms\n1:#00FFB0 180ms ease; 6:#00FFB0 180ms ease; 0:#00FF66 180ms ease 80ms; 7:#00FF66 180ms ease 80ms\n#00FF66 220ms ease\noff 320ms ease-out",
+  "shape": null
+ },
+ "link_screen_bar_to_hardware": true,
+ "linked_dot_clock_correction": true,
+ "linked_dot_phase_trim_ms": 0.0,
+ "linked_dot_scale": 0.3,
+ "linked_follow_brightness": true,
+ "linked_sync_tolerance_ms": 40.0,
+ "meeting_quiet_mode": "off",
+ "menu_bar_icon_style": "glyph",
+ "menu_bar_label_enabled": true,
+ "milestone_odometer_enabled": false,
+ "milestone_odometer_steps": [
+  10,
+  25,
+  50,
+  100
+ ],
+ "notification_policy_version": 1,
+ "operator_history_retention_days": 0,
+ "pricing_overrides": {},
+ "provider_extra_homes": {
+  "claude": [],
+  "codex": []
+ },
+ "quota_alert_thresholds": [
+  80.0,
+  97.0
+ ],
+ "quota_alerts_enabled": false,
+ "rainstick_idle_enabled": false,
+ "rainstick_night_enabled": false,
+ "reminder_alerts_enabled": false,
+ "remote_peers": {
+  "enabled": false,
+  "include_messages": false,
+  "max_peers": 8,
+  "muted_machines": [],
+  "per_peer_timeout_seconds": 4.0,
+  "publish_enabled": false,
+  "refresh_deadline_seconds": 8.0,
+  "remote_interrupts_muted": true,
+  "remote_ledger_path": "~/.local/state/jrbar/remote-ledger.json",
+  "unmuted_machines": []
+ },
+ "screen_bar_bracket_style": "spatial",
+ "screen_bar_follow_alcove": true,
+ "screen_bar_gap_width": null,
+ "screen_bar_gauges_enabled": true,
+ "screen_bar_hidden_apps": [],
+ "screen_bar_min_glow": 0.25,
+ "screen_bar_notch_corner": 8.0,
+ "screen_bar_notch_profile": "auto",
+ "screen_bar_notch_wings": false,
+ "screen_bar_phase_offset_ms": 0.0,
+ "screen_bar_show_in_full_screen": false,
+ "screen_bar_wing_length": null,
+ "serve_answer_enabled": false,
+ "serve_enabled": false,
+ "session_open_preferences": {},
+ "settings_schema_version": 2,
+ "setup_screen_completed": true,
+ "signal_styles": {},
+ "sleep_dim_enabled": true,
+ "sleep_dim_fraction": 0.2,
+ "statusline_text_enabled": true,
+ "studio_library": [],
+ "studio_program": "",
+ "subagent_asks_alert": false,
+ "tips_enabled": false,
+ "transcript_monitoring": {
+  "claude": false,
+  "codex": false,
+  "gemini": false,
+  "pi": false
+ },
+ "usage_display_mode": "tokens",
+ "usage_event_hook_path": "",
+ "usage_graph_days": 30,
+ "usage_graph_providers": [
+  "claude",
+  "codex"
+ ],
+ "usage_hooks": {
+  "enabled": false,
+  "rules": []
+ },
+ "virtual_status_device_enabled": false,
+ "virtual_status_device_wraps_menu_bar": false,
+ "webhook_events": []
+}

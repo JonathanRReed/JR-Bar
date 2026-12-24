@@ -371,9 +371,8 @@ setting `global_brightness_scale`, `active_scene`, `colors`, `led_display`,
 `sleep_dim_enabled`, `sleep_dim_fraction`, `auto_dim`, `screen_bar_gap_width`,
 `screen_bar_wing_length`, `screen_bar_notch_profile`,
 `screen_bar_notch_corner`, `screen_bar_notch_wings`,
-`screen_bar_bracket_style`, `screen_bar_min_glow`,
-`screen_bar_phase_offset_ms`, `screen_bar_gauges_enabled`,
-`screen_bar_show_in_full_screen`, `menu_bar_icon_style`, `tips_enabled`,
+`screen_bar_min_glow`, `screen_bar_phase_offset_ms`,
+`screen_bar_show_in_full_screen`, `menu_bar_icon_style`,
 `usage_graph_days`, `usage_display_mode` or `usage_run_out_style`, or
 `devices.<n>.<field>` for
 `led_display`, `brightness`, `auto_brightness_enabled`, `red_gain`,
@@ -1110,8 +1109,7 @@ Vocabulary:
   counted in `candidates`): a window whose reset has passed describes a
   window that no longer exists, so it cannot win `constrained` however full
   it last read. Lapsed windows stay in `windows` unchanged. The quota-runway
-  light on the Pro and the Dot and the Screen Bar's quota ember use the same
-  rule.
+  light on the Pro and the Dot uses the same rule.
 - `usage.providers[].quota_source` is whether this reading can carry a
   quota at all: a quota collector exists for the provider (read off
   `provider_usage_platform`'s descriptors), AND the snapshot is not
@@ -2139,9 +2137,6 @@ today keeps working exactly as configured:
   calendar glow starts (clamped 1–60).
 - `reminder_alerts_enabled`: the amber glow when a Reminder comes due
   (the system Reminders prompt).
-- `tips_enabled`: the legacy tip tour may run (default on).
-- `dismissed_tips`: the tip texts already dismissed.
-- `codex_percent_enabled`: Codex quota leads with a percentage.
 - `lid_closed_animation`, `lid_open_animation`,
   `lid_closed_active_animation`, `lid_open_active_animation`: the LED
   programs the daemon plays on lid close/open, idle and
@@ -2175,9 +2170,6 @@ today keeps working exactly as configured:
 - `silent_session_banner_enabled` (default off): the app posts one local
   banner when a main session goes [quiet](#quiet-agents). The daemon says
   which session is quiet and stores the choice; the banner is the app's.
-- `screen_bar_gauges_enabled`: the Screen Bar's wing-tip micro-gauges.
-- `screen_bar_bracket_style`: how the Alcove bracket colours itself
-  (`auto`/`spatial`/`identity`/`bracket`).
 - `virtual_status_device_wraps_menu_bar`: extends the Screen Bar's glow
   past the notch toward the menu bar's edges -- the app reads it, no
   control yet.

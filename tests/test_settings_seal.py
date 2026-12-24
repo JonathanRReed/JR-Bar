@@ -293,7 +293,7 @@ def test_the_ignored_edit_is_kept_as_evidence_and_written_over_on_the_next_save(
 def test_other_settings_still_follow_a_hand_edit(home: Path) -> None:
     _seal_defaults(home)
     edited = _read(home)
-    edited["tips_enabled"] = False
+    edited["completion_sweep_enabled"] = False
     edited["alert_burst"] = 9
     edited["calendar_alerts_enabled"] = True
     edited["a_field_this_build_does_not_know"] = {"kept": True}
@@ -302,13 +302,13 @@ def test_other_settings_still_follow_a_hand_edit(home: Path) -> None:
     seal, logs = _restart(home)
     loaded = load_settings(home / "settings.json")
 
-    assert loaded.tips_enabled is False and loaded.alert_burst == 9
+    assert loaded.completion_sweep_enabled is False and loaded.alert_burst == 9
     assert loaded.calendar_alerts_enabled is True
     assert seal.notice() is None and logs.lines == []
     save_settings(loaded, home / "settings.json")
     assert _read(home)["a_field_this_build_does_not_know"] == {"kept": True}
     again, _ = _restart(home)
-    assert load_settings(home / "settings.json").tips_enabled is False and again.notice() is None
+    assert load_settings(home / "settings.json").completion_sweep_enabled is False and again.notice() is None
 
 
 def test_a_missing_seal_on_a_mac_that_has_sealed_ignores_a_protected_value_it_never_sealed(home: Path) -> None:
@@ -443,14 +443,14 @@ def test_taking_an_outside_edit_ignores_a_protected_value_and_takes_the_rest(hom
     current = load_settings(home / "settings.json")
     edited = _read(home)
     edited["serve_answer_enabled"] = True
-    edited["tips_enabled"] = False
+    edited["completion_sweep_enabled"] = False
     _write(home, edited)
 
     adoption = settings_module.adopt_outside_edit(current, home / "settings.json")
 
     assert adoption.outcome is settings_module.OutsideEditOutcome.ADOPTED
     assert adoption.settings.serve_answer_enabled is False
-    assert adoption.settings.tips_enabled is False
+    assert adoption.settings.completion_sweep_enabled is False
 
 
 def test_an_edit_of_only_a_protected_value_is_an_outside_edit_that_changes_nothing(home: Path) -> None:

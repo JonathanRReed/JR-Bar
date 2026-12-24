@@ -17,7 +17,6 @@ from typing import Final
 MAX_IDENTITY_COMPONENT_LENGTH: Final = 64
 MAX_SEMANTIC_NAME_LENGTH: Final = 64
 MAX_REASON_CODE_LENGTH: Final = 64
-MAX_ACCOUNT_DISCRIMINATOR_LENGTH: Final = 64
 MAX_LANES_PER_OBSERVATION: Final = 32
 MAX_SOURCE_HEALTH_FACTS: Final = 32
 MAX_EXECUTION_CONTEXT_MEMBERS: Final = 32
@@ -98,24 +97,6 @@ class SourceHealthKind(str, Enum):
     PARTIAL = "partial"
     FAILED = "failed"
     STALE = "stale"
-
-
-class SampleDisposition(str, Enum):
-    ACCEPTED = "accepted"
-    DUPLICATE = "duplicate"
-    OUT_OF_ORDER = "out_of_order"
-    IDENTITY_AMBIGUOUS = "identity_ambiguous"
-    RESET_DISPUTED = "reset_disputed"
-    SOURCE_PARTIAL = "source_partial"
-    SOURCE_STALE = "source_stale"
-    INVALID = "invalid"
-
-
-class ForecastConfidence(str, Enum):
-    UNAVAILABLE = "unavailable"
-    LOW_LINEAR = "low_linear"
-    MEDIUM_OBSERVED = "medium_observed"
-    HIGH_HISTORICAL = "high_historical"
 
 
 def _is_finite_number(value: object) -> bool:
@@ -537,7 +518,6 @@ class ExecutionContext:
 
 
 __all__ = [
-    "MAX_ACCOUNT_DISCRIMINATOR_LENGTH",
     "MAX_EXECUTION_CONTEXT_MEMBERS",
     "MAX_IDENTITY_COMPONENT_LENGTH",
     "MAX_LANES_PER_OBSERVATION",
@@ -552,7 +532,6 @@ __all__ = [
     "CapacityValidationError",
     "CapacityValue",
     "ExecutionContext",
-    "ForecastConfidence",
     "LaneApplicability",
     "ObservationState",
     "QuotaEffect",
@@ -561,7 +540,6 @@ __all__ = [
     "QuotaLaneObservation",
     "ResetFact",
     "ResetState",
-    "SampleDisposition",
     "SourceHealthKind",
     "SourceKey",
     "is_safe_opaque_account_discriminator",

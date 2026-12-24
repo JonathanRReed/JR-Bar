@@ -16,12 +16,6 @@ import pytest
 
 from jrbar.audit import TRIM_THRESHOLD_BYTES
 from jrbar.capacity_types import (
-    CapacityUnit,
-    CapacityValue,
-    ObservationState,
-    QuotaEffect,
-    QuotaLaneKey,
-    ResetState,
     SourceKey,
 )
 from jrbar.collector import LiveAgentMonitor, RestoreHealth
@@ -69,8 +63,6 @@ from jrbar.provider_facts import (
     WorkLifecycle,
 )
 from jrbar.providers import negotiated_provider_sources
-from jrbar.reset_policy import plan_reset_boundary_refresh
-from jrbar.usage_view import UsageWindowViewModel
 
 _BASE = 1_786_536_000.0
 _BOOT = BootIdentifier("boot:canonical")
@@ -105,7 +97,6 @@ class _StepReceipt:
     interruption_classes: tuple[str, ...]
     source_health: tuple[str, ...]
     refresh_invocations: tuple[str, ...]
-    reset_lanes: tuple[str, ...]
     invalidations: tuple[str, ...]
     restarted: bool
     event_keys: tuple[str, ...] = ()
@@ -225,7 +216,6 @@ def _receipt(
     events=(),
     health_extra: tuple[str, ...] = (),
     refresh_invocations: tuple[str, ...] = (),
-    reset_lanes: tuple[str, ...] = (),
     invalidations: frozenset[InvalidationDomain] = frozenset(),
     restarted: bool = False,
     source_observations: tuple[str, ...] = (),
@@ -264,7 +254,6 @@ def _receipt(
             )
         ),
         refresh_invocations=refresh_invocations,
-        reset_lanes=reset_lanes,
         invalidations=tuple(sorted(domain.value for domain in invalidations)),
         restarted=restarted,
         event_keys=tuple(event_key(event) for event in events),
@@ -489,8 +478,8 @@ def _run_composed_fixture(root: Path) -> tuple[_StepReceipt, ...]:
     assert restart_snapshot.operator_events == ()
     receipts.append(_receipt(8, monitor, restarted=True))
 
-    step10_events = []
-    step10_invalidations: set[InvalidationDomain] = set()
+    step9_events = []
+    step9_invalidations: set[InvalidationDomain] = set()
     recovery = (
         (
             _batch(
@@ -575,60 +564,18 @@ def _run_composed_fixture(root: Path) -> tuple[_StepReceipt, ...]:
     )
     for batch, clock in recovery:
         result = _ingest(monitor, batch, clock=clock)
-        step10_events.extend(result.events)
-        step10_invalidations.update(result.invalidations)
+        step9_events.extend(result.events)
+        step9_invalidations.update(result.invalidations)
     assert monitor.operator_state.clock_continuity.status is ClockContinuityStatus.STABLE
     receipts.append(
         _receipt(
             9,
             monitor,
-            events=tuple(step10_events),
-            invalidations=frozenset(step10_invalidations),
+            events=tuple(step9_events),
+            invalidations=frozenset(step9_invalidations),
         )
     )
 
-    quota_source = SourceKey("codex", "quota", "local", "remote_quota_windows")
-    lane = QuotaLaneKey(
-        quota_source,
-        "scope:default",
-        "shared",
-        None,
-        "five-hour",
-        QuotaEffect.ALL_WORKLOADS,
-    )
-    window = UsageWindowViewModel(
-        lane,
-        "Codex",
-        "Product-owned limit",
-        300,
-        CapacityValue(
-            CapacityUnit.PERCENT_REMAINING,
-            25.0,
-            ObservationState.OBSERVED,
-        ),
-        _BASE + 20.0,
-        _BASE + 20.0,
-        ResetState.FUTURE,
-    )
-    reset = plan_reset_boundary_refresh(
-        (window,),
-        now=_BASE,
-        normal_refresh_deadline=_BASE + 100.0,
-    )
-    duplicate = plan_reset_boundary_refresh(
-        (window,),
-        now=_BASE,
-        normal_refresh_deadline=_BASE + 100.0,
-        attempted_lane_keys=frozenset(reset.lane_keys),
-    )
-    assert duplicate.lane_keys == ()
-    receipts.append(
-        _receipt(
-            10,
-            monitor,
-            reset_lanes=tuple(item.opaque_scope for item in reset.lane_keys),
-        )
-    )
     return tuple(receipts)
 
 
@@ -1091,7 +1038,7 @@ def _run_scale_fixture() -> _ScaleReceipt:
     )
 
 
-def test_exact_ten_step_canonical_runtime_sequence(tmp_path: Path) -> None:
+def test_exact_nine_step_canonical_runtime_sequence(tmp_path: Path) -> None:
     """A broken cross-module contract must change an exact numbered receipt."""
     receipts = _run_composed_fixture(tmp_path)
 
@@ -1106,7 +1053,6 @@ def test_exact_ten_step_canonical_runtime_sequence(tmp_path: Path) -> None:
             ("claude:healthy", "codex:healthy"),
             (),
             (),
-            (),
             True,
         ),
         _StepReceipt(
@@ -1118,7 +1064,6 @@ def test_exact_ten_step_canonical_runtime_sequence(tmp_path: Path) -> None:
             ("claude:healthy", "codex:healthy"),
             (),
             (),
-            (),
             False,
         ),
         _StepReceipt(
@@ -1128,7 +1073,6 @@ def test_exact_ten_step_canonical_runtime_sequence(tmp_path: Path) -> None:
             ("became_active", "became_active"),
             ("ambient", "ambient"),
             (*healthy, "futureai:partial"),
-            (),
             (),
             ("delivery", "lifecycle", "mailbox", "source_health"),
             False,
@@ -1146,7 +1090,6 @@ def test_exact_ten_step_canonical_runtime_sequence(tmp_path: Path) -> None:
             (),
             healthy,
             (),
-            (),
             ("mailbox",),
             False,
         ),
@@ -1157,7 +1100,6 @@ def test_exact_ten_step_canonical_runtime_sequence(tmp_path: Path) -> None:
             ("completed",),
             ("courtesy",),
             healthy,
-            (),
             (),
             ("completion", "delivery", "lifecycle", "mailbox"),
             False,
@@ -1171,7 +1113,6 @@ def test_exact_ten_step_canonical_runtime_sequence(tmp_path: Path) -> None:
             (),
             healthy,
             (),
-            (),
             ("mailbox", "source_health"),
             False,
         ),
@@ -1182,7 +1123,6 @@ def test_exact_ten_step_canonical_runtime_sequence(tmp_path: Path) -> None:
             ("source_degraded",),
             ("ambient",),
             ("claude:timed_out", "codex:healthy", "devin:healthy"),
-            (),
             (),
             ("delivery", "mailbox", "source_health"),
             False,
@@ -1197,7 +1137,6 @@ def test_exact_ten_step_canonical_runtime_sequence(tmp_path: Path) -> None:
             ("claude:timed_out", "codex:healthy", "devin:healthy"),
             (),
             (),
-            (),
             True,
         ),
         _StepReceipt(
@@ -1208,7 +1147,6 @@ def test_exact_ten_step_canonical_runtime_sequence(tmp_path: Path) -> None:
             ("ambient", "courtesy", "ambient"),
             healthy,
             (),
-            (),
             ("delivery", "lifecycle", "mailbox", "source_health"),
             False,
             (
@@ -1216,18 +1154,6 @@ def test_exact_ten_step_canonical_runtime_sequence(tmp_path: Path) -> None:
                 "work:claude:work:claude|source_recovered|9",
                 "request:claude:work:claude:request:one|request_resolved|9",
             ),
-        ),
-        _StepReceipt(
-            10,
-            3,
-            ("resolved",),
-            (),
-            (),
-            healthy,
-            (),
-            ("scope:default",),
-            (),
-            False,
         ),
     )
 

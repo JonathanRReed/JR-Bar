@@ -1,32 +1,10 @@
-"""Claude plan limits: the four switches, and the order they opened in.
-
-Four independent switches each made Claude limits unreachable:
-
-  1. `fetch_windows()` unconditionally raised.
-  2. `with_claude_plan_limits_enabled()` deleted its argument and wrote False.
-  3. Claude declared no `remote_quota_windows` source.
-  4. The refresh coordinator registered Claude with `enabled=False`.
-
-All four are open now, and the order matters: (3) came first. The root
-declaration -- `provider_capacity.ProviderCapacityPolicy("anthropic-consumer",
-...)` -- now names four real lanes (5-hour, weekly, and the weekly Opus and
-Sonnet sub-caps) against an OFFICIAL_API source, so
-`capacity_authority.select_binding_lanes` finally has something to authorise.
-Only then could (2) honour its argument and (4) follow the setting.
-
-What did NOT open: the switch is still off by default and the policy is
-opt_in_required, because reading it means presenting the user's own
-subscription credential. And no raw percentage gained a consumer --
-`test_capacity_consumer_authority.py` still pins that half.
-
-This file pins the whole chain: the adapter works, the lanes are declared,
-the source negotiates, the toggle is real, and the coordinator asks the
-setting rather than a provider name.
+"""Reading Claude's plan limits: the request works, a background read never opens
+the Keychain, the setting starts off and survives a save, and Claude has exactly
+one quota source.
 """
 
 from __future__ import annotations
 
-from dataclasses import replace
 
 import io
 import json
@@ -34,8 +12,6 @@ import json
 import pytest
 
 from jrbar import claude_quota
-from jrbar.capacity_types import CapacityEvidenceClass, QuotaEffect
-from jrbar.provider_capacity import CapacityPolicyState
 from jrbar.settings import AgentMonitorSettings
 
 
@@ -49,9 +25,8 @@ class _Response(io.BytesIO):
         return False
 
 
-def test_the_fetch_is_no_longer_a_stub__and_2_more() -> None:
+def test_the_fetch_is_no_longer_a_stub__and_1_more() -> None:
     # --- scenario: the_fetch_is_no_longer_a_stub
-    """Switch 1: it used to raise no matter what it was given."""
     payload = {
         "five_hour": {"utilization": 10.0},
         "seven_day": {"utilization": 20.0},
@@ -77,39 +52,9 @@ def test_the_fetch_is_no_longer_a_stub__and_2_more() -> None:
     )
     assert result.secret is None
 
-    # --- scenario: consumer_claude_declares_every_window_it_can_observe
-    """The root switch. Everything downstream follows from this declaration.
 
-    A policy with zero lanes gives the authority layer nothing to reason
-    about, so opening any other switch first would have wired the UI to raw
-    provider percentages. Every window the endpoint reports is named here,
-    including both per-model weekly sub-caps -- an Opus ceiling the owner
-    cannot see is the one that stops their work without warning.
-    """
-    from jrbar.provider_capacity import provider_capacity_policies
-
-    consumer = next(
-        policy
-        for policy in provider_capacity_policies()
-        if policy.capacity_profile_id == "anthropic-consumer"
-    )
-    assert consumer.state is CapacityPolicyState.OBSERVABLE
-    assert consumer.evidence_class is CapacityEvidenceClass.OFFICIAL_API
-    assert tuple(
-        (lane.semantic_name, lane.window, lane.model, lane.effect, lane.bindable)
-        for lane in consumer.lanes
-    ) == (
-        ("5-hour", "five-hour", None, QuotaEffect.ALL_WORKLOADS, True),
-        ("Weekly", "weekly", None, QuotaEffect.ALL_WORKLOADS, True),
-        ("Weekly Opus", "weekly", "opus", QuotaEffect.MODEL, True),
-        ("Weekly Sonnet", "weekly", "sonnet", QuotaEffect.MODEL, True),
-    )
-
-
-
-def test_the_toggle_is_real_but_still_starts_off__and_2_more() -> None:
+def test_the_toggle_is_real_but_still_starts_off__and_1_more() -> None:
     # --- scenario: the_toggle_is_real_but_still_starts_off
-    """Switch 2. The gate is no longer a lie, and no longer on by surprise."""
     assert AgentMonitorSettings().claude_plan_limits_enabled is False
     enabled = AgentMonitorSettings().with_claude_plan_limits_enabled(True)
     assert enabled.claude_plan_limits_enabled is True
@@ -118,7 +63,7 @@ def test_the_toggle_is_real_but_still_starts_off__and_2_more() -> None:
     assert enabled.to_dict()["claude_plan_limits_enabled"] is True
 
     # --- scenario: claude_declares_exactly_one_negotiated_capacity_source
-    """Switch 3. Two eligible sources for one provider is a scheduling bug."""
+    """Two eligible sources for one provider is a scheduling bug."""
     from jrbar.providers import negotiated_provider_sources
 
     capacity_rows = tuple(
@@ -136,69 +81,3 @@ def test_the_toggle_is_real_but_still_starts_off__and_2_more() -> None:
     # would make an OAuth 401 back off local transcript reads too.
     assert claude_row.source_key.adapter_id == "quota"
     assert claude_row.source_key.source_instance_id == "oauth"
-
-    # --- scenario: the_coordinator_follows_the_setting_rather_than_a_hardcoded_name
-    """Switch 4 was `enabled=provider_id != "claude"`, ignoring the user.
-
-    It now reads the setting. The setting still fails closed, so the
-    behaviour is unchanged today -- but the moment the policy above declares
-    lanes, this stops being a special case that has to be remembered.
-    """
-    from jrbar.status_bar import StatusBarController
-
-    class _Probe:
-        settings = AgentMonitorSettings()
-        jr_plane_owns_capacity = StatusBarController.jr_plane_owns_capacity
-
-    decide = StatusBarController._capacity_source_enabled
-    assert decide(_Probe(), "claude") is False
-    assert decide(_Probe(), "codex") is True
-
-    # Coalescence step 1 (2026-08-26): when the JR usage plane owns a
-    # provider, the legacy source is off no matter what the setting says —
-    # one scheduler per endpoint. The base controller owns nothing; only
-    # the JR facade claims providers.
-    class _JrOwned(_Probe):
-        settings = AgentMonitorSettings().with_claude_plan_limits_enabled(True)
-
-        def jr_plane_owns_capacity(self, provider_id: str) -> bool:
-            return provider_id == "claude"
-
-    assert decide(_JrOwned(), "claude") is False
-    assert decide(_JrOwned(), "codex") is True
-
-
-
-def test_the_scheduler_follows_the_setting_too() -> None:
-    """Switch 4's other half: the per-poll `enabled` recompute.
-
-    `_capacity_source_enabled` was already honest, but the scheduler
-    recomputed visibility from `provider_id != "claude"` on every menu open
-    and every refresh plan, which quietly overrode it. Both sides have to ask
-    the setting or the opt-in still does nothing.
-    """
-    from jrbar.status_bar import StatusBarController
-
-    class _Probe:
-        def __init__(self, settings) -> None:
-            self.settings = settings
-
-        _capacity_source_enabled = StatusBarController._capacity_source_enabled
-        jr_plane_owns_capacity = StatusBarController.jr_plane_owns_capacity
-
-    row_enabled = StatusBarController._capacity_row_enabled
-    off = _Probe(AgentMonitorSettings())
-    on = _Probe(AgentMonitorSettings().with_claude_plan_limits_enabled(True))
-
-    assert row_enabled(off, "claude") is False
-    assert row_enabled(on, "claude") is True
-    # Codex keeps its own display preference, which is a separate knob with a
-    # separate default: a local read that is on unless the user hides it.
-    assert row_enabled(on, "codex") is True
-    assert (
-        row_enabled(
-            _Probe(replace(AgentMonitorSettings(), codex_percent_enabled=False)),
-            "codex",
-        )
-        is False
-    )

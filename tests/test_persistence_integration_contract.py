@@ -1,13 +1,13 @@
 from __future__ import annotations
 
 import ast
+import threading
+import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 STATUS_BAR = ROOT / "src" / "jrbar" / "daemon_controller.py"
-CAPACITY_HISTORY_RUNTIME = (
-    ROOT / "src" / "jrbar" / "capacity_history_runtime.py"
-)
 
 
 def _function(path: Path, name: str) -> ast.FunctionDef:
@@ -33,57 +33,46 @@ def _calls(node: ast.AST) -> list[str]:
     return result
 
 
-def _qualified_calls(node: ast.AST) -> list[str]:
-    result = []
-    for child in ast.walk(node):
-        if not isinstance(child, ast.Call):
-            continue
-        if isinstance(child.func, ast.Name):
-            result.append(child.func.id)
-        elif isinstance(child.func, ast.Attribute):
-            result.append(ast.unparse(child.func))
-    return result
-
-
-def test_percent_and_reset_state_use_the_shared_writer__and_2_more() -> None:
-    # --- scenario: operator_history_write_path_uses_the_shared_writer
+def test_operator_history_uses_the_shared_writer() -> None:
     events = _function(STATUS_BAR, "_enqueue_operator_history_events")
 
     assert "submit" in _calls(events)
     assert "Thread" not in _calls(events)
 
-    # --- scenario: capacity_reconciliation_queues_flush_and_fences_store_identity
-    record = _function(STATUS_BAR, "record_capacity_history")
-    flush = _function(STATUS_BAR, "_flush_capacity_history_store")
-    runtime_record = _function(CAPACITY_HISTORY_RUNTIME, "record_capacity_history_runtime")
-    runtime_flush = _function(CAPACITY_HISTORY_RUNTIME, "flush_capacity_history_store_runtime")
 
-    assert "record_capacity_history_runtime" in _calls(record)
-    assert "flush_capacity_history_store_runtime" in _calls(flush)
-    assert "submit" in _calls(runtime_record)
-    assert "flush" not in _calls(runtime_record)
-    assert "flush" in _calls(runtime_flush)
-    flush_names = {
-        child.id for child in ast.walk(runtime_flush) if isinstance(child, ast.Name)
-    }
-    assert "generation" in flush_names
-    flush_attributes = {
-        child.attr for child in ast.walk(runtime_flush) if isinstance(child, ast.Attribute)
-    }
-    assert "_capacity_history_generation" in flush_attributes
+def test_termination_runs_a_write_that_was_still_queued() -> None:
+    from tests.test_jrbar import isolate_controller
 
+    case = unittest.TestCase()
+    isolate_controller(case)
+    try:
+        controller = case.controller
+        running, release, written = threading.Event(), threading.Event(), threading.Event()
 
+        def block_writer() -> None:
+            running.set()
+            release.wait(5.0)
 
-def test_termination_force_submits_before_one_drain() -> None:
-    terminate = _function(STATUS_BAR, "applicationWillTerminate_")
+        controller._persistence_writer.submit("test-block", block_writer)
+        assert running.wait(5.0)
+        controller._persistence_writer.submit("settings", written.set)
+        close = controller._persistence_writer.close
 
-    termination_calls = _calls(terminate)
-    assert "_flush_capacity_history_store" in termination_calls
+        def close_after_release(**kwargs):
+            assert not written.is_set()
+            release.set()
+            return close(**kwargs)
 
-    qualified_termination_calls = _qualified_calls(terminate)
-    persistence_submit = "self._persistence_writer.submit"
-    persistence_close = "self._persistence_writer.close"
-    assert qualified_termination_calls.count(persistence_close) == 1
-    assert qualified_termination_calls.index(
-        persistence_submit
-    ) < qualified_termination_calls.index(persistence_close)
+        controller.monitor = None
+        with (
+            patch.object(controller._persistence_writer, "close", close_after_release),
+            patch.object(controller.virtual_status_device, "terminate"),
+            patch.object(controller, "stop_event_server"),
+            patch.object(controller.closed_lid_awake, "release"),
+            patch.object(controller.keep_awake, "release"),
+        ):
+            controller.applicationWillTerminate_(None)
+        assert written.is_set()
+    finally:
+        release.set()
+        case.doCleanups()

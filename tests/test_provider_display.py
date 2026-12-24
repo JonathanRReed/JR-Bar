@@ -21,7 +21,7 @@ def test_order_and_hidden_survive_save_and_unrelated_change(tmp_path):
     settings = settings_from_mapping({"provider_display": display})
     target = tmp_path / "settings.json"
     save_settings(settings, target)
-    restored = load_settings(target).with_tips_enabled(False)
+    restored = load_settings(target).with_completion_sweep_enabled(False)
     save_settings(restored, target)
     assert load_settings(target).provider_display == display
     assert load_settings(target).provider_status_feeds_enabled is False

@@ -318,35 +318,6 @@ class ControllerDefaultOffTests(unittest.TestCase):
         publisher.request.assert_not_called()
         self.assertEqual(net.calls, [])
 
-    def test_claude_plan_limits_read_no_keychain_and_fetch_nothing(self) -> None:
-        from jrbar.capacity_types import SourceKey
-
-        controller = self.controller
-        self.assertFalse(controller.settings.claude_plan_limits_enabled)
-        published: list[dict] = []
-        source_key = SourceKey("claude", "quota", "local", "remote_quota_windows")
-        with (
-            mock.patch.object(
-                controller,
-                "performSelectorOnMainThread_withObject_waitUntilDone_",
-                side_effect=lambda _sel, payload, _wait: published.append(payload),
-            ),
-            tripwires(
-                commands=(
-                    "jrbar.daemon_controller.read_keychain_secret",
-                    "jrbar.claude_quota.fetch_windows",
-                )
-            ) as net,
-        ):
-            self.assertFalse(controller._capacity_source_enabled("claude"))
-            self.assertIsNone(controller.claude_access_token())
-            controller._usage_refresh_source_worker(source_key, 1, None, {}, None)
-        self.assertEqual(net.calls, [])
-        self.assertEqual(len(published), 1)
-        result = next(iter(published[0]["results"].values()))
-        self.assertFalse(result["capacity_requested"])
-        self.assertEqual(result["capacity_observations"], ())
-
 
 def test_sparkle_automatic_checks_are_written_off_before_the_updater_starts() -> None:
     """The Info.plist never carries `SUEnableAutomaticChecks` (the package
