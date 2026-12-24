@@ -10,8 +10,7 @@ import Testing
 @Suite(.temporaryDirectory) struct SettingsTransferTests {
     private let document: JSONValue = .object([
         "global_brightness_scale": .number(0.6),
-        "claude_plan_limits_enabled": .bool(true),
-        "claude_plan_limits_consent_version": .number(2),
+        "provider_status_feeds_enabled": .bool(true),
         "cloud_ingest_token_path": .string("/Users/j/.local/state/jrbar/cloud-ingest.token"),
         "devices": .array([.object(["id": .string("pro-1"), "brightness": .number(0.4)])]),
     ])
@@ -35,8 +34,7 @@ import Testing
 
     @Test func whatTravelsAndWhatStays() {
         let bundle = sample()
-        #expect(Set(bundle.monitor.keys) == ["global_brightness_scale", "claude_plan_limits_enabled",
-                                             "claude_plan_limits_consent_version"])
+        #expect(Set(bundle.monitor.keys) == ["global_brightness_scale", "provider_status_feeds_enabled"])
         #expect(bundle.devices?.arrayValue?.count == 1)
         #expect(bundle.preferences["panelHotkeyEnabled"] == .bool(true), "a bool stays a bool")
         #expect(bundle.preferences["sound.volume"] == .number(0.5))
@@ -46,7 +44,7 @@ import Testing
         #expect(bundle.preferences["NSStatusItem Preferred Position jrbar"] == nil)
         #expect(bundle.preferences["jrbar.askReplyDrafts.v1"] == nil)
         #expect(bundle.categories == [.monitor, .devices, .utilities, .toys, .preferences])
-        #expect(bundle.summary(of: .monitor) == "3 settings")
+        #expect(bundle.summary(of: .monitor) == "2 settings")
         #expect(bundle.summary(of: .devices) == "1 device")
         #expect(!SettingsBundle.Category.devices.onByDefault)
         #expect(SettingsBundle.Category.monitor.onByDefault)
@@ -122,28 +120,25 @@ import Testing
         #expect(read.preferences == ["sound.volume": .number(0.3)])
     }
 
-    @Test func anImportWritesOnlyKnownChangedKeysConsentFirst() {
+    @Test func anImportWritesOnlyKnownChangedKeys() {
         var bundle = sample()
         bundle.monitor["from_a_newer_monitor"] = .bool(true)
-        bundle.monitor["claude_plan_limits_enabled"] = .bool(false)
-        bundle.monitor["claude_plan_limits_consent_version"] = .number(0)
+        bundle.monitor["claude_plan_limits_enabled"] = .bool(true)
+        bundle.monitor["provider_status_feeds_enabled"] = .bool(false)
         let current: JSONValue = .object([
             "global_brightness_scale": .number(0.6),
-            "claude_plan_limits_enabled": .bool(true),
-            "claude_plan_limits_consent_version": .number(2),
+            "provider_status_feeds_enabled": .bool(true),
         ])
         let plan = bundle.monitorWrites(against: current)
-        #expect(plan.writes.map(\.key) == ["claude_plan_limits_consent_version", "claude_plan_limits_enabled"],
-                "a file can switch a consent off, stamp first")
-        #expect(plan.unknown == ["from_a_newer_monitor"])
+        #expect(plan.writes.map(\.key) == ["provider_status_feeds_enabled"], "a file can switch a consent off")
+        #expect(plan.unknown == ["claude_plan_limits_enabled", "from_a_newer_monitor"],
+                "the old Claude switch in an older export turns nothing on")
         #expect(plan.needsYourOK.isEmpty)
     }
 
     @Test func anImportNeverSwitchesOnWhatLeavesTheMacOrRunsAProgram() {
         var bundle = SettingsBundle()
         bundle.monitor = [
-            "claude_plan_limits_enabled": .bool(true),
-            "claude_plan_limits_consent_version": .number(2),
             "provider_update_checks_enabled": .bool(true),
             "provider_status_feeds_enabled": .bool(true),
             "cloud_ingest_enabled": .bool(true),
@@ -158,8 +153,6 @@ import Testing
             "global_brightness_scale": .number(0.3),
         ]
         let current: JSONValue = .object([
-            "claude_plan_limits_enabled": .bool(false),
-            "claude_plan_limits_consent_version": .number(0),
             "provider_update_checks_enabled": .bool(false),
             "provider_status_feeds_enabled": .bool(false),
             "cloud_ingest_enabled": .bool(false),
@@ -180,7 +173,7 @@ import Testing
                                      "include_messages": .bool(false), "max_peers": .number(4)]),
         ], "the layout lands; every consent, secret and program stays as this Mac has it")
         #expect(plan.needsYourOK == [
-            "Accept events from other machines", "Agent update checks", "Answering from the local endpoint", "Claude plan limits",
+            "Accept events from other machines", "Agent update checks", "Answering from the local endpoint",
             "Escalation webhook", "Local status endpoint", "Provider status pages", "Remote machines", "Usage hooks",
         ])
     }

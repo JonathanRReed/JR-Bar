@@ -118,8 +118,6 @@ def test_every_outbound_switch_is_off(settings: AgentMonitorSettings) -> None:
     assert settings.remote_peers.publish_enabled is False
     assert settings.usage_hooks == {"enabled": False, "rules": []}
     assert settings.usage_event_hook_path == ""
-    assert settings.claude_plan_limits_enabled is False
-    assert settings.claude_plan_limits_consent_version == 0
 
 
 def test_status_pages_ask_no_vendor(settings: AgentMonitorSettings) -> None:

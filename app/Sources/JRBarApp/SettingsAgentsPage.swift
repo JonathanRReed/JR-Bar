@@ -207,7 +207,6 @@ struct SettingsAgentsPage: View {
             }
         }
         SettingGroup("Usage") {
-            ClaudePlanLimitsRow(store: store)
             SettingToggle(store, SettingsFormRows.keepTokenHistory.title, path: SettingsFormRows.keepTokenHistory.path, default: true)
             SettingToggle(store, SettingsFormRows.checkForAgentUpdates.title, subtitle: ProviderUpdateChecksCopy.subtitle,
                           path: SettingsFormRows.checkForAgentUpdates.path)
@@ -240,17 +239,3 @@ struct SettingsUsageOptions: View {
     }
 }
 
-struct ClaudePlanLimitsRow: View {
-    let store: SettingsStore
-    var body: some View {
-        Provided(store, "claude_plan_limits_enabled") {
-            SettingsRow(SettingsFormRows.claudePlanLimits.title, subtitle: "Reads official quota windows from Anthropic after you turn it on.") {
-                Toggle(SettingsFormRows.claudePlanLimits.title, isOn: Binding(
-                    get: { store.values.bool("claude_plan_limits_enabled") ?? false },
-                    set: { store.setClaudePlanLimits($0) }
-                )).labelsHidden().toggleStyle(.switch)
-                    .settingControl("claude_plan_limits_consent_version")
-            }
-        }
-    }
-}

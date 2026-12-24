@@ -184,18 +184,6 @@ struct SettingsStorePathTests {
         withExtendedLifetime(core) {}
     }
 
-    @Test("the consent-gated plan-limits switch shows on at once, on its own path")
-    func planLimitsOverlay() {
-        let (core, store) = Self.store()
-        let limits = Self.watch { _ = store.values.bool("claude_plan_limits_enabled") }
-        let brightness = Self.watch { _ = store.values.double("global_brightness_scale") }
-        store.setClaudePlanLimits(true)
-        #expect(store.values.bool("claude_plan_limits_enabled") == true)
-        #expect(limits.count == 1)
-        #expect(brightness.count == 0)
-        withExtendedLifetime(core) {}
-    }
-
     @Test("a binding reads its own cell")
     func bindingReadsItsCell() {
         let (core, store) = Self.store()

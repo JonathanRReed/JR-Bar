@@ -156,14 +156,6 @@ _MENU_BAR_ICON_ALIASES = {
 }
 _MENU_BAR_MARK_MIGRATION = "menu_bar_mark_migrated"
 
-# The consent generation the Claude plan-limits opt-in was granted under.
-# 0.2.1 shipped a build that PERSISTED `claude_plan_limits_enabled` while the
-# code documented the flag as inert, so a `true` sitting in a settings file
-# today may never have been a decision to present a Keychain credential to
-# api.anthropic.com. Only a value stamped with this generation is consent;
-# anything older is re-asked. Bump this whenever what the opt-in permits
-# changes.
-CLAUDE_PLAN_LIMITS_CONSENT_VERSION = 1
 CALIBRATION_PROFILE_SLOTS = ("Day", "Night", "Travel")
 SCREEN_BAR_NOTCH_PROFILE_CHOICES = (
     "auto",
@@ -680,13 +672,6 @@ class AgentMonitorSettings:
     # full-screen VIDEO reads as a glitch, not a feature. Off by default;
     # the switch exists for people who want the bar everywhere.
     screen_bar_show_in_full_screen: bool = False
-    # Off by default and opt-in by policy: reading consumer Claude limits
-    # means presenting the user's own subscription credential.
-    claude_plan_limits_enabled: bool = False
-    # Which consent generation the flag above was granted under. Zero means
-    # "no consent this build recognises" -- the state a settings file written
-    # by an older build is in, and the state a hand-forged dataclass is in.
-    claude_plan_limits_consent_version: int = 0
     # Local quota moments: the threshold crossing, the pace warning and the
     # reset. They are banners and lights on this Mac and send nothing off it
     # (the webhook is its own sealed opt-in). On for a settings file that
@@ -711,11 +696,7 @@ class AgentMonitorSettings:
     # The semantic ambient cues switched off by name (jrbar.ambient_cues):
     # firefly, meniscus, baton and the rest play unless listed here.
     ambient_cues_disabled: tuple[str, ...] = ()
-    # Capacity retention is a separate, explicit consent boundary. Existing
-    # transcript and broad usage settings never enable either history stream.
     token_history_enabled: bool = True
-    capacity_history_enabled: bool = False
-    capacity_history_retention_days: int = 7
     # The second Mac. Off by default in every direction: nothing is
     # discovered, nothing is fetched, nothing about this desk is written
     # where a peer could read it, and a peer's row may not take a light
@@ -1351,22 +1332,6 @@ class AgentMonitorSettings:
         courtesy signal may repeat."""
         return replace(self, alert_burst=normalize_alert_burst(burst))
 
-    def with_claude_plan_limits_enabled(self, enabled: bool) -> AgentMonitorSettings:
-        # OFF by default: the opt-in is the user's consent to present their
-        # subscription credential at all.
-        #
-        # Only this mutator stamps consent, and only a stamp from THIS
-        # generation survives `load_settings`. That is what stops a `true`
-        # written by a build where the flag did nothing from turning into a
-        # credentialed network read on first launch after upgrading.
-        return replace(
-            self,
-            claude_plan_limits_enabled=bool(enabled),
-            claude_plan_limits_consent_version=(
-                CLAUDE_PLAN_LIMITS_CONSENT_VERSION if enabled else 0
-            ),
-        )
-
     def with_link_screen_bar_to_hardware(self, enabled: bool) -> AgentMonitorSettings:
         return replace(self, link_screen_bar_to_hardware=bool(enabled))
 
@@ -1924,21 +1889,7 @@ class AgentMonitorSettings:
             "dot_role_include_completions": self.dot_role_include_completions,
             "screen_bar_follow_alcove": self.screen_bar_follow_alcove,
             "screen_bar_show_in_full_screen": self.screen_bar_show_in_full_screen,
-            "claude_plan_limits_enabled": self.claude_plan_limits_enabled,
-            "claude_plan_limits_consent_version": (
-                self.claude_plan_limits_consent_version
-                if type(self.claude_plan_limits_consent_version) is int
-                and self.claude_plan_limits_enabled
-                else 0
-            ),
             "token_history_enabled": self.token_history_enabled,
-            "capacity_history_enabled": self.capacity_history_enabled,
-            "capacity_history_retention_days": (
-                self.capacity_history_retention_days
-                if type(self.capacity_history_retention_days) is int
-                and self.capacity_history_retention_days in (7, 30, 90)
-                else 7
-            ),
             "remote_peers": self.remote_peers.to_dict(),
             "cloud_ingest_enabled": self.cloud_ingest_enabled,
             "operator_history_retention_days": (
@@ -2389,18 +2340,6 @@ def settings_from_data(data: dict) -> AgentMonitorSettings:
         screen_bar_show_in_full_screen=_bool_setting(
             data.get("screen_bar_show_in_full_screen"), False
         ),
-        # A stored `true` is honoured only when it carries this build's
-        # consent stamp. 0.2.1 persisted this key from a build whose own
-        # comments called the flag inert, so on those machines the value is
-        # not a decision to hand a Keychain credential to api.anthropic.com on
-        # a 5-minute timer -- and an upgrade must not read it as one. Absent
-        # or older stamp: off, and the user is asked again.
-        claude_plan_limits_enabled=_claude_plan_limits_consented(data),
-        claude_plan_limits_consent_version=(
-            CLAUDE_PLAN_LIMITS_CONSENT_VERSION
-            if _claude_plan_limits_consented(data)
-            else 0
-        ),
         quota_alerts_enabled=_bool_setting(data.get("quota_alerts_enabled"), True),
         rainstick_idle_enabled=_bool_setting(
             data.get("rainstick_idle_enabled"), False
@@ -2416,15 +2355,6 @@ def settings_from_data(data: dict) -> AgentMonitorSettings:
         ),
         ambient_cues_disabled=_ambient_cues_disabled_setting(data.get("ambient_cues_disabled")),
         token_history_enabled=_bool_setting(data.get("token_history_enabled"), True),
-        capacity_history_enabled=_bool_setting(
-            data.get("capacity_history_enabled"), False
-        ),
-        capacity_history_retention_days=(
-            data.get("capacity_history_retention_days")
-            if type(data.get("capacity_history_retention_days")) is int
-            and data.get("capacity_history_retention_days") in (7, 30, 90)
-            else 7
-        ),
         # RemotePeerSettings.from_dict never raises and normalises every
         # bound itself, so a hand-edited or truncated block degrades to
         # the off-by-default record rather than to an exception on launch.
@@ -2607,21 +2537,6 @@ def _migrate_saved_menu_bar_style(data: dict) -> dict:
             and normalize_menu_bar_icon_style(data.get("menu_bar_icon_style")) == "meters"):
         return {**data, "menu_bar_icon_style": "mark"}
     return data
-
-
-def _claude_plan_limits_consented(data: dict) -> bool:
-    """Whether a persisted opt-in is consent THIS build may act on.
-
-    `type(...) is int` on purpose: JSON `true` compares equal to 1, so an
-    `is int` test is the difference between requiring a real stamp and letting
-    any truthy leftover pass for one.
-    """
-    stamp = data.get("claude_plan_limits_consent_version")
-    return (
-        _bool_setting(data.get("claude_plan_limits_enabled"), False)
-        and type(stamp) is int
-        and stamp == CLAUDE_PLAN_LIMITS_CONSENT_VERSION
-    )
 
 
 def normalize_idle_dim_after_minutes(

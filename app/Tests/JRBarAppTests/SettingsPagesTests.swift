@@ -115,7 +115,7 @@ extension SettingsPagesTests {
 
     @Test func privacyAndPowerSearchOpenTheirActualControls() throws {
         let store = SettingsStore(core: CoreModel())
-        for title in ["Watch transcripts", "Mic and camera presence", "Keep history"] {
+        for title in ["Watch transcripts", "Mic and camera presence"] {
             let entry = try #require(SettingsSearch.rows.first { $0.title == title })
             store.reveal(entry)
             #expect(store.sheet == .advanced && store.advancedGroups == [.privacy])
@@ -162,9 +162,7 @@ extension SettingsPagesTests {
         let devices = SettingsStore.Page.devices.resetPaths(in: document)
         #expect(privacy.contains("presence_enabled"))
         #expect(privacy.contains("transcript_monitoring.claude"))
-        #expect(privacy.contains("capacity_history_retention_days"))
         #expect(!providers.contains("transcript_monitoring.claude"))
-        #expect(!providers.contains("capacity_history_enabled"))
         #expect(providers.contains("token_history_enabled"))
         #expect(utilities.contains("closed_lid_awake_policy"))
         #expect(!alerts.contains("closed_lid_awake_policy"))

@@ -444,7 +444,6 @@ public struct SettingsSealStatus: Equatable, Sendable {
         case "cloud_ingest_enabled": return "Cloud ingest"
         case "remote_peers": return "Remote peers"
         case "usage_hooks", "usage_event_hook_path": return "Usage hook"
-        case "claude_plan_limits_enabled", "claude_plan_limits_consent_version": return "Claude plan limits"
         case "claude_statusline_source": return "Claude status line source"
         case "provider_status_feeds_enabled": return "Provider status pages"
         case "provider_update_checks_enabled": return "Agent update checks"
