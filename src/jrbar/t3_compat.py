@@ -1359,7 +1359,13 @@ def _read_v2_snapshot(
                     recent = " AND julianday(updated_at) >= julianday(?)"
                     parameters.append((observed_at - timedelta(hours=24)).isoformat())
                     ordering = " ORDER BY updated_at DESC"
-                binding_column = "provider_thread_id" if "provider_thread_id" in subagent_columns else "NULL"
+                # T3 leaves this empty for a delegated task. The child's own
+                # thread still names the provider thread it runs in.
+                binding_column = (
+                    "COALESCE(" + ("NULLIF(provider_thread_id, '')" if "provider_thread_id" in subagent_columns else "NULL")
+                    + ", (SELECT child.active_provider_thread_id FROM orchestration_v2_projection_threads child "
+                    "WHERE child.thread_id = child_thread_id))"
+                )
                 subagents = [dict(row) for row in connection.execute(
                     f"SELECT thread_id, child_thread_id, {status_column} AS status, {instance_column} AS provider_instance_id, "
                     f"{binding_column} AS binding_id, {native_ref} AS native_task_ref, "

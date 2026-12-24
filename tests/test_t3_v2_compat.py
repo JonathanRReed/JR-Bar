@@ -887,7 +887,10 @@ def test_delegated_worker_without_native_binding_keeps_its_explicit_parent(tmp_p
 
 @pytest.mark.parametrize("binding_status", ["idle"])
 @pytest.mark.parametrize("child_status", ["completed", "interrupted"])
-def test_settled_native_children_keep_lineage_after_the_activity_window(tmp_path, binding_status, child_status):
+# T3 leaves the binding empty for a delegated task; the child's own thread has it.
+@pytest.mark.parametrize("recorded_binding", ["child-binding", None, ""])
+def test_settled_native_children_keep_lineage_after_the_activity_window(
+        tmp_path, binding_status, child_status, recorded_binding):
     from jrbar.agent_groups import resolve_agent_groups
     database = _v2(tmp_path)
     _thread(database, 'root', active_provider_thread_id='parent-binding')
@@ -904,7 +907,7 @@ def test_settled_native_children_keep_lineage_after_the_activity_window(tmp_path
         connection.execute('CREATE TABLE orchestration_v2_projection_subagents '
                            '(thread_id TEXT, child_thread_id TEXT, provider_thread_id TEXT, status TEXT, updated_at TEXT, payload_json TEXT)')
         connection.execute('INSERT INTO orchestration_v2_projection_subagents VALUES (?,?,?,?,?,?)',
-                           ('root', 'old-child', 'child-binding', child_status, EARLIER, '{}'))
+                           ('root', 'old-child', recorded_binding, child_status, EARLIER, '{}'))
     now = datetime.fromisoformat(NOW)
     observed = read_t3_snapshot(base_dir=tmp_path, now=lambda: now)
     assert observed.compatible
