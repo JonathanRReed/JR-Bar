@@ -92,6 +92,7 @@ enum ToySearchCatalog {
         ],
         "confetti": [
             ToySearchRow("Quota resets", keywords: ["trigger", "weekly", "daily", "monthly"], moreOptions: false),
+            ToySearchRow("Include 5-hour resets", keywords: ["short", "session", "window"], needs: "Quota resets", moreOptions: false),
             ToySearchRow("A run finishes", keywords: ["Session completed", "trigger", "done"], moreOptions: false),
             ToySearchRow("All caught up", keywords: ["trigger", "asks"]),
             ToySearchRow("Codex banked credits", keywords: ["trigger"]),

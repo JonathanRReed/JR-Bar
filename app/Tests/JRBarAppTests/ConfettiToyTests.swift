@@ -6,7 +6,7 @@ import JRBarCore
 
 /// Confirmed quota resets use the core policy on every provider lane.
 @Suite(.hangGuard) struct ConfettiToyTests {
-    @Test(arguments: ["weekly", "antigravity-weekly", "five-hour"])
+    @Test(arguments: ["weekly", "antigravity-weekly", "monthly"])
     func quotaLaneFires(lane: String) {
         let event = CoreEvent(id: "reset", kind: "quota_reset", provider: "codex", lane: lane)
         #expect(ConfettiTriggerPolicy.eventFire(event, settings: ConfettiSettings())?.reason == .quotaReset)

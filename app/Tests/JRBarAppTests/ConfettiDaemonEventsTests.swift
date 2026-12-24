@@ -191,7 +191,7 @@ struct ConfettiDaemonEventsTests {
         let (toy, store, bursts) = try makeToy()
         store.noteCallPresence(true)
         let events = [
-            CoreEvent(id: "a", kind: "quota_reset", provider: "codex", lane: "five-hour", eventId: "codex:session:1"),
+            CoreEvent(id: "a", kind: "quota_reset", provider: "codex", lane: "weekly", eventId: "codex:session:1"),
             CoreEvent(id: "b", kind: "quota_reset", provider: "copilot", lane: "monthly", eventId: "copilot:monthly:1")
         ]
         for event in events { toy.noteEvent(event) }

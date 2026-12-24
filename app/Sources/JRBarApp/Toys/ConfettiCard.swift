@@ -189,7 +189,13 @@ private struct ConfettiWhenSection: View {
     var body: some View {
         if essentials {
             Toggle(isOn: toy.bind(\.triggers.quotaReset)) {
-                SettingLabel(title: "Quota resets", subtitle: "A connected provider's quota window refills.")
+                SettingLabel(title: "Quota resets", subtitle: "A connected provider's daily, weekly or monthly quota refills.")
+            }
+
+            if toy.settings.triggers.quotaReset {
+                Toggle(isOn: toy.bind(\.triggers.shortWindowReset)) {
+                    SettingLabel(title: "Include 5-hour resets", subtitle: "These come several times a day.")
+                }
             }
 
             if let settings = toy.store?.settings {
