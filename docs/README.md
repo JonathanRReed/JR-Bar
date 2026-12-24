@@ -66,7 +66,7 @@ install it. This page lists everything else.
 - [Upstream research cadence](UPSTREAM-RESEARCH-CADENCE.md);
   `scripts/check_upstreams.py` shows what each upstream has changed since
   the last review. [Upstream sync](UPSTREAM-SYNC.md) and the
-  [2026-08-30 refresh](UPSTREAM-REFRESH-2026-08-30.md) record how past
+  [2026-12-23 review](archive/UPSTREAM-REFRESH-2026-12-23.md) record how past
   reviews went.
 - [Feature matrix](FEATURE-MATRIX.md) and [roadmap](ROADMAP.md)
 

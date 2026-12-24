@@ -428,6 +428,12 @@ def test_an_event_with_no_conversation_id_is_reported_as_missing_identity__and_2
         is WorkLifecycle.UNKNOWN
     )
 
+    # --- scenario: the_reasons_mean_the_same_in_upper_case
+    assert _lifecycle({**base, "terminationReason": "MODEL_STOP"}) is WorkLifecycle.COMPLETED
+    assert _lifecycle({**base, "terminationReason": "ERROR"}) is WorkLifecycle.FAILED
+    canceled = _record({**base, "terminationReason": "USER_CANCELED"})
+    assert canceled.event_name is ProviderEventName.STOP_INTERRUPTED
+
     # --- scenario: an_unrecognised_termination_reason_still_ends_the_work
     """Antigravity documents the reason list with an "e.g." -- the set is
     open. Dropping an unlisted reason would strand the work ACTIVE in the

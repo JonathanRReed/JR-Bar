@@ -65,4 +65,5 @@ a source path is not a physical acceptance receipt.
 
 Upstream (SidePulse, CodexBar, T3 Code) is reviewed on the cadence in
 [UPSTREAM-RESEARCH-CADENCE.md](UPSTREAM-RESEARCH-CADENCE.md); the
-current snapshot is the [2026-08-30 refresh](UPSTREAM-REFRESH-2026-08-30.md).
+current SidePulse snapshot is the
+[2026-12-23 review](archive/UPSTREAM-REFRESH-2026-12-23.md).

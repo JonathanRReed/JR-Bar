@@ -246,6 +246,8 @@ def test_the_lid_reading_lapses_when_nothing_observes_the_lid(powered) -> None:
 def test_the_grace_epoch_is_stable_across_builds(powered) -> None:
     controller = powered
     controller.sync_keep_awake(AgentMode.WORKING)
+    controller.last_snapshot = SimpleNamespace(
+        statuses=(_status("claude:session:a", AgentMode.COMPLETED),), stale_statuses=())
     controller.sync_keep_awake(AgentMode.COMPLETED)
     first = controller._core_build_state()["power"]["hold"]["grace_until"]
     second = controller._core_build_state()["power"]["hold"]["grace_until"]

@@ -29,7 +29,7 @@ from . import (
 )
 
 from . import colors as colors_module
-from . import firmware_hold
+from . import device_sleep, firmware_hold
 from . import signals as signals_module
 from .accessibility_display import (
     AccessibilityDisplayPreferences,
@@ -83,7 +83,6 @@ from .audit import (
 )
 from .battery import (
     CHARGING_HELLO_SECONDS,
-    BatteryLedController,
     BatterySnapshot,
     charging_hello_program,
     format_watts,
@@ -223,6 +222,7 @@ from .ipc import (
 )
 from .keep_awake import (
     KEEPALIVE_FILE_NAME,
+    WORK_MODES,
     KeepAwakeController,
     battery_yields_hold,
     fresh_battery_snapshot,
@@ -1482,7 +1482,6 @@ class StatusBarController(NSObject):
         self.escalation_chimed = False
         self.escalation_webhook_fired = False
         self.agent_led_controllers_by_device = {}
-        self.battery_led_controllers_by_device = {}
         self.last_led_display_kind_by_device = {}
         self.device_errors = {}
         self.leds_enabled = True
@@ -1742,21 +1741,23 @@ class StatusBarController(NSObject):
                 pass
 
     def dndWorkspaceDidWake_(self, _notification) -> None:
+        device_sleep.note_wake()
         self._refresh_dnd_environment("handle_wake")
-        # If the bus powered down over the sleep each strip rebooted into
-        # its stored program at t=0; if it stayed powered our anchor still
-        # holds. Either way the monotonic reassert clocks froze while the
-        # device clock did not, so the next write goes out as a reassert:
-        # the strip restarts at the program the anchor already describes
-        # and the published anchor moves to the write.
+        # The SD slot loses power in every sleep: each strip restarted, and
+        # the last write before the sleep may never have reached it. So each
+        # one is painted again, once, as soon as its drive answers.
         for controller in (self.agent_led_controllers_by_device or {}).values():
-            controller.last_attempt_monotonic = 0.0
+            controller.pending_reboot_repaint = True
         self.refresh_(None)
 
     def dndWorkspaceWillSleep_(self, _notification) -> None:
+        device_sleep.note_sleep()
         self._refresh_dnd_environment("handle_sleep")
 
     def dndScreensDidWake_(self, _notification) -> None:
+        if device_sleep.asleep():
+            # A lit screen is a wake, whichever notice comes first.
+            device_sleep.note_wake()
         self._refresh_dnd_environment("handle_screen_wake")
 
     def dndScreensDidSleep_(self, _notification) -> None:
@@ -5523,8 +5524,6 @@ class StatusBarController(NSObject):
     def reset_led_controllers_for_display_change(self) -> None:
         for controller in self.agent_led_controllers_by_device.values():
             controller.reset()
-        for controller in self.battery_led_controllers_by_device.values():
-            controller.reset()
         self.last_led_display_kind_by_device.clear()
         self.last_led_error = None
 
@@ -5532,17 +5531,13 @@ class StatusBarController(NSObject):
         agent_controller = self.agent_led_controllers_by_device.get(device_id)
         if agent_controller is not None:
             agent_controller.reset()
-        battery_controller = self.battery_led_controllers_by_device.get(device_id)
-        if battery_controller is not None:
-            battery_controller.reset()
         self.last_led_display_kind_by_device.pop(device_id, None)
         self.device_errors.pop(device_id, None)
         self.last_led_error = None
 
     def rekey_led_controllers_for_device(self, old_id: str, new_id: str) -> None:
         for entries in (
-            self.agent_led_controllers_by_device, self.battery_led_controllers_by_device,
-            self.last_led_display_kind_by_device, self.device_errors,
+            self.agent_led_controllers_by_device, self.last_led_display_kind_by_device, self.device_errors,
         ):
             if old_id in entries:
                 entries[new_id] = entries.pop(old_id)
@@ -5552,17 +5547,6 @@ class StatusBarController(NSObject):
         if controller is None:
             controller = AgentLedController(device_path=device.target)
             self.agent_led_controllers_by_device[device.device_id] = controller
-        controller.device_path = device.target
-        controller.brightness = self.effective_brightness_for_device(device)
-        controller.channel_gains = device.channel_gains
-        controller.resting_glow = device.resting_glow
-        return controller
-
-    def battery_controller_for_device(self, device: StatusBarDevice) -> BatteryLedController:
-        controller = self.battery_led_controllers_by_device.get(device.device_id)
-        if controller is None:
-            controller = BatteryLedController(device_path=device.target)
-            self.battery_led_controllers_by_device[device.device_id] = controller
         controller.device_path = device.target
         controller.brightness = self.effective_brightness_for_device(device)
         controller.channel_gains = device.channel_gains
@@ -7430,15 +7414,13 @@ class StatusBarController(NSObject):
             device_display_kind == LED_DISPLAY_BATTERY
             and request.battery_snapshot is not None
         ):
-            battery_write = self.battery_controller_for_device(device).sync_snapshot(
-                request.battery_snapshot
-            )
-            write = LedStatusWrite(
-                state=LedDisplayState.WORKING,
-                target=battery_write.target,
-                program=battery_write.program,
-                changed=battery_write.changed,
-                error=battery_write.error,
+            controller = self.agent_controller_for_device(device)
+            write = controller.sync_program(
+                program_for_battery(
+                    request.battery_snapshot, led_count=device_led_count, brightness=controller.brightness
+                ),
+                LedDisplayState.WORKING,
+                hold_visible=False,
             )
             label = (
                 f"{device.name} Battery {request.battery_snapshot.percent}% "
@@ -8649,10 +8631,7 @@ class StatusBarController(NSObject):
     def current_led_targets(self) -> list[Path]:
         targets: list[Path] = []
         seen: set[str] = set()
-        for controller in (
-            *self.battery_led_controllers_by_device.values(),
-            *self.agent_led_controllers_by_device.values(),
-        ):
+        for controller in self.agent_led_controllers_by_device.values():
             target = controller.last_target or controller.device_path
             if target is None:
                 continue
@@ -8732,6 +8711,13 @@ class StatusBarController(NSObject):
     def sync_keep_awake(self, mode: AgentMode) -> None:
         quota_holds = getattr(self, "_quota_power_holds", None)
         snapshot = getattr(self, "last_snapshot", None)
+        if mode not in WORK_MODES and any(
+            not status.stale and status.mode in WORK_MODES
+            for status in getattr(snapshot, "statuses", ())
+        ):
+            # An ask or a failure leads the display, but another agent is
+            # still working, and the Mac must not sleep under it.
+            mode = AgentMode.WORKING
         if isinstance(quota_holds, QuotaPowerHoldCoordinator) and snapshot is not None:
             now = time.time()
             usage = getattr(self, "provider_usage_state", None)
@@ -8790,7 +8776,7 @@ class StatusBarController(NSObject):
         # a busy or slow card froze the whole UI ("clicked Devices, took
         # five seconds to register a scroll"). Worker thread, in-flight
         # guarded; the card can be as slow as it likes now.
-        if getattr(self, "_keepalive_poke_in_flight", False):
+        if getattr(self, "_keepalive_poke_in_flight", False) or device_sleep.asleep():
             return
         targets = self.status_keepalive_targets()
         controllers = tuple(

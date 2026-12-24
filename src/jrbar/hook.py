@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import Any
 
 from . import audit
+from .codex_internal import is_internal_hook
 from .grok_children import GROK_CHILD_LINKS, GrokChildLinks, stamp_child_identity
 from .hook_dedupe import CHECKPOINT_MAX_PENDING_BYTES, HookEventDeduplicator, ResidentHookDeduplicator
 from .hook_ingress_protocol import OVERSIZE_UNREADABLE_RECORDS
@@ -155,7 +156,7 @@ def _normalized_hook_record(
     line: dict[str, Any],
 ) -> NormalizedProviderRecord | InertProviderRecord | None:
     source = _hook_source(provider)
-    if source is None:
+    if source is None or (provider == "codex" and is_internal_hook(line.get("event"))):
         return None
     parsed = parse_log_line(
         provider,
