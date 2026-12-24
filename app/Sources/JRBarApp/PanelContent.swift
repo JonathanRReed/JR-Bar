@@ -7,12 +7,18 @@ extension SessionRow {
     @MainActor var showsAskDetailInPanel: Bool {
         AskExpansion.shared.isShowing(ask, includingPreview: true)
     }
+
+    /// The open detail's height on the panel's card; zero while it is shut.
+    @MainActor var askDetailHeightInPanel: CGFloat {
+        guard showsAskDetailInPanel, let ask else { return 0 }
+        return ask.detailHeight(width: PanelComposition.width - 28)
+    }
 }
 
 /// The panel uses complete usage rows. Extra providers open in Usage Center.
 @MainActor
 struct PanelComposition {
-    static let sectionOrder = ["Needs you", SurfaceWords.agents, "Usage"]
+    static let sectionOrder = [NeedsYou.word, SurfaceWords.agents, "Usage"]
     static let width: CGFloat = 372
     static let rowHeight: CGFloat = 44
     static let memberHeight: CGFloat = 28
@@ -26,6 +32,10 @@ struct PanelComposition {
     let askDetailHeight: CGFloat
     let usageLimit: Int
     let agentsHeight: CGFloat
+    /// The line under a list with agents out of view; zero when all fit.
+    let agentsMoreHeight: CGFloat
+    /// The agents below the part of the list in view, sub-agents included.
+    let agentsBelow: [SessionRow]
     let totalHeight: CGFloat
     /// The row a message to read takes above the footer; zero without one.
     let toastHeight: CGFloat
@@ -34,15 +44,20 @@ struct PanelComposition {
         CGFloat(PanelLayout.askRowHeight) + (row.ask?.isQuieted == true ? 18 : 0)
     }
 
-    init(store: PanelStore) {
+    /// `grown` asks for one size of the agents list; nil takes the person's.
+    init(store: PanelStore, grown: Bool? = nil) {
+        let grown = grown ?? store.agentsGrown
+        // A taller list takes free screen, never a usage row already shown.
+        let compact = grown ? PanelComposition(store: store, grown: false) : nil
         let agents = store.currentPanelAgents + (store.earlierExpanded ? store.earlierPanelAgents : [])
-        let memberCount = agents.filter { store.expandedAgentGroups.contains($0.id) }.reduce(0) { $0 + $1.displayMembers.count }
-        let naturalAgents = agents.isEmpty ? Self.sectionHeight : CGFloat(agents.count) * Self.rowHeight + CGFloat(memberCount) * Self.memberHeight
-        var agentHeight = min(naturalAgents, Self.rowHeight * 5)
+        let memberCount = agents.filter { store.expandedAgentGroups.contains($0.id) }.reduce(0) { $0 + $1.members.count }
+        let emptyLine: CGFloat = store.showsEmptyAgentsLine ? Self.sectionHeight : 0
+        let naturalAgents = agents.isEmpty ? emptyLine : CGFloat(agents.count) * Self.rowHeight + CGFloat(memberCount) * Self.memberHeight
+        var agentHeight = grown ? naturalAgents : min(naturalAgents, Self.rowHeight * 5)
         let asks = [store.demoRow].compactMap { $0 } + store.visibleAskRows
         var detailHeight = CGFloat(PanelLayout.askDetailHeight)
         func cardHeight(_ row: SessionRow) -> CGFloat {
-            Self.askRowHeight(row) + (row.showsAskDetailInPanel ? detailHeight : 0)
+            Self.askRowHeight(row) + min(detailHeight, row.askDetailHeightInPanel)
         }
         let askLimit = CGFloat(store.screenHeight) * 0.35
         var askHeight = min(asks.map(cardHeight).reduce(0, +), askLimit)
@@ -54,10 +69,8 @@ struct PanelComposition {
         let header: CGFloat = store.editingProviders ? 20 : 0
         let live = store.isLive
         let usageHeights = store.panelUsage.map {
-            Self.usageHeight($0, connected: live) + (store.localProviderHealth($0, at: store.now.timeIntervalSince1970) == nil ? 0 : JRBarTokens.Space.xl)
+            Self.usageHeight($0, connected: live, now: store.now.timeIntervalSince1970) + (store.localProviderHealth($0, at: store.now.timeIntervalSince1970) == nil ? 0 : JRBarTokens.Space.xl)
         }
-        let minimumUsage = store.editingProviders ? Self.rowHeight : usageHeights.first ?? Self.rowHeight
-        let moreRoom: CGFloat = rows > 1 ? Self.sectionHeight : 0
         showsAgentHeading = !agents.isEmpty || earlier > 0
         let askLabel = asks.isEmpty ? 0 : Self.sectionHeight
         let agentLabel = showsAgentHeading ? Self.sectionHeight : 0
@@ -67,8 +80,17 @@ struct PanelComposition {
             ToastView.rowHeight($0, actionTitle: store.toastAction?.title, width: 320)
         } ?? 0
         let chrome = Self.rowHeight + banner + Self.footerHeight + sectionLabels + earlier + toastHeight + 3
-        let minimum = chrome + header + minimumUsage + moreRoom + minimumAsks + Self.rowHeight
-        let target = max(CGFloat(store.screenHeight) * 0.85, minimum)
+        let share = CGFloat(store.screenHeight) * (grown ? 1 : 0.85)
+        let around = chrome + header + minimumAsks + Self.rowHeight
+        var keptUsage = compact?.usageLimit ?? 1
+        // A long list of agents gives up a row before the second provider does.
+        if compact == nil, usageHeights.count > 1, !store.editingProviders,
+           around + usageHeights[0] + usageHeights[1] + Self.sectionHeight <= share { keptUsage = 2 }
+        let minimumUsage = store.editingProviders || usageHeights.isEmpty
+            ? Self.rowHeight : usageHeights.prefix(keptUsage).reduce(0, +)
+        let moreRoom: CGFloat = rows > keptUsage ? Self.sectionHeight : 0
+        let minimum = around + minimumUsage + moreRoom
+        let target = max(share, minimum)
         let cap = min(CGFloat(store.screenHeight) - JRBarTokens.Space.md, target)
         if let first = asks.first, first.showsAskDetailInPanel {
             let fixed = chrome + header + minimumUsage + moreRoom + Self.rowHeight + Self.askRowHeight(first)
@@ -77,7 +99,10 @@ struct PanelComposition {
             askHeight = min(asks.map(cardHeight).reduce(0, +), askLimit)
         }
         askDetailHeight = detailHeight
-        var excess = max(0, chrome + header + minimumUsage + moreRoom + askHeight + agentHeight - cap)
+        let wanted = chrome + header + minimumUsage + moreRoom + askHeight + agentHeight
+        let listIsCut = agentHeight < naturalAgents || (wanted > cap && agentHeight > Self.rowHeight)
+        let moreHeight = compact?.agentsMoreHeight ?? (listIsCut ? Self.sectionHeight : 0)
+        var excess = max(0, wanted + moreHeight - cap)
         let agentReduction = min(excess, max(0, agentHeight - Self.rowHeight))
         agentHeight -= agentReduction
         excess -= agentReduction
@@ -97,8 +122,10 @@ struct PanelComposition {
             agentHeight = max(Self.rowHeight, Self.wholeRows(rows, within: agentHeight + earlier) - earlier)
         }
         agentsHeight = agentHeight
-        asksHeight = asks.isEmpty ? Self.sectionHeight : askHeight
-        let fixed = chrome + agentHeight + asksHeight
+        agentsMoreHeight = moreHeight
+        agentsBelow = moreHeight > 0 ? Self.rowsBelow(agentHeight + earlier, store: store, earlier: earlier) : []
+        asksHeight = askHeight
+        let fixed = chrome + agentHeight + moreHeight + asksHeight
         let room = cap - fixed - header - moreRoom
         let candidates = store.editingProviders
             ? Array(repeating: Self.rowHeight, count: rows)
@@ -125,17 +152,35 @@ struct PanelComposition {
     /// them: each agent and its open members, the Earlier disclosure, then
     /// the earlier agents while they are shown.
     static func agentRowHeights(store: PanelStore, earlier: CGFloat) -> [CGFloat] {
-        func heights(_ agents: [PanelAgent]) -> [CGFloat] {
-            agents.flatMap { agent -> [CGFloat] in
-                let open = store.expandedAgentGroups.contains(agent.id)
-                let members = open ? Array(repeating: memberHeight, count: agent.displayMembers.count) : []
-                return [rowHeight] + members
+        agentRows(store: store, earlier: earlier).map(\.height)
+    }
+
+    private static func agentRows(store: PanelStore, earlier: CGFloat) -> [(row: SessionRow?, height: CGFloat)] {
+        func rows(_ agents: [PanelAgent]) -> [(row: SessionRow?, height: CGFloat)] {
+            agents.flatMap { agent in
+                let members = store.expandedAgentGroups.contains(agent.id) ? agent.members : []
+                return [(agent.row, rowHeight)] + members.map { ($0, memberHeight) }
             }
         }
-        var rows = heights(store.currentPanelAgents)
-        if earlier > 0 { rows.append(earlier) }
-        if store.earlierExpanded { rows += heights(store.earlierPanelAgents) }
-        return rows
+        return rows(store.currentPanelAgents) + (earlier > 0 ? [(nil, earlier)] : [])
+            + (store.earlierExpanded ? rows(store.earlierPanelAgents) : [])
+    }
+
+    private static func rowsBelow(_ height: CGFloat, store: PanelStore, earlier: CGFloat) -> [SessionRow] {
+        var bottom: CGFloat = 0
+        return agentRows(store: store, earlier: earlier).compactMap { entry in
+            bottom += entry.height
+            return bottom > height + 0.5 ? entry.row : nil
+        }
+    }
+
+    /// "15 more · 9 working": how many agents are out of view, and what of
+    /// them a person would want to know.
+    static func moreText(_ rows: [SessionRow]) -> String {
+        let failed = rows.filter { $0.activity == .failed }.count
+        let working = rows.filter { $0.activity == .working }.count
+        return ["\(rows.count) more", failed > 0 ? "\(failed) failed" : nil, working > 0 ? "\(working) working" : nil]
+            .compactMap(\.self).joined(separator: " · ")
     }
 
     static func wholeRows(_ rows: [CGFloat], within height: CGFloat) -> CGFloat {
@@ -148,8 +193,11 @@ struct PanelComposition {
     }
 
     /// Stale ages occupy the reset slot. Only recovery messages and actions add height.
-    static func usageHeight(_ usage: CoreProviderUsage, connected: Bool = true) -> CGFloat {
+    static func usageHeight(_ usage: CoreProviderUsage, connected: Bool = true,
+                            now: Double = Date.now.timeIntervalSince1970) -> CGFloat {
+        if UsageGaugeRow.isSignedOutRow(usage, now: now) { return UsageGaugeRow.signedOutRowHeight }
         let additional = UsageGaugeRow.panelAdditionalHeight(usage)
+        if usage.signsInWithOneClick { return 66 + additional }
         if usage.availability == "not_found" { return UsageGaugeRow.compactRowHeight }
         let action = usage.action?.isEmpty == false
         // Custom recovery messages keep two lines. Their full text is in the tooltip.
@@ -170,43 +218,26 @@ struct PanelAgentsSection: View {
 
     private var hasEarlier: Bool { !store.earlierPanelAgents.isEmpty || store.hiddenCount > 0 }
 
-    /// The empty line's shorter wording, for the narrow panel: the banner
-    /// above already names the background service.
-    private var emptyLabelShort: String {
-        store.isLive ? emptyLabel : "Agents appear once it is running"
-    }
-
-    private var emptyLabel: String {
-        if !store.isLive { return "Agents appear once the background service is running" }
-        if !store.trimmedFindQuery.isEmpty { return "No matching agents" }
-        if !store.visibleAskRows.isEmpty { return "No other agents running" }
-        return "No agents running"
-    }
-
     var body: some View {
         VStack(spacing: 0) {
             if composition.showsAgentHeading { panelSectionTitle(SurfaceWords.agents, trailing: store.findSummary) }
             ScrollViewReader { proxy in
                 SnapshotScrollView {
                     VStack(spacing: 0) {
-                        if store.currentPanelAgents.isEmpty && (!store.earlierExpanded || store.earlierPanelAgents.isEmpty) {
+                        if store.showsEmptyAgentsLine {
                             HStack(spacing: JRBarTokens.Space.sm) {
-                                ViewThatFits(in: .horizontal) {
-                                    Text(emptyLabel).fixedSize()
-                                    Text(emptyLabelShort).lineLimit(1)
-                                }
-                                .font(JRBarTokens.TypeStyle.caption.font).foregroundStyle(JRBarTokens.Ink.secondary)
-                                Spacer(minLength: JRBarTokens.Space.sm)
                                 if let summary = store.findSummary {
-                                    Text(summary).font(JRBarTokens.TypeStyle.caption.font)
-                                        .foregroundStyle(JRBarTokens.Ink.secondary).lineLimit(1).truncationMode(.middle)
-                                }
-                                if store.isLive && !store.hooksConnected && store.trimmedFindQuery.isEmpty {
+                                    Text("No matching agents")
+                                    Spacer(minLength: JRBarTokens.Space.sm)
+                                    Text(summary).truncationMode(.middle)
+                                } else {
                                     Button("Connect a Provider…") { store.openSettings(page: .agents) }
                                         .buttonStyle(.plain).font(JRBarTokens.TypeStyle.body.font)
                                         .foregroundStyle(JRBarTokens.Ink.accent)
                                 }
                             }
+                            .font(JRBarTokens.TypeStyle.caption.font)
+                            .foregroundStyle(JRBarTokens.Ink.secondary).lineLimit(1)
                             .frame(maxWidth: .infinity, minHeight: PanelComposition.sectionHeight, alignment: .leading)
                             .padding(.horizontal, JRBarTokens.Space.md)
                         }
@@ -222,8 +253,30 @@ struct PanelAgentsSection: View {
                     if let selected { proxy.scrollTo(selected, anchor: .center) }
                 }
             }
+            if composition.agentsMoreHeight > 0 { moreAgents }
         }
         .animation(store.reduceMotion ? nil : JRBarTokens.Motion.panelEntrance.animation, value: store.earlierExpanded)
+    }
+
+    /// Says how many agents are out of view; a click makes the list as tall
+    /// as the screen allows, and a second one puts it back.
+    private var moreAgents: some View {
+        let below = composition.agentsBelow
+        let grown = store.agentsGrown
+        return Button { store.agentsGrown.toggle() } label: {
+            HStack(spacing: JRBarTokens.Space.sm) {
+                Label(grown ? "Show fewer" : PanelComposition.moreText(below),
+                      systemImage: grown ? "chevron.up" : "chevron.down")
+                Spacer(minLength: 0)
+                if grown, !below.isEmpty { Text("\(below.count) more below") }
+            }
+            .monospacedDigit()
+            .font(JRBarTokens.TypeStyle.caption.font).foregroundStyle(JRBarTokens.Ink.secondary)
+            .padding(.horizontal, JRBarTokens.Space.md).frame(height: PanelComposition.sectionHeight)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityHint(grown ? "Makes the list shorter" : "Shows more of the list")
     }
 
     private var earlierDisclosure: some View {
@@ -262,11 +315,8 @@ struct PanelAgentView: View {
     var body: some View {
         Group {
             if agent.unlinked {
-                Button { store.open(agent.row) } label: {
-                    AgentGroupRow(provider: agent.row.style.id, name: agent.row.label,
-                        workerCount: 0, unlinked: true, expanded: .constant(false)) { EmptyView() }
-                }
-                .buttonStyle(.plain)
+                AgentGroupRow(provider: agent.row.style.id, name: agent.row.label, unlinked: true, expandable: false,
+                              expanded: .constant(false), onOpen: { store.open(agent.row) }) { EmptyView() }
                 .contextMenu { SessionContextMenu(row: agent.row, store: store, anchor: contextFrame) }
             } else if !agent.members.isEmpty || agent.workerCount > 0 {
                 ClockedReadout(clock: store.readoutClock) { _ in
@@ -274,13 +324,13 @@ struct PanelAgentView: View {
                                   project: agent.row.distinctFolder, subtitle: groupSubtitle,
                                   elapsed: agent.row.elapsedText(now: store.now), state: agent.row.panelState,
                                   stateLabel: agent.row.dotLabel,
-                                  memberMarks: Array(Set(agent.members.map { $0.style.id })).sorted(),
-                                  workerCount: agent.listedWorkers, askingCount: agent.askingCount, unlinked: agent.unlinked, expanded: expanded) {
-                        ForEach(Array(agent.displayMembers.enumerated()), id: \.element.id) { index, member in
+                                  memberMarks: agent.otherProviders, expandable: !agent.members.isEmpty, expanded: expanded,
+                                  onOpen: { store.open(agent.row) }) {
+                        ForEach(Array(agent.members.enumerated()), id: \.element.id) { index, member in
                             Button { store.open(member) } label: {
                                 AgentMemberRow(provider: member.style.id, name: member.label, role: memberRole(member),
                                                elapsed: member.elapsedText(now: store.now), state: member.panelState,
-                                               stateLabel: member.dotLabel, isLast: index == agent.displayMembers.count - 1)
+                                               stateLabel: member.dotLabel, isLast: index == agent.members.count - 1)
                             }
                             .buttonStyle(.plain)
                             .background(store.selectedID == member.id ? JRBarTokens.Ink.accentSoft : .clear,
@@ -352,22 +402,19 @@ struct PanelAgentView: View {
         .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { contextFrame = $0 }
     }
 
-    /// The group's second line: the lead's own caption (its folder is
-    /// already beside the title), then the workers' story when the count
-    /// alone is not it ("1 working", "1 failed").
-    private var groupSubtitle: String? {
+    /// The group's second line: its sub-agents, then the agent's own caption
+    /// (its folder is already beside the title).
+    private var groupSubtitle: String {
         let caption = agent.row.caption(now: store.now, feedQuiet: store.quietFeedText(for: agent.row))
-        let lead = caption?.text == agent.row.distinctFolder ? nil : caption?.text
-        let parts = [lead, agent.workerSummary].compactMap { $0 }
-        return parts.isEmpty ? nil : parts.joined(separator: " · ")
+        guard let caption, caption.text != agent.row.distinctFolder else { return agent.subAgentLine }
+        return "\(agent.subAgentLine) · \(caption.text)"
     }
 
-    /// A worker's role, or what it is doing when there is something to say.
-    private func memberRole(_ member: SessionRow) -> String {
-        if member.id == agent.id { return "Lead" }
+    /// What a sub-agent is doing, else its state. The row itself says Done or Failed.
+    private func memberRole(_ member: SessionRow) -> String? {
         let caption = member.caption(now: store.now, feedQuiet: store.quietFeedText(for: member))
-        guard let caption, caption.text != member.distinctFolder else { return "Worker" }
-        return caption.text
+        if let caption, caption.text != member.distinctFolder { return caption.text }
+        return [.done, .failed].contains(member.activity) ? nil : member.dotLabel
     }
 
     private func captionText(_ text: String, warning: Bool) -> some View {
@@ -420,7 +467,7 @@ struct PanelProviderSection: View {
                             }
                         }
                     }
-                        .frame(height: PanelComposition.usageHeight(usage, connected: store.isLive) +
+                        .frame(height: PanelComposition.usageHeight(usage, connected: store.isLive, now: store.now.timeIntervalSince1970) +
                             (store.localProviderHealth(usage, at: store.now.timeIntervalSince1970) == nil ? 0 : JRBarTokens.Space.xl))
                 }
                 let more = store.panelUsage.count - composition.usageLimit
@@ -486,6 +533,7 @@ struct PanelProviderSection: View {
                              }, uniquingKeysWith: { first, _ in first }),
                              onOpen: { store.openUsageCenter(provider: usage.identity) },
                              onAction: { store.panelUsageAction(usage) }, onRetry: retry,
+                             signInHelp: FixSignInButton.help(for: usage.id),
                              onEditAccount: peers.count > 1 ? {
                                  store.accountName = usage.instanceLabel ?? ""
                                  store.accountNameError = nil
@@ -601,10 +649,9 @@ struct PanelActionsFooter: View {
                         .monospacedDigit().fixedSize()
                         .keyboardShortcut("z", modifiers: .command)
                         .help("Undo clear (⌘Z)").accessibilityLabel("Undo clear, \(countdown) remaining")
-                } else {
+                } else if store.completedCount > 0 {
                     Button { store.clearCompleted() } label: { Label("Clear", systemImage: "checkmark.circle") }
                         .help("Clear finished").accessibilityLabel("Clear finished")
-                        .disabled(store.completedCount == 0)
                 }
                 Button { store.openSettings() } label: { Image(systemName: "gearshape") }
                     .help("\(SurfaceWords.settings)… (⌘,)").accessibilityLabel(SurfaceWords.settings)
@@ -630,9 +677,11 @@ struct PanelTitleBar: View {
             VStack(alignment: .leading, spacing: 0) {
                 Text("JR-Bar").font(JRBarTokens.TypeStyle.headline.font)
                 ClockedReadout(clock: store.readoutClock) { _ in
-                    Text(store.headerCounts).font(JRBarTokens.TypeStyle.callout.font)
+                    if let detail = store.titleDetail {
+                        Text(detail).font(JRBarTokens.TypeStyle.callout.font)
+                    }
                 }
-                    .foregroundStyle(JRBarTokens.Ink.secondary).lineLimit(1)
+                .foregroundStyle(JRBarTokens.Ink.secondary).lineLimit(1)
             }
             Spacer(minLength: 0)
             if let hold = store.awakeHold {
@@ -646,14 +695,6 @@ struct PanelTitleBar: View {
             if let quiet = store.quietLabel {
                 Image(systemName: "moon.zzz.fill").font(JRBarTokens.TypeStyle.caption.font)
                     .foregroundStyle(JRBarTokens.Ink.secondary).help(quiet).accessibilityLabel("Quiet: \(quiet)")
-            }
-            if !store.isLive, store.offlineNotice == nil {
-                // Coming up. A stopped service is said, with its restart, in
-                // the banner under the title.
-                Label(store.connectionTitle, systemImage: "circle.fill")
-                    .font(JRBarTokens.TypeStyle.caption.font)
-                    .foregroundStyle(Tone.warning.textColor)
-                    .help(store.connectionDescription)
             }
         }
         .padding(.horizontal, JRBarTokens.Space.md).frame(height: PanelComposition.rowHeight)

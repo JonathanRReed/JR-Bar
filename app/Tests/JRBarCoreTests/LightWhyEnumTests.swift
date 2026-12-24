@@ -170,7 +170,7 @@ struct LightWhyEnumTests {
         asking.mode = "waiting"; asking.lifecycle = "active"
         asking.ask = CoreAsk(kind: "permission", openedAt: Self.now.timeIntervalSince1970 - 45, summary: "Run: rm -rf build")
         let waiting = try #require(Self.explain("waiting", [asking, Self.main], detail: Self.detail(session: asking.id, label: "Codex 01a08b62", provider: "codex", seconds: 45)))
-        #expect(waiting.headline == "Amber pulse: Codex session is waiting on you (permission, 45s)")
+        #expect(waiting.headline == "Amber pulse: Codex session needs you (permission, 45s)")
         #expect(waiting.session == asking.id)
 
         var failed = Self.main
@@ -229,7 +229,7 @@ struct LightWhyEnumTests {
         let nobody = try #require(Self.explain("unknown", []))
         #expect(nobody.reason == "No reason given")
         let asking = try #require(Self.explain("moon_phase", [Self.main], asks: [CoreAsk(session: Self.mainID, kind: "permission", openedAt: Self.now.timeIntervalSince1970 - 5, summary: "?")]))
-        #expect(asking.reason == "Claude jr-bar-67 is waiting on you")
+        #expect(asking.reason == "Claude jr-bar-67 needs you")
     }
 
     @Test("the fallback colour comes from the brightest LED of a whole program")

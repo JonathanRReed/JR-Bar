@@ -129,12 +129,44 @@ enum AskVerbs {
         case .deny:
             break
         }
-        return "Answer this one in the session's window"
+        return "Answer this one in the agent's window"
     }
 
     /// Any verb at all to draw beside the ask.
     static func any(_ ask: CoreAsk) -> Bool {
         approves(ask) || denies(ask) || alwaysAllows(ask) || chooses(ask)
+    }
+}
+
+/// The yes and no verbs in the one order every surface draws them: Always
+/// Allow apart at the left edge, then Deny, then Approve.
+enum AskVerb: CaseIterable, Hashable {
+    case always, deny, approve
+
+    static func offered(on ask: CoreAsk, at now: Date = Date()) -> [AskVerb] {
+        allCases.filter { verb in
+            switch verb {
+            case .always: AskVerbs.alwaysAllows(ask, at: now)
+            case .deny: AskVerbs.denies(ask, at: now)
+            case .approve: AskVerbs.approves(ask)
+            }
+        }
+    }
+
+    var title: String {
+        switch self {
+        case .always: "Always Allow"
+        case .deny: "Deny"
+        case .approve: "Approve"
+        }
+    }
+
+    var verdict: AskVerdict {
+        switch self {
+        case .always: .always
+        case .deny: .deny
+        case .approve: .approve
+        }
     }
 }
 
@@ -449,7 +481,7 @@ final class AskAnswerDesk {
         return pending.contains(session) ? "An answer is already on its way" : nil
     }
 
-    static let noSession = "This ask has no session left to answer"
+    static let noSession = "This ask has no agent left to answer"
 
     /// One verdict, from a click. Refused before any send when the ask
     /// cannot take it here or an answer for the session is already on
@@ -490,7 +522,7 @@ final class AskAnswerDesk {
     /// Said when the background service never confirmed: a timeout or a dropped
     /// connection may come after the answer went out, so the line does not
     /// claim the ask is still open.
-    static let unconfirmedLine = "Not confirmed — check the session before answering again"
+    static let unconfirmedLine = "Not confirmed — check the agent before answering again"
 
     /// What a failed send says: nothing left the app for a connection that
     /// was never there; for a wait that ran out, nobody knows.

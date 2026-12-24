@@ -468,7 +468,7 @@ struct KeyCap: View {
 
     private var accessibilityText: String {
         var parts = ["Key \(slot.index + 1)", slot.title, subtitle]
-        if askAge != nil, subtitle != DeckStore.answeredSubtitle { parts.append("waiting on you") }
+        if askAge != nil, subtitle != DeckStore.answeredSubtitle { parts.append("needs you") }
         if slot.pinned { parts.append("pinned") }
         return parts.joined(separator: ", ")
     }

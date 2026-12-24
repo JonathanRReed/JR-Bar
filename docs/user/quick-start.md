@@ -23,15 +23,23 @@ Right-click the JR-Bar mark and choose **Show Hidden Items** when the Menu Bar
 utility has tucked items away. The same action is in the panel's **More** menu.
 You can also hover or scroll over the blank stretch to the left of the mark.
 
-An ask that shows one line can be opened. Click the small chevron next to its
-command to read the whole command (up to 2,000 characters, secret-looking
-tokens hidden), a file edit's size such as "edit: 2 files, +14/-3", or the plan
-an agent wants approved. It never opens on its own, and opening it answers
-nothing. A plan is approved in the agent's own session, so its card offers
+An ask to run a command too long for one line shows the whole command above
+its buttons (up to 2,000 characters, secret-looking tokens hidden). Click its
+chevron to fold it. The same chevron opens a file edit's size such as
+"edit: 2 files, +14/-3", or the plan an agent wants approved. Opening it
+answers nothing. A plan is approved in the agent's own session, so its card offers
 **Answer in the session**.
 
 You can answer an ask as soon as it appears in the panel, and JR-Bar waits
 1.5 seconds before alerting you in case the agent resolves it on its own.
+
+The panel opens on the ask that has waited longest. Command-Return approves it
+and Command-D denies it. Both keys answer only the ask you have chosen, so one
+that arrives while you look is never answered by accident. Press the up or down
+arrow to choose another. Return opens the agent and answers nothing.
+
+Click an agent to open it. An agent with sub-agents says how many it has and
+how many are working; the chevron beside it shows them.
 
 To jump to the ask that has waited longest from any app, record a key for
 **Show the waiting ask** in **Settings > Advanced > Shortcuts and links > App actions**. It has no
@@ -60,9 +68,9 @@ shows one banner with a short sound. A failure is not an ask and never
 escalates.
 
 How loud JR-Bar is about the rest is one choice: **Settings > Alerts >
-Alerts profile**.
+Alert style**.
 
-- **Quiet** is asks only: no finish banner, no quota alerts, and an ignored
+- **Minimal** is asks only: no finish banner, no quota alerts, and an ignored
   ask stays on the light.
 - **Balanced** is the default for a new install. A banner when a session
   finishes ("jr-bar finished in 4m 12s", then the first line of what the agent
@@ -72,7 +80,7 @@ Alerts profile**.
   that is still running has said nothing for ten minutes.
 
 The switches below the picker stay yours. When they differ from all three it
-reads **Custom**. A profile only changes those local switches; it never turns
+reads **Custom**. A style only changes those local switches; it never turns
 on a webhook, a provider request or anything that leaves the Mac. If you had
 already turned a banner on or off before this picker existed, JR-Bar keeps
 that choice. A finish banner is skipped while that session's terminal is
@@ -82,7 +90,7 @@ To hear about one run without turning banners on for every run, hover a
 working row and click its bell (or choose **Notify When Done** from its menu).
 You get one banner when that run ends, then the bell turns itself off. A row
 that has sent nothing for ten minutes, with no tool call running, shows
-"quiet 12m" in amber; a long build does not count.
+"Silent 12m"; a long build does not count.
 
 On a notched Mac, the Screen Bar sits flush with the menu bar when dark.
 A lit band runs just below the camera cutout. Hover over the band to peek

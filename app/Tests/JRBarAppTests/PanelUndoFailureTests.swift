@@ -42,7 +42,7 @@ struct PanelUndoFailureTests {
         store.undoClear()
         await store.undoTask?.value
         #expect(store.undoOffer == nil)
-        #expect(store.toast == "Restored 3 sessions")
+        #expect(store.toast == "Restored 3 agents")
     }
 
     @Test("a failed older Undo cannot restore over a newer offer or its retirement",

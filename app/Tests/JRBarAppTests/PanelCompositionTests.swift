@@ -109,7 +109,7 @@ struct PanelCompositionTests {
         #expect(store.connectionTitle == MonitorWords.starting)
         #expect(store.connectionDescription == "Waiting for the first update.")
         #expect(store.headerWord == "Needs you")
-        #expect(store.headerCounts == "1 waiting on you · 2 working")
+        #expect(store.titleDetail == "1 needs you · 2 working")
         #expect(store.screenBarFocus.word == "Needs you")
 
         store.core.handle(.connected)
@@ -174,7 +174,7 @@ struct PanelCompositionTests {
         let store = Self.store(sessions, groups: [Self.group(Array(sessions.prefix(3)).map(\.id))], asks: [ask])
         #expect(store.panelAgents.count == 2)
         #expect(store.panelAgents.first { $0.id == "claude:root" }?.members.map(\.id) == ["pi:child"])
-        #expect(store.panelAgents.first { $0.id == "claude:root" }?.workerCount == 2)
+        #expect(store.panelAgents.first { $0.id == "claude:root" }?.subAgentLine == "2 sub-agents · 1 needs you · 1 working")
         #expect(store.visibleAskRows.map(\.id) == ["codex:child"])
         #expect(store.panelAgents.first { $0.id == "factory:unlinked" }?.unlinked == true)
         #expect(store.panelSelectableRows.map(\.id) == ["codex:child", "claude:root", "factory:unlinked"])
@@ -246,7 +246,8 @@ struct PanelCompositionTests {
         let composition = PanelComposition(store: store)
         #expect(composition.totalHeight <= 588)
         #expect(composition.askDetailHeight >= 24)
-        #expect(composition.asksHeight == CGFloat(PanelLayout.askRowHeight) + composition.askDetailHeight)
+        #expect(composition.asksHeight > CGFloat(PanelLayout.askRowHeight))
+        #expect(composition.asksHeight <= CGFloat(PanelLayout.askRowHeight) + composition.askDetailHeight)
     }
 
     @Test func editsSaveTheSharedOrderAndPanelVisibilityLeavesTrackOn() async throws {
@@ -376,7 +377,7 @@ struct PanelCompositionTests {
         let store = Self.store([root, child], groups: [Self.group([root.id, child.id, "codex:gone"])])
         let group = try #require(store.panelAgents.first)
         #expect(group.workerCount == 1)
-        #expect(group.displayMembers.map(\.id) == [root.id, child.id])
+        #expect(group.members.map(\.id) == [child.id], "the parent is the row above, not a child of itself")
     }
 
     @Test func aFinishedGroupCountsTheWorkersItLists() throws {
@@ -384,16 +385,19 @@ struct PanelCompositionTests {
         let done = (0..<3).map { Self.session("codex:done-\($0)", provider: "codex", mode: "done", group: "group", worker: true) }
         let store = Self.store([root] + done, groups: [Self.group([root.id] + done.map(\.id))])
         let group = try #require(store.panelAgents.first)
-        #expect(group.listedWorkers == 3, "never \"0 workers\" above three listed ones")
-        #expect(group.workerSummary == nil)
+        #expect(group.subAgentLine == "3 sub-agents", "never a zero above three listed ones")
+        #expect(group.otherProviders == ["codex"])
         let live = Self.session("codex:live", provider: "codex", group: "group", worker: true)
         let failed = Self.session("codex:failed", provider: "codex", mode: "failed", group: "group", worker: true)
         let mixedRoot = Self.session("claude:root", group: "group", workers: 1)
         let mixed = Self.store([mixedRoot, live, failed] + done,
                                groups: [Self.group([mixedRoot.id, live.id, failed.id] + done.map(\.id))])
         let summary = try #require(mixed.panelAgents.first)
-        #expect(summary.listedWorkers == 5)
-        #expect(summary.workerSummary == "1 working · 1 failed")
+        #expect(summary.subAgentLine == "5 sub-agents · 1 working · 1 failed")
+        let same = Self.session("claude:child", group: "group", worker: true)
+        let one = Self.store([mixedRoot, same], groups: [Self.group([mixedRoot.id, same.id])])
+        #expect(one.panelAgents.first?.subAgentLine == "1 sub-agent · 1 working")
+        #expect(one.panelAgents.first?.otherProviders == [], "no second copy of the parent's logo")
     }
 
     @Test func theAgentsViewportEndsAfterAWholeRow() {
@@ -409,6 +413,54 @@ struct PanelCompositionTests {
         for row in rows { running += row; sums.insert(running) }
         #expect(sums.contains(composition.agentsHeight), "\(composition.agentsHeight) cuts a row")
         #expect(composition.agentsHeight <= PanelComposition.rowHeight * 5)
+    }
+
+    @Test func anOpenCommandAndManyAgentsLeaveBothUsageRowsInView() {
+        let command = "swift build --build-tests -c release --product Sample && ./scripts/sample-report.sh --keep-logs"
+        let ask = CoreAsk(session: "claude:s0", summary: "Run a command", answerable: true, request: "both-usage-rows",
+                          detail: CoreAskDetail(command: command))
+        let sessions = (0..<20).map { Self.session("codex:s\($0)", provider: "codex") }
+        let store = Self.store(sessions, asks: [ask], usage: [Self.usage(), Self.usage("codex")])
+        store.screenHeight = 800
+        AskExpansion.shared.toggle(ask)
+        defer { AskExpansion.shared.collapse(ask) }
+        let composition = PanelComposition(store: store)
+        #expect(composition.usageLimit == 2)
+        #expect(composition.agentsHeight >= PanelComposition.rowHeight)
+        #expect(composition.agentsMoreHeight > 0)
+        #expect(composition.totalHeight <= CGFloat(store.screenHeight) * 0.85)
+    }
+
+    @Test func aLongListSaysHowManyAgentsAreOutOfView() {
+        let sessions = (0..<20).map { Self.session("codex:s\($0)", provider: "codex", mode: $0 < 12 ? "working" : "idle") }
+        let store = Self.store(sessions, usage: [Self.usage(), Self.usage("codex")])
+        let composition = PanelComposition(store: store)
+        #expect(composition.agentsHeight == PanelComposition.rowHeight * 5)
+        #expect(PanelComposition.moreText(composition.agentsBelow) == "15 more · 7 working")
+
+        store.agentsGrown = true
+        let grown = PanelComposition(store: store)
+        #expect(grown.agentsHeight > composition.agentsHeight)
+        #expect(grown.agentsMoreHeight > 0, "the way back stays")
+        #expect(grown.usageLimit == composition.usageLimit, "no usage row makes room for it")
+        #expect(grown.totalHeight <= CGFloat(store.screenHeight))
+        #expect(CGFloat(20 - grown.agentsBelow.count) * PanelComposition.rowHeight == grown.agentsHeight)
+
+        for _ in 0..<20 { store.moveSelection(by: 1) }
+        #expect(store.selectedID == store.panelAgents.last?.id, "the arrow keys reach the last one")
+        store.panelDidClose()
+        #expect(!store.agentsGrown)
+    }
+
+    @Test func aListThatFitsHasNothingMoreToSay() {
+        for count in [0, 1, 5] {
+            let store = Self.store((0..<count).map { Self.session("codex:s\($0)", provider: "codex") }, usage: [Self.usage()])
+            let composition = PanelComposition(store: store)
+            #expect(composition.agentsMoreHeight == 0)
+            #expect(composition.agentsBelow.isEmpty)
+            store.agentsGrown = true
+            #expect(PanelComposition(store: store).totalHeight == composition.totalHeight)
+        }
     }
 
     @Test func anEmptyPanelWithNoHooksPointsAtProviders() {
@@ -488,7 +540,7 @@ struct PanelCompositionTests {
     @Test func headerNamesEveryStateBesideTheAgentsTitle() {
         let store = Self.store()
         store.core.apply(.state(CoreState(generation: 2, aggregate: CoreAggregate(needsYou: 1, active: 2, ready: 1))))
-        #expect(store.headerCounts == "2 working · 1 asking · 1 done")
+        #expect(store.headerCounts == "2 working · 1 needs you · 1 done")
     }
 
     @Test func sectionOrderIsFixedForEveryEmptySectionCombination() {
@@ -500,18 +552,41 @@ struct PanelCompositionTests {
                                            asks: asks, usage: hasUsage ? [Self.usage()] : [])
                     #expect(PanelComposition.sectionOrder == ["Needs you", "Agents", "Usage"])
                     let composition = PanelComposition(store: store)
-                    #expect(composition.asksHeight > 0)
-                    #expect(composition.agentsHeight > 0)
+                    #expect((composition.asksHeight > 0) == hasAsk)
+                    #expect((composition.agentsHeight > 0) == hasAgent)
                     #expect(composition.totalHeight <= CGFloat(store.screenHeight))
                 }
             }
         }
     }
 
-    @Test func emptySectionsHaveOneQuietLineEach() {
-        let composition = PanelComposition(store: Self.store())
+    @Test func anEmptyPanelIsItsTitleUsageAndFooter() {
+        let store = Self.store()
+        let composition = PanelComposition(store: store)
+        #expect(store.titleDetail == "No agents running")
         #expect(!composition.showsAgentHeading)
-        #expect(composition.totalHeight == PanelComposition.rowHeight + PanelComposition.footerHeight + 3 * PanelComposition.sectionHeight + 3)
+        #expect(composition.totalHeight == PanelComposition.rowHeight + PanelComposition.footerHeight + PanelComposition.sectionHeight + 3)
+    }
+
+    @Test func aStoppedServiceIsOneCardOverTheLastUsage() {
+        let store = Self.store([Self.session("claude:root")])
+        store.core.handle(.disconnected(reason: "connect: Connection refused"))
+        let notice = store.offlineNotice
+        #expect(notice?.title == "JR-Bar has stopped watching")
+        #expect(notice?.detail == "Your agents are still running.")
+        #expect(notice?.actionTitle == "Start again")
+        #expect(store.titleDetail == nil)
+        #expect(PanelComposition(store: store).totalHeight == PanelComposition.rowHeight + PanelComposition.offlineBannerHeight
+            + PanelComposition.footerHeight + PanelComposition.sectionHeight + 3)
+        store.supervisorState = .externalDaemon
+        #expect(store.offlineNotice?.detail == MonitorWords.externalDaemon, "starting again cannot fix this one")
+    }
+
+    @Test func aSearchWithNoMatchStillSaysSo() {
+        let store = Self.store([Self.session("claude:root")])
+        store.find("no such agent")
+        #expect(store.showsEmptyAgentsLine)
+        #expect(PanelComposition(store: store).agentsHeight == PanelComposition.sectionHeight)
     }
 
     @Test func quietUntilTomorrowDoesNotEndThisMorning() {

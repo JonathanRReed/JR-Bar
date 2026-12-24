@@ -93,7 +93,7 @@ struct PaletteDecidedAskTests {
         let sealed = CoreAsk(session: Fixture.session, summary: "Edit a file", answerable: false)
         let shown = item(sealed)
         #expect(answerVerbs(shown).isEmpty)
-        #expect(shown.accessibilityNote == "Answer it in the session's own window")
+        #expect(shown.accessibilityNote == "Answer it in the agent's own window")
         #expect(shown.tags.first == PaletteTag(text: "Needs you", tone: .attention))
     }
 

@@ -2685,7 +2685,7 @@ struct DockSwitcherView: View {
     private var searchRow: some View {
         let waiting = model.query.first == SwitcherModel.waitingFilter
         let rest = waiting ? String(model.query.dropFirst()) : model.query
-        let prompt = waiting && rest.isEmpty ? "Waiting on you"
+        let prompt = waiting && rest.isEmpty ? NeedsYou.word
             : (rest.isEmpty ? "Type an app's name — ↩ switches, esc cancels" : rest)
         return HStack(spacing: 7) {
             Image(systemName: waiting ? "exclamationmark.bubble.fill" : "magnifyingglass")

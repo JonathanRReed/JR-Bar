@@ -358,7 +358,7 @@ struct AskAnswersTests {
                              .choose(["Which database?": .string("Postgres")]))
                 == "Pick an answer for every question first")
         #expect(desk.refusal(CoreAsk(session: Self.session, summary: "Bash", answerable: false), .approve)
-                == "Answer this one in the session's window")
+                == "Answer this one in the agent's window")
         #expect(desk.refusal(CoreAsk(summary: "Bash"), .deny) == AskAnswerDesk.noSession)
         #expect(desk.refusal(Self.held(always: true), .always) == nil)
     }

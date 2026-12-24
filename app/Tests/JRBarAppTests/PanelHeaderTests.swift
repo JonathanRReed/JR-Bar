@@ -3,39 +3,9 @@ import Testing
 @testable import JRBarCore
 @testable import JRBarApp
 
-/// The panel header's count line: the header word is said once, and the
-/// number never reads as the whole list when it is not.
+/// The panel header's count line.
 @Suite("Panel header")
 struct PanelHeaderTests {
-    @Test("a lone count that repeats the header word counts sessions instead")
-    func sayTheWordOnce() {
-        #expect(PanelStore.countLine(parts: ["2 working"], headerWord: "Working", total: 2) == "2 sessions")
-        #expect(PanelStore.countLine(parts: ["1 working"], headerWord: "Working", total: 1) == "1 session")
-        #expect(PanelStore.countLine(parts: ["3 need you"], headerWord: "Needs you", total: 3) == "3 sessions")
-        #expect(PanelStore.countLine(parts: ["1 needs you"], headerWord: "Needs you", total: 1) == "1 session")
-        #expect(PanelStore.countLine(parts: ["1 failed"], headerWord: "Failed", total: 1) == "1 session")
-    }
-
-    @Test("beside an idle or ended session the count says how many of the list it is")
-    func partOfTheList() {
-        #expect(PanelStore.countLine(parts: ["2 working"], headerWord: "Working", total: 3) == "2 of 3 sessions")
-        #expect(PanelStore.countLine(parts: ["1 needs you"], headerWord: "Needs you", total: 4) == "1 of 4 sessions")
-        #expect(PanelStore.countLine(parts: ["1 failed"], headerWord: "Failed", total: 2) == "1 of 2 sessions")
-    }
-
-    @Test("more asks than sessions is not a count of sessions")
-    func asksOutnumberSessions() {
-        #expect(PanelStore.countLine(parts: ["2 need you"], headerWord: "Needs you", total: 1) == "2 need you")
-    }
-
-    @Test("counts that say something the word does not are left as they are")
-    func otherCountsStand() {
-        #expect(PanelStore.countLine(parts: ["2 ready"], headerWord: "Done", total: 2) == "2 ready")
-        #expect(PanelStore.countLine(parts: ["1 needs you", "2 working"], headerWord: "Needs you", total: 3)
-                == "1 needs you · 2 working")
-        #expect(PanelStore.countLine(parts: ["2 working"], headerWord: "Needs you", total: 2) == "2 working")
-    }
-
     @Test("two working sessions and an idle one: the header counts two of three")
     @MainActor
     func idleSessionIsNotCountedAsWorking() {

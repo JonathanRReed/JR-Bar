@@ -114,9 +114,9 @@ struct StatusSessionDotsTests {
     func tooltipLines() {
         let spec = StatusIconSpec(style: .agents, sessions: Self.dots([.ask, .working, .done]))
         let lines = StatusIconRenderer.tooltip(spec, headline: "JR-Bar · Working",
-                                               sessionLines: ["a · working 4m · Claude", "b · waiting on you 2m · Codex"])
+                                               sessionLines: ["a · working 4m · Claude", "b · needs you 2m · Codex"])
             .split(separator: "\n").map(String.init)
-        #expect(lines == ["JR-Bar · Working", "a · working 4m · Claude", "b · waiting on you 2m · Codex"])
+        #expect(lines == ["JR-Bar · Working", "a · working 4m · Claude", "b · needs you 2m · Codex"])
         let many = (1...9).map { "s\($0)" }
         let capped = StatusIconRenderer.tooltip(spec, headline: "JR-Bar", sessionLines: many).split(separator: "\n")
         #expect(capped.count == 7, "headline + six sessions")

@@ -18,7 +18,7 @@ enum AquariumInspection {
         if fish.isResident {
             parts.append("Resident")
         } else {
-            if fish.isFry { parts.append("Worker") }
+            if fish.isFry { parts.append("Sub-agent") }
             switch fish.state {
             case .swimming: parts.append("Working")
             case .idling: parts.append("Idle")

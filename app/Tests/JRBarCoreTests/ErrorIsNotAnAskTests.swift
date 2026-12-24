@@ -53,7 +53,7 @@ struct ErrorIsNotAnAskTests {
     @Test("failed and waiting are different words, and neither is the quiet one")
     func activityWords() {
         #expect(SessionActivity.failed.word == "Failed")
-        #expect(SessionActivity.waiting.word == "Waiting on you")
+        #expect(SessionActivity.waiting.word == "Needs you")
         #expect(SessionActivity.failed != SessionActivity.waiting)
         // A failure is not something you clear like a finished run.
         #expect(!SessionActivity.failed.isClearable)

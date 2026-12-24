@@ -11,7 +11,7 @@ struct StatusMeaningTests {
     }
 
     @Test func hookWordsAndTonesAgree() {
-        #expect(HookStatus("stale").word == "Quiet")
+        #expect(HookStatus("stale").word == "Connected, nothing yet")
         #expect(HookStatus("stale").tone == .neutral)
         #expect(HookStatus("ok").tone == .live)
         #expect(HookStatus(nil).word == "Not reported")

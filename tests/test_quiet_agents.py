@@ -67,7 +67,7 @@ def test_quiet_matrix(provider, kind, tool, minutes):
     main = next(row for row in document["sessions"] if row["id"] == root)
     assert main.get("quiet", False) is quiet
     assert main["workers"] == (0 if quiet or kind == "main" else 1)
-    assert ("- quiet " in render_status(document)) is quiet
+    assert ("- silent " in render_status(document)) is quiet
 
 
 def test_an_88_minute_silent_worker_is_quiet_and_a_40_minute_build_is_not():

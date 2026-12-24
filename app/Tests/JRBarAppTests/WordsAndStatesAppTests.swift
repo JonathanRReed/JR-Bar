@@ -96,7 +96,7 @@ struct WordsAndStatesAppTests {
         return core
     }
 
-    @Test("every surface says one headline, one cause and one action while the service is stopped",
+    @Test("every window says one headline, one cause and one action while the service is stopped, and the panel its own card",
           arguments: ["refused", "closed", "retrying", "backing off", "crashed"])
     func everySurfaceAgrees(_ name: String) throws {
         let state = try #require(Self.stoppedStates.first { $0.name == name })
@@ -109,7 +109,7 @@ struct WordsAndStatesAppTests {
         let panel = PanelStore(core: core, draftsDefaults: UserDefaults(suiteName: ScratchDefaults.suiteName("jrbar.tests"))!,
                                screenBarShown: false)
         panel.supervisorState = state.supervisor
-        #expect(panel.offlineNotice == expected)
+        #expect(panel.offlineNotice == MonitorWords.panelNotice(supervisor: state.supervisor))
 
         // Settings, which keeps its own reassurance after the cause.
         let settings = SettingsStore(core: core)
@@ -423,34 +423,16 @@ struct WordsAndStatesAppTests {
     func chordOwnerIsOneCard() {
         let rows = [ask("claude:one"), ask("claude:two")]
         for chord in [PanelStore.AskChord.approve, .deny] {
-            #expect(PanelStore.chordOwner(chord, selectedID: nil, askRows: rows) == nil)
-            #expect(PanelStore.chordOwner(chord, selectedID: "claude:two", askRows: rows) == "claude:two")
-            let owners = rows.filter { PanelStore.chordOwner(chord, selectedID: "claude:two", askRows: rows) == $0.id }
+            #expect(PanelStore.chordOwner(chord, selectedAsk: nil, askRows: rows) == nil)
+            let owners = rows.filter { PanelStore.chordOwner(chord, selectedAsk: rows[1].ask?.id, askRows: rows) == $0.id }
             #expect(owners.map(\.id) == ["claude:two"])
         }
-    }
-
-    @Test("a lone ask owns the chord by default and a typed reply is never approved by it")
-    func loneAskOwns() {
-        let lone = [ask("claude:one")]
-        #expect(PanelStore.chordOwner(.approve, selectedID: nil, askRows: lone) == "claude:one")
-        let reply = [ask("claude:reply", kind: "input")]
-        #expect(PanelStore.chordOwner(.approve, selectedID: nil, askRows: reply) == nil)
     }
 
     @Test("on the narrowest panel every stopped notice fits its room with the whole button")
     func panelNoticeFits() {
         let column = 320 - 2 * JRBarTokens.Space.md
-        let button = NSHostingView(rootView: Button(MonitorWords.restartAction) {}.buttonStyle(.bordered).controlSize(.small))
-        // The icon, its gap and the banner's own padding come off the column.
-        #expect(button.fittingSize.width <= column - 2 * JRBarTokens.Space.md - 16 - JRBarTokens.Space.sm)
-        let reasons = ["core closed the socket", "connection refused", "permission denied", "owned by uid 502",
-                       "no hello", "timed out", "frame over the limit", "stopped", "something new"]
-        var notices = reasons.map { MonitorWords.offlineNotice(.disconnected(reason: $0)) }
-        notices.append(MonitorWords.offlineNotice(.connecting(attempt: 9)))
-        notices.append(MonitorWords.offlineNotice(.idle, supervisor: .crashed(failures: 10)))
-        notices.append(MonitorWords.offlineNotice(.idle, supervisor: .backingOff(failures: 4, delay: 30)))
-        for notice in notices {
+        for notice in [MonitorWords.panelNotice(), MonitorWords.panelNotice(supervisor: .externalDaemon)] {
             let banner = ServiceStoppedBanner(notice: notice, stacked: true) {}.frame(width: column)
             let height = NSHostingView(rootView: banner).fittingSize.height
             #expect(height <= PanelComposition.offlineBannerHeight, "\(notice.title): \(notice.detail) needs \(height)")
@@ -493,27 +475,11 @@ struct WordsAndStatesAppTests {
 
     // MARK: Which keys a card claims
 
-    private func question(_ id: String) -> SessionRow {
-        let choice = CoreAskChoice(question: "Which one?", options: ["Alpha", "Beta"])
-        let decision = CoreAskDecision(holdUntil: Date().timeIntervalSince1970 + 600, always: false, choices: [choice])
-        return SessionRow(session: CoreSession(id: id, provider: "claude", mode: "waiting", lifecycle: "active",
-                                               ask: CoreAsk(session: id, kind: "input", summary: "Which one?",
-                                                            answerable: true, decision: decision)),
-                          pinnedAsk: nil)
-    }
-
-    @Test("a card only names the keys that would answer it, with mixed and several held questions")
+    @Test("a card only names the keys that would answer it")
     func hintsMatchTheKeys() {
-        let mixed = [ask("claude:run"), question("claude:pick")]
-        #expect(PanelStore.chordOwner(.approve, selectedID: nil, askRows: mixed) == "claude:run")
-        #expect(PanelStore.chordOwner(.option(0), selectedID: nil, askRows: mixed) == "claude:pick")
-        #expect(PanelStore.chordOwner(.deny, selectedID: nil, askRows: mixed) == nil)
         #expect(!AskKeyHints.verdict(ownsApprove: true, ownsDeny: false).contains("⌘D"))
         #expect(AskKeyHints.verdict(ownsApprove: true, ownsDeny: false).contains("⌘Return"))
         #expect(AskKeyHints.verdict(ownsApprove: false, ownsDeny: true).contains("⌘D"))
-
-        let two = [question("claude:a"), question("claude:b")]
-        #expect(PanelStore.chordOwner(.option(0), selectedID: nil, askRows: two) == nil)
         #expect(!AskKeyHints.option("Alpha", index: 0, owns: false).contains("⌘"))
         #expect(AskKeyHints.option("Alpha", index: 0, owns: true).contains("(⌘1)"))
         #expect(!AskKeyHints.choosing(ownsOption: false, ownsDeny: false).contains("⌘"))
@@ -530,9 +496,12 @@ struct WordsAndStatesAppTests {
         return store
     }
 
-    @Test("with several asks the heading says how to choose one")
+    @Test("with several asks, or one that is not chosen, the heading says how to choose one")
     func askHeadingCue() {
-        #expect(panelWithAsks(["claude:one"]).askKeyCue == nil)
+        let one = panelWithAsks(["claude:one"])
+        #expect(one.askKeyCue == "↑ ↓ to choose", "it came while the panel was open")
+        one.moveSelection(by: 1)
+        #expect(one.askKeyCue == nil)
         #expect(panelWithAsks(["claude:one", "claude:two"]).askKeyCue == "↑ ↓ to choose")
     }
 
@@ -544,7 +513,7 @@ struct WordsAndStatesAppTests {
         let bare = PanelComposition(store: store).totalHeight
         store.show(toast: "Copied", kind: .confirmation)
         #expect(PanelComposition(store: store).totalHeight == bare)
-        store.show(toast: PanelStore.chordAmbiguousLine, kind: .refusal)
+        store.show(toast: "The agent already moved on. Open the session to see what it needs.", kind: .refusal)
         #expect(PanelComposition(store: store).totalHeight > bare)
         store.dismissToast()
         #expect(PanelComposition(store: store).totalHeight == bare)

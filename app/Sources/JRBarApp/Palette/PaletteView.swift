@@ -217,7 +217,7 @@ struct PaletteView: View {
             Text(model.searching ? "Searching menus and \(SurfaceWords.history)…" : "No results")
                 .jrbarType(.body).fontWeight(.semibold)
             if !model.searching {
-                Text("Try an app, a session, or a verb such as “hide”, “quiet 45m” or “scene”.")
+                Text("Try an app, an agent, or a verb such as “hide”, “quiet 45m” or “scene”.")
                     .foregroundStyle(JRBarTokens.Ink.secondary)
                     .jrbarType(.callout)
             }
@@ -420,7 +420,7 @@ struct PaletteTagView: View {
     let tag: PaletteTag
 
     var body: some View {
-        if tag.text.hasPrefix("Quiet ") {
+        if tag.text.hasPrefix("Silent ") {
             Text(tag.text).foregroundStyle(JRBarTokens.Ink.secondary).jrbarType(.callout)
         } else {
             StatusBadge(tag.text, tint: tag.tone.color)

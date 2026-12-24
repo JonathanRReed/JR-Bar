@@ -147,19 +147,19 @@ public struct SessionUsage: Codable, Hashable, Sendable {
         return "≈ " + UsageFormat.cost(cost)
     }
 
-    /// "62% of 200k" / "62% of ~200k" — the tilde when the window was
+    /// "62% of 200k" / "62% of ≈ 200k", marked when the window was
     /// inferred rather than stated. "124k tokens" when the window is
     /// unknown: never a percentage of a guess.
     public var contextText: String? {
         guard let fraction = contextFraction, let window = contextWindow else {
             return contextTokens.map { "\(UsageFormat.tokens($0)) tokens" }
         }
-        let approx = contextWindowSource == "inferred" ? "~" : ""
+        let approx = contextWindowSource == "inferred" ? "≈ " : ""
         return "\(UsageNumber.roundedPercent(fraction * 100)) of \(approx)\(UsageFormat.tokens(window))"
     }
 
     /// The one-line summary a tooltip or inspector carries:
-    /// "Opus 4.5 · 1.2M tokens (84% cached) · ≈ $3.10 · context 62% of ~200k".
+    /// "Opus 4.5 · 1.2M tokens (84% cached) · ≈ $3.10 · context 62% of ≈ 200k".
     public var summary: String {
         var parts: [String] = []
         if let modelName { parts.append(modelName) }

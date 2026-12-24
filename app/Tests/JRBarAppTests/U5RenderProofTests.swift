@@ -295,7 +295,7 @@ enum U5Proof {
         try png.write(to: directory.appendingPathComponent("\(name)-\(dark ? "dark" : "light").png"))
     }
 
-    private static func settle(_ hosting: NSView, window: NSWindow) {
+    static func settle(_ hosting: NSView, window: NSWindow) {
         for _ in 0..<6 {
             hosting.layoutSubtreeIfNeeded()
             window.displayIfNeeded()

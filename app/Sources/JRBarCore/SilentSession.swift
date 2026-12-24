@@ -1,6 +1,6 @@
 import Foundation
 
-/// A working session that has gone quiet: the agent is listed as running,
+/// A working session that has gone silent: the agent is listed as running,
 /// its process still vouches for it, and it has said nothing for a while.
 /// The daemon decides that (`CoreSession.quiet`), because only it hears
 /// every tool call start and finish; this says for how long.
@@ -53,9 +53,9 @@ public struct SilentSessionWatcher: Equatable, Sendable {
         return notices
     }
 
-    /// "jr-bar has been quiet for 12m": the banner's words.
+    /// "jr-bar has been silent for 12m": the banner's words.
     public static func title(_ notice: Notice) -> String {
-        "\(notice.label) has been quiet for \(FinishBanner.durationWords(notice.seconds) ?? "a while")"
+        "\(notice.label) has been silent for \(FinishBanner.durationWords(notice.seconds) ?? "a while")"
     }
 
     /// The banner for a notice, after quiet's hold: nil while a Focus or a

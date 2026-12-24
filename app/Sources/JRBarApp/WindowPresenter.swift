@@ -119,6 +119,10 @@ struct WindowPresenter {
                 set: { binding.wrappedValue = $0 })
     }
 
+    /// An inspector is a column of the window it belongs to. It opens nothing
+    /// on the desktop, so tests draw it too.
+    static func presentation(column shown: Bool) -> Binding<Bool> { .constant(shown) }
+
     static func presentation<Value>(_ binding: Binding<Value?>) -> Binding<Value?> {
         Binding(get: { suppressesDesktop ? nil : binding.wrappedValue },
                 set: { binding.wrappedValue = $0 })

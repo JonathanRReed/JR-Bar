@@ -545,9 +545,6 @@ struct WindowsRenderProofTests {
                                                   review: "unreviewed", freshness: "live"))
         }
         try #require(!store.roster.isEmpty)
-        try Self.write("overview-connections", size: CGSize(width: 320, height: 640)) {
-            OverviewConnectionsBrowser(store: store)
-        }
         if let link = store.links.first {
             try Self.write("overview-link", size: CGSize(width: 320, height: 400)) {
                 OverviewConnectionInspector(link: link)

@@ -2,7 +2,7 @@ import JRBarTestSupport
 import AppKit
 import Foundation
 import Testing
-import JRBarCore
+@testable import JRBarCore
 @testable import JRBarApp
 
 /// The Overview's selection model: presets, search, saved-filter
@@ -447,15 +447,106 @@ import JRBarCore
 
     // MARK: Accessibility strings
 
-    @Test func attentionLabelSpeaksWaitingAgeAndFailure() {
+    @Test func stateCellSpeaksTheWordAndHowLongAnAskHasWaited() {
         let now = Date()
         let asked = Self.entry("a", ask: CoreAsk(
             session: "a", openedAt: now.timeIntervalSince1970 - 600, summary: "?"))
-        #expect(OverviewView.attentionLabel(asked, now: now) == "Waiting on you, waiting 10m")
+        #expect(OverviewStateCell.label(asked, now: now) == "\(SessionActivity.waiting.word), waiting 10m")
         let failed = Self.entry("b", outcome: "failed", review: "unreviewed")
-        #expect(OverviewView.attentionLabel(failed, now: now) == "Failed")
-        let plain = Self.entry("c")
-        #expect(OverviewView.attentionLabel(plain, now: now) == "No attention needed")
+        #expect(OverviewStateCell.label(failed, now: now) == "Failed")
+        var stale = Self.entry("c")
+        stale.session.stale = true
+        #expect(OverviewStateCell.label(stale, now: now) == "Stale")
+    }
+
+    // MARK: Who needs you, on open
+
+    /// A roster of working agents, those in `asking` with an open ask.
+    private static func roster(_ ids: [String], asking: Set<String> = []) throws -> CoreRoster {
+        let rows = ids.map { id in
+            let ask = asking.contains(id)
+                ? #","ask":{"summary":"Run a command","answerable":true,"request":"r-\#(id)"}"# : ""
+            return #"{"id":"\#(id)","provider":"claude","mode":"working"\#(ask)}"#
+        }
+        return try JSONDecoder().decode(CoreRoster.self, from: Data(#"{"sessions":[\#(rows.joined(separator: ","))]}"#.utf8))
+    }
+
+    private static func store(_ roster: CoreRoster) -> OverviewStore {
+        let store = OverviewStore(core: CoreModel())
+        store.fetchRoster = { roster }
+        store.filter = OverviewFilter(preset: .all)
+        return store
+    }
+
+    @Test func openingSelectsTheFirstAgentThatNeedsYou() async throws {
+        let store = Self.store(try Self.roster(["a", "b", "c"], asking: ["b", "c"]))
+        store.windowDidOpen()
+        defer { store.windowDidClose() }
+        await store.load()
+        #expect(store.selectedID == "b")
+        #expect(store.showsInspector)
+    }
+
+    @Test func anAskThatArrivesLaterNeverMovesTheSelection() async throws {
+        let store = Self.store(try Self.roster(["a", "b"]))
+        store.windowDidOpen()
+        defer { store.windowDidClose() }
+        await store.load()
+        #expect(store.selectedID == nil)
+        #expect(!store.showsInspector, "nothing to say, so no right side")
+        let asking = try Self.roster(["a", "b"], asking: ["a"])
+        store.fetchRoster = { asking }
+        await store.load()
+        #expect(store.selectedID == nil)
+        store.selectionChanged(to: ["b"])
+        // The dock icon or a shortcut shows the open window again.
+        store.windowDidOpen()
+        await store.load()
+        #expect(store.selectedID == "b")
+    }
+
+    @Test func openingOnASessionKeepsThatSession() async throws {
+        let roster = try Self.roster(["a", "b"], asking: ["a"])
+        for loadedBefore in [false, true] {
+            let store = Self.store(roster)
+            if loadedBefore { store.roster = roster.sessions }
+            store.reveal("b")
+            store.windowDidOpen()
+            await store.load()
+            #expect(store.selectedID == "b")
+            store.windowDidClose()
+        }
+    }
+
+    @Test func aRowPickedBeforeTheRosterLandsIsKept() async throws {
+        let roster = try Self.roster(["a", "b"], asking: ["a"])
+        let store = Self.store(roster)
+        store.roster = roster.sessions
+        store.windowDidOpen()
+        defer { store.windowDidClose() }
+        store.selectionChanged(to: ["b"])
+        await store.load()
+        #expect(store.selectedID == "b")
+    }
+
+    // MARK: Connections
+
+    @Test func theStripListsOnlyWhatIsNotConnected() {
+        let core = CoreModel()
+        core.handle(.connected)
+        func apply(dot connected: Bool) {
+            core.apply(.state(CoreState(devices: [
+                CoreDevice(id: "bar", kind: "screen_bar", name: "Screen Bar", connected: true),
+                CoreDevice(id: "dot", kind: "dot", name: "PulseDot", connected: connected),
+            ], usage: CoreUsage(providers: [CoreProviderUsage(id: "grok", windows: [], state: "no_quota_source")]))))
+        }
+        let store = OverviewStore(core: core)
+        apply(dot: true)
+        #expect(store.troubledLinks.isEmpty)
+        apply(dot: false)
+        #expect(store.troubledLinks.map(\.title) == ["PulseDot"])
+        core.handle(.disconnected(reason: "closed"))
+        #expect(store.troubledLinks.map(\.id) == ["core"], "with the service gone, that is the one thing to say")
     }
 
     @Test func chipLabelIncludesToneAndSubtitle() {

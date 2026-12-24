@@ -19,14 +19,14 @@ struct PaletteSection: Hashable, Sendable {
     let order: Int
 
     /// Open asks — always first, because they are costing you time.
-    static let needsYou = PaletteSection(id: "needsYou", title: "Needs you", order: 0)
+    static let needsYou = PaletteSection(id: "needsYou", title: NeedsYou.word, order: 0)
     /// The rows you pinned, in the order you pinned them.
     static let favorites = PaletteSection(id: "favorites", title: "Favorites", order: 1)
     /// The frecency pick: what you run most, lately.
     static let suggestions = PaletteSection(id: "suggestions", title: "Suggestions", order: 1)
     /// A query's ranked matches.
     static let results = PaletteSection(id: "results", title: "Results", order: 2)
-    static let sessions = PaletteSection(id: "sessions", title: "Sessions", order: 10)
+    static let sessions = PaletteSection(id: "sessions", title: "Agents", order: 10)
     static let menuBar = PaletteSection(id: "menuBar", title: "Menu bar", order: 20)
     static let quiet = PaletteSection(id: "quiet", title: "Quiet", order: 30)
     static let lights = PaletteSection(id: "lights", title: "Lights", order: 40)
@@ -254,6 +254,9 @@ struct PaletteItem: Identifiable {
     var actions: [PaletteAction]
     /// An open ask: listed under Needs you, ahead of the suggestions.
     var urgent = false
+    /// The ask an urgent row carries, so the highlight never passes to
+    /// another ask on the same row.
+    var askID: String?
     /// A row that is only a menu (Brightness): Return opens the action
     /// panel instead of running a verb nobody chose.
     var opensActions = false

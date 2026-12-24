@@ -18,7 +18,7 @@ public enum FishState: String, Equatable, Sendable, CaseIterable {
         switch self {
         case .swimming: "Working"
         case .idling: "Idle"
-        case .surfacing: "Waiting on you"
+        case .surfacing: NeedsYou.word
         case .sinking: "Session failed"
         case .leaving: "Session completed"
         }

@@ -636,9 +636,8 @@ struct RailLabelView: View {
     }
 }
 
-/// The ask pill's verbs: Deny, Always Allow where the agent's hook
-/// offers it, Approve — or a held question's options — each only where
-/// the daemon says the answer can land. Every one is a click through
+/// The ask pill's verbs in `AskVerb`'s order, or a held question's
+/// options, each only where the daemon says the answer can land. Every one is a click through
 /// the shared desk; the line it earns replaces the buttons. While the
 /// agent's hook holds the ask, a ring beside them empties over the hold
 /// (`RailHoldRing`); when the hold lapses the ring goes, and so do the
@@ -673,12 +672,16 @@ struct RailAskVerbs: View {
         let held = ask.isHeld(at: now)
         let hold = RailHoldRing.fraction(of: ask, at: now)
         return HStack(spacing: 6) {
+            if held, desk.note(for: ask.session) == nil, AskVerbs.alwaysAllows(ask) {
+                AlwaysAllowButton { Task { await desk.answer(ask, .always) } }
+                    .disabled(busy)
+            }
+            Spacer(minLength: 12)
             if let hold, desk.note(for: ask.session) == nil {
                 RailHoldRing(fraction: reduceMotion ? RailHoldRing.stepped(hold) : hold,
                              secondsLeft: RailHoldRing.secondsLeft(of: ask, at: now),
                              animated: !reduceMotion)
             }
-            Spacer(minLength: 0)
             if let note = desk.note(for: ask.session) {
                 Text(note.text)
                     .foregroundStyle(note.refused ? AnyShapeStyle(Tone.neutral.textColor) : AnyShapeStyle(JRBarTokens.Ink.secondary))
@@ -698,11 +701,6 @@ struct RailAskVerbs: View {
                     }
                     .fixedSize()
                     .disabled(busy)
-                }
-                if held, AskVerbs.alwaysAllows(ask) {
-                    Button("Always Allow") { Task { await desk.answer(ask, .always) } }
-                        .disabled(busy)
-                        .help("Approve, and let the agent remember the rule it offered")
                 }
                 if AskVerbs.approves(ask) {
                     Button("Approve") { Task { await desk.answer(ask, .approve) } }

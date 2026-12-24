@@ -50,6 +50,18 @@ struct OverviewLink: Identifiable, Hashable, Sendable {
     var facts: [OverviewLinkFact]
     var usageStatus: UsageStatus? = nil
 
+    /// Something a person may want to put right. A device switched off, or a
+    /// provider with no quota to report, is as it should be.
+    var isNotConnected: Bool {
+        switch tone {
+        case .good: false
+        case .busy, .warn, .down: true
+        case .idle: group == .devices
+            ? subtitle != DeviceConnectionState.off.rawValue
+            : usageStatus == .needsSignIn || usageStatus == .unavailable
+        }
+    }
+
     /// The tooltip text: title, subtitle, then every fact on its own
     /// line — what `help()` says and VoiceOver repeats.
     var helpText: String {
@@ -79,7 +91,7 @@ enum OverviewLinkage {
         var inFlight = 0
         /// Last-state-frame age and the stale verdict (`CoreModel`'s
         /// `stateAge`/`stateIsStale`) — an open socket with no frames is
-        /// "quiet", not healthy.
+        /// "silent", not healthy.
         var stateAge: TimeInterval?
         var stateStale = false
         var localName = "This Mac"
@@ -130,7 +142,7 @@ enum OverviewLinkage {
             facts.append(.init("Connected for", AgentMonitorFeed.ageText(now.timeIntervalSince(at))))
         }
         if s.connected, s.stateStale, let age = s.stateAge {
-            facts.append(.init("Last update", "\(AgentMonitorFeed.ageText(age)) ago: the background service is quiet"))
+            facts.append(.init("Last update", "\(AgentMonitorFeed.ageText(age)) ago: the background service is silent"))
         }
         if s.inFlight > 0 { facts.append(.init("In flight", "\(s.inFlight)")) }
         if let reason = s.offlineReason, !reason.isEmpty, !s.connected {
@@ -147,7 +159,7 @@ enum OverviewLinkage {
             subtitle = s.stateRejected == nil ? "Connected · waiting for an update" : "Connected · update unreadable"
         } else if s.connected {
             tone = s.stateStale ? .warn : .good
-            subtitle = s.stateStale ? "Connected · quiet" : "Connected"
+            subtitle = s.stateStale ? "Connected · silent" : "Connected"
         } else {
             tone = s.connecting ? .busy : .down
             subtitle = s.service
@@ -167,18 +179,18 @@ enum OverviewLinkage {
             id: "node:local", group: .nodes,
             symbol: "desktopcomputer",
             title: s.localName,
-            subtitle: s.stateUsable ? (s.localSessions == 1 ? "1 session" : "\(s.localSessions) sessions") : "\(s.localSessions) sessions on record",
+            subtitle: s.stateUsable ? (s.localSessions == 1 ? "1 agent" : "\(s.localSessions) agents") : "\(s.localSessions) agents on record",
             tone: s.stateUsable ? .good : .idle,
             facts: [
                 .init("Role", "this Mac"),
-                .init("Sessions", "\(s.localSessions) on record"),
+                .init("Agents", "\(s.localSessions) on record"),
             ])
     }
 
     private static func peerLink(_ peer: CorePeer) -> OverviewLink {
         var facts: [OverviewLinkFact] = [
             .init("State", peer.reachable ? "reachable" : "unreachable"),
-            .init("Sessions", "\(peer.rows) on record"),
+            .init("Agents", "\(peer.rows) on record"),
         ]
         if let host = peer.host, !host.isEmpty { facts.append(.init("Host", host)) }
         if let failure = peer.failureMessage {
@@ -189,7 +201,7 @@ enum OverviewLinkage {
             symbol: "network",
             title: peer.machine,
             subtitle: peer.reachable
-                ? "\(peer.rows) session\(peer.rows == 1 ? "" : "s")"
+                ? "\(peer.rows) agent\(peer.rows == 1 ? "" : "s")"
                 : "unreachable",
             tone: peer.reachable ? .good : .down,
             facts: facts)

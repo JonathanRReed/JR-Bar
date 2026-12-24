@@ -70,7 +70,7 @@ import JRBarCore
         s.localSessions = 3
         let node = OverviewLinkage.links(s).first { $0.id == "node:local" }
         #expect(node?.title == "Studio")
-        #expect(node?.subtitle == "3 sessions")
+        #expect(node?.subtitle == "3 agents")
         #expect(node?.tone == .good)
     }
 
@@ -84,7 +84,7 @@ import JRBarCore
         let workshop = links.first { $0.id == "node:workshop" }
         let attic = links.first { $0.id == "node:attic" }
         #expect(workshop?.tone == .good)
-        #expect(workshop?.subtitle == "2 sessions")
+        #expect(workshop?.subtitle == "2 agents")
         #expect(attic?.tone == .down)
         #expect(attic?.subtitle == "unreachable")
         #expect(attic?.facts.contains { $0.label == "Failure" && $0.value == "ssh timeout" } == true)

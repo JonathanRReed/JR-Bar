@@ -3,9 +3,8 @@ import AppKit
 import JRBarCore
 import SwiftUI
 
-// The Overview's right-hand pane: a session's inspector, a connection's
-// facts, and — with nothing selected — every connection the roster runs
-// on. Each is a header, then sections in wells, the same shapes the rest
+// The Overview's right-hand pane: a session's inspector or a connection's
+// facts. Each is a header, then sections in wells, the same shapes the rest
 // of the windows use.
 
 struct OverviewInspectorSection<Trailing: View, Content: View>: View {
@@ -34,59 +33,31 @@ extension OverviewInspectorSection where Trailing == EmptyView {
     }
 }
 
-/// S7.3's evidence vocabulary: reported (the source said it), derived
-/// (the daemon computed it from reported inputs), unavailable.
-enum OverviewEvidence: String {
-    case reported = "Reported"
-    case derived = "Derived"
-    case unavailable = "Unavailable"
-
-    var tint: Color {
-        switch self {
-        case .reported: return .accentColor
-        case .derived: return .secondary
-        case .unavailable: return JRBarUI.Tone.neutral.color
-        }
-    }
-
-    /// The word on its capsule: the accent and the greys as ink that reads.
-    var textTint: Color {
-        switch self {
-        case .reported: return .accentColor
-        case .derived, .unavailable: return JRBarTokens.Ink.secondary
-        }
-    }
-}
-
-/// One labelled fact in an inspector grid: the name, the value, and the
-/// evidence class it rests on.
-struct OverviewFactRow: View {
+/// One known fact: its name, its value, and where the value comes from.
+struct OverviewFact: Equatable {
     let name: String
     let value: String
-    var evidence: OverviewEvidence? = nil
+    var source: String? = nil
+}
+
+/// A fact in an inspector grid. Its source is the value's tooltip.
+struct OverviewFactRow: View {
+    let fact: OverviewFact
 
     var body: some View {
         GridRow(alignment: .firstTextBaseline) {
-            Text(name)
+            Text(fact.name)
                 .foregroundStyle(JRBarTokens.Ink.secondary)
                 .gridColumnAlignment(.leading)
-            HStack(alignment: .firstTextBaseline, spacing: 6) {
-                Text(value)
-                    .foregroundStyle(.primary)
-                    .textSelection(.enabled)
-                    .fixedSize(horizontal: false, vertical: true)
-                Spacer(minLength: 0)
-                if let evidence {
-                    Text(evidence.rawValue) // jrbar-token-exception: OverviewEvidence raw values are display titles
-                        .foregroundStyle(evidence.textTint)
-                        .jrbarType(.caption).fontWeight(.semibold)
-                        .padding(.horizontal, 5).padding(.vertical, 1.5)
-                        .background(evidence.tint.opacity(0.14), in: .capsule)
-                }
-            }
+            Text(fact.value)
+                .foregroundStyle(.primary)
+                .textSelection(.enabled)
+                .fixedSize(horizontal: false, vertical: true)
+                .help(fact.source ?? "")
         }
         .accessibilityElement(children: .combine)
-        .accessibilityLabel(evidence.map { "\(name): \(value) (\($0.rawValue))" } ?? "\(name): \(value)") // jrbar-token-exception: OverviewEvidence raw values are display titles
+        .accessibilityLabel("\(fact.name): \(fact.value)")
+        .accessibilityHint(fact.source ?? "")
     }
 }
 
@@ -130,7 +101,7 @@ struct OverviewLinkGlyph: View {
 
 /// The "waiting Nm" trailing line of the ask section — its own view so
 /// the 1 s `now` tick re-reads this leaf and not the inspector around
-/// it, the same cut `OverviewQuietCell` and `OverviewAttentionCell`
+/// it, the same cut `OverviewQuietCell` and `OverviewStateCell`
 /// make on the roster's side.
 struct OverviewWaitingText: View {
     let entry: CoreRosterEntry
@@ -146,7 +117,7 @@ struct OverviewWaitingText: View {
 // MARK: - A session
 
 /// The selected row's inspector: who and what state, the ask waiting on
-/// you with its explicit answers, the canonical facts with their evidence,
+/// you with its explicit answers, the facts that are known,
 /// the last message, the timeline and the tools the run called.
 struct OverviewSessionInspector: View {
     @Bindable var store: OverviewStore
@@ -156,17 +127,6 @@ struct OverviewSessionInspector: View {
 
     private var style: ProviderStyle { ProviderStyle.style(for: entry.session.provider) }
     private var activity: SessionActivity { SessionActivity.reduce(entry.session) }
-    /// JR-Bar already answered this session's ask and the agent has not
-    /// moved on: the chip and the State row say so, as the ask card does.
-    private var answered: Bool { entry.session.ask?.isDecided ?? false }
-
-    /// The State fact and the chip's word. An ask already answered is
-    /// "Answered" — nothing is asked of the person any more — and never the
-    /// loud "Waiting on you" the ask card beneath it has dropped.
-    static func stateWord(_ activity: SessionActivity, ask: CoreAsk?) -> String {
-        activity == .waiting && (ask?.isDecided ?? false) ? OverviewStatePill.answeredWord : activity.word
-    }
-
     var body: some View {
         SnapshotScrollView {
             VStack(alignment: .leading, spacing: 18) {
@@ -174,10 +134,15 @@ struct OverviewSessionInspector: View {
                 if let ask = entry.session.ask {
                     waitingSection(ask: ask)
                 }
-                OverviewInspectorSection("Facts") {
-                    facts
+                if !facts.isEmpty {
+                    OverviewInspectorSection("Facts") {
+                        Grid(alignment: .leading, horizontalSpacing: 14, verticalSpacing: 6) {
+                            ForEach(facts, id: \.name) { OverviewFactRow(fact: $0) }
+                        }
+                        .jrbarType(.caption)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .windowWell(padding: 12)
+                    }
                 }
                 if let message = entry.session.message, !message.isEmpty {
                     OverviewInspectorSection("Last message") {
@@ -224,7 +189,7 @@ struct OverviewSessionInspector: View {
                     .textSelection(.enabled)
                     .help("Session: \(entry.id)")
                 HStack(spacing: 6) {
-                    OverviewStatePill(activity: activity, answered: answered)
+                    OverviewStatePill(state: OverviewRowState(entry))
                     Text(subtitle)
                         .foregroundStyle(JRBarTokens.Ink.secondary)
                         .jrbarType(.caption)
@@ -246,66 +211,48 @@ struct OverviewSessionInspector: View {
         return parts.joined(separator: " · ")
     }
 
-    private var facts: some View {
-        let session = entry.session
-        return Grid(alignment: .leading, horizontalSpacing: 14, verticalSpacing: 6) {
-            // S7.3: every fact names its evidence class — what the provider
-            // reported vs what the daemon derived vs what nobody can say.
-            OverviewFactRow(name: "State", value: Self.stateWord(activity, ask: session.ask), evidence: .derived)
-            OverviewFactRow(name: "Outcome", value: entry.axes?.outcome?.capitalized ?? "—", evidence: .derived)
-            OverviewFactRow(name: "Review", value: entry.axes?.review?.capitalized ?? "—", evidence: .derived)
-            OverviewFactRow(name: "Freshness", value: (entry.axes?.freshness ?? (session.stale ? "stale" : "live")).capitalized, evidence: .derived)
-            OverviewFactRow(name: "Provider", value: ProviderPalette.displayName(for: session.provider), evidence: .reported)
-            if let origin = session.origin?.label { OverviewFactRow(name: "Origin", value: origin, evidence: .reported) }
-            if let project = session.projectName {
-                OverviewFactRow(name: "Project", value: project, evidence: .derived)
-            }
-            if let tool = session.tool { OverviewFactRow(name: "Tool", value: tool, evidence: .reported) }
-            if session.workers > 0 { OverviewFactRow(name: "Workers", value: "\(session.workers)", evidence: .reported) }
-            if session.stale { OverviewFactRow(name: "Stale", value: "yes", evidence: .reported) }
-            usageFacts
+    /// The transcript's own model stands in until the usage reading is in.
+    private var facts: [OverviewFact] {
+        let usage = store.usage(for: entry)
+        let transcriptModel = store.timelineSessionID == entry.id ? store.transcriptModel : nil
+        let share = usage.flatMap {
+            OverviewWindowShare.fact(for: $0, provider: entry.session.provider, readings: Array(store.sessionUsage.usage.values))
         }
-        .jrbarType(.caption)
+        return Self.facts(entry.session, usage: usage, transcriptModel: transcriptModel, share: share)
     }
 
-    @ViewBuilder
-    private var usageFacts: some View {
-        if let usage = store.usage(for: entry) {
-            // `session_usage`: the run's own transcript, read for model and
-            // tokens — reported by the provider; the cost is the daemon's
-            // list-price arithmetic, so derived.
-            if let model = usage.modelName {
-                OverviewFactRow(name: "Model (transcript)", value: model, evidence: .reported)
-            }
-            if usage.models.count > 1 {
-                OverviewFactRow(name: "Models", value: usage.models.sorted { $0.value > $1.value }
-                    .map { "\(ModelName.display($0.key) ?? $0.key) \(UsageFormat.tokens($0.value))" }
-                    .joined(separator: ", "), evidence: .reported)
-            }
-            if usage.tokens.total > 0 {
-                OverviewFactRow(name: "Tokens", value: Self.tokensFact(usage), evidence: .reported)
-            }
-            if let cost = usage.costText {
-                OverviewFactRow(name: "Cost", value: cost + (usage.costEstimated ? " (stand-in rate)" : ""), evidence: .derived)
-            }
-            if let context = usage.contextText {
-                OverviewFactRow(name: "Context", value: context,
-                                evidence: usage.contextWindowSource == "reported" ? .reported : .derived)
-            }
-            if let share = OverviewWindowShare.fact(for: usage, provider: entry.session.provider,
-                                                    readings: Array(store.sessionUsage.usage.values)) {
-                OverviewFactRow(name: share.name, value: share.value, evidence: .derived)
-                    .help(OverviewWindowShare.explanation)
-            }
-        } else if let model = store.transcriptModel, store.timelineSessionID == entry.id {
-            // The transcript's own word for the model — the label names the
-            // source so it never reads as a roster fact.
-            OverviewFactRow(name: "Model (transcript)", value: model, evidence: .reported)
-        } else {
-            OverviewFactRow(name: "Model",
-                            value: store.sessionUsage.gap(for: entry.id).map(SessionUsageDocument.gapText) ?? "not read yet",
-                            evidence: .unavailable)
+    /// The six facts, each only when it is known. The state is in the title.
+    static func facts(_ session: CoreSession, usage: SessionUsage?, transcriptModel: String? = nil,
+                      share: (name: String, value: String)? = nil) -> [OverviewFact] {
+        var facts: [OverviewFact] = []
+        if let project = session.projectName {
+            facts.append(OverviewFact(name: "Project", value: project,
+                                      source: session.cwd.map { ($0 as NSString).abbreviatingWithTildeInPath }))
         }
+        if let model = usage?.modelName ?? transcriptModel.map({ ModelName.display($0) ?? $0 }) {
+            let models = (usage?.models ?? [:]).sorted { $0.value > $1.value }
+                .map { "\(ModelName.display($0.key) ?? $0.key) \(UsageFormat.tokens($0.value)) tokens" }
+            facts.append(OverviewFact(name: "Model", value: model,
+                                      source: models.count > 1 ? models.joined(separator: ", ") : "From the agent's transcript"))
+        }
+        if let origin = session.origin?.label ?? session.terminal?.app {
+            facts.append(OverviewFact(name: "Started from", value: origin, source: "From the agent's hook"))
+        }
+        guard let usage else { return facts }
+        if usage.tokens.total > 0 {
+            let part = share.map { "\($0.name) \($0.value). \(OverviewWindowShare.explanation)" }
+            facts.append(OverviewFact(name: "Tokens", value: tokensFact(usage), source: part ?? "From the agent's transcript"))
+        }
+        if let cost = usage.costText {
+            let rate = usage.costEstimated ? ", with a stand-in rate for a model it has no price for" : ""
+            facts.append(OverviewFact(name: "Cost", value: cost, source: "An estimate at list prices, not a bill\(rate)"))
+        }
+        if let context = usage.contextText {
+            let inferred = usage.contextWindowSource == "inferred"
+            facts.append(OverviewFact(name: "Context", value: context,
+                                      source: inferred ? "JR-Bar worked out the window size from the model" : "From the agent's transcript"))
+        }
+        return facts
     }
 
     /// "1.2M in 48 turns · 84% cached".
@@ -319,11 +266,11 @@ struct OverviewSessionInspector: View {
 
     // MARK: The ask
 
-    /// The section's heading: "Waiting on you" while the ask is open, and
+    /// The section's heading: "Needs you" while the ask is open, and
     /// for one JR-Bar already answered the decided line the panel and the
     /// notch say, so the loud heading never sits above a card with no verb.
     static func askHeading(_ ask: CoreAsk) -> String {
-        ask.decidedLine ?? "Waiting on you"
+        ask.decidedLine ?? NeedsYou.word
     }
 
     /// The "Waiting on you" section: the ask's summary and age, then the
@@ -349,18 +296,18 @@ struct OverviewSessionInspector: View {
                 Spacer(minLength: 4)
                 OverviewWaitingText(entry: entry, store: store)
             }
-            Text(ask.summary ?? "This session has an open question.")
+            Text(ask.summary ?? "This agent has an open question.")
                 .jrbarType(.callout).fontWeight(.medium)
                 .textSelection(.enabled)
                 .fixedSize(horizontal: false, vertical: true)
-            if let preview = ask.previewLine {
+            if let command = ask.reviewDetail?.command ?? ask.previewLine {
                 HStack(alignment: .firstTextBaseline, spacing: 5) {
                     if ask.isDestructive { AskRiskMark(size: 11) }
-                    Text(preview)
+                    Text(command)
                         .foregroundStyle(ask.isDestructive ? AnyShapeStyle(JRBarUI.Tone.failure.textColor) : AnyShapeStyle(.primary.opacity(0.8)))
                         .jrbarType(.caption).fontDesign(.monospaced)
                         .textSelection(.enabled)
-                        .lineLimit(3)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.horizontal, 8)
@@ -370,7 +317,10 @@ struct OverviewSessionInspector: View {
                 Label("Destructive: it can lose work if it runs by mistake", systemImage: "exclamationmark.triangle.fill")
                     .foregroundStyle(JRBarUI.Tone.failure.textColor).jrbarType(.caption)
             }
-            if ask.hasDetail {
+            if let detail = ask.detail, let note = AskDetailCopy.footnote(detail), detail.command != nil {
+                Text(note).foregroundStyle(JRBarTokens.Ink.secondary).jrbarType(.caption)
+            }
+            if ask.hasDetail, ask.detail?.command == nil {
                 // Opened only by the person; reading it answers nothing.
                 AskDetailToggle(ask: ask, labelled: true, size: 9)
                 if AskExpansion.shared.isShowing(ask) {
@@ -405,35 +355,32 @@ struct OverviewSessionInspector: View {
         let reason = plan.disabledReason
         if plan.decidedLine == nil {
             HStack(spacing: 8) {
-                if plan.approve {
-                    Button("Approve") {
-                        Task { await store.answerAsk(entry: entry, approve: true) }
-                    }
-                    .buttonStyle(.borderedProminent).controlSize(.small).tint(JRBarUI.Tone.done.color)
-                }
                 if plan.alwaysAllow {
-                    // Its own button: the agent remembers the rule.
-                    Button("Always Allow") {
-                        Task { await store.alwaysAllow(entry: entry) }
-                    }
-                    .buttonStyle(.bordered).controlSize(.small)
-                    .help("Approve, and let the agent remember the rule it offered")
+                    AlwaysAllowButton { Task { await store.alwaysAllow(entry: entry) } }
                 }
+                Spacer(minLength: 12)
                 if plan.deny {
                     Button("Deny") {
                         Task { await store.answerAsk(entry: entry, approve: false) }
                     }
-                    .buttonStyle(.bordered).controlSize(.small).tint(JRBarUI.Tone.failure.color)
+                    .buttonStyle(.bordered).controlSize(.small)
                 }
                 if plan.reply {
                     Button("Reply…") { reply(entry) }
                         .buttonStyle(.bordered).controlSize(.small)
                 }
+                if plan.approve {
+                    Button("Approve") {
+                        Task { await store.answerAsk(entry: entry, approve: true) }
+                    }
+                    .buttonStyle(.borderedProminent).controlSize(.small)
+                }
             }
+            .id(ask.id) // a new ask gets new buttons, with no focus left on the last one's
             .disabled(reason != nil || store.askDesk.isPending(entry.id))
             .help(reason ?? (ask.isHeldForDecision // jrbar-token-exception: askDisabledReason returns a sentence
                 ? "Answered through the agent's own permission hook. The background service's verdict is shown on the status line"
-                : "Send the answer to the session's terminal. The background service's verdict is shown on the status line"))
+                : "Send the answer to the agent's terminal. The background service's verdict is shown on the status line"))
             if let reason {
                 Label(reason, systemImage: "info.circle") // jrbar-token-exception: askDisabledReason returns a sentence
                     .foregroundStyle(JRBarTokens.Ink.secondary).jrbarType(.caption)
@@ -470,13 +417,14 @@ struct OverviewSessionInspector: View {
                 }
             }
             HStack(spacing: 8) {
+                Spacer(minLength: 12)
+                Button("Deny") { Task { await store.declineQuestion(entry: entry) } }
+                    .buttonStyle(.bordered).controlSize(.small)
                 if !oneClick {
                     Button("Send Answers") { Task { await store.sendPicks(entry: entry) } }
                         .buttonStyle(.borderedProminent).controlSize(.small)
                         .disabled(!picks.isComplete(choices))
                 }
-                Button("Deny") { Task { await store.declineQuestion(entry: entry) } }
-                    .buttonStyle(.bordered).controlSize(.small).tint(JRBarUI.Tone.failure.color)
             }
         }
         .disabled(busy)
@@ -552,7 +500,7 @@ struct OverviewSessionInspector: View {
                 ReconstructedTimelineView(reconstruction: store.timelineReconstruction,
                                           viewState: store.timelineViewState, embedded: true,
                                           liveTail: OverviewStore.liveTail(for: entry))
-                if let file = page.file {
+                if let file = page.file, page.total > 0 {
                     Text("Source: \(file) · \(page.total) items")
                         .foregroundStyle(JRBarTokens.Ink.tertiary).jrbarType(.caption)
                         .textSelection(.enabled)
@@ -577,15 +525,8 @@ struct OverviewSessionInspector: View {
         let map = store.observedTools
         if store.timelineSessionID == entry.id, !map.isEmpty {
             OverviewInspectorSection(title: "Tools used") {
-                HStack(spacing: 6) {
-                    Text("observed")
-                        .foregroundStyle(Color.accentColor)
-                        .jrbarType(.caption).fontWeight(.semibold)
-                        .padding(.horizontal, 5).padding(.vertical, 1.5)
-                        .background(Color.accentColor.opacity(0.14), in: .capsule)
-                    Text("\(map.totalCalls) calls in the loaded transcript")
-                        .foregroundStyle(JRBarTokens.Ink.tertiary).jrbarType(.caption)
-                }
+                Text("\(map.totalCalls) calls in the loaded transcript")
+                    .foregroundStyle(JRBarTokens.Ink.tertiary).jrbarType(.caption)
             } content: {
                 VStack(alignment: .leading, spacing: 6) {
                     if !map.tools.isEmpty {
@@ -634,7 +575,7 @@ struct OverviewSessionInspector: View {
                 if store.canStartHere(entry) {
                     // A fresh run in the same folder, in your own
                     // terminal — the first prompt is yours.
-                    Button("New Session Here") { Task { await store.startSessionHere(entry) } }
+                    Button("New Agent Here") { Task { await store.startSessionHere(entry) } }
                         .buttonStyle(.bordered).controlSize(.small)
                         .help("Start \(style.name) in your terminal at \(entry.session.cwd ?? "this folder")")
                 }
@@ -643,22 +584,40 @@ struct OverviewSessionInspector: View {
     }
 }
 
-/// A session's state as a small tinted capsule: its dot and its word.
-struct OverviewStatePill: View {
-    let activity: SessionActivity
-    /// The ask under a waiting row was already answered through the agent's
-    /// hook: the chip is calm and says "Answered" instead of the loud
-    /// "Waiting on you".
-    var answered = false
-
+/// The word and dot an agent's row and its details show for its state. An
+/// ask already answered from here is "Answered", never the loud word the ask
+/// card has dropped; a run nobody has heard from says so instead of "Working".
+struct OverviewRowState: Equatable {
     static let answeredWord = "Answered"
 
-    private var shown: Bool { answered && activity == .waiting }
-    var word: String { shown ? Self.answeredWord : activity.word }
-    private var tint: Color { shown ? .secondary : activity.tint }
+    let word: String
+    let tint: Color
+    let textTint: Color
+
+    init(_ entry: CoreRosterEntry) {
+        let activity = SessionActivity.reduce(entry.session)
+        let failed = activity != .waiting && entry.axes?.outcome == "failed"
+        let shown: SessionActivity = failed ? .failed : activity
+        var calmWord: String?
+        if shown == .waiting, entry.session.ask?.isDecided == true {
+            calmWord = Self.answeredWord
+        } else if entry.session.quiet, shown == .idle {
+            calmWord = "Silent"
+        } else if entry.session.stale, shown == .working || shown == .idle {
+            calmWord = "Stale"
+        }
+        word = calmWord ?? shown.word
+        tint = calmWord == nil ? shown.tint : JRBarTokens.Ink.decorative
+        textTint = calmWord == nil ? shown.wordTextColor : JRBarTokens.Ink.secondary
+    }
+}
+
+/// An agent's state as a small tinted capsule: its dot and its word.
+struct OverviewStatePill: View {
+    let state: OverviewRowState
 
     var body: some View {
-        StatusBadge(word, tint: tint).accessibilityLabel("State: \(word)")
+        StatusBadge(state.word, tint: state.tint).accessibilityLabel("State: \(state.word)")
     }
 }
 
@@ -692,7 +651,7 @@ struct OverviewConnectionInspector: View {
                 OverviewInspectorSection(link.group.title) {
                     Grid(alignment: .leading, horizontalSpacing: 14, verticalSpacing: 6) {
                         ForEach(link.facts, id: \.label) { item in
-                            OverviewFactRow(name: item.label, value: item.value, evidence: .reported)
+                            OverviewFactRow(fact: OverviewFact(name: item.label, value: item.value))
                         }
                     }
                     .jrbarType(.caption)
@@ -707,89 +666,14 @@ struct OverviewConnectionInspector: View {
     }
 }
 
-/// The inspector's idle state: the whole wiring, grouped — core, nodes,
-/// devices, providers — so an empty roster still answers "what is
-/// connected". A row focuses that link.
-struct OverviewConnectionsBrowser: View {
-    @Bindable var store: OverviewStore
-
-    var body: some View {
-        SnapshotScrollView {
-            VStack(alignment: .leading, spacing: 16) {
-                VStack(alignment: .leading, spacing: 3) {
-                    Text("Connections")
-                        .jrbarType(.title3).fontWeight(.semibold)
-                    Text("Select a session row for its inspector.")
-                        .foregroundStyle(JRBarTokens.Ink.secondary)
-                        .jrbarType(.caption)
-                }
-                ForEach(OverviewLink.Group.allCases, id: \.self) { group in
-                    let links = store.links.filter { $0.group == group }
-                    if !links.isEmpty {
-                        OverviewInspectorSection(group.title) {
-                            VStack(spacing: 0) {
-                                ForEach(Array(links.enumerated()), id: \.element.id) { index, link in
-                                    if index > 0 { Divider().padding(.leading, 34) }
-                                    OverviewConnectionRow(link: link) { store.selectLink(link.id) }
-                                }
-                            }
-                            .windowWell(padding: 4)
-                        }
-                    }
-                }
-            }
-            .padding(18)
-            .frame(maxWidth: .infinity, alignment: .leading)
-        }
-        .frame(minWidth: 220)
-    }
-}
-
-/// One connection in the browser: its mark, its name, what it says, and
-/// its status dot at the end.
-struct OverviewConnectionRow: View {
-    let link: OverviewLink
-    let action: () -> Void
-    @ViewState private var hovering = false
-
-    var body: some View {
-        Button(action: action) {
-            HStack(spacing: 9) {
-                OverviewLinkGlyph(link: link, size: 16)
-                    .frame(width: 18)
-                Text(link.title)
-                    .jrbarType(.callout).fontWeight(.medium)
-                    .lineLimit(1)
-                Spacer(minLength: 6)
-                if let subtitle = link.subtitle {
-                    Text(subtitle)
-                        .foregroundStyle(JRBarTokens.Ink.secondary)
-                        .jrbarType(.caption)
-                        .lineLimit(1)
-                }
-                Circle().fill(link.color).frame(width: 6, height: 6)
-            }
-            .padding(.horizontal, 8)
-            .padding(.vertical, 7)
-            .background(RoundedRectangle(cornerRadius: 7, style: .continuous)
-                .fill(Color.primary.opacity(hovering ? 0.05 : 0)))
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .onHover { hovering = $0 }
-        .help(link.helpText)
-        .accessibilityLabel(OverviewView.chipLabel(link))
-    }
-}
-
 /// "5 h window share" — which session is spending the quota
 /// (Agent Sessions' Quota Meter), as one inspector fact. The session's
 /// tokens since its provider's primary window opened (`window_tokens`,
 /// the daemon's) over every session of that provider JR-Bar has read in
-/// the same window: derived, never reported, so it wears ≈ and hides
-/// entirely while the daemon gives no window tokens.
+/// the same window: worked out, never reported, so it wears ≈ and hides
+/// entirely while the daemon gives no window tokens. The Tokens tooltip.
 enum OverviewWindowShare {
-    static let explanation = "Derived: this session's tokens since the provider's usage window opened, over every session of that provider JR-Bar has read in the window."
+    static let explanation = "This agent's tokens since the provider's usage window opened, over every agent of that provider JR-Bar has read in the window."
 
     /// The session's fraction of its provider's window, 0…1; nil while
     /// its window tokens are unknown or nothing was spent.

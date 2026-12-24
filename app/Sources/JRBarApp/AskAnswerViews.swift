@@ -111,6 +111,28 @@ enum AskKeyHints {
     }
 }
 
+/// Always Allow, the same on every surface: plain text at the left edge,
+/// away from Deny and Approve, and never on a key. The agent remembers the
+/// rule and stops asking.
+struct AlwaysAllowButton: View {
+    var agent = "the agent"
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Text(AskVerb.always.title)
+                .font(JRBarTokens.TypeStyle.callout.font)
+                .foregroundStyle(JRBarTokens.Ink.secondary)
+                .lineLimit(1)
+                .padding(.vertical, 4)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .fixedSize()
+        .help("Approve, and let \(agent) remember the rule it offered")
+    }
+}
+
 /// What the agent wants to run, one line: the command, the file, the
 /// URL. Monospaced, cut in the middle so both ends of a path survive.
 /// `well` sets the line in a small code well — the panel's ask card,
@@ -123,6 +145,8 @@ struct AskPreviewLine: View {
     var well = false
     var showsDetailBelow = true
     var allowsDisclosure = true
+    /// The width an open command wraps at, for its height.
+    var detailWidth: CGFloat = 220
     var onDetailChange: (@MainActor () -> Void)?
     @ViewState private var localExpansion = AskExpansion()
 
@@ -138,7 +162,9 @@ struct AskPreviewLine: View {
         let expansion = showsDetailBelow ? localExpansion : AskExpansion.shared
         let open = expansion.isShowing(ask, includingPreview: true)
         return VStack(alignment: .leading, spacing: 4) {
-            if ask.hasDetail || open {
+            if showsDetailBelow && open {
+                AskDetailToggle(ask: ask, labelled: true, expansion: expansion, includingPreview: true)
+            } else if ask.hasDetail || open {
                 disclosedLine(expansion)
             } else {
                 ViewThatFits(in: .horizontal) {
@@ -147,7 +173,7 @@ struct AskPreviewLine: View {
                 }
             }
             if showsDetailBelow && open {
-                AskDetailView(ask: ask, height: CGFloat(PanelLayout.askDetailHeight), includingPreview: true)
+                AskDetailView(ask: ask, height: ask.detailHeight(width: detailWidth), includingPreview: true)
             }
         }
         .onChange(of: open) { _, _ in onDetailChange?() }

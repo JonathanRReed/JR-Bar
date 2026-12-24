@@ -95,6 +95,13 @@ struct WordingTests {
         #expect(later.contains(":00"))
         #expect(UsageTime.resetLine(now - 60, now: now) == "Reset 1m ago")
         #expect(UsageTime.runsOut(at: now + 42 * 60, now: now) == "Runs out in about 42m")
+        let plain = { (epoch: Double) in
+            UsageTime.resetWhen(epoch, now: now, locale: Locale(identifier: "en_US"), timeZone: zone)
+                .replacingOccurrences(of: "\u{202F}", with: " ")
+        }
+        #expect(plain(now - 37 * 60) == "reset 37m ago")
+        #expect(plain(now + 60).hasPrefix("resets ") && plain(now + 60).hasSuffix("M"), "a time inside the next day")
+        #expect(plain(now + 3 * 86_400).count == "resets Tue".count, "a day after it")
     }
 
     @Test func countdownsUseWholeMinutesAndShortColumns() {

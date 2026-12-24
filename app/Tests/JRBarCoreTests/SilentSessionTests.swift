@@ -33,7 +33,7 @@ struct SilentSessionTests {
         let first = watcher.observe([quiet], now: Self.now)
         #expect(first.count == 1)
         #expect(first.first?.session == "claude:run")
-        #expect(SilentSessionWatcher.title(first[0]) == "Claude session has been quiet for 11m 40s")
+        #expect(SilentSessionWatcher.title(first[0]) == "Claude session has been silent for 11m 40s")
         // Same stretch (the same last signal), a minute later: nothing more.
         #expect(watcher.observe([quiet], now: Self.now.addingTimeInterval(60)).isEmpty)
         // It speaks (a fresh last signal), then goes quiet again: a new stretch.
@@ -72,7 +72,7 @@ struct SilentSessionTests {
     @Test("quiet's hold applies: only an everything level admits the banner")
     func bannerHeldByQuiet() {
         let notice = SilentSessionWatcher.Notice(session: "claude:run", label: "jr-bar", seconds: 720)
-        #expect(SilentSessionWatcher.banner(for: notice, focus: nil)?.title == "jr-bar has been quiet for 12m")
+        #expect(SilentSessionWatcher.banner(for: notice, focus: nil)?.title == "jr-bar has been silent for 12m")
         #expect(SilentSessionWatcher.banner(for: notice, focus: CoreFocus(mode: "normal"))?.session == "claude:run")
         #expect(SilentSessionWatcher.banner(for: notice, focus: CoreFocus(mode: "mute")) == nil)
         #expect(SilentSessionWatcher.banner(for: notice, focus: CoreFocus(mode: "dark")) == nil)

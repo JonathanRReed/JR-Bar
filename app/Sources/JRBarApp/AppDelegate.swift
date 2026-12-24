@@ -2010,7 +2010,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     /// peer's session gets "… · on studio-mac" so the tooltip never
     /// implies a local window exists for it.
     static func sessionTooltipLine(for row: SessionRow, now: Date) -> String {
-        var word = row.ask?.isQuieted == true ? "probably answered" : row.quiet ? "quiet" : row.activity.word.lowercased()
+        var word = row.ask?.isQuieted == true ? "probably answered" : row.quiet ? "silent" : row.activity.word.lowercased()
         // Whole minutes only: the line is refreshed once a minute, and a
         // count of seconds would be stale before anyone hovered to read it.
         if let since = row.since, now.timeIntervalSince(since) >= 60,
@@ -2394,7 +2394,7 @@ extension AppDelegate {
         }
         router.revealAsk = { [weak self] in
             guard let core = self?.core, core.isLive else { return MonitorWords.sentence }
-            guard !core.asks.isEmpty else { return "No agent is waiting on you." }
+            guard !core.asks.isEmpty else { return "No agent needs you." }
             // The notch card or the panel, whichever the asks arrive on;
             // both list the longest-waiting ask first, with Approve and Deny.
             self?.presentAskSurface()

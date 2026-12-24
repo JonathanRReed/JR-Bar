@@ -77,7 +77,7 @@ struct MonitorRecoveryFlowTests {
         #expect(OverviewLinkage.links(legacy).first?.tone == .good)
         legacy.usableState = false
         legacy.localSessions = 3
-        #expect(OverviewLinkage.links(legacy).first { $0.id == "node:local" }?.subtitle == "3 sessions on record")
+        #expect(OverviewLinkage.links(legacy).first { $0.id == "node:local" }?.subtitle == "3 agents on record")
     }
 
     @Test func openingMonitorDetailsRetainsTheTargetThroughWindowPreparation() {

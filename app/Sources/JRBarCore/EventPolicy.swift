@@ -208,7 +208,7 @@ public enum EventPolicy {
             guard notify else { return .nothing }
             let burst = max(1, min(5, settings?.int("alert_burst") ?? 1))
             var delivery = EventDelivery(sound: askingFrontmost ? nil : sound(askSound), soundRepeats: burst)
-            delivery.notification = .init(identifier: "ask:\(event.session ?? event.id)", title: "\(label) needs you",
+            delivery.notification = .init(identifier: "ask:\(event.session ?? event.id)", title: NeedsYou.sentence(label),
                                           body: event.detail ?? session?.ask?.summary ?? "\(providerName) is waiting for an answer.",
                                           category: .ask, session: event.session)
             return delivery

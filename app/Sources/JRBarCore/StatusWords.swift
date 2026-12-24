@@ -1,5 +1,14 @@
 import Foundation
 
+/// The one way every surface says that an agent waits for the person.
+public enum NeedsYou {
+    public static let word = "Needs you"
+    /// "Claude parser needs you".
+    public static func sentence(_ who: String) -> String { "\(who) needs you" }
+    /// "1 needs you", "2 need you".
+    public static func count(_ count: Int) -> String { count == 1 ? "1 needs you" : "\(count) need you" }
+}
+
 /// The words every surface uses for the monitor's connection. The client's
 /// own reasons ("core closed the socket", a strerror) belong in the log and
 /// Diagnostics; a person reads these instead.
@@ -185,6 +194,15 @@ public enum MonitorWords {
         return OfflineNotice(title: title, detail: kept.map { cause + " " + $0 } ?? cause, actionTitle: restartAction)
     }
 
+    /// The panel's shorter card for the same moment: what stopped, that the
+    /// agents did not, and the way back. The cause is its tooltip, unless the
+    /// cause is something the button cannot fix.
+    public static func panelNotice(supervisor: CoreSupervisor.State? = nil) -> OfflineNotice {
+        var detail = "Your agents are still running."
+        if case .externalDaemon? = supervisor { detail = externalDaemon }
+        return OfflineNotice(title: "JR-Bar has stopped watching", detail: detail, actionTitle: "Start again")
+    }
+
     /// The status item's tooltip line while the service is stopped: what is
     /// wrong, and where the action is.
     public static func menuHint(_ connection: CoreModel.Connection = .idle, supervisor: CoreSupervisor.State? = nil,
@@ -258,7 +276,7 @@ public enum HookStatus: String, CaseIterable, Sendable {
     public var word: String {
         switch self {
         case .live: "Live"
-        case .quiet: "Quiet"
+        case .quiet: "Connected, nothing yet"
         case .notInstalled: "Not installed"
         case .off: "Off"
         case .notReported: "Not reported"

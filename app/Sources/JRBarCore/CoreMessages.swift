@@ -1620,6 +1620,14 @@ public struct CoreProviderUsage: Codable, Hashable, Sendable, Identifiable {
         return reason?.lowercased() == "authentication_required"
     }
 
+    /// One click signs this account in again. An access or import step the
+    /// daemon also sends as a sign-in keeps its own words.
+    public var signsInWithOneClick: Bool {
+        let otherSteps: [String?] = ["claude_keychain_access_lost", "browser_consent_required", "browser_session_not_imported",
+                          "browser_token_unavailable"]
+        return ["sign_in", "resign_in"].contains(actionKind) && !otherSteps.contains(reason)
+    }
+
     /// The window every surface leads with — the Usage Center's
     /// headline, the menu-bar meter, the notch card's meter, the Screen
     /// Bar's ear ring: the daemon's `constrained` pick when it names a

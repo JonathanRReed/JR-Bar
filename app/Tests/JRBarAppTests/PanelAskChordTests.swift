@@ -34,7 +34,8 @@ struct PanelAskChordTests {
 
     private func target(_ chord: PanelStore.AskChord, typing: Bool = false, selected: String? = nil,
                         rows: [SessionRow]) -> PanelStore.AskChordTarget {
-        PanelStore.chordTarget(chord, typingInField: typing, selectedID: selected, askRows: rows)
+        let chosen = rows.first { $0.id == selected }?.ask?.id
+        return PanelStore.chordTarget(chord, typingInField: typing, selectedAsk: chosen, askRows: rows)
     }
 
     @Test("typing in a field leaves both chords alone, whatever is open or selected")
@@ -49,11 +50,12 @@ struct PanelAskChordTests {
         }
     }
 
-    @Test("a lone approvable ask is the default for both chords")
-    func loneAskIsTheDefault() {
+    @Test("an ask nobody chose is never answered, even when it is the only one")
+    func loneAskIsNotADefault() {
         let lone = [row(Self.permission, ask: permissionAsk(Self.permission))]
-        #expect(target(.approve, rows: lone) == .ask(id: Self.permission))
-        #expect(target(.deny, rows: lone) == .ask(id: Self.permission))
+        #expect(target(.approve, rows: lone) == .ambiguous)
+        #expect(target(.deny, rows: lone) == .ambiguous)
+        #expect(target(.approve, selected: Self.permission, rows: lone) == .ask(id: Self.permission))
     }
 
     @Test("two asks and nothing selected answers neither; the selected one is the only target")
@@ -66,15 +68,6 @@ struct PanelAskChordTests {
         #expect(target(.deny, selected: Self.second, rows: two) == .ask(id: Self.second))
     }
 
-    @Test("an older permission ask is approved only when nothing else could take it, never from a reply field")
-    func olderPermissionNewerReply() {
-        let rows = [row(Self.permission, ask: permissionAsk(Self.permission)),
-                    row(Self.reply, ask: replyAsk(Self.reply))]
-        #expect(target(.approve, rows: rows) == .ask(id: Self.permission), "the reply ask is not an approver")
-        #expect(target(.approve, typing: true, rows: rows) == .none, "typing in the reply field leaves the key alone")
-        #expect(target(.deny, typing: true, rows: rows) == .none)
-    }
-
     @Test("a peer's ask and one that cannot be answered from here are never candidates")
     func remoteAndUnansweredAreSkipped() {
         let remoteID = "remote:studio:claude:session:x"
@@ -85,18 +78,17 @@ struct PanelAskChordTests {
         let mine = row(Self.permission, ask: permissionAsk(Self.permission))
         #expect(target(.approve, rows: [remote, blocked]) == .none)
         #expect(target(.deny, rows: [remote, blocked]) == .none)
-        #expect(target(.approve, rows: [remote, blocked, mine]) == .ask(id: Self.permission))
-        #expect(target(.deny, rows: [remote, blocked, mine]) == .ask(id: Self.permission))
+        #expect(target(.approve, rows: [remote, blocked, mine]) == .ambiguous)
+        #expect(target(.deny, rows: [remote, blocked, mine]) == .ambiguous)
     }
 
     @Test("Deny counts a held question; Approve does not")
     func heldQuestionTakesOnlyDeny() {
         let question = row(Self.second, ask: heldQuestion(Self.second))
         let plain = row(Self.permission, ask: permissionAsk(Self.permission))
-        #expect(target(.deny, rows: [question]) == .ask(id: Self.second))
+        #expect(target(.deny, selected: Self.second, rows: [question]) == .ask(id: Self.second))
         #expect(target(.approve, rows: [question]) == .none)
         #expect(target(.deny, rows: [plain, question]) == .ambiguous)
-        #expect(target(.approve, rows: [plain, question]) == .ask(id: Self.permission))
     }
 
     @Test("⌘1 and up pick a held question's option buttons, and nothing else")
@@ -107,7 +99,7 @@ struct PanelAskChordTests {
         #expect(PanelStore.optionLabel(heldQuestion(Self.second), index: 1) == "SQLite")
         #expect(PanelStore.optionLabel(heldQuestion(Self.second), index: 2) == nil)
         #expect(PanelStore.optionLabel(permissionAsk(Self.permission), index: 0) == nil)
-        #expect(target(.option(0), rows: [plain, question]) == .ask(id: Self.second), "a plain ask is no candidate")
+        #expect(target(.option(0), rows: [plain]) == .none, "a plain ask is no candidate")
         #expect(target(.option(2), rows: [question]) == .none, "no third button")
         #expect(target(.option(0), typing: true, rows: [question]) == .none)
         let other = row(Self.reply, ask: heldQuestion(Self.reply))
@@ -134,11 +126,8 @@ struct PanelAskChordTests {
     @Test("a selection that is not among the shown asks is ignored")
     func straySelectionFallsToTheRule() {
         let rows = [row(Self.permission, ask: permissionAsk(Self.permission))]
-        #expect(target(.approve, selected: "claude:session:plain", rows: rows) == .ask(id: Self.permission),
+        #expect(target(.approve, selected: "claude:session:plain", rows: rows) == .ambiguous,
                 "a plain row, or an ask a query filtered out, is not the target")
-        let two = [row(Self.permission, ask: permissionAsk(Self.permission)),
-                   row(Self.second, ask: permissionAsk(Self.second))]
-        #expect(target(.approve, selected: "claude:session:plain", rows: two) == .ambiguous)
     }
 
     // MARK: The store's entry points
@@ -149,6 +138,61 @@ struct PanelAskChordTests {
         }
         let (_, store) = PanelRowsMemoTests.liveStore(sessions)
         return store
+    }
+
+    private static func named(_ session: String, request: String, openedAt: Double) -> CoreSession {
+        CoreSession(id: session, provider: "claude", mode: "waiting", lifecycle: "active", since: openedAt,
+                    ask: CoreAsk(session: session, kind: "permission", openedAt: openedAt, summary: "Run a command",
+                                 answerable: true, request: request))
+    }
+
+    @Test("the panel opens on the ask that has waited longest")
+    func opensOnTheOldestAsk() {
+        let (_, store) = PanelRowsMemoTests.liveStore([Self.named(Self.second, request: "new", openedAt: 200),
+                                                       Self.named(Self.permission, request: "old", openedAt: 100)])
+        store.panelDidOpen()
+        defer { store.panelDidClose() }
+        #expect(store.selectedID == Self.permission)
+        #expect(store.chordOwner(.approve) == Self.permission, "and its keys are shown")
+    }
+
+    @Test("an ask that arrives between looking and pressing is not answered by the press")
+    func aNewAskNeverTakesTheKeys() {
+        let first = Self.named(Self.permission, request: "one", openedAt: 100)
+        let (core, store) = PanelRowsMemoTests.liveStore([first])
+        store.panelDidOpen()
+        defer { store.panelDidClose() }
+        #expect(store.chordOwner(.approve) == Self.permission)
+
+        // Another agent asks: the selection and the keys stay where they were.
+        let other = Self.named(Self.second, request: "two", openedAt: 50)
+        core.apply(.state(PanelRowsMemoTests.state(2, [first, other])))
+        #expect(store.selectedID == Self.permission)
+        #expect(store.chordOwner(.approve) == Self.permission)
+
+        // The first is answered elsewhere and only the newcomer is left.
+        core.apply(.state(PanelRowsMemoTests.state(3, [other])))
+        #expect(store.approveSelectedAsk(), "the key is swallowed")
+        #expect(store.denySelectedAsk())
+        #expect(store.toast == PanelStore.chordAmbiguousLine)
+        #expect(!store.isAnswerPending(other.ask!))
+        #expect(store.askKeyCue != nil, "the panel says how to choose it")
+        store.moveSelection(by: 1)
+        #expect(store.chordOwner(.approve) == Self.second)
+    }
+
+    @Test("a new ask on the same card has to be chosen before a key answers it")
+    func aReplacedAskNeverTakesTheKeys() {
+        let (core, store) = PanelRowsMemoTests.liveStore([Self.named(Self.permission, request: "one", openedAt: 100)])
+        store.panelDidOpen()
+        defer { store.panelDidClose() }
+        let next = Self.named(Self.permission, request: "two", openedAt: 160)
+        core.apply(.state(PanelRowsMemoTests.state(2, [next])))
+        #expect(store.chordOwner(.approve) == nil, "the card stops showing the key")
+        #expect(store.approveSelectedAsk())
+        #expect(!store.isAnswerPending(next.ask!))
+        store.moveSelection(by: 1)
+        #expect(store.chordOwner(.approve) == Self.permission)
     }
 
     @Test("with several asks and no selection, the chord says so and sends nothing")
@@ -185,7 +229,7 @@ struct PanelAskChordTests {
                                (Self.reply, replyAsk(Self.reply))])
         for _ in 0..<3 where store.selectedID != Self.reply { store.moveSelection(by: 1) }
         #expect(store.selectedID == Self.reply)
-        let resolved = PanelStore.chordTarget(.approve, typingInField: false, selectedID: store.selectedID,
+        let resolved = PanelStore.chordTarget(.approve, typingInField: false, selectedAsk: store.selectedAskID,
                                               askRows: store.visibleAskRows)
         #expect(resolved == .ask(id: Self.reply), "the selected card wins, even one that cannot approve")
         let handled = store.approveSelectedAsk()
@@ -194,10 +238,11 @@ struct PanelAskChordTests {
         #expect(store.toast != PanelStore.chordAmbiguousLine)
     }
 
-    @Test("⌘2 on a lone held question answers with its second option; other numbers are handed back")
+    @Test("⌘2 on the chosen held question answers with its second option; other numbers are handed back")
     func storeAnswersAnOptionKey() {
         let ask = heldQuestion(Self.second)
         let store = liveStore([(Self.second, ask)])
+        store.moveSelection(by: 1)
         let beyond = store.chooseSelectedAsk(option: 5)
         #expect(!beyond, "no sixth button: the key is left alone")
         let unarmed = store.chooseSelectedAsk(option: 1, armed: false)

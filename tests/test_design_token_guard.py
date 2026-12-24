@@ -16,6 +16,10 @@ from scripts.check_design_tokens import BASELINE, differences, main, offenders, 
     (".easeOut(duration: 0.14)", "animation"),
     (".spring(response: 0.3)", "animation"),
     ('Text("██░░")', "block-meter"),
+    ('return "Waiting on you"', "needs-you-words"),
+    (r'parts.append("\(count) waiting for you")', "needs-you-words"),
+    (r'parts.append("\(count) asking")', "needs-you-words"),
+    ('return "1 worker"', "worker-words"),
 ])
 def test_rejects_literal(source, kind):
     assert next(iter(offenders(source))).startswith(kind + ":")

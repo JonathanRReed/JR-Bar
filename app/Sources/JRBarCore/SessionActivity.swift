@@ -16,7 +16,7 @@ public enum SessionActivity: String, Equatable, Sendable, CaseIterable {
     public var word: String {
         switch self {
         case .working: return "Working"
-        case .waiting: return "Waiting on you"
+        case .waiting: return NeedsYou.word
         case .done: return "Done"
         case .ended: return "Ended"
         case .failed: return "Failed"
@@ -99,7 +99,7 @@ public enum AgentAggregateState: String, Equatable, Sendable, CaseIterable {
         switch self {
         case .idle: return "Idle"
         case .working: return "Working"
-        case .needsInput: return "Needs you"
+        case .needsInput: return NeedsYou.word
         case .completed: return "Done"
         case .failed: return "Failed"
         }
@@ -150,7 +150,7 @@ extension CoreAggregate {
     /// can never disagree about which count comes first.
     public var countParts: [String] {
         var parts: [String] = []
-        if needsYou > 0 { parts.append(needsYou == 1 ? "1 needs you" : "\(needsYou) need you") }
+        if needsYou > 0 { parts.append(NeedsYou.count(needsYou)) }
         if failed > 0 { parts.append(failed == 1 ? "1 failed" : "\(failed) failed") }
         if active > 0 { parts.append(active == 1 ? "1 working" : "\(active) working") }
         if ready > 0 { parts.append(ready == 1 ? "1 ready" : "\(ready) ready") }
@@ -247,7 +247,7 @@ public enum AgentMonitorFeed {
         else if recentlyCompleted > 0 { state = .completed }
         else { state = .idle }
         var parts: [String] = []
-        if waiting > 0 { parts.append("\(waiting) waiting on you") }
+        if waiting > 0 { parts.append(NeedsYou.count(waiting)) }
         if failed > 0 { parts.append("\(failed) failed") }
         if active > 0 { parts.append("\(active) working") }
         if recentlyCompleted > 0 { parts.append("\(recentlyCompleted) just finished") }
@@ -258,7 +258,7 @@ public enum AgentMonitorFeed {
 
     public static func staleDetail(expiredAt: Date, now: Date) -> String {
         let age = now.timeIntervalSince(expiredAt) + staleAfter
-        return "Background service quiet. Last update \(ageText(age)) ago"
+        return "Background service silent. Last update \(ageText(age)) ago"
     }
 
     /// A `works` entry is a sub-agent when it names a parent. The daemon

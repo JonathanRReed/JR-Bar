@@ -67,7 +67,7 @@ struct PaletteSourcesTests {
         let blocked = AgentPaletteRows.askItem(row: session("claude:s1", mode: "waiting", ask: ghostty),
                                                ask: ghostty, now: now, verbs: agentVerbs(log))
         #expect(!blocked.actions.contains { $0.id == "approve" || $0.id == "deny" })
-        #expect(blocked.accessibilityNote == "Answer it in the session's own window")
+        #expect(blocked.accessibilityNote == "Answer it in the agent's own window")
         let text = CoreAsk(session: "claude:s2", summary: "Which branch?", answerable: true, replyable: true)
         let typed = AgentPaletteRows.askItem(row: session("claude:s2", mode: "waiting", ask: text),
                                              ask: text, now: now, verbs: agentVerbs(log))
@@ -110,7 +110,7 @@ struct PaletteSourcesTests {
         let noText = AgentPaletteRows.askItem(row: session("claude:s3", mode: "waiting", ask: blocked),
                                               ask: blocked, now: now, verbs: verbs)
         #expect(!noText.actions.contains { $0.id == "reply" })
-        #expect(noText.accessibilityNote == "Answer it in the session's own window")
+        #expect(noText.accessibilityNote == "Answer it in the agent's own window")
         let peer = CoreAsk(session: "remote:studio:claude:s4", summary: "Which?", answerable: true, replyable: true)
         let remote = AgentPaletteRows.askItem(
             row: session("remote:studio:claude:s4", mode: "waiting", ask: peer, remote: true),
@@ -187,7 +187,7 @@ struct PaletteSourcesTests {
             .init(live: true, connection: "", canRestart: true, completed: 3, undoable: 2), verbs: verbs)
         #expect(busy.map(\.id) == ["agents.clearFinished", "agents.undoClear"])
         #expect(busy[0].subtitle == "3 done, ended or stale")
-        #expect(busy[1].subtitle == "Puts back the 2 sessions just cleared")
+        #expect(busy[1].subtitle == "Puts back the 2 agents just cleared")
         _ = busy[0].primary?.run()
         _ = busy[1].primary?.run()
         let offline = AgentPaletteRows.commandItems(
@@ -220,7 +220,7 @@ struct PaletteSourcesTests {
         _ = hour.primary?.run()
         _ = hour.actions.first { $0.id == "mute" }?.run()
         #expect(log.calls == ["dark:3600", "mute:3600"])
-        #expect(items[1].title.hasPrefix("Quiet Until"))
+        #expect(items[1].title == "Quiet until tomorrow")
     }
 
     @Test("Turn off quiet appears only for a quiet this app set")
@@ -480,18 +480,18 @@ struct PaletteSourcesTests {
                                          copy: { log.calls.append("copy:\($0)") })
         let explanation = LightExplanation(
             why: "waiting", kind: .waiting, motion: "Amber pulse",
-            reason: "Codex sidepulse-core is waiting on you (permission, 45 s)", session: "codex:core",
+            reason: "Codex sidepulse-core needs you (permission, 45 s)", session: "codex:core",
             details: [.init(label: "Program", value: "ask_pulse"), .init(label: "Brightness", value: "60%")])
         let items = WhyLightPaletteRows.items(explanation: explanation, verbs: verbs)
         #expect(items.map(\.id) == ["lights.why"])
-        #expect(items[0].subtitle == "Amber pulse: Codex sidepulse-core is waiting on you (permission, 45 s)")
+        #expect(items[0].subtitle == "Amber pulse: Codex sidepulse-core needs you (permission, 45 s)")
         #expect(items[0].icon == .symbol("questionmark.bubble.fill", .semantic(.ask)))
         #expect(items[0].primary?.title == "Open session")
         _ = items[0].primary?.run()
         #expect(items[0].action(for: .commandShift("c"))?.run() == "Copied why this light")
         #expect(log.calls == [
             "open:codex:core",
-            "copy:Amber pulse: Codex sidepulse-core is waiting on you (permission, 45 s)\nProgram: ask_pulse\nBrightness: 60%",
+            "copy:Amber pulse: Codex sidepulse-core needs you (permission, 45 s)\nProgram: ask_pulse\nBrightness: 60%",
         ])
         let idle = LightExplanation(why: "idle", kind: .idle, motion: "Dim ember", reason: "Nothing running")
         #expect(WhyLightPaletteRows.items(explanation: idle, verbs: verbs).first?.primary?.title
