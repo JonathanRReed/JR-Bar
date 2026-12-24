@@ -1311,6 +1311,7 @@ final class MenuBarBar {
     /// Escape folds it too: the panel never becomes key, so the key
     /// arrives through the same monitors, whichever app is frontmost.
     private func installDismissMonitors() {
+        guard !WindowPresenter.suppressesDesktop else { return }
         let mask: NSEvent.EventTypeMask = [.leftMouseDown, .rightMouseDown]
         if let global = NSEvent.addGlobalMonitorForEvents(
             matching: mask,
