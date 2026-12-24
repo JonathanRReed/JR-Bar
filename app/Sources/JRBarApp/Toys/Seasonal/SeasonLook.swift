@@ -317,7 +317,7 @@ enum SeasonLook {
         switch holiday {
         case .halloween: return 0.7
         case .thanksgiving, .earthDay, .diaDeMuertos, .lunarNewYear: return 0.56
-        case .christmas: return 0.55
+        case .christmas: return 0.38
         default: return 0.5
         }
     }
@@ -389,14 +389,18 @@ enum SeasonLook {
         let line = garland.cord
         c.stroke(line.offsetBy(dx: 0, dy: 0.5), with: .color(.black.opacity(0.36)), lineWidth: 1.3)
         if holiday == .christmas {
-            for (k, x) in stride(from: garland.span.start, through: garland.span.end, by: 1.5).enumerated() {
-                let at = CGPoint(x: x, y: garland.height(at: x))
-                var needle = Path()
-                needle.move(to: at)
+            // From the middle out, so the two ends are each other's mirror.
+            let middle = (garland.span.start + garland.span.end) / 2
+            for (k, away) in stride(from: 0, through: garland.span.length / 2, by: 1.5).enumerated() {
                 let lean = Double(k % 5 - 2) * 0.5
-                needle.addLine(to: CGPoint(x: x + lean, y: at.y + (k.isMultiple(of: 2) ? 2.1 : -1.1)))
                 let green = SeasonArt.paint(0.16, 0.5 + Double(k % 3) * 0.07, 0.28)
-                c.stroke(needle, with: .color(green), style: StrokeStyle(lineWidth: 0.8, lineCap: .round))
+                for side in k == 0 ? [1.0] : [-1.0, 1.0] {
+                    let x = middle + side * away, y = garland.height(at: x)
+                    var needle = Path()
+                    needle.move(to: CGPoint(x: x, y: y))
+                    needle.addLine(to: CGPoint(x: x + side * lean, y: y + (k.isMultiple(of: 2) ? 2.1 : -1.1)))
+                    c.stroke(needle, with: .color(green), style: StrokeStyle(lineWidth: 0.8, lineCap: .round))
+                }
             }
         }
         c.stroke(line, with: .color(string(holiday).mix(with: SeasonArt.gold, by: 0.22)), lineWidth: 0.85)

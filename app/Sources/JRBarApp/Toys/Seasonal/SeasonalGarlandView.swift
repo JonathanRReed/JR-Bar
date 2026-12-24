@@ -134,6 +134,9 @@ final class SeasonalGarlandView: CompositorMotionView, ScreenBarLightFollower {
     /// Whether anything is playing: false whenever the garland costs nothing.
     var isMoving: Bool { pieces.contains { $0.lamp.animationKeys()?.isEmpty == false } }
 
+    /// Where each piece hangs, for tests.
+    var places: [CGPoint] { pieces.map(\.body.position) }
+
     /// The pieces' drawings, for tests.
     var pictures: [CGImage?] { pieces.map { layer in layer.body.contents.map { $0 as! CGImage } } }
 
@@ -163,7 +166,13 @@ final class SeasonalGarlandView: CompositorMotionView, ScreenBarLightFollower {
         }
     }
 
-    func waitForRhythm() async { await work?.value }
+    /// For tests: the newest rhythm is showing, whatever replaced the one asked about.
+    func waitForRhythm() async {
+        while let current = work {
+            await current.value
+            if work == current { return }
+        }
+    }
 
     private static let keys = ["jrbar.garland.lead", "jrbar.garland.loop"]
 
@@ -279,8 +288,12 @@ final class SeasonalGarlandView: CompositorMotionView, ScreenBarLightFollower {
             art = new
             return draw(config)
         }
-        stretch(to: config)
         settling?.cancel()
+        settling = nil
+        // As many pieces as before: they are where they belong already, and
+        // nothing is left to move once the strip stands still.
+        if refit(config) { return }
+        stretch(to: config)
         let work = DispatchWorkItem { [weak self] in
             MainActor.assumeIsolated {
                 guard let self, let config = self.config else { return }
@@ -292,6 +305,21 @@ final class SeasonalGarlandView: CompositorMotionView, ScreenBarLightFollower {
         }
         settling = work
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.15, execute: work)
+    }
+
+    /// The same pieces at their exact places on a strip of another width,
+    /// under a string drawn for it. False when that strip wants another
+    /// number of pieces.
+    private func refit(_ config: Config) -> Bool {
+        let garland = SeasonLook.Garland(config.occasion.holiday, span: config.span, y: config.y, sag: config.sag,
+                                         size: config.size, keepClear: config.keepClear)
+        let hung = pieces.count - (config.centerpiece == nil ? 0 : 1)
+        guard garland.hangings.count == hung else { return false }
+        for (i, hanging) in garland.hangings.enumerated() { pieces[i].hanging = hanging }
+        drawnBand = config.band
+        stretch(to: config)
+        cordLayer.contents = image(bounds.size) { c in SeasonLook.drawCord(&c, config.occasion.holiday, garland) }
+        return true
     }
 
     /// Every piece keeps its picture, its light and its swing, and moves

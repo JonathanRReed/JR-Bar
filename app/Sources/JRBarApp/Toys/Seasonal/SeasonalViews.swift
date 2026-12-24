@@ -77,13 +77,14 @@ struct SeasonalGarland: View {
     static let bleed: CGFloat = 10
 
     /// The garland under a strip `width` wide, in a view `bleed` wider at
-    /// each end.
-    static func config(_ occasion: SeasonalOccasion, stripWidth width: CGFloat, capRadius: CGFloat) -> SeasonalGarlandView.Config {
-        let band = Double(bleed)...Double(bleed + max(1, width))
+    /// each end. `offset` is how far into the view, right and down, it begins.
+    static func config(_ occasion: SeasonalOccasion, stripWidth width: CGFloat, capRadius: CGFloat,
+                       offset: CGPoint = .zero) -> SeasonalGarlandView.Config {
+        let band = Double(offset.x + bleed)...Double(offset.x + bleed + max(1, width))
         return SeasonalGarlandView.Config(
             occasion: occasion, band: band,
             span: SeasonalGarlandSpan(start: band.lowerBound + Double(capRadius), end: band.upperBound - Double(capRadius)),
-            y: 0.5, sag: Double(hang) * 0.16, size: 11.5)
+            y: 0.5 + Double(offset.y), sag: Double(hang) * 0.16, size: 11.5)
     }
 
     var body: some View {
@@ -483,9 +484,13 @@ final class SeasonalBandOverlay: ScreenBarLightFollower {
             return
         }
         let panel = window ?? makeWindow()
-        if panel.frame != frame { panel.setFrame(frame, display: false) }
+        // AppKit keeps windows on whole points. The garland takes up the rest
+        // inside its own, or it would step as the strip glides into its seat.
+        let whole = frame.integral
+        if panel.frame != whole { panel.setFrame(whole, display: false) }
         garland?.update(SeasonalGarland.config(occasion, stripWidth: strip.width,
-                                               capRadius: ScreenBarGeometry.bandCapRadius(strip)))
+                                               capRadius: ScreenBarGeometry.bandCapRadius(strip),
+                                               offset: CGPoint(x: frame.minX - whole.minX, y: whole.maxY - frame.maxY)))
         // Through the guarded presenter, so a test process never orders
         // a real window in.
         if !panel.isVisible { WindowPresenter.automatic.order(panel) }

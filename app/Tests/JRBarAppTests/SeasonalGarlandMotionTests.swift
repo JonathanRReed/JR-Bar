@@ -52,15 +52,23 @@ struct SeasonalGarlandMotionTests {
                                           strip: { bar.bandRect }, surroundings: { (nil, 32) })
         defer { overlay.stop() }
         let before = bar.bandRect
-        #expect(overlay.garland?.config?.band.upperBound == Double(SeasonalGarland.bleed + before.width))
+        /// Where the garland's ends and its string are on the screen.
+        func hung() throws -> (left: Double, right: Double, y: Double) {
+            let garland = try #require(overlay.garland), config = try #require(garland.config)
+            let window = try #require(garland.window).frame
+            #expect(window == window.integral, "AppKit keeps windows on whole points")
+            return (window.minX + config.band.lowerBound, window.minX + config.band.upperBound, window.maxY - config.y + 0.5)
+        }
+        func expectAtTheStrip() throws {
+            let at = try hung(), strip = bar.bandRect
+            #expect(abs(at.left - strip.minX) < 1e-9 && abs(at.right - strip.maxX) < 1e-9 && abs(at.y - strip.minY) < 1e-9)
+        }
+        try expectAtTheStrip()
         let frame = bar.frame
 
         lay(right: 40)
         #expect(bar.frame == frame && bar.bandRect.width > before.width, "only the strip changed")
-        let config = try #require(overlay.garland?.config)
-        #expect(abs(config.band.upperBound - Double(SeasonalGarland.bleed + bar.bandRect.width)) < 1e-9)
-        #expect(abs((overlay.garland?.window?.frame.width ?? 0) - bar.bandRect.width - 2 * SeasonalGarland.bleed) <= 1,
-                "AppKit keeps windows on whole points")
+        try expectAtTheStrip()
     }
 
     @Test("a new programme reaches the garland at once, before the bar has installed it")
@@ -119,6 +127,21 @@ struct SeasonalGarlandMotionTests {
         let long = LEDSKeyframeTrack(offsetsMs: [0, 60_000, 120_000], frames: [plan.finalCodes, plan.loop!.frames[9], plan.finalCodes])
         let slow = LEDSKeyframePlan(lead: nil, loop: long, loopStartMs: 0, finalCodes: plan.finalCodes)
         #expect((SeasonalRhythm.render(slow, places: places, leans: places).loop?.count ?? 0) <= SeasonalRhythm.maximumSamples + 1)
+    }
+
+    @Test("a strip that changes width carries every piece to its exact place at once", arguments: SeasonalHoliday.allCases)
+    func widthNeedsNoSecondMove(_ holiday: SeasonalHoliday) {
+        func config(_ width: CGFloat) -> SeasonalGarlandView.Config {
+            SeasonalGarland.config(SeasonalOccasion(holiday: holiday, day: 3), stripWidth: width, capRadius: 1)
+        }
+        func view() -> SeasonalGarlandView {
+            SeasonalGarlandView(frame: CGRect(x: 0, y: 0, width: 237, height: SeasonalGarland.hang))
+        }
+        let moved = view(), still = view()
+        moved.update(config(213))
+        for width in [CGFloat(214.25), 215.5, 217] { moved.update(config(width)) }
+        still.update(config(217))
+        #expect(!still.places.isEmpty && moved.places == still.places)
     }
 
     @Test("every holiday hangs an odd, mirrored row and moves; Reduce Motion, a hidden window and a steady bar hold it still",
