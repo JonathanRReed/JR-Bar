@@ -444,8 +444,11 @@ def _session_label(
 
 def session_names(statuses, *, extras_by_id=None, group_resolution=None, now=None) -> dict[str, str]:
     """Resolve names once for a complete roster, including ended group heads."""
-    names, dated = session_name_parts(
-        statuses, extras_by_id=extras_by_id, group_resolution=group_resolution, now=now)
+    return _distinct_names(*session_name_parts(
+        statuses, extras_by_id=extras_by_id, group_resolution=group_resolution, now=now))
+
+
+def _distinct_names(names, dated) -> dict[str, str]:
     counts = Counter(names.values())
     return {key: dated[key]() if counts[name] > 1 and key in dated else name for key, name in names.items()}
 
@@ -1703,6 +1706,11 @@ def device_document(device: DeviceFacts) -> dict[str, Any]:
     return document
 
 
+# What ``session_name_parts`` reads of a row. Whether the row is a worker
+# shows in the grouping, which is compared as well.
+_NAMED_FROM = ("provider", "session_id", "display_name", "cwd", "session_title", "project", "started_at")
+
+
 class StateProjectionMemo:
     """Reuse stable slices while their typed input facts are unchanged."""
 
@@ -1711,6 +1719,12 @@ class StateProjectionMemo:
         self._device_rows = ()
         self._focus_key = None
         self._focus = {}
+        #: The rows of the last frame, each beside what it was made from.
+        self.sessions: dict[str, tuple[tuple, dict[str, Any]]] = {}
+        self._names_key = None
+        self._names = {}, {}
+        self._targets_key = None
+        self._targets = {}
 
     def devices(self, devices) -> list[dict[str, Any]]:
         facts = tuple(devices)
@@ -1730,6 +1744,27 @@ class StateProjectionMemo:
             self._focus = focus_document(projection, **override)
             self._focus_key = facts
         return dict(self._focus)
+
+
+    def names(self, statuses, extras_by_id, resolution) -> tuple[dict[str, str], dict[str, Any]]:
+        facts = {
+            status.agent_id: (*(getattr(status, name, None) for name in _NAMED_FROM), extras_by_id.get(status.agent_id))
+            for status in statuses
+        }, resolution
+        if facts != self._names_key:
+            self._names = session_name_parts(statuses, extras_by_id=extras_by_id, group_resolution=resolution)
+            self._names_key = facts
+        return self._names
+
+    def open_targets(self, statuses, resolution, *, now) -> dict[str, Any]:
+        from .session_navigation import t3_open_targets
+
+        facts = {status.agent_id: (getattr(status, "t3_thread_id", None), getattr(status, "t3_open_url", None))
+                 for status in statuses}, resolution
+        if facts != self._targets_key:
+            self._targets = t3_open_targets(statuses, now=now, resolution=resolution)
+            self._targets_key = facts
+        return self._targets
 
 
 def _agent_group_resolution(snapshot, *, now):
@@ -1836,6 +1871,7 @@ def project_session_rows(
     now: float | None = None,
     ask_stale_after_seconds: float = ASK_MAY_BE_STALE_SECONDS,
     group_resolution: object = None,
+    memo: StateProjectionMemo | None = None,
 ) -> tuple[list[dict[str, Any]], frozenset[str]]:
     """Every session the snapshot knows, projected — before panel visibility.
 
@@ -1882,29 +1918,46 @@ def project_session_rows(
     labels_by_id: dict[str, str] = {}
     ordered = sorted(statuses, key=lambda status: bool(getattr(status, "is_subagent", False)))
     documents_by_id: dict[str, dict[str, Any]] = {}
+    from .failure_policy import failure_signal_until
+
     acknowledged_at_by_id = acknowledged_epoch_by_session(acknowledged_keys or ())
     claude = getattr(operator_state, "claude_observations", None)
     claude_sessions = dict(claude.sessions) if claude is not None else {}
+    last_rows = {}
+    if memo is not None:
+        last_rows, memo.sessions = memo.sessions, {}
     for status in ordered:
         agent_id = str(getattr(status, "agent_id", ""))
         parent = getattr(status, "parent_agent_id", None) if getattr(status, "is_subagent", False) else None
-        document = session_document(
-            status,
-            operator_state=operator_state,
-            ask_ids=ask_ids,
-            extras=extras_by_id.get(agent_id),
-            workers=workers_by_parent.get(agent_id, 0),
-            workers_waiting=(
-                None if quiet_worker_ids is None else waiting_by_parent.get(agent_id, 0)
-            ),
-            parent_label=labels_by_id.get(str(parent)) if parent else None,
-            snoozed_until=(snoozed_until_by_id or {}).get(agent_id),
-            answer_contracts=answer_contracts,
-            has_answer_handler=has_answer_handler,
-            acknowledged=agent_id in acknowledged_at_by_id,
-            now=now,
-            ask_stale_after_seconds=ask_stale_after_seconds,
-        )
+        facts = {
+            "extras": extras_by_id.get(agent_id),
+            "workers": workers_by_parent.get(agent_id, 0),
+            "workers_waiting": None if quiet_worker_ids is None else waiting_by_parent.get(agent_id, 0),
+            "parent_label": labels_by_id.get(str(parent)) if parent else None,
+            "snoozed_until": (snoozed_until_by_id or {}).get(agent_id),
+            "acknowledged": agent_id in acknowledged_at_by_id,
+        }
+        # An ask and a failure signal read the clock, so those rows are always
+        # projected. Of the session's work only its next actor is read.
+        steady = memo is not None and agent_id not in ask_ids and failure_signal_until(status) is None
+        inputs = status, getattr(_work_for_status(operator_state, status), "next_actor", None), facts
+        last = last_rows.get(agent_id) if steady else None
+        if last is not None and last[0] == inputs:
+            document = last[1]
+        else:
+            document = session_document(
+                status,
+                operator_state=operator_state,
+                ask_ids=ask_ids,
+                answer_contracts=answer_contracts,
+                has_answer_handler=has_answer_handler,
+                now=now,
+                ask_stale_after_seconds=ask_stale_after_seconds,
+                **facts,
+            )
+        if steady:
+            memo.sessions[agent_id] = inputs, document
+            document = dict(document)
         if document["provider"] == "claude" and document["kind"] == "main" and not document["remote"]:
             activity = claude_sessions.get(getattr(status, "session_id", None))
             if activity is not None and (facts := activity.document()):
@@ -1916,10 +1969,14 @@ def project_session_rows(
     if now is not None:
         _mark_quiet_agents(rows, getattr(snapshot, "quiet_after", {}), now=now)
     _apply_agent_group_rows(rows, statuses, resolution, ask_ids, quiet_worker_ids)
-    names = session_names(statuses, extras_by_id=extras_by_id, group_resolution=resolution, now=now)
-    from .session_navigation import t3_open_targets
+    if memo is not None:
+        names = _distinct_names(*memo.names(statuses, extras_by_id, resolution))
+        open_targets = memo.open_targets(statuses, resolution, now=now)
+    else:
+        from .session_navigation import t3_open_targets
 
-    open_targets = t3_open_targets(statuses, now=now, resolution=resolution)
+        names = session_names(statuses, extras_by_id=extras_by_id, group_resolution=resolution, now=now)
+        open_targets = t3_open_targets(statuses, now=now, resolution=resolution)
     for row in rows:
         row["label"] = names[row["id"]]
         target = open_targets.get(row["id"])
@@ -1991,6 +2048,7 @@ def build_state_document(
         now=now,
         ask_stale_after_seconds=ask_stale_after_seconds,
         group_resolution=group_resolution,
+        memo=projection_memo,
     )
     extras_by_id = extras_by_id or {}
     # An ask is the loudest thing the panel can show, so visibility never

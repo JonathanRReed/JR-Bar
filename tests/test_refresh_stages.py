@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import random
 from collections import Counter
 from dataclasses import replace
 from datetime import datetime, timezone
@@ -10,12 +11,15 @@ from types import SimpleNamespace
 import pytest
 from random_world import START, World
 
-from jrbar import agent_groups
+from jrbar import agent_groups, core_projection
 from jrbar import ambient_effect_runtime as lights
 from jrbar.agent_groups import AgentGroup, AgentGroupResolution, resolve_agent_groups
-from jrbar.attention import quiet_worker_request_keys
+from jrbar.attention import actionable_request, quiet_waiting_worker_ids, quiet_worker_request_keys
+from jrbar.core_projection import SessionExtras, StateProjectionMemo, build_state_document
 from jrbar.models import AgentMode, AgentStatus, HookEvent, ParentLink
-from jrbar.provider_facts import SourceHealth, SourceKey, WorkIdentifier, WorkKey
+from jrbar.provider_facts import NextActor, SourceHealth, SourceKey, WorkIdentifier, WorkKey
+from jrbar.session_navigation import t3_open_targets
+from jrbar.settings import AgentMonitorSettings
 
 SEEDS = [0, 1, 2, *(pytest.param(seed, marks=pytest.mark.full_suite) for seed in range(3, 10))]
 
@@ -139,3 +143,105 @@ def test_a_recovery_reads_the_first_unhealthy_reading_of_its_source():
     healthy, partial, lost = SourceHealth.HEALTHY, SourceHealth.PARTIAL, SourceHealth.UNAVAILABLE
     works = (work("a", healthy), work("b", lost), work("a", partial), work("a", lost), work("c", healthy))
     assert [lights._source_health(works, name) for name in "abcd"] == [partial, lost, healthy, None]
+
+
+class ProcessFacts:
+    """What the process registry says about sessions, moving on its own."""
+
+    def __init__(self, seed):
+        self.random, self.by_id, self.snoozed, self.cleared = random.Random(seed), {}, {}, {}
+
+    def step(self, world, rows):
+        pick, some = self.random.choice, [row for row in rows if self.random.random() < 0.1]
+        for row in some:
+            name, now = row.agent_id, world.now
+            kind = self.random.randrange(4)
+            if kind == 0:
+                self.by_id[name] = SessionExtras(
+                    pid=pick([None, 7]), origin=pick([None, {"kind": "synthetic"}]), process_alive=pick([None, True, False]),
+                    cwd=pick([None, "/synthetic/p2"]), name=pick([None, "Synthetic title"]),
+                    provider_ended=pick([None, True, False]), started_at=pick([None, now - 50]))
+            elif kind == 1:
+                self.snoozed[name] = pick([None, now + 60])
+            elif kind == 2:
+                self.cleared[name] = now
+            else:
+                self.by_id.pop(name, None)
+
+
+@pytest.mark.parametrize("seed", SEEDS)
+def test_a_state_document_from_remembered_rows_is_the_one_built_afresh(monkeypatch, seed):
+    memo, facts, seen = StateProjectionMemo(), ProcessFacts(seed), Counter()
+    settings = AgentMonitorSettings()
+    built = core_projection.session_document
+
+    def count(*args, **options):
+        seen["built"] += 1
+        return built(*args, **options)
+
+    monkeypatch.setattr(core_projection, "session_document", count)
+    for world, snapshot in snapshots(seed, monkeypatch):
+        rows = (*snapshot.statuses, *snapshot.stale_statuses)
+        facts.step(world, rows)
+        waiting = quiet_waiting_worker_ids(rows, settings, resolution=snapshot.agent_group_resolution)
+        turned = replace(snapshot.operator_state, works=tuple(
+            replace(work, next_actor=NextActor.NONE) for work in snapshot.operator_state.works))
+        for later, state in ((0.0, snapshot.operator_state), (0.0, turned), (700.0, turned)):
+            # Time alone moves quiet agents, asks and failures: no event came.
+            options = {
+                "now": world.now + later, "generation": 1, "snapshot": snapshot,
+                "ask_statuses": [row for row in rows if actionable_request(row, settings)],
+                "unseen_completion_ids": {row.agent_id for row in rows if row.mode is AgentMode.COMPLETED},
+                "operator_state": state, "extras_by_id": dict(facts.by_id),
+                "snoozed_until_by_id": dict(facts.snoozed), "acknowledged_keys": [
+                    SimpleNamespace(agent_id=name, completed_at_epoch=at) for name, at in facts.cleared.items()],
+                "quiet_worker_ids": waiting,
+            }
+            before = seen["built"]
+            document = build_state_document(**options, projection_memo=memo)
+            seen["again"] += seen["built"] - before
+            seen["rows"] += len(rows)
+            seen["quiet"] += sum(bool(row.get("quiet")) for row in document["sessions"])
+            seen["asks"] += len(document["asks"])
+            assert document == build_state_document(**options)
+    assert seen["again"] < seen["rows"] * 0.7, seen
+    assert seen["quiet"] and seen["asks"], seen
+
+
+def test_each_fact_a_name_or_an_open_target_is_made_from_makes_it_afresh():
+    now = START.wall_epoch
+    link = ParentLink("codex:session:helper", "claude:session:main", "t3code", now)
+    main = AgentStatus(provider="claude", agent_id="claude:session:main", display_name="", mode=AgentMode.WORKING,
+                       updated_at=datetime.fromtimestamp(now, timezone.utc), event_name="Synthetic", session_id="main",
+                       cwd="/synthetic/p1", session_title="Synthetic task", t3_thread_id="th-1")
+    helper = replace(main, provider="codex", agent_id=link.child, session_id="helper", session_title=None,
+                     t3_thread_id=None, parent_links=(link,))
+    untitled = replace(main, session_title=None)
+    untitled_worker = replace(helper, agent_id="codex:agent:helper", parent_links=(
+        replace(link, child="codex:agent:helper"),))
+
+    def both(memo, rows, extras):
+        grouped = resolve_agent_groups(rows, now=now)
+        names, dated = memo.names(rows, extras, grouped)
+        fresh, fresh_dated = core_projection.session_name_parts(rows, extras_by_id=extras, group_resolution=grouped)
+        targets = memo.open_targets(rows, grouped, now=now)
+        assert {key: (name, dated[key]() if key in dated else None) for key, name in names.items()} == {
+            key: (name, fresh_dated[key]() if key in fresh_dated else None) for key, name in fresh.items()}
+        assert targets == t3_open_targets(rows, now=now, resolution=grouped)
+        return names, [*dated], targets
+
+    # One fact at a time, each against the frame before it.
+    for before, after, extras in (
+        (main, replace(main, session_title="Another task"), {}), (untitled, replace(untitled, cwd="/synthetic/p2"), {}),
+        (untitled, replace(untitled, project="Named"), {}), (untitled, replace(untitled, started_at=now), {}),
+        (untitled, replace(untitled, display_name="Shown name"), {}), (untitled, replace(untitled, provider="grok"), {}),
+        (untitled, untitled, {main.agent_id: SessionExtras(name="From its file")}),
+        (main, replace(main, t3_thread_id=None), {}), (main, replace(main, t3_open_url="t3code://threads/env/th-1"), {}),
+    ):
+        memo = StateProjectionMemo()
+        assert both(memo, (before, helper), {}) != both(memo, (after, helper), extras)
+    for rows in ((main, helper), (main, replace(helper, parent_links=()))), ((helper, main), (helper, replace(
+            main, agent_id="claude:session:other"))), ((main, untitled_worker), (main, replace(untitled_worker, parent_links=(
+            replace(link, child=untitled_worker.agent_id, parent="claude:session:gone"),)))):
+        memo = StateProjectionMemo()
+        assert both(memo, rows[0], {}) != both(memo, rows[1], {})
