@@ -15,7 +15,7 @@ def test_style_persists_through_unrelated_changes(tmp_path, style):
     target = tmp_path / "settings.json"
     configured = AgentMonitorSettings().with_usage_run_out_style(style)
     save_settings(configured, target)
-    reloaded = load_settings(target).with_tips_enabled(False)
+    reloaded = load_settings(target).with_completion_sweep_enabled(False)
     save_settings(reloaded, target)
     assert load_settings(target).usage_run_out_style == style
     assert load_settings(target).to_dict()["usage_run_out_style"] == style

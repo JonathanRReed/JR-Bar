@@ -929,8 +929,6 @@ _WEBHOOK_EVENT_BY_ACTIVITY_KIND = {
 BATTERY_SNAPSHOT_CACHE_SECONDS = 5.0
 # One /Volumes scan per second instead of 4-6 per refresh.
 DEVICE_DISCOVERY_CACHE_SECONDS = 1.0
-# Green unseen-done tip: shorter than the menu badge's window.
-GAUGE_UNSEEN_COMPLETION_SECONDS = 300.0
 SCREEN_BAR_FEATURE_ENABLED = True
 STATUS_BAR_STARTUP_REPLAY_LINES = 200
 LID_ANIMATION_RESTORE_FUDGE_SECONDS = 0.15
@@ -6297,10 +6295,6 @@ class StatusBarController(NSObject):
         _vt0 = time.monotonic()
         dnd_projection = self.current_dnd_projection()
         self._consume_restricted_finite_cues(dnd_projection)
-        display_all = self.dnd_display_admits(
-            DisplayAdmission.ALL,
-            projection=dnd_projection,
-        )
         display_asks = self.dnd_display_admits(
             DisplayAdmission.ASKS,
             projection=dnd_projection,
@@ -6317,7 +6311,6 @@ class StatusBarController(NSObject):
         self.virtual_status_device.set_geometry_overrides(
             self.settings.screen_bar_gap_width, self.settings.screen_bar_wing_length
         )
-        self.virtual_status_device.set_bracket_style(self.settings.screen_bar_bracket_style)
         self.virtual_status_device.set_follow_alcove(
             self.settings.screen_bar_follow_alcove
         )
@@ -6326,28 +6319,6 @@ class StatusBarController(NSObject):
         )
         if callable(set_fullscreen):
             set_fullscreen(self.settings.screen_bar_show_in_full_screen)
-        # Left tip: the quota ember, brightening as the tightest visible
-        # lane sinks below its provider's threshold (the usage-aware
-        # subclass answers; this base has no usage and answers 0.0).
-        # Right tip: the independent unseen-completion gauge.
-        if self.settings.screen_bar_gauges_enabled and display_all:
-            snapshot = getattr(self, "last_snapshot", None)
-            right_on = (
-                bool(
-                    unseen_completions(
-                        snapshot,
-                        self,
-                        within_seconds=GAUGE_UNSEEN_COMPLETION_SECONDS,
-                    )
-                )
-                if snapshot is not None
-                else False
-            )
-            self.virtual_status_device.set_standing_gauges(
-                self.screen_bar_quota_ember_level(), right_on
-            )
-        else:
-            self.virtual_status_device.set_standing_gauges(0.0, False)
         # Click-to-answer: while an ask is live, the glowing bar itself
         # is the fastest route to the asking session -- click it and the
         # oldest unanswered ask's terminal comes forward. With no ask,
@@ -8376,13 +8347,6 @@ class StatusBarController(NSObject):
         """Withhold legacy capacity: nothing peeks onto the strip today."""
         return "off"
 
-    def screen_bar_quota_ember_level(self) -> float:
-        """How brightly the Screen Bar's left tip burns, 0..1 -- how far
-        the tightest visible lane has sunk below its provider's
-        threshold. This base collects no usage; the provider-usage
-        subclass overrides with the real reading."""
-        return 0.0
-
     def screen_bar_click_status(self):
         """The session a Screen Bar click should open: the OLDEST
         unanswered hard ask (the same episode ordering escalation
@@ -9355,21 +9319,15 @@ def duplicate_device_suffix(device: StatusBarDevice) -> str:
 def unseen_completions(
     snapshot,
     target,
-    *,
-    within_seconds: float = COMPLETED_VISIBLE_SECONDS,
 ) -> list[AgentStatus]:
-    """Main-session completions the user has NOT seen: finished inside
-    ``within_seconds``, not acknowledged by any surface and not answered at
-    the terminal moments ago.
-
-    ``within_seconds`` narrows the window for surfaces with less
-    patience than the default (the Screen Bar's green tip)."""
+    """Main-session completions the user has NOT seen: finished recently, not
+    acknowledged by any surface and not answered at the terminal moments ago."""
     return list(
         select_unseen_completions(
             snapshot.statuses,
             getattr(snapshot, "stale_statuses", ()),
             collected_at=snapshot.collected_at,
-            within_seconds=within_seconds,
+            within_seconds=COMPLETED_VISIBLE_SECONDS,
             acknowledged_keys=clear_agents_state_for_target(target).acknowledged_keys,
             attended_prompt_epoch=getattr(
                 target, "_attended_prompt_epoch", {}

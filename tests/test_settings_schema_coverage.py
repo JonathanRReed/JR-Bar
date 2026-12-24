@@ -32,7 +32,7 @@ def test_every_device_setting_survives_an_unrelated_save(tmp_path: Path) -> None
     expected = _configured_device()
     save_settings(AgentMonitorSettings(devices=(expected,)), target)
 
-    restored = load_settings(target).with_tips_enabled(False)
+    restored = load_settings(target).with_completion_sweep_enabled(False)
     save_settings(restored, target)
     reloaded = load_settings(target)
 

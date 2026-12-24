@@ -368,14 +368,6 @@ else:
                     settings = project_presentation_settings(durable)
             return settings if type(settings) is ProviderPresentationSettings else None
 
-        def screen_bar_quota_ember_level(self) -> float:
-            """The base's 0.0 answered with the real reading: how far
-            the tightest visible lane has sunk below its provider's
-            threshold. Exhausted windows use a finite notice instead."""
-            from .provider_usage_status_projection import screen_bar_quota_ember_level
-
-            return screen_bar_quota_ember_level(self)
-
         def quota_runway_state(self):
             """The base withholds this LED (it collects no usage). The JR
             plane's gated lanes ARE the authority it waited for -- the same

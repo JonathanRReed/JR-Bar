@@ -1,9 +1,6 @@
 from __future__ import annotations
 
-from dataclasses import replace
 from pathlib import Path
-from types import SimpleNamespace
-from unittest.mock import MagicMock, patch
 
 import pytest
 
@@ -194,38 +191,5 @@ def test_unauthoritative_capacity_cannot_reach_any_consumer__and_2_more(controll
         assert target.active_led_display_kind_for_device(device, None) != LED_DISPLAY_QUOTA_RUNWAY
 
     # --- scenario: the base screen bar has no capacity projection
-    target, status_bar = controller
+    target, _status_bar = controller
     assert target.presentation_capacity_glance() is None
-    virtual = SimpleNamespace(
-        set_wraps_menu_bar=MagicMock(),
-        set_geometry_overrides=MagicMock(),
-        set_bracket_style=MagicMock(),
-        set_follow_alcove=MagicMock(),
-        set_standing_gauges=MagicMock(),
-        set_click_handler=MagicMock(),
-        set_announcer_stack=MagicMock(),
-        set_pointer_interaction_relevant=MagicMock(),
-        set_program=MagicMock(),
-    )
-    target.virtual_status_device = virtual
-    target.settings = replace(
-        replace(target.settings, virtual_status_device_enabled=True),
-        screen_bar_gauges_enabled=True,
-    )
-    device = status_bar.StatusBarDevice(
-        device_id=status_bar.VIRTUAL_DEVICE_ID,
-        name=status_bar.VIRTUAL_DEVICE_NAME,
-        root=Path("/private/tmp/isolated-capacity-screen-bar"),
-        target=Path("/private/tmp/isolated-capacity-screen-bar/virtual"),
-        connected=True,
-        display=status_bar.LED_DISPLAY_AGENT,
-    )
-
-    with (
-        patch.object(target, "status_bar_devices", return_value=[device]),
-        patch.object(target, "effective_brightness_for_device", return_value=255),
-        patch.object(target, "screen_bar_click_status", return_value=None),
-    ):
-        target.sync_virtual_status_device(status_bar.AgentMode.IDLE_READY, None)
-
-    virtual.set_standing_gauges.assert_called_once_with(0.0, False)

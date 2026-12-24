@@ -1437,17 +1437,6 @@ for (const event of [
                 },
             )
 
-
-    def test_bracket_style_setting_round_trips(self) -> None:
-        configured = AgentMonitorSettings().with_screen_bar_bracket_style("spatial")
-        with tempfile.TemporaryDirectory() as tmp:
-            path = Path(tmp) / "settings.json"
-            save_settings(configured, path)
-            reloaded = load_settings(path)
-        self.assertEqual(reloaded.screen_bar_bracket_style, "spatial")
-        with self.assertRaises(ValueError):
-            AgentMonitorSettings().with_screen_bar_bracket_style("plaid")
-
     def test_wraps_menu_bar_settings(self) -> None:
         """The wrap flag persists and defaults false in old settings files."""
         # --- scenario: settings_persist_wraps_menu_bar_flag
@@ -3637,10 +3626,10 @@ for (const event of [
                 1.6,
             )
 
-            completed = dataclass_replace(settings, setup_screen_completed=True)
+            completed = dataclass_replace(settings, milestone_odometer_enabled=True)
             save_settings(completed, settings_path)
             loaded_completed = load_settings(settings_path)
-            self.assertTrue(loaded_completed.setup_screen_completed)
+            self.assertTrue(loaded_completed.milestone_odometer_enabled)
 
             # Missing fields migrate to defaults.
             settings_path.write_text(json.dumps({"led_display": "agent"}))
@@ -3648,7 +3637,7 @@ for (const event of [
             loaded = load_settings(settings_path)
 
             self.assertEqual(loaded.closed_lid_awake_policy, CLOSED_LID_AWAKE_NEVER)
-            self.assertFalse(loaded.setup_screen_completed)
+            self.assertFalse(loaded.milestone_odometer_enabled)
             self.assertEqual(
                 loaded.lid_animation(LID_ANIMATION_CLOSED),
                 default_lid_animation(LID_ANIMATION_CLOSED),
@@ -8067,7 +8056,7 @@ class ColorSettingsPersistenceTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "settings.json"
             save_settings(
-                dataclass_replace(AgentMonitorSettings(), setup_screen_completed=True),
+                dataclass_replace(AgentMonitorSettings(), milestone_odometer_enabled=True),
                 path,
             )
             data = json.loads(path.read_text())
@@ -8078,7 +8067,7 @@ class ColorSettingsPersistenceTests(unittest.TestCase):
             loaded = load_settings(path)
 
         self.assertEqual(loaded.colors.to_dict(), ColorSettings.defaults().to_dict())
-        self.assertTrue(loaded.setup_screen_completed)
+        self.assertTrue(loaded.milestone_odometer_enabled)
 
 
 class TranscriptFallbackTests(unittest.TestCase):
@@ -8691,7 +8680,7 @@ class PrivateStateSecurityTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             base = Path(tmp)
             external_settings = base / "external-settings.json"
-            external_settings.write_text(json.dumps(dataclass_replace(AgentMonitorSettings(), setup_screen_completed=True).to_dict()))
+            external_settings.write_text(json.dumps(dataclass_replace(AgentMonitorSettings(), milestone_odometer_enabled=True).to_dict()))
             settings_link = base / "settings.json"
             settings_link.symlink_to(external_settings)
             self.assertEqual(load_settings(settings_link), AgentMonitorSettings())
@@ -8774,7 +8763,7 @@ class PrivateStateSecurityTests(unittest.TestCase):
                 directory.chmod(0o777)
 
             settings_path = settings_dir / "settings.json"
-            expected_settings = dataclass_replace(AgentMonitorSettings(), setup_screen_completed=True)
+            expected_settings = dataclass_replace(AgentMonitorSettings(), milestone_odometer_enabled=True)
             settings_path.write_text(json.dumps(expected_settings.to_dict()))
             self.assertEqual(load_settings(settings_path), expected_settings)
 
@@ -11793,18 +11782,6 @@ class ProjectHueFamilyTests(unittest.TestCase):
         self.assertFalse(ColorSettings.defaults().color_by_project)
 
 
-class WingTipGaugeTests(unittest.TestCase):
-    """Story #14: the wing tips as standing micro-gauges."""
-
-    def test_setting_defaults_off_and_round_trips(self) -> None:
-        self.assertFalse(AgentMonitorSettings().screen_bar_gauges_enabled)
-        configured = dataclass_replace(AgentMonitorSettings(), screen_bar_gauges_enabled=True)
-        with tempfile.TemporaryDirectory() as tmp:
-            path = Path(tmp) / "settings.json"
-            save_settings(configured, path)
-            self.assertTrue(load_settings(path).screen_bar_gauges_enabled)
-
-
 class ProviderPinTests(unittest.TestCase):
     """Story #16: a pinned device is one provider's channel -- and asks
     are never partitioned."""
@@ -13398,10 +13375,6 @@ class PresentationRuntimeIntegrationTests(unittest.TestCase):
         self.controller._runtime_started = True
         self.controller.leds_enabled = False
         self.controller.current_operator_state = empty_operator_state()
-        self.controller.settings = dataclass_replace(
-            self.controller.settings,
-            menu_bar_label_enabled=False,
-        )
 
         self.controller.set_status(self.status_bar.STATE_DONE)
 
@@ -15281,9 +15254,7 @@ class RelayControllerContinuityTests(unittest.TestCase):
         virtual = SimpleNamespace(
             set_wraps_menu_bar=MagicMock(),
             set_geometry_overrides=MagicMock(),
-            set_bracket_style=MagicMock(),
             set_follow_alcove=MagicMock(),
-            set_standing_gauges=MagicMock(),
             set_click_handler=MagicMock(),
             set_pointer_interaction_relevant=MagicMock(),
             set_announcer_stack=MagicMock(),
@@ -15461,9 +15432,7 @@ class RelayControllerContinuityTests(unittest.TestCase):
         virtual = SimpleNamespace(
             set_wraps_menu_bar=MagicMock(),
             set_geometry_overrides=MagicMock(),
-            set_bracket_style=MagicMock(),
             set_follow_alcove=MagicMock(),
-            set_standing_gauges=MagicMock(),
             set_click_handler=MagicMock(),
             set_pointer_interaction_relevant=MagicMock(),
             set_announcer_stack=MagicMock(),
@@ -15529,9 +15498,7 @@ class RelayControllerContinuityTests(unittest.TestCase):
         virtual = SimpleNamespace(
             set_wraps_menu_bar=MagicMock(),
             set_geometry_overrides=MagicMock(),
-            set_bracket_style=MagicMock(),
             set_follow_alcove=MagicMock(),
-            set_standing_gauges=MagicMock(),
             set_click_handler=MagicMock(),
             set_pointer_interaction_relevant=MagicMock(),
             set_announcer_stack=MagicMock(),

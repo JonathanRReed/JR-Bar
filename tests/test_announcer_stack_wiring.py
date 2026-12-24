@@ -228,14 +228,11 @@ def controller(monkeypatch: pytest.MonkeyPatch, tmp_path):
     target.settings = replace(
         target.settings,
         virtual_status_device_enabled=True,
-        screen_bar_gauges_enabled=False,
     )
     target.virtual_status_device = SimpleNamespace(
         set_wraps_menu_bar=MagicMock(),
         set_geometry_overrides=MagicMock(),
-        set_bracket_style=MagicMock(),
         set_follow_alcove=MagicMock(),
-        set_standing_gauges=MagicMock(),
         set_click_handler=MagicMock(),
         set_pointer_interaction_relevant=MagicMock(),
         set_announcer_stack=MagicMock(),
@@ -284,7 +281,6 @@ def test_fully_dark_hides_announcer_and_pointer_without_erasing_stack_truth(
     controller.virtual_status_device.set_pointer_interaction_relevant.assert_called_with(
         False
     )
-    controller.virtual_status_device.set_standing_gauges.assert_called_with(0.0, False)
     assert controller._announcer_stack_state.ordered_identities
 
 
