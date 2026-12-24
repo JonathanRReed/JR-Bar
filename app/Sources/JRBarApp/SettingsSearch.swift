@@ -234,7 +234,7 @@ enum SettingsSearch {
         SettingsFormRows.readStatusLine,
         SettingsFormRows.runUsageHooks.search,
         .init(.privacy, "Outcomes", "Track outcomes",
-              keywords: ["review", "acceptance", "reports", "retention", "time zone", "delete tasks"]),
+              keywords: ["review", "kept", "reports", "retention", "delete outcomes"]),
         SettingsFormRows.keepHistory.search,
         SettingsFormRows.keepFor.search,
         .init(.devices, "Pro & Dot", "Role", subtitle: "What the linked Dot is for: extend the strip, or be a beacon.",

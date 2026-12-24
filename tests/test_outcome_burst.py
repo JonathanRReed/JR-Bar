@@ -54,22 +54,18 @@ def worker(bench, agent_id="kid1"):  # noqa: F811
 
 
 def completed(bench):  # noqa: F811
-    return sorted(row["completed_at"] for row in bench.rows())
-
-
-def children(bench):  # noqa: F811
-    return {row["completed_at"]: row["children"] for row in bench.rows()}
+    return bench.finished()
 
 
 # Turns the session moved on from before the refresh.
 
 @pytest.mark.parametrize("provider", ["claude", "codex"])
-def test_every_turn_between_two_refreshes_is_its_own_task(burst, provider):
+def test_every_turn_between_two_refreshes_is_recorded(burst, provider):
     stops = [turn(burst, provider) for _ in range(3)]
     deliver(burst)
     assert completed(burst) == stops
-    runs = [run for task in burst.runtime._store.snapshot(now=burst.hooks.wall)["tasks"] for run in task["runs"]]
-    assert [(began, at) for _session, began, at, _first in runs] == [(at - 5, at) for at in stops]
+    [row] = burst.rows()
+    assert row["turn_list"] == [{"at": at, "began": at - 5} for at in reversed(stops)]
     deliver(burst)
     burst.restart()
     deliver(burst)
@@ -87,7 +83,7 @@ def test_a_turn_followed_by_a_prompt_before_the_refresh_is_recorded(burst, provi
     assert completed(burst) == [first, second]
 
 
-def test_undelivered_events_are_offered_again_without_a_second_task(burst):
+def test_undelivered_events_are_offered_again_without_a_second_turn(burst):
     stops = [turn(burst), turn(burst)]
     prompt(burst)
     for _ in range(3):
@@ -111,17 +107,6 @@ def test_a_turn_from_before_tracking_is_not_recorded(bench):  # noqa: F811
     prompt(bench)
     deliver(bench)
     assert completed(bench) == [after]
-
-
-def test_the_answer_to_needs_work_joins_even_when_the_session_moved_on(burst):
-    turn(burst)
-    deliver(burst)
-    [row] = burst.rows()
-    burst.runtime.decide({"id": row["id"], "revision": row["revision"], "action": "needs_work"})
-    turn(burst)
-    prompt(burst)
-    deliver(burst)
-    assert burst.counts() == [("claude", 2, 0)]
 
 
 # A session that closes, fails or resumes.
@@ -189,7 +174,7 @@ def test_an_earlier_turn_needs_this_macs_own_row(burst):
     assert finished_work(change(snapshot, statuses=())) == ()
 
 
-def test_a_worker_burst_never_becomes_a_task(burst):
+def test_a_worker_burst_never_becomes_a_turn(burst):
     prompt(burst)
     worker(burst)
     worker(burst)
@@ -258,44 +243,6 @@ def test_stops_from_hooks_that_report_no_prompt_each_count(burst):
         stops.append(stop(burst))
         deliver(burst)
     assert completed(burst) == stops
-
-
-# Which turn a worker counts with.
-
-def test_a_worker_counts_with_the_turn_of_the_burst_that_ran_it(burst):
-    prompt(burst)
-    worker(burst)
-    first = stop(burst)
-    burst.hooks.tick(1)
-    second = turn(burst)
-    deliver(burst)
-    assert children(burst) == {first: 1, second: 0}
-
-
-@pytest.mark.parametrize("restart", [False, True])
-def test_a_repeated_worker_stop_does_not_count_with_a_later_turn(burst, restart):
-    prompt(burst)
-    worker(burst)
-    first = stop(burst)
-    deliver(burst)
-    prompt(burst)
-    burst.hooks.tick(HOUR)
-    if restart:
-        burst.restart()
-    burst.event("SubagentStop", agent_id="kid1")
-    second = stop(burst)
-    deliver(burst)
-    assert children(burst) == {first: 1, second: 0}
-
-
-def test_a_worker_that_starts_again_counts_with_both_turns(burst):
-    stops = []
-    for _ in range(2):
-        prompt(burst)
-        worker(burst)
-        stops.append(stop(burst))
-        deliver(burst)
-    assert children(burst) == dict.fromkeys(stops, 1)
 
 
 def test_cloud_turn_and_next_local_prompt_in_one_refresh(burst):

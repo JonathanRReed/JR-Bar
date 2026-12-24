@@ -64,14 +64,14 @@ could not be written.
 ## Outcomes
 
 ```sh
-jrbar outcomes                 # which finished work you kept in the last 7 days (--json, --rows)
-jrbar outcomes export --days 30 --format csv --output ./outcomes.csv
+jrbar outcomes                            # which sessions you kept in the last 7 days
+jrbar outcomes --days 30 --csv > kept.csv # one line per session (or --json)
 ```
 
 `jrbar outcomes` reads the totals shown in History › Outcomes and cannot change
-a decision. It needs JR-Bar to be running. [Track which agent work you
-kept](outcomes.md) explains each number, and [the export
-format](../OUTCOMES-EXPORT.md) lists every flag and field.
+an answer. It needs JR-Bar to be running. [Track which agent work you
+kept](outcomes.md) explains them, and the [core
+protocol](../CORE-PROTOCOL.md#outcomes) lists the JSON fields.
 
 ## Driving the app
 

@@ -5826,11 +5826,17 @@ def test_every_refresh_offers_its_snapshot_to_the_outcome_record(headless, monke
         )
         runtime = core_runtime._outcomes(headless)
         runtime._clock = lambda: hooks.wall
+        checked = []
+        runtime._evidence = lambda *asked: checked.append(asked) or {"status": "no_folder"}
         refresh()
         assert not runtime.path.exists()
-        headless._core_dispatch("outcomes_configure", {"enabled": True, "timezone": "UTC"})
+        headless._core_dispatch("outcomes_configure", {"enabled": True})
         hooks.event("claude", "UserPromptSubmit", prompt="synthetic")
         hooks.event("claude", "Stop")
         refresh()
         refresh()
-        assert headless._core_dispatch("outcomes_report", {})["summary"]["eligible"] == 1
+        assert headless._core_dispatch("outcomes_report", {})["sessions"] == 1
+        headless._core_publish_state()
+        assert checked == [], "only the review may look at a session's folder"
+        monkeypatch.setattr(threading, "Thread", REAL_THREAD)
+        assert headless._core_dispatch("outcomes_review", {})["total"] == len(checked) == 1
