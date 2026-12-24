@@ -127,7 +127,7 @@ _COALESCED_KINDS: Final = ("state", "lights", "settings")
 # among themselves: two scans never overlap and fight for the GIL, and the
 # one the person is watching on Overview is not slowed by a second parse of
 # the same files.
-SCAN_LANE_COMMANDS: Final = frozenset({"usage_graph", "usage_history"})
+SCAN_LANE_COMMANDS: Final = frozenset({"usage_graph", "usage_history", "usage_report"})
 # The READ lane holds the short reads: a History open, one session's
 # timeline, a comparison, a doctor run. It has its own worker, so opening
 # History while the Overview's graph is being built answers at once.

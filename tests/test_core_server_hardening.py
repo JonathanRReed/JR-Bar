@@ -482,7 +482,7 @@ def test_every_slow_lane_command_belongs_to_exactly_one_lane() -> None:
         SLOW_LANE_COMMANDS,
     )
 
-    assert SCAN_LANE_COMMANDS == {"usage_graph", "usage_history"}
+    assert SCAN_LANE_COMMANDS == {"usage_graph", "usage_history", "usage_report"}
     assert ACTION_LANE_COMMANDS == {
         "provider_sign_in", "provider_action", "devin_session_profiles", "devin_session_import",
         "factory_session_profiles", "factory_session_import", "factory_session_disconnect",
