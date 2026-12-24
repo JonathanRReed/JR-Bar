@@ -36,7 +36,7 @@ final class EffectStudioWindowController: NSObject, NSWindowDelegate {
         self.window = window
         attachContent(to: window)
         if let effect {
-            store.mode = store.catalog?.effect(effect)?.catalog == "provider_animation" ? .providers : .effects
+            store.mode = .effects
             store.selectedID = effect
         }
         store.windowDidOpen()
@@ -53,7 +53,7 @@ final class EffectStudioWindowController: NSObject, NSWindowDelegate {
     }
 
     /// The studio's SwiftUI graph lives only while the window is open
-    /// (`WindowContentLifecycle`); the selection lives in the store.
+    /// (`WindowContentLifecycle`).
     /// Internal for the lifecycle test.
     @discardableResult
     func attachContent(to window: NSWindow) -> NSViewController {
@@ -62,7 +62,9 @@ final class EffectStudioWindowController: NSObject, NSWindowDelegate {
         }
     }
 
-    private func makeWindow() -> NSWindow {
+    /// SwiftUI fills the toolbar with the page's tabs and buttons. A toolbar
+    /// set here would take its place and hide them. Internal for the test.
+    func makeWindow() -> NSWindow {
         let window = NSWindow(
             contentRect: NSRect(x: 0, y: 0, width: 1160, height: 860),
             styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
@@ -76,9 +78,6 @@ final class EffectStudioWindowController: NSObject, NSWindowDelegate {
         window.center()
         window.setFrameAutosaveName("JRBarEffectStudio")
         window.identifier = NSUserInterfaceItemIdentifier("jrbar.effects")
-        let toolbar = NSToolbar(identifier: "effects-toolbar")
-        toolbar.displayMode = .iconAndLabel
-        window.toolbar = toolbar
         occlusionObserver = NotificationCenter.default.addObserver(
             forName: NSWindow.didChangeOcclusionStateNotification,
             object: window, queue: .main) { [weak self, weak window] _ in
