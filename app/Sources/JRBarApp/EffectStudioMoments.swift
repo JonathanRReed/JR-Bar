@@ -174,7 +174,7 @@ enum MomentSwitch: Equatable {
     }
 }
 
-/// Studio's Cues page: the cues a person can switch, each with a sketch that
+/// Studio's Moments page: the cues a person can switch, each with a sketch that
 /// can be played on the Screen Bar. The lights that always show are explained
 /// behind "What the lights mean".
 struct LightMomentsView: View {
@@ -617,7 +617,7 @@ struct FinishMomentsSection: View {
     static func detail(enabled: Bool) -> String {
         enabled
             ? "A short layer over the running animation when a session finishes."
-            : "Turn on Celebrate completions in Cues to play a finish."
+            : "Turn on Celebrate completions in Moments to play a finish."
     }
 
     private func finishRow(_ look: FinishLookList.Look, picked: Bool) -> some View {

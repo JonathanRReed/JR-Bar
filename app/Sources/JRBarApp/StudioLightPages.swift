@@ -20,8 +20,9 @@ struct StudioScenesPage: View {
     @Bindable var store: EffectStudioStore
 
     /// Lights that play once on an event: the only kind a scene changes.
+    /// `none` turns a scene's light off, so it is no choice of light.
     private var choices: [EffectDefinition] {
-        (store.catalog?.effects ?? []).filter { !$0.isAgentLight }.sorted(by: EffectStudioStore.libraryOrder)
+        (store.catalog?.effects ?? []).filter { !$0.isAgentLight && $0.id != "none" }.sorted(by: EffectStudioStore.libraryOrder)
     }
 
     var body: some View {

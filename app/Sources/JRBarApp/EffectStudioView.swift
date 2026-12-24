@@ -447,10 +447,11 @@ struct EffectInspectorPane: View {
         return VStack(alignment: .leading, spacing: JRBarTokens.Space.sm) {
             HStack(spacing: JRBarTokens.Space.sm) {
                 if !effect.isAgentLight {
-                    Button("Choose when it plays…") { store.beginAssigning(effect, scope: .semantic) }.buttonStyle(.borderedProminent)
+                    Button("Choose when it plays…") { store.beginAssigning(effect, scope: .semantic) }
+                        .buttonStyle(.borderedProminent).keyboardShortcut(.return, modifiers: .command)
                 } else if store.canUse(effect) {
                     Button(now == effect.id ? "Save for \(agent)" : "Use for \(agent)") { store.use(effect) }
-                        .buttonStyle(.borderedProminent)
+                        .buttonStyle(.borderedProminent).keyboardShortcut(.return, modifiers: .command)
                 } else if now == effect.id {
                     Label("\(agent) has this light", systemImage: "checkmark.circle.fill")
                         .foregroundStyle(.tint).fontWeight(.medium)

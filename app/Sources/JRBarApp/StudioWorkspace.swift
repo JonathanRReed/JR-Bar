@@ -39,7 +39,7 @@ struct StudioWorkspace: View {
     private var sidebar: some View {
         VStack(alignment: .leading, spacing: JRBarTokens.Space.xs) {
             ForEach(EffectStudioStore.Mode.sections, id: \.title) { section in
-                Text(section.title).jrbarType(.caption).foregroundStyle(JRBarTokens.Ink.secondary)
+                Text(section.title).foregroundStyle(JRBarTokens.Ink.secondary).jrbarType(.caption)
                     .padding(.horizontal, JRBarTokens.Space.sm)
                     .padding(.top, JRBarTokens.Space.md)
                     .accessibilityAddTraits(.isHeader)
@@ -114,7 +114,7 @@ struct StudioStage: View {
                     .accessibilityLabel("Eight LED strip preview")
                 VStack(alignment: .leading, spacing: 2) {
                     Text(reason).fixedSize(horizontal: false, vertical: true) // jrbar-token-exception: The preview protocol supplies reason sentences
-                    if let label { Text(label).jrbarType(.caption).foregroundStyle(JRBarTokens.Ink.secondary) }
+                    if let label { Text(label).foregroundStyle(JRBarTokens.Ink.secondary).jrbarType(.caption) }
                 }
                 Spacer(minLength: 0)
                 Picker("Show", selection: Binding(get: { lights.scenario }, set: { lights.scenario = $0 })) {
@@ -126,8 +126,8 @@ struct StudioStage: View {
                     .help(lights.scenario == .live ? "Your lights already show this" : "Play this on your lights for 5 seconds")
             }
             ForEach(notices, id: \.self) { text in
-                Label(text, systemImage: "exclamationmark.triangle").jrbarType(.caption)
-                    .foregroundStyle(Tone.neutral.textColor).fixedSize(horizontal: false, vertical: true)
+                Label(text, systemImage: "exclamationmark.triangle")
+                    .foregroundStyle(Tone.neutral.textColor).jrbarType(.caption).fixedSize(horizontal: false, vertical: true)
             }
         }
         .padding(JRBarTokens.Space.md)
