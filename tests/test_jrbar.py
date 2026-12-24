@@ -122,7 +122,6 @@ from jrbar.navigation_policy import (
     OperatorActionKind,
     resolve_navigation,
 )
-from jrbar.operator_accessibility import status_item_accessibility
 from jrbar.operator_state import BootIdentifier, ClockSample, empty_operator_state
 from jrbar.origin import (
     ProcessInfo,
@@ -8072,15 +8071,9 @@ class DeviceBrightnessWatcherTests(unittest.TestCase):
         self.assertEqual(listed.brightness, 200)
         self.assertFalse(listed.auto_brightness_enabled)
 
-    def test_refresh_does_not_crash_before_the_status_item_exists(self) -> None:
-        # Regression guard: set_closed_lid_awake_policy (and several other
-        # settings actions) call refresh_() as their final step, which
-        # unconditionally touched self.status_item.setMenu_(...) -- a
-        # crash in any context where the app hasn't finished launching
-        # yet (status_item is only created in
-        # applicationDidFinishLaunching_), which a Settings-window action
-        # invoked in a headless/test context hits directly.
-        self.assertIsNone(self.controller.status_item)
+    def test_refresh_does_not_crash_before_launch_has_finished(self) -> None:
+        # Settings actions call refresh_() as their final step, and one can
+        # arrive before applicationDidFinishLaunching_ has run.
         # This test is about refresh_ itself, not device writes: leave
         # the LED worker and keepalive process unspawned, or their
         # daemon-thread writes race the tempdir teardown (a real flake).
@@ -8503,19 +8496,15 @@ class EscalationControllerTests(unittest.TestCase):
         # Age the episode past stage 2: attention stays semantic and static.
         self.controller.ask_blocked_by_agent = {"codex": time.monotonic() - 200.0}
         self.controller.ask_blocked_since = time.monotonic() - 200.0
-        self.controller.status_item = MagicMock()
-        button = self.controller.status_item.button.return_value
         with patch.object(self.status_bar, "NSTimer") as timer_api:
             self.controller.apply_escalation()
         self.assertGreaterEqual(self.controller.current_escalation_stage(), 2)
         timer_api.scheduledTimerWithTimeInterval_target_selector_userInfo_repeats_.assert_not_called()
-        self.assertNotIn(call(""), button.setTitle_.call_args_list)
         self.assertFalse(hasattr(self.controller, "escalationFlashTick_"))
 
         # Any non-ask state ends the episode without a blank intermediate frame.
         self.controller.track_ask_blocked((_status("codex", AgentMode.WORKING),))
         self.assertIsNone(self.controller.ask_blocked_since)
-        self.assertNotIn(call(""), button.setTitle_.call_args_list)
 
     def test_escalation_follows_the_oldest_current_ask_per_agent(self) -> None:
         # Agent A blocked for ages, agent B just asked; answering A must
@@ -15419,8 +15408,6 @@ class PresentationRuntimeIntegrationTests(unittest.TestCase):
         self.controller._runtime_started = True
         self.controller.leds_enabled = False
         self.controller.current_operator_state = empty_operator_state()
-        button = MagicMock()
-        self.controller.status_item = SimpleNamespace(button=lambda: button)
         inputs = self._inputs(screen_bar_enabled=False, visible=False)
         self.controller._presentation_scheduler_inputs = inputs
         glance = ResolvedGlance(
@@ -15474,20 +15461,12 @@ class PresentationRuntimeIntegrationTests(unittest.TestCase):
             self.status_bar.RuntimeFeature.TEST_SIGNAL_DEADLINE,
             self.controller._runtime_timer_registry.snapshot().active_features,
         )
-        steady = status_item_accessibility(
-            self.controller.current_operator_state,
-            glance,
-        )
-        self.assertEqual(button.setTitle_.call_args.args[0].strip(), steady.value)
-        self.assertTrue(all(call.args[0].strip() for call in button.setTitle_.call_args_list))
 
         # --- scenario: task10_sleep_through_production_status_cue_settles_without_wake_replay
         self.setUp()  # fresh isolated controller per scenario
         self.controller._runtime_started = True
         self.controller.leds_enabled = False
         self.controller.current_operator_state = empty_operator_state()
-        button = MagicMock()
-        self.controller.status_item = SimpleNamespace(button=lambda: button)
         inputs = self._inputs(screen_bar_enabled=False, visible=False)
         self.controller._presentation_scheduler_inputs = inputs
         glance = ResolvedGlance(
@@ -15530,11 +15509,6 @@ class PresentationRuntimeIntegrationTests(unittest.TestCase):
             self.status_bar.RuntimeFeature.TEST_SIGNAL_DEADLINE,
             self.controller._runtime_timer_registry.snapshot().active_features,
         )
-        steady = status_item_accessibility(
-            self.controller.current_operator_state,
-            glance,
-        )
-        self.assertEqual(button.setTitle_.call_args.args[0].strip(), steady.value)
 
         # --- scenario: task10_status_plan_rejects_unbounded_invalid_stale_or_inactive_input
         self.setUp()  # fresh isolated controller per scenario
@@ -15587,15 +15561,8 @@ class PresentationRuntimeIntegrationTests(unittest.TestCase):
             self.controller.settings,
             menu_bar_label_enabled=False,
         )
-        button = MagicMock()
-        self.controller.status_item = SimpleNamespace(button=lambda: button)
 
         self.controller.set_status(self.status_bar.STATE_DONE)
-        self.assertEqual(button.setTitle_.call_args.args[0], "")
-        self.assertEqual(
-            button.setToolTip_.call_args.args[0],
-            "JR-Bar Agent Monitor: Done",
-        )
 
         glance = ResolvedGlance(
             semantic=GlanceSemantic.REST,
@@ -15613,11 +15580,8 @@ class PresentationRuntimeIntegrationTests(unittest.TestCase):
         )
         self.assertTrue(self.controller.set_status_emphasis_plan(glance, (cue,)))
         self.controller._accessibility_generation += 1
-        button.reset_mock()
-
         self.controller.set_status(self.status_bar.STATE_DONE)
 
-        self.assertEqual(button.setTitle_.call_args.args[0], "")
         self.assertIsNone(self.controller._current_resolved_glance)
         self.assertEqual(self.controller._status_cue_candidates, ())
         self.assertNotIn(
@@ -18338,8 +18302,6 @@ class Task10FiniteStatusEmphasisTests(unittest.TestCase):
         self.controller._runtime_started = True
         self.controller._presentation_scheduler_inputs = None
         self.controller.current_operator_state = empty_operator_state()
-        self.button = MagicMock()
-        self.controller.status_item = SimpleNamespace(button=lambda: self.button)
         self.glance = ResolvedGlance(
             semantic=GlanceSemantic.REST,
             glyph=SemanticGlyph.REST,
@@ -18349,7 +18311,7 @@ class Task10FiniteStatusEmphasisTests(unittest.TestCase):
             next_visual_change_at=None,
         )
 
-    def test_one_active_one_pending_never_blank_and_settles_to_formatter_text(
+    def test_one_active_one_pending_then_settles(
         self,
     ) -> None:
         first = FiniteCue("task10:first", GlanceSemantic.FRESH_FAILURE, 2, 0.5)
@@ -18372,7 +18334,6 @@ class Task10FiniteStatusEmphasisTests(unittest.TestCase):
         original_deadline = state.next_deadline
         self.controller._presentation_monotonic = lambda: 10.0
         self.controller.set_status(self.status_bar.STATE_IDLE)
-        self.assertTrue(self.button.setTitle_.call_args.args[0].strip())
 
         duplicate = self.controller.reconcile_status_emphasis(
             self.glance,
@@ -18381,7 +18342,6 @@ class Task10FiniteStatusEmphasisTests(unittest.TestCase):
             sleeping=False,
         )
         self.assertEqual(duplicate.next_deadline, original_deadline)
-        self.assertTrue(all(call.args[0].strip() for call in self.button.setTitle_.call_args_list))
 
         pending = self.controller.reconcile_status_emphasis(
             self.glance,
@@ -18398,15 +18358,8 @@ class Task10FiniteStatusEmphasisTests(unittest.TestCase):
         )
         self.assertIsNone(settled.active)
         self.assertIsNone(settled.pending)
-        steady = status_item_accessibility(
-            self.controller.current_operator_state,
-            self.glance,
-        )
-        self.assertEqual(self.button.setTitle_.call_args.args[0].strip(), steady.value)
-        self.assertEqual(self.button.setAccessibilityLabel_.call_args.args[0], steady.label)
-        self.assertEqual(self.button.setAccessibilityHelp_.call_args.args[0], steady.help)
 
-    def test_sleep_consumes_status_cue_and_wake_keeps_steady_truth(self) -> None:
+    def test_sleep_consumes_the_status_cue_and_wake_does_not_replay_it(self) -> None:
         cue = FiniteCue("task10:sleep", GlanceSemantic.FRESH_COMPLETION, 2, 0.5)
 
         asleep = self.controller.reconcile_status_emphasis(
@@ -18424,11 +18377,6 @@ class Task10FiniteStatusEmphasisTests(unittest.TestCase):
 
         self.assertIsNone(asleep.active)
         self.assertIsNone(awake.active)
-        steady = status_item_accessibility(
-            self.controller.current_operator_state,
-            self.glance,
-        )
-        self.assertEqual(self.button.setTitle_.call_args.args[0].strip(), steady.value)
 
 
 if __name__ == "__main__":

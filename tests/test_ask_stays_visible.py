@@ -22,7 +22,6 @@ from jrbar.attention import LifecycleMode, project_attention, regate_actionable_
 from jrbar.collector import AgentMonitor, LiveAgentMonitor
 from jrbar.hook import process_hook_payload
 from jrbar.mailbox import MailboxSectionKind, project_canonical_mailbox
-from jrbar.operator_accessibility import _present_primary_works
 from jrbar.operator_state import BootIdentifier, ClockSample, RequestPhase
 from jrbar.settings import AgentMonitorSettings
 
@@ -130,14 +129,11 @@ def test_the_ask_is_still_an_ask_for_the_strip_the_panel_the_mailbox_and_the_ico
     (request,) = snapshot.operator_state.requests
     assert request.phase is RequestPhase.LIVE_UNACKNOWLEDGED
 
-    # The mailbox keeps it under Needs You, and the menu-bar counts keep the
-    # session as present, however long it has been quiet.
+    # The mailbox keeps it under Needs You, however long it has been quiet.
     mailbox = project_canonical_mailbox(snapshot.operator_state)
     assert mailbox.needs_you_count == 1
     needs_you = next(s for s in mailbox.sections if s.kind is MailboxSectionKind.NEEDS_YOU)
     assert len(needs_you.rows) == 1
-    present = _present_primary_works(snapshot.operator_state)
-    assert any(work.key == request.key.work_key for work in present)
 
 
 def test_the_neighbour_does_not_borrow_the_ask(tmp_path: Path) -> None:

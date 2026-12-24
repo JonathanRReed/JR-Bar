@@ -24,7 +24,6 @@ IMPORT_MODULES: Final = (
     "jrbar._status_bar_production",
     "jrbar.provider_usage_controller_actions",
     "jrbar.provider_usage_status_bar",
-    "jrbar.why_light_context",
 )
 CONTRACT_TESTS: Final = (
     "tests/test_temp_cleanup.py",
@@ -99,8 +98,6 @@ FOCUSED_TESTS: Final = (
     "tests/test_usage_event_hooks.py",
     "tests/test_usage_graph_worker.py",
     "tests/test_local_health.py",
-    "tests/test_why_light_context.py",
-    "tests/test_why_light_projection.py",
     # Session rows never invent a phase, a start time or an ask.
     "tests/test_core_projection.py",
     # The colour model and its motion: live code that used to share test

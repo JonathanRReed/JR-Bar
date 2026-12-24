@@ -26,12 +26,10 @@ from .device_projection import light_rows_for_provider, projection_for_provider
 from .intake_runtime import IntakeProbeResult, IntakeProbeService
 from .keep_awake import fresh_battery_snapshot
 from .ledger_runtime import LedgerPublishResult, RemoteLedgerPublisher
-from .local_health import LocalHealthMonitor, LocalHealthSnapshot, format_local_health
+from .local_health import LocalHealthMonitor, LocalHealthSnapshot
 from .performance_metrics import PerformanceRegistry, PerformanceSnapshot
 from .refresh_admission import RefreshAdmission, admit_refresh
 from .transcript_runtime import TranscriptFallbackBatch, TranscriptFallbackService, TranscriptReplay
-from .why_light_context import OutputTimingSource
-from .why_light_runtime import project_current_why_light_context
 
 if TYPE_CHECKING:
     from .webhook_delivery import WebhookDeliveryReceipt, WebhookDeliveryService
@@ -146,63 +144,6 @@ else:
                     else None
                 ),
             )
-
-        def _why_light_context_from_health(self, health: LocalHealthSnapshot):
-            physical_surfaces_active = bool(
-                getattr(self, "leds_enabled", False)
-                and getattr(self, "_device_inventory_candidates", ())
-            )
-            timing = None
-            timing_source = OutputTimingSource.UNAVAILABLE
-            if physical_surfaces_active:
-                timing = getattr(health, "hardware_write_latency", None)
-                if timing is not None:
-                    timing_source = OutputTimingSource.PHYSICAL_HARDWARE_WRITE
-            return project_current_why_light_context(
-                self,
-                screen_bar_feature_enabled=_legacy.SCREEN_BAR_FEATURE_ENABLED,
-                source_age=health.source_freshness_seconds,
-                renderer_sample_count=(timing.count if timing is not None else 0),
-                renderer_latest_ms=(timing.latest_ms if timing is not None else 0.0),
-                renderer_p50_ms=(timing.p50_ms if timing is not None else 0.0),
-                renderer_p95_ms=(timing.p95_ms if timing is not None else 0.0),
-                renderer_timing_source=timing_source,
-            )
-
-        def current_why_light_context(self):
-            """Add existing active-renderer timing to the cached explanation."""
-            return self._why_light_context_from_health(
-                self.local_health_snapshot()
-            )
-
-        def performance_diagnostics_text(
-            self,
-            *,
-            health: LocalHealthSnapshot | None = None,
-            report: PerformanceSnapshot | None = None,
-        ) -> str:
-            if type(report) is not PerformanceSnapshot:
-                report = self._performance().snapshot()
-            if type(health) is not LocalHealthSnapshot:
-                health = JRStatusBarController.local_health_snapshot(
-                    self,
-                    performance=report,
-                )
-            lines = [
-                format_local_health(health),
-                "",
-                "Detailed timings (current run)",
-            ]
-            if not report.metrics:
-                lines.append("No timing observations in this run.")
-                return "\n".join(lines)
-            for metric in report.metrics:
-                lines.append(
-                    f"{metric.name}: P50 {metric.p50_ms:.1f} ms · "
-                    f"P95 {metric.p95_ms:.1f} ms · max {metric.maximum_ms:.1f} ms · "
-                    f"n={metric.count}"
-                )
-            return "\n".join(lines)
 
         def projected_rows_for_device(self, projection, device):
             provider_pin = self.settings.device_provider_pin(device.device_id)
@@ -903,24 +844,6 @@ else:
             self._last_event_refresh_at = time.monotonic()
             self.refresh_(None)
 
-        def why_panel_body(self, *, why_context=None) -> str:
-            report = self._performance().snapshot()
-            health = self.local_health_snapshot(performance=report)
-            context = (
-                self._why_light_context_from_health(health)
-                if why_context is None
-                else why_context
-            )
-            body = _LegacyStatusBarController.why_panel_body(
-                self,
-                why_context=context,
-            )
-            diagnostics = self.performance_diagnostics_text(
-                health=health,
-                report=report,
-            )
-            return f"{body}\n\n{diagnostics}"
-
         def _webhook_service(self) -> WebhookDeliveryService:
             service = getattr(self, "_production_webhook_service", None)
             if service is None:
@@ -976,7 +899,6 @@ else:
 
         def applicationWillTerminate_(self, notification):
             return _terminate_controller(self, notification)
-
 
 
 def install_status_bar_production():

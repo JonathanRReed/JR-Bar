@@ -42,7 +42,6 @@ from jrbar.local_triage import LocalTriageState
 from jrbar.mailbox import project_canonical_mailbox, project_mailbox
 from jrbar.mailbox_preferences import MailboxPreferenceProjection
 from jrbar.models import AgentMode, AgentStatus
-from jrbar.operator_accessibility import status_item_accessibility
 from jrbar.operator_state import (
     CanonicalWorkTruth,
     empty_operator_state,
@@ -183,7 +182,6 @@ def test_one_main_agent_fanning_out_is_still_one_row__and_2_more() -> None:
     assert projection.dominant_provider == "claude"
 
 
-
 def test_a_lone_main_agent_is_not_a_crowd__and_2_more() -> None:
     # --- scenario: a_lone_main_agent_is_not_a_crowd
     """``should_render_multi_agent`` gates on row count.
@@ -252,7 +250,6 @@ def test_a_lone_main_agent_is_not_a_crowd__and_2_more() -> None:
     assert mailbox.active_count == 1
 
 
-
 def _source(provider: str = "claude") -> SourceKey:
     return SourceKey(provider, "local", "local.01", "sessions")
 
@@ -300,23 +297,7 @@ def _fanned_out_state():
     return replace(empty_operator_state(), generation=1, works=(main, *workers))
 
 
-def test_the_menu_bar_title_counts_main_agents_only__and_2_more() -> None:
-    # --- scenario: the_menu_bar_title_counts_main_agents_only
-    state = _fanned_out_state()
-    glance = ResolvedGlance(
-        semantic=GlanceSemantic.ACTIVE,
-        glyph=SemanticGlyph.CENTER_PAIR,
-        cue=None,
-        override_reason=GlanceOverrideReason.NONE,
-        relay_epoch=10.0,
-        next_visual_change_at=None,
-    )
-
-    value = status_item_accessibility(state, glance).value
-
-    assert "Active: 1" in value
-    assert f"Active: {_OBSERVED_FANOUT + 1}" not in value
-
+def test_the_dropdown_header_counts_working_families_only() -> None:
     # --- scenario: the_dropdown_header_counts_working_families_only
     """"N active" must mean working, not retained.
 
@@ -358,38 +339,7 @@ def test_the_menu_bar_title_counts_main_agents_only__and_2_more() -> None:
     assert projection.active_count == mailbox.active_count
 
 
-
-def test_the_menu_bar_title_is_a_ledger_not_a_spoken_sentence__and_2_more() -> None:
-    # --- scenario: the_menu_bar_title_is_a_ledger_not_a_spoken_sentence
-    """The eye gets one number; VoiceOver still gets the whole sentence.
-
-    Both were the same string, so the menu bar rendered the screen-reader
-    value verbatim and AppKit cut it off mid-word:
-    "Agents active, Active: 34, Source partially availabl..."
-    """
-    from jrbar.operator_accessibility import (
-        MAX_STATUS_ITEM_TITLE_LENGTH,
-        status_item_title,
-    )
-
-    state = _fanned_out_state()
-    glance = ResolvedGlance(
-        semantic=GlanceSemantic.ACTIVE,
-        glyph=SemanticGlyph.CENTER_PAIR,
-        cue=None,
-        override_reason=GlanceOverrideReason.NONE,
-        relay_epoch=10.0,
-        next_visual_change_at=None,
-    )
-
-    title = status_item_title(state, glance)
-
-    assert title == "1 working"
-    assert len(title) <= MAX_STATUS_ITEM_TITLE_LENGTH
-    assert "," not in title
-    spoken = status_item_accessibility(state, glance).value
-    assert "," in spoken and len(spoken) > len(title)
-
+def test_collector_refreshes_a_delegating_parents_presence__and_1_more() -> None:
     # --- scenario: collector_refreshes_a_delegating_parents_presence
     """A fresh child event is evidence of the parent's presence.
 
@@ -430,7 +380,6 @@ def test_the_menu_bar_title_is_a_ledger_not_a_spoken_sentence__and_2_more() -> N
     )
 
     assert reconciled == (stopped_main, finished_child)
-
 
 
 def test_collector_never_rewrites_an_asking_or_failed_parent__and_2_more() -> None:
@@ -516,7 +465,6 @@ def test_collector_never_rewrites_an_asking_or_failed_parent__and_2_more() -> No
     )
 
 
-
 def test_an_idle_only_fleet_keeps_its_ambient_presence__and_1_more() -> None:
     # --- scenario: an_idle_only_fleet_keeps_its_ambient_presence
     from jrbar.colors import program_for_snapshot
@@ -556,7 +504,6 @@ def test_an_idle_only_fleet_keeps_its_ambient_presence__and_1_more() -> None:
     solo = program_for_snapshot((statuses[0],), led_count=8,
         colors=ColorSettings.defaults().with_blend_mode("round_robin"), brightness=255)[1]
     assert program == solo, "idle companions do not change the active provider animation"
-
 
 
 # --- the legacy CLI's aggregate: a quiet worker never picks the mode -------

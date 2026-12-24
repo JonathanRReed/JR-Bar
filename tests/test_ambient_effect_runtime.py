@@ -443,17 +443,15 @@ def test_the_ember_and_the_rainstick_plan_the_apps_screen_bar_as_visible(monkeyp
     )
     active = (_operator_event(work_key, TransitionKind.BECAME_ACTIVE, watermark),)
 
-    # The daemon's Screen Bar object is a stub and its status item is None.
+    # The daemon's Screen Bar object is a stub.
     # A missing object would be the same answer: the surface is the app's.
     for device in (HeadlessScreenBar(), None):
         ember = controller_type()
-        ember.status_item = None
         ember.virtual_status_device = device
         ember.observe_operator_history_events(active, state)
         assert ember._turn_length_ember_plan.visible is True
 
         rainstick = controller_type()
-        rainstick.status_item = None
         rainstick.virtual_status_device = device
         rainstick.settings = _cue_settings(rainstick_idle_enabled=True)
         rainstick.observe_operator_history_events((), empty_operator_state())

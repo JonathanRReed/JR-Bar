@@ -21,18 +21,10 @@ PRs #31 and #32 were additionally reviewed on August 29, 2026. PR #31 reported t
 locking. JR-Bar ports that behavior through its own power-policy and settings
 architecture rather than copying the upstream controller patch.
 
-The current-run local-health panel added on August 29, 2026 is fork-native. It
+The current-run local-health snapshot added on August 29, 2026 is fork-native. It
 reuses JR-Bar's existing presentation, worker, and performance snapshots and
 does not add upstream telemetry, cloud reporting, persistence, or a parallel
 metrics framework.
-
-The deeper Why this light context is also fork-native. It retains JR-Bar's
-existing `DecisionTrace` semantic ladder, then adds one immutable projection of
-cached policy, suppression, surface, accessibility, and timing facts. It does
-not copy controller state, retain content-bearing identifiers, probe providers
-or devices, persist explanation history, or add telemetry. Selection and scroll
-position are preserved inside the existing selectable panel instead of
-introducing a second diagnostics window.
 
 ## P5.72 research cadence
 

@@ -141,7 +141,6 @@ from .capacity_authority import (
 )
 from .capacity_history_store import CapacityHistoryStore
 from .capacity_history_runtime import (
-    build_capacity_history_presentation,
     flush_capacity_history_store_runtime,
     record_capacity_history_runtime,
 )
@@ -164,7 +163,6 @@ from .capacity_types import (
     SourceHealthKind,
     SourceKey,
 )
-from .capacity_view import CapacityHistoryPresentation, build_capacity_detail
 from .collector import (
     CLAUDE_TRANSCRIPT_PROVIDER,
     CODEX_TRANSCRIPT_PROVIDER,
@@ -219,9 +217,6 @@ from .credentials import (
     KeychainConsentLedger,
     read_keychain_secret,
 )
-from .decision_trace import build_decision_trace
-from .why_light_runtime import project_current_why_light_context
-from . import why_panel as why_panel_module
 from .device_writer import (
     DEFAULT_FILE_NAME,
     MOUNT_ROOT,
@@ -242,12 +237,9 @@ from .installed_agent_inventory import (
     execute_inventory_command,
 )
 from .intake_health import (
-    NOT_HEARING_LABEL,
-    NOT_SET_UP_LABEL,
     IntakeReport,
     accepted_epochs_by_provider,
     build_intake_report,
-    idle_disclosure,
     probe_providers,
 )
 from .interruption_policy import ActionTokenBinding
@@ -353,7 +345,6 @@ from .signal_selection import (
     SignalClaimKey,
     select_active_led_display_kind,
 )
-from .operator_accessibility import status_item_accessibility, status_item_title
 from .operator_history import (
     HistoryEventKind,
     RuntimeHistoryEvent,
@@ -1143,14 +1134,6 @@ def color_for_resolved_glance(
 
 
 STATE_IDLE = StatusBarState("Idle", "circle", 4)
-# The other two things "Idle" used to mean. These are DISPLAY states only:
-# self.current_state stays STATE_IDLE so idle-dim, state equality and every
-# existing comparison keep working -- what changes is what the user is told.
-# A fresh install said "Idle" whether it was idle, never connected, or
-# hearing nothing because its hooks spoke a wire format that died in a
-# TypeError. Those are three different things to do next.
-STATE_NOT_SET_UP = StatusBarState(NOT_SET_UP_LABEL, "circle.dotted", 4)
-STATE_NOT_HEARING = StatusBarState(NOT_HEARING_LABEL, "exclamationmark.circle", 4)
 STATE_WORKING = StatusBarState("Working", "arrow.triangle.2.circlepath", 2)
 STATE_DONE = StatusBarState("Done", "checkmark.circle", 3)
 STATE_ASK = StatusBarState("Ask", "questionmark.circle", 1)
@@ -1277,23 +1260,6 @@ CLOSED_LID_AWAKE_LABELS = {
     CLOSED_LID_AWAKE_AGENTS: "When Agents Work",
     CLOSED_LID_AWAKE_ALWAYS: "Always",
 }
-
-
-def displayed_state(state: StatusBarState, report) -> StatusBarState:
-    """The state the USER is shown -- Idle told apart from its impostors.
-
-    Only Idle is ambiguous: Working, Ask, Done and Failed each carry their
-    own evidence. Idle carries none, which is why it was the one word this
-    app could say for an hour while every event died in a TypeError.
-    """
-    if state != STATE_IDLE:
-        return state
-    disclosure = idle_disclosure(report)
-    if disclosure == NOT_SET_UP_LABEL:
-        return STATE_NOT_SET_UP
-    if disclosure == NOT_HEARING_LABEL:
-        return STATE_NOT_HEARING
-    return state
 
 
 def settled_completion_display_mode(display_mode, snapshot):
@@ -1703,7 +1669,6 @@ class StatusBarController(NSObject):
         self._remote_peers_refresh_running = False
         self._published_ledger_signature = None
         self._published_ledger_at = None
-        self.status_item = None
         self.timer = None
         self.current_operator_state = None
         self.mailbox_preferences: tuple[MailboxPreference, ...] = ()
@@ -1798,11 +1763,6 @@ class StatusBarController(NSObject):
         self._status_cue_deadline = None
         self._current_resolved_glance = None
         self._status_emphasis_accessibility_generation = None
-        # "Why is it doing that": when the light's DECISION last changed,
-        # not when the strip was last written. A repaint is not a change.
-        self._glance_decision_key: tuple[str, str] | None = None
-        self._glance_changed_at_epoch: float | None = None
-        self._glance_changed_at_monotonic: float | None = None
         # First-run honesty: can JR-Bar hear anything at all? Probed on
         # a timer rather than per refresh -- it costs one detector read and
         # one log tail per provider.
@@ -4494,10 +4454,6 @@ class StatusBarController(NSObject):
             led_count=led_count,
         )
 
-    def why_panel_body(self, *, why_context=None) -> str:
-        return why_panel_module.panel_body(self, why_context=why_context)
-
-
     def _record_persistence_receipt(self, receipt: PersistenceReceipt) -> None:
         if (
             type(receipt) is PersistenceReceipt
@@ -5025,35 +4981,6 @@ class StatusBarController(NSObject):
             now=now,
             force=force,
         )
-
-    def capacity_history_presentation(self, *, now: float) -> CapacityHistoryPresentation:
-        return build_capacity_history_presentation(
-            self,
-            now=now,
-            log=log_status_bar,
-        )
-
-    def capacity_detail_models(self, *, now: float) -> tuple:
-        """One detail projection per provider that has an authorised refresh.
-
-        Per provider, not merged: each refresh produces its own snapshot,
-        and `build_capacity_detail` validates that the projection it is
-        given describes exactly the snapshot it is given. Splicing two
-        providers' snapshots together to get one card would break that
-        check for a cosmetic gain.
-        """
-        history = self.capacity_history_presentation(now=now)
-        models = []
-        for _provider_id, (snapshot, projection) in sorted(
-            getattr(self, "_capacity_detail_inputs", {}).items()
-        ):
-            try:
-                models.append(
-                    build_capacity_detail(snapshot, projection, history, now)
-                )
-            except (TypeError, ValueError) as exc:
-                log_status_bar(f"capacity detail refused: {exc}")
-        return tuple(models)
 
     def track_completions(
         self, statuses, *, operator_events=(), now: datetime | None = None,
@@ -6053,7 +5980,6 @@ class StatusBarController(NSObject):
         self._status_emphasis_accessibility_generation = (
             self._accessibility_generation
         )
-        self._apply_status_accessibility_text(glance, finite_cues)
         if finite_cues.next_deadline != previous_deadline:
             self._reconcile_current_presentation_inputs()
         return finite_cues
@@ -6091,32 +6017,7 @@ class StatusBarController(NSObject):
         self._status_emphasis_accessibility_generation = (
             self._accessibility_generation
         )
-        self.note_glance_decision(glance)
         return True
-
-    def note_glance_decision(self, glance: ResolvedGlance) -> bool:
-        """Stamp WHEN the light's decision changed, not when it repainted.
-
-        Refresh runs every 15 seconds and rewrites the same program; a
-        panel that reported those as changes would answer "just now"
-        forever and never help anyone.
-        """
-        if type(glance) is not ResolvedGlance:
-            return False
-        key = (glance.semantic.value, glance.override_reason.value)
-        if key == self._glance_decision_key:
-            return False
-        self._glance_decision_key = key
-        self._glance_changed_at_epoch = time.time()
-        self._glance_changed_at_monotonic = time.monotonic()
-        return True
-
-    def displayed_status_state(self) -> StatusBarState:
-        """current_state, with Idle told apart from its two impostors."""
-        return displayed_state(
-            self.current_state,
-            getattr(self, "current_intake_report", None),
-        )
 
     def refresh_intake_report(self, *, force: bool = False) -> IntakeReport | None:
         """Re-judge what JR-Bar can hear, at most every 30 seconds.
@@ -6151,69 +6052,7 @@ class StatusBarController(NSObject):
         self.current_intake_report = report
         return report
 
-    def current_why_light_context(
-        self,
-        *,
-        source_age_seconds: float | None = None,
-        renderer_sample_count: int = 0,
-        renderer_latest_ms: float = 0.0,
-        renderer_p50_ms: float = 0.0,
-        renderer_p95_ms: float = 0.0,
-    ):
-        return project_current_why_light_context(
-            self,
-            screen_bar_feature_enabled=SCREEN_BAR_FEATURE_ENABLED,
-            source_age=source_age_seconds,
-            renderer_sample_count=renderer_sample_count,
-            renderer_latest_ms=renderer_latest_ms,
-            renderer_p50_ms=renderer_p50_ms,
-            renderer_p95_ms=renderer_p95_ms,
-        )
-
-    def current_decision_trace(self):
-        """The whole answer to "why is it doing that", as typed facts."""
-        glance = self._current_resolved_glance
-        colors = getattr(getattr(self, "settings", None), "colors", None)
-        color = None
-        light_state = "unknown"
-        if type(glance) is ResolvedGlance:
-            light_state = display_state_for_resolved_glance(glance).value
-            if type(colors) is ColorSettings:
-                color = color_for_resolved_glance(colors, glance)
-        age = None
-        if self._glance_changed_at_monotonic is not None:
-            age = max(0.0, time.monotonic() - self._glance_changed_at_monotonic)
-        return build_decision_trace(
-            glance,
-            light_state=light_state,
-            color=color,
-            driver=self.light_driver_description(),
-            changed_at_epoch=self._glance_changed_at_epoch,
-            changed_age_seconds=age,
-            intake=getattr(self, "current_intake_report", None),
-        )
-
-    def light_driver_description(self) -> str | None:
-        """Which agent the light is about, by the name already on screen."""
-        projection = getattr(self, "current_attention_projection", None)
-        if type(projection) is not AttentionProjection:
-            return None
-        if projection.actionable_attention:
-            row = projection.actionable_attention[0]
-            return f"{row.display_name} — waiting on you"
-        rows = tuple(
-            row
-            for row in projection.visible_rows
-            if not row.is_subagent and row.lifecycle_mode is LifecycleMode.ACTIVE
-        )
-        if not rows:
-            return None
-        if len(rows) == 1:
-            return f"{rows[0].display_name} — working"
-        return f"{rows[0].display_name} — working, and {len(rows) - 1} more"
-
     def _discard_status_emphasis_plan(self) -> None:
-        glance = self._current_resolved_glance
         finite_cues = self.status_cue_coordinator.observe(
             self._status_cue_candidates,
             now=self._presentation_monotonic(),
@@ -6224,57 +6063,7 @@ class StatusBarController(NSObject):
         self._status_cue_candidates = ()
         self._current_resolved_glance = None
         self._status_emphasis_accessibility_generation = None
-        if type(glance) is ResolvedGlance:
-            self._apply_status_accessibility_text(glance, finite_cues)
         self._reconcile_current_presentation_inputs()
-
-    def _apply_status_accessibility_text(
-        self,
-        glance: ResolvedGlance,
-        finite_cues: FiniteCueState,
-    ) -> None:
-        state = self.current_operator_state
-        if type(state) is not CanonicalOperatorState or self.status_item is None:
-            return
-        button = self.status_item.button()
-        if button is None:
-            return
-        text = status_item_accessibility(
-            state,
-            glance,
-            finite_cues=finite_cues,
-        )
-        # "No agents need attention" is true of a Mac with no hooks
-        # installed and of a Mac whose hooks all fail -- and it is the
-        # last thing either of them should be told. When the display
-        # state disagrees with Idle, the disagreement wins here too;
-        # otherwise this call would repaint the reassuring version over
-        # the honest one set by set_status().
-        shown = self.displayed_status_state()
-        value = shown.label if shown is not self.current_state else text.value
-        # Title: the short ledger. Value: the full spoken sentence. These
-        # were one string, and the menu bar showed the sentence.
-        operator_state = self.current_operator_state
-        headline = (
-            status_item_title(operator_state, glance)
-            if shown is self.current_state
-            and type(operator_state) is CanonicalOperatorState
-            else ""
-        )
-        button.setTitle_(f" {headline or shown.label}")
-        for selector, item in (
-            ("setAccessibilityLabel_", text.label),
-            ("setAccessibilityValue_", value),
-            ("setAccessibilityHelp_", text.help),
-        ):
-            setter = getattr(button, selector, None)
-            if callable(setter):
-                setter(item)
-        button.setToolTip_(
-            text.help
-            if shown is self.current_state
-            else f"{PRODUCT_DISPLAY_NAME} Agent Monitor: {shown.label}"
-        )
 
     def set_status(
         self, state: StatusBarState, *, ask_count: int = 0, done_badge: bool = False
@@ -6308,54 +6097,6 @@ class StatusBarController(NSObject):
                 now=self._presentation_monotonic(),
                 sleeping=sleeping,
             )
-        if self.status_item is None:
-            return
-        button = self.status_item.button()
-        if button is None:
-            return
-        # Idle is the only state with no evidence of its own, so it is the
-        # only one that can be a lie. shown replaces it -- and only it --
-        # when JR-Bar knows it is unconnected or hearing nothing.
-        shown = self.displayed_status_state()
-        # The badge: with several sessions waiting at once, the count is
-        # the difference between "check sometime" and "two are stuck".
-        if getattr(self.settings, "menu_bar_label_enabled", False):
-            title = (
-                f" {shown.label} ({ask_count})" if ask_count >= 2 else f" {shown.label}"
-            )
-        elif shown is not state:
-            # Icon-only is a preference about a working monitor. "I cannot
-            # hear your agents" is not status, it is a broken product, and
-            # it gets words whether or not the label is switched on.
-            title = f" {shown.label}"
-        else:
-            # Icon-only, like native menu extras -- the symbol carries the
-            # state; text appears only when it MEANS something (a count).
-            title = f" ({ask_count})" if ask_count >= 2 else ""
-        if done_badge and ask_count == 0:
-            # "Something finished since you last looked" -- cleared the
-            # moment the menu opens (the T3 lastVisitedAt read model).
-            title = f"{title} \u2713" if title else " \u2713"
-        operator_state = self.current_operator_state
-        if (
-            type(glance) is ResolvedGlance
-            and type(operator_state) is CanonicalOperatorState
-            and shown is state
-        ):
-            title = f" {status_item_title(operator_state, glance) or title.strip()}"
-        button.setTitle_(title)
-        button.setImage_(
-            image_for_symbol(shown.symbol, shown.label)
-            or image_for_symbol(state.symbol, state.label)
-        )
-        button.setToolTip_(f"{PRODUCT_DISPLAY_NAME} Agent Monitor: {shown.label}")
-        if type(glance) is ResolvedGlance:
-            self._apply_status_accessibility_text(
-                glance,
-                self._status_finite_cues,
-            )
-        if previous != state:
-            log_status_bar(f"state={state.label}")
 
     def build_monitor(self) -> LiveAgentMonitor:
         socket_path = default_event_socket_path()
@@ -9971,7 +9712,6 @@ class StatusBarController(NSObject):
             )
             self._status_finite_cues = finite_cues
             self._status_cue_deadline = finite_cues.next_deadline
-            self._apply_status_accessibility_text(glance, finite_cues)
         if not self._runtime_started or inputs.display_asleep or inputs.app_terminating:
             return None
         deadlines = [
@@ -10476,7 +10216,6 @@ class StatusBarController(NSObject):
             finite_cues = self.status_cue_coordinator.advance(now=now)
             self._status_finite_cues = finite_cues
             self._status_cue_deadline = finite_cues.next_deadline
-            self._apply_status_accessibility_text(glance, finite_cues)
         self._reconcile_current_presentation_inputs()
         if changed:
             self._production_force_refresh = True
@@ -11682,10 +11421,6 @@ def ask_statuses(projection, settings=None, *, include_quieted=False) -> list[Ag
 
 
 _symbol_image_cache: dict[tuple[str, str], object] = {}
-
-
-def image_for_symbol(symbol: str, description: str):
-    return None
 
 
 def log_status_bar_debug(message: str) -> None:

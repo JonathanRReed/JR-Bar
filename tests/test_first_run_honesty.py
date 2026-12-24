@@ -1,11 +1,9 @@
-"""A fresh install must not say "Idle" when it means "nobody connected me"
-or "I cannot hear anything".
+"""A fresh install must be told apart from one that hears nothing.
 
 The failure that opened this project: installed hooks spoke a stale wire
-format, every event died in a TypeError, and the menu bar said Idle for an
-hour. These tests hold the three cases apart, hold the per-provider
-"last heard from" ledger honest, and hold the "why is it doing that" panel
-to the rule ladder it claims to explain.
+format, every event died in a TypeError, and the app said Idle for an hour.
+These tests hold the three cases apart and the per-provider "last heard from"
+ledger honest.
 """
 
 from __future__ import annotations
@@ -15,25 +13,11 @@ import os
 import tempfile
 import threading
 import unittest
-from datetime import datetime, timezone
 from pathlib import Path
 from unittest.mock import patch
 
-from jrbar.accessibility_display import AccessibilityDisplayPreferences
-from jrbar.attention import AttentionProjection, LifecycleMode, ProjectedAgentRow
 from jrbar.doctor import DiagnosticCheck, DiagnosticCode
-from jrbar.models import AgentMode, AgentStatus
-from jrbar.presentation_policy import (
-    CapacityGlance,
-    FiniteCue,
-    GlanceInputs,
-    GlanceOverrideReason,
-    GlanceSemantic,
-    ResolvedGlance,
-    SemanticGlyph,
-    resolve_glance,
-)
-from jrbar import decision_trace, intake_health
+from jrbar import intake_health
 
 NOW = 1_800_000_000.0
 
@@ -63,44 +47,6 @@ def report(probes, accepted=None, *, now: float = NOW) -> intake_health.IntakeRe
     )
 
 
-class FakeButton:
-    def __init__(self) -> None:
-        self.title = None
-        self.tooltip = None
-        self.image = "unset"
-        self.accessibility: dict[str, str] = {}
-
-    def setTitle_(self, value):
-        self.title = value
-
-    def setImage_(self, value):
-        self.image = value
-
-    def setToolTip_(self, value):
-        self.tooltip = value
-
-    def setAccessibilityLabel_(self, value):
-        self.accessibility["label"] = value
-
-    def setAccessibilityValue_(self, value):
-        self.accessibility["value"] = value
-
-    def setAccessibilityHelp_(self, value):
-        self.accessibility["help"] = value
-
-
-class FakeStatusItem:
-    def __init__(self, button: FakeButton) -> None:
-        self._button = button
-        self.menu = None
-
-    def button(self):
-        return self._button
-
-    def setMenu_(self, menu):
-        self.menu = menu
-
-
 def isolated_controller(case):
     """A real controller whose every disk touch lands in a temp dir."""
     tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
@@ -124,106 +70,7 @@ def isolated_controller(case):
     except SystemExit as exc:  # pragma: no cover - non-macOS runners
         case.skipTest(str(exc))
     controller = status_bar.StatusBarController.alloc().init()
-    button = FakeButton()
-    controller.status_item = FakeStatusItem(button)
-    return status_bar, controller, button
-
-
-class IdleIsThreeDifferentThingsTests(unittest.TestCase):
-    """A menu bar that says Idle three ways is a menu bar that lies twice."""
-
-    def setUp(self) -> None:
-        self.status_bar, self.controller, self.button = isolated_controller(self)
-
-    def test_a_mac_nobody_connected_is_not_called_idle(self) -> None:
-        self.controller.current_intake_report = report(
-            [probe("claude", "Claude", installed=False), probe("codex", "Codex", installed=False)]
-        )
-        self.controller.set_status(self.status_bar.STATE_IDLE)
-        self.assertEqual(self.button.title, " Not set up")
-        self.assertEqual(self.button.tooltip, "JR-Bar Agent Monitor: Not set up")
-        # The state machine is untouched: idle-dim and every equality
-        # test downstream still see plain Idle.
-        self.assertEqual(self.controller.current_state, self.status_bar.STATE_IDLE)
-        self.assertIsNotNone(self.controller.idle_since_monotonic)
-
-    def test_a_mac_whose_hooks_write_into_a_void_is_not_called_idle(self) -> None:
-        self.controller.current_intake_report = report(
-            [probe("claude", "Claude", wire=NOW - 30.0)]
-        )
-        self.controller.set_status(self.status_bar.STATE_IDLE)
-        self.assertEqual(self.button.title, " Not hearing agents")
-        self.assertEqual(
-            self.button.tooltip, "JR-Bar Agent Monitor: Not hearing agents"
-        )
-
-    def test_a_genuinely_idle_mac_is_still_called_idle(self) -> None:
-        self.controller.current_intake_report = report(
-            [probe("claude", "Claude", wire=NOW - 60.0)],
-            {"claude": NOW - 60.0},
-        )
-        self.controller.set_status(self.status_bar.STATE_IDLE)
-        self.assertEqual(self.button.tooltip, "JR-Bar Agent Monitor: Idle")
-        self.assertNotIn("Not", str(self.button.title))
-
-    def test_one_stuck_provider_beside_one_live_one_does_not_claim_deafness(self) -> None:
-        """SidePulse can hear Claude. Saying it hears nothing would be a lie
-        in the other direction -- the report names Codex instead."""
-        current = report(
-            [probe("claude", "Claude", wire=NOW - 60.0), probe("codex", "Codex", wire=NOW - 5.0)],
-            {"claude": NOW - 60.0},
-        )
-        self.controller.current_intake_report = current
-        self.controller.set_status(self.status_bar.STATE_IDLE)
-        self.assertEqual(self.button.tooltip, "JR-Bar Agent Monitor: Idle")
-        self.assertEqual(
-            [item.provider for item in current.stuck_providers], ["codex"]
-        )
-
-    def test_an_unavailable_symbol_never_blanks_the_menu_bar(self) -> None:
-        """A status item whose image resolves to None disappears from the
-        menu bar entirely. The honest state must never cost the icon."""
-        with patch.object(self.status_bar, "image_for_symbol", side_effect=[None, "idle-image"]):
-            self.controller.current_intake_report = report(
-                [probe("claude", "Claude", installed=False)]
-            )
-            self.controller.set_status(self.status_bar.STATE_IDLE)
-        self.assertEqual(self.button.image, "idle-image")
-
-    def test_a_working_agent_is_never_relabelled(self) -> None:
-        """Only Idle is ambiguous. Working carries its own evidence."""
-        self.controller.current_intake_report = report(
-            [probe("claude", "Claude", installed=False)]
-        )
-        self.controller.set_status(self.status_bar.STATE_WORKING)
-        self.assertEqual(self.button.tooltip, "JR-Bar Agent Monitor: Working")
-
-    def test_the_honest_label_survives_the_accessibility_repaint(self) -> None:
-        """set_status writes the title once and the accessibility pass
-        writes it again. Both must agree, or the reassuring version wins
-        by being second."""
-        from jrbar.operator_state import empty_operator_state
-
-        self.controller.current_intake_report = report(
-            [probe("claude", "Claude", installed=False)]
-        )
-        self.controller.current_operator_state = empty_operator_state()
-        self.controller.current_state = self.status_bar.STATE_IDLE
-        glance = ResolvedGlance(
-            semantic=GlanceSemantic.REST,
-            glyph=SemanticGlyph.REST,
-            cue=None,
-            override_reason=GlanceOverrideReason.NONE,
-            relay_epoch=1.0,
-            next_visual_change_at=None,
-        )
-        self.controller._apply_status_accessibility_text(
-            glance,
-            self.controller._status_finite_cues,
-        )
-        self.assertEqual(self.button.title, " Not set up")
-        self.assertEqual(self.button.accessibility["value"], "Not set up")
-        self.assertNotIn("No agents need attention", str(self.button.title))
+    return status_bar, controller
 
 
 class IntakeVerdictTests(unittest.TestCase):
@@ -233,7 +80,6 @@ class IntakeVerdictTests(unittest.TestCase):
         current = report([probe("claude", "Claude", installed=False)])
         self.assertIs(current.hook_state.check, DiagnosticCheck.HOOK_DETECTOR_STATE)
         self.assertIs(current.hook_state.code, DiagnosticCode.NOT_CONFIGURED)
-        self.assertEqual(intake_health.idle_disclosure(current), "Not set up")
 
     def test_a_hook_writing_ahead_of_canonical_state_reads_as_partial(self) -> None:
         current = report([probe("claude", "Claude", wire=NOW - 10.0)], {"claude": NOW - 4_000.0})
@@ -268,18 +114,23 @@ class IntakeVerdictTests(unittest.TestCase):
             {"claude": NOW - 300_000.0},
         )
         self.assertIs(current.providers[0].code, DiagnosticCode.UNAVAILABLE)
-        self.assertEqual(intake_health.idle_disclosure(current), "Not hearing agents")
         self.assertEqual(int(current.providers[0].heard_age_seconds // 86_400.0), 3)
 
     def test_installed_and_never_spoken_is_configured_not_broken(self) -> None:
         current = report([probe("claude", "Claude")])
         self.assertIs(current.providers[0].code, DiagnosticCode.CONFIGURED)
         self.assertIs(current.source_health.code, DiagnosticCode.HEALTHY)
-        self.assertIsNone(intake_health.idle_disclosure(current))
 
     def test_an_unreadable_config_is_not_reported_as_an_absent_one(self) -> None:
         current = report([probe("claude", "Claude", installed=False, probed=False)])
         self.assertIs(current.hook_state.code, DiagnosticCode.UNAVAILABLE)
+
+    def test_one_stuck_provider_beside_a_live_one_is_the_only_one_named(self) -> None:
+        current = report(
+            [probe("claude", "Claude", wire=NOW - 60.0), probe("codex", "Codex", wire=NOW - 5.0)],
+            {"claude": NOW - 60.0},
+        )
+        self.assertEqual([item.provider for item in current.stuck_providers], ["codex"])
 
     def test_some_installed_reads_as_partial_installation(self) -> None:
         current = report(
@@ -345,237 +196,11 @@ class LastHeardFromTests(unittest.TestCase):
             self.assertIsNone(intake_health._newest_record_epoch(empty, tail_bytes=512))
 
 
-class RuleLadderTests(unittest.TestCase):
-    """The panel explains presentation_policy's ladder. It must be the
-    same ladder, in the same order, or the panel is fiction."""
-
-    def _inputs(self, satisfied: set[GlanceSemantic]) -> GlanceInputs:
-        return GlanceInputs(
-            actionable_episode_key=(
-                "attention:one" if GlanceSemantic.ATTENTION in satisfied else None
-            ),
-            fresh_failure=(
-                FiniteCue("failure:one", GlanceSemantic.FRESH_FAILURE, 2, 0.4)
-                if GlanceSemantic.FRESH_FAILURE in satisfied
-                else None
-            ),
-            fresh_completion=(
-                FiniteCue("completion:one", GlanceSemantic.FRESH_COMPLETION, 2, 0.4)
-                if GlanceSemantic.FRESH_COMPLETION in satisfied
-                else None
-            ),
-            active=GlanceSemantic.ACTIVE in satisfied,
-            unresolved_failure=GlanceSemantic.UNRESOLVED_FAILURE in satisfied,
-            capacity=(
-                CapacityGlance("provider:one", 0.5)
-                if GlanceSemantic.CAPACITY in satisfied
-                else None
-            ),
-        )
-
-    def _resolve(self, satisfied: set[GlanceSemantic]) -> ResolvedGlance:
-        return resolve_glance(
-            self._inputs(satisfied),
-            presentation_time=100.0,
-            relay_epoch=10.0,
-            preferences=AccessibilityDisplayPreferences(
-                reduce_motion=False,
-                reduce_transparency=False,
-                increase_contrast=False,
-                differentiate_without_color=False,
-            ),
-        )
-
-    def test_the_panels_ladder_is_the_policys_ladder_in_order(self) -> None:
-        ladder = [semantic for semantic, _name in decision_trace.RULE_LADDER]
-        for index, semantic in enumerate(ladder):
-            # Satisfy this rung and every rung below it: the higher rung
-            # must still win, which is what "first rule that applies"
-            # means and what the panel renders.
-            satisfied = set(ladder[index:])
-            self.assertIs(
-                self._resolve(satisfied).semantic,
-                semantic,
-                f"rung {index + 1} ({semantic.value}) is not where the panel claims",
-            )
-
-    def test_the_panel_covers_every_semantic_the_policy_can_produce(self) -> None:
-        self.assertEqual(
-            {semantic for semantic, _name in decision_trace.RULE_LADDER},
-            set(GlanceSemantic),
-        )
-
-    def test_rungs_below_the_winner_are_reported_as_never_reached(self) -> None:
-        rungs = decision_trace.rungs_for_semantic(
-            GlanceSemantic.ACTIVE, overridden=False
-        )
-        outcomes = [rung.outcome for rung in rungs]
-        self.assertEqual(
-            outcomes,
-            [decision_trace.RungOutcome.NOT_MET] * 3
-            + [decision_trace.RungOutcome.MET]
-            + [decision_trace.RungOutcome.NOT_REACHED] * 3,
-        )
-
-    def test_an_override_is_never_reported_as_a_ladder_result(self) -> None:
-        rungs = decision_trace.rungs_for_semantic(GlanceSemantic.REST, overridden=True)
-        self.assertTrue(
-            all(rung.outcome is decision_trace.RungOutcome.NOT_REACHED for rung in rungs)
-        )
-
-
-class WhyPanelTests(unittest.TestCase):
-    """One place that answers which agent, which state, which rule, and
-    when it last changed -- without ever showing what an agent said."""
-
-    def setUp(self) -> None:
-        self.status_bar, self.controller, self.button = isolated_controller(self)
-
-    def _glance(self, semantic, *, override=GlanceOverrideReason.NONE, cue=None):
-        return ResolvedGlance(
-            semantic=semantic,
-            glyph=SemanticGlyph.REST,
-            cue=cue,
-            override_reason=override,
-            relay_epoch=1.0,
-            next_visual_change_at=None,
-        )
-
-    def _projection(self, status: AgentStatus, *, actionable: bool):
-        row = ProjectedAgentRow(
-            agent_id=status.agent_id,
-            provider=status.provider,
-            display_name=status.display_name,
-            lifecycle_mode=(
-                LifecycleMode.WAITING if actionable else LifecycleMode.ACTIVE
-            ),
-            actionable=actionable,
-            is_subagent=False,
-            updated_at=status.updated_at,
-            source_status=status,
-        )
-        return AttentionProjection(
-            lifecycle_mode=row.lifecycle_mode,
-            actionable_attention=(row,) if actionable else (),
-            visible_rows=(row,),
-            transient_signals=(),
-            dominant_provider=status.provider,
-            click_target_agent_id=status.agent_id,
-        )
-
-    def _status(self, *, mode=AgentMode.WAITING_FOR_INPUT) -> AgentStatus:
-        return AgentStatus(
-            provider="claude",
-            agent_id="claude:session:9f2c41aa",
-            display_name="refactor the parser",
-            mode=mode,
-            updated_at=datetime.now(timezone.utc),
-            event_name="Notification",
-            session_id="9f2c41aa-secret-session",
-            cwd="/Users/someone/Private/very-secret-project",
-            tool_name="Bash",
-            message="please approve rm -rf on the staging database",
-        )
-
-    def test_the_panel_names_the_rule_that_won_and_the_ones_it_beat(self) -> None:
-        self.controller._current_resolved_glance = self._glance(GlanceSemantic.ACTIVE)
-        self.controller.current_attention_projection = self._projection(
-            self._status(mode=AgentMode.WORKING), actionable=False
-        )
-        self.controller.current_intake_report = report(
-            [probe("claude", "Claude", wire=NOW - 60.0)], {"claude": NOW - 60.0}
-        )
-        text = decision_trace.decision_trace_text(self.controller.current_decision_trace())
-        self.assertIn("4. An agent is working", text)
-        self.assertIn("THIS ONE", text)
-        self.assertIn("1. Someone is waiting on you", text)
-        self.assertIn("not reached", text)
-        self.assertIn("refactor the parser — working", text)
-
-    def test_the_panel_reports_doctor_codes_rather_than_new_ones(self) -> None:
-        self.controller._current_resolved_glance = self._glance(GlanceSemantic.REST)
-        self.controller.current_intake_report = report(
-            [probe("claude", "Claude", wire=NOW - 60.0)], {"claude": NOW - 60.0}
-        )
-        text = decision_trace.decision_trace_text(self.controller.current_decision_trace())
-        self.assertIn(DiagnosticCheck.HOOK_DETECTOR_STATE.value, text)
-        self.assertIn(DiagnosticCheck.NEGOTIATED_SOURCE_HEALTH.value, text)
-        self.assertIn(DiagnosticCode.HEALTHY.value, text)
-
-    def test_the_panel_explains_the_decision_and_never_the_payload(self) -> None:
-        status = self._status()
-        self.controller._current_resolved_glance = self._glance(GlanceSemantic.ATTENTION)
-        self.controller.current_attention_projection = self._projection(
-            status, actionable=True
-        )
-        self.controller.current_intake_report = report([probe("claude", "Claude")])
-        text = decision_trace.decision_trace_text(self.controller.current_decision_trace())
-        self.assertIn("refactor the parser — waiting on you", text)
-        for secret in (
-            status.session_id,
-            status.cwd,
-            status.message,
-            status.tool_name,
-            status.event_name,
-            status.agent_id,
-        ):
-            self.assertNotIn(secret, text)
-
-    def test_the_panel_says_which_light_and_when_it_last_changed(self) -> None:
-        self.controller.note_glance_decision(self._glance(GlanceSemantic.REST))
-        self.controller._current_resolved_glance = self._glance(GlanceSemantic.REST)
-        text = decision_trace.decision_trace_text(self.controller.current_decision_trace())
-        self.assertIn("THE LIGHT RIGHT NOW", text)
-        self.assertIn("Rest · idle", text)
-        self.assertIn("Unchanged for", text)
-
-    def test_a_repaint_is_not_a_change(self) -> None:
-        """Refresh rewrites the same program every 15 seconds. A panel that
-        counted those as changes would answer "just now" forever."""
-        glance = self._glance(GlanceSemantic.REST)
-        self.assertTrue(self.controller.note_glance_decision(glance))
-        first = self.controller._glance_changed_at_epoch
-        self.assertFalse(self.controller.note_glance_decision(glance))
-        self.assertEqual(self.controller._glance_changed_at_epoch, first)
-        self.assertTrue(
-            self.controller.note_glance_decision(self._glance(GlanceSemantic.ACTIVE))
-        )
-        self.assertNotEqual(self.controller._glance_changed_at_epoch, None)
-
-    def test_an_override_is_named_instead_of_a_rule(self) -> None:
-        self.controller._current_resolved_glance = self._glance(
-            GlanceSemantic.REST, override=GlanceOverrideReason.FOCUS
-        )
-        text = decision_trace.decision_trace_text(self.controller.current_decision_trace())
-        self.assertIn("Overridden: a Focus is active", text)
-        self.assertNotIn("THIS ONE", text)
-
-    def test_the_panel_opens_before_any_light_is_resolved(self) -> None:
-        self.controller._current_resolved_glance = None
-        text = decision_trace.decision_trace_text(self.controller.current_decision_trace())
-        self.assertIn("No presentation has been resolved yet.", text)
-
-    def test_the_panel_reports_the_intake_it_would_otherwise_hide(self) -> None:
-        self.controller._current_resolved_glance = self._glance(GlanceSemantic.REST)
-        with patch.object(
-            self.status_bar.StatusBarController,
-            "refresh_intake_report",
-            autospec=True,
-            side_effect=lambda controller, **_kwargs: None,
-        ):
-            self.controller.current_intake_report = report(
-                [probe("claude", "Claude", wire=NOW - 30.0)]
-            )
-            body = self.controller.why_panel_body()
-        self.assertIn("writing to the log, nothing arriving", body)
-        self.assertIn("This panel explains the decision.", body)
-
-
 class IntakeRefreshTests(unittest.TestCase):
     """The controller owns the probe so the menu never pays for it."""
 
     def setUp(self) -> None:
-        self.status_bar, self.controller, self.button = isolated_controller(self)
+        self.status_bar, self.controller = isolated_controller(self)
 
     def test_the_filesystem_probe_is_cached_but_delivery_is_not(self) -> None:
         # The probe runs off-main in production; a synchronous stand-in
@@ -673,9 +298,9 @@ class IntakeRefreshTests(unittest.TestCase):
         ):
             self.controller.refresh_(None)
 
-    def test_the_report_is_current_before_the_title_is_written(self) -> None:
-        """refresh_() must judge intake before set_status, or the menu bar
-        keeps saying Idle for one more tick after it already knew better."""
+    def test_the_report_is_current_before_the_status_is_set(self) -> None:
+        """refresh_() must judge intake before set_status, or the lights keep
+        the old answer for one more tick after the daemon knew better."""
         order: list[str] = []
         self._run_refresh(order)
         self.assertEqual(order[:2], ["intake", "status"])

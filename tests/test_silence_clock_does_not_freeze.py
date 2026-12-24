@@ -35,7 +35,6 @@ from jrbar.operator_state import (
     ACTIVE_SILENCE_SECONDS,
     BootIdentifier,
     ClockSample,
-    active_silence_seconds_for,
     empty_operator_state,
     reduce_operator_state,
 )
@@ -142,7 +141,8 @@ def test_a_silent_active_work_stops_claiming_the_lights_and_being_counted(
 ) -> None:
     for provider in ALL_PROVIDERS:
         state = state_that_went_quiet(provider, WorkLifecycle.ACTIVE)
-        silent_for = active_silence_seconds_for(provider) + 60.0
+        # Hermes sends one event per turn, so this asks about it much later.
+        silent_for = (900.0 if provider == "hermes" else ACTIVE_SILENCE_SECONDS) + 60.0
         freeze_wall_clock(monkeypatch, silent_for)
 
         projection = live_projection(state, silent_for)

@@ -53,28 +53,7 @@ def active_usage_providers(controller, legacy) -> frozenset[str]:
     return frozenset(status.provider for status in snapshot.statuses if not status.is_subagent and status.mode in busy)
 
 
-def provider_usage_why_panel_body(controller, body: str, *, wall_clock=time.time) -> str:
-    from .provider_usage_menu import project_usage_menu
-
-    settings = controller._usage_menu_settings()
-    privacy_mode = False if settings is None else settings.menu_display.privacy_mode
-    policies = getattr(controller, "_jrbar_provider_instance_policies", None)
-    projection = project_usage_menu(
-        controller.provider_usage_state,
-        now=float(wall_clock()),
-        visual=getattr(policies, "visual", None),
-        privacy_mode=privacy_mode,
-    )
-    lines = ["Native provider usage", projection.title]
-    for row in projection.rows:
-        lines.append(f"  {row.title}")
-        if row.action_label:
-            lines.append(f"    Action: {row.action_label}")
-    return f"{body}\n\n" + "\n".join(lines)
-
-
 __all__ = [
     "active_usage_providers",
-    "provider_usage_why_panel_body",
     "screen_bar_quota_ember_level",
 ]

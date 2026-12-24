@@ -110,14 +110,6 @@ def test_provider_feedback_dispatch_is_extracted_behind_controller_methods() -> 
         _function(FEEDBACK_ACTIONS_MODULE, helper_name)
 
 
-def test_why_panel_forwards_the_user_privacy_setting() -> None:
-    why_method = _method("why_panel_body")
-    why_helper = _function(STATUS_PROJECTION_MODULE, "provider_usage_why_panel_body")
-
-    assert _calls(why_method).count("provider_usage_why_panel_body") == 1
-    assert "privacy_mode=privacy_mode" in ast.unparse(why_helper)
-
-
 def test_wrapper_does_not_rebind_objc_super_through_a_mutable_global__and_1_more() -> None:
     # --- scenario: wrapper_does_not_rebind_objc_super_through_a_mutable_global
     source = MODULE.read_text(encoding="utf-8")
@@ -129,27 +121,12 @@ def test_wrapper_does_not_rebind_objc_super_through_a_mutable_global__and_1_more
     assert "close" in calls
 
 
-def test_session_opening_consults_exact_instance_policy_before_legacy_router__and_1_more() -> None:
+def test_session_opening_consults_exact_instance_policy_before_legacy_router() -> None:
     # --- scenario: session_opening_consults_exact_instance_policy_before_legacy_router
     calls = _calls(_method("open_session"))
 
     assert "profile_session_action" in calls
     assert "open_session" in calls
-
-    # --- scenario: why_panel_override_preserves_the_base_context_keyword_contract
-    method = _method("why_panel_body")
-    kwonly = [argument.arg for argument in method.args.kwonlyargs]
-    assert kwonly == ["why_context", "wall_clock"]
-
-    base_call = next(
-        node
-        for node in ast.walk(method)
-        if isinstance(node, ast.Call)
-        and isinstance(node.func, ast.Attribute)
-        and node.func.attr == "why_panel_body"
-    )
-    keywords = {keyword.arg for keyword in base_call.keywords}
-    assert "why_context" in keywords
 
 
 _STATUS_BAR_PROBE_PREAMBLE = """

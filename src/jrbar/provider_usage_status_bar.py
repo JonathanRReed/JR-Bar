@@ -549,24 +549,6 @@ else:
                 )
             return result
 
-        def why_panel_body(
-            self,
-            *,
-            why_context=None,
-            wall_clock: Callable[[], float] = time.time,
-        ) -> str:
-            body = _BaseStatusBarController.why_panel_body(
-                self,
-                why_context=why_context,
-            )
-            from .provider_usage_status_projection import provider_usage_why_panel_body
-
-            return provider_usage_why_panel_body(
-                self,
-                body,
-                wall_clock=wall_clock,
-            )
-
         def applicationWillTerminate_(self, notification):
             if getattr(self, "_runtime_termination_started", False):
                 return None

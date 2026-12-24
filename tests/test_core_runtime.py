@@ -510,7 +510,6 @@ def test_headless_launch_skips_every_appkit_surface_and_serves__and_2_more(headl
     # live hook can overtake it; the interval thread starts after.
     assert _FakeDrainer.order == ["drain", "ingress", "start"]
     assert len(_FakeDrainer.instances) == 1
-    assert controller.status_item is None
     controller.virtual_status_device.show.assert_not_called()
     controller.virtual_status_device.hide.assert_called()
     selectors = [selector for _interval, selector, _repeats in _TimerAPI.calls]
