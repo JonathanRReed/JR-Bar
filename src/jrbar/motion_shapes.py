@@ -56,6 +56,10 @@ PROFILE_LEAD_MS = 320
 #: colour; the roll carries them around the strip.
 CHASE_TAIL: tuple[float, ...] = (1.0, 0.52, 0.24, 0.10, 0.03, 0.0, 0.0, 0.0)
 COMET_TAIL: tuple[float, ...] = (1.0, 0.38, 0.14, 0.05, 0.01, 0.0, 0.0, 0.0)
+#: Chase is an even wave, the same before its crest as behind it, with no
+#: head: wide and narrow. A quarter of the strip and more is dark between.
+WIDE_WAVE: tuple[float, ...] = (1.0, 0.7, 0.3, 0.0, 0.0, 0.0, 0.3, 0.7)
+NARROW_WAVE: tuple[float, ...] = (1.0, 0.35, 0.0, 0.0, 0.0, 0.0, 0.0, 0.35)
 MARQUEE_TAIL: tuple[float, ...] = (1.0, 0.45, 0.14, 0.03, 1.0, 0.45, 0.14, 0.03)
 #: Tide never goes dark: a broad swell moving through a lit strip.
 TIDE_TAIL: tuple[float, ...] = (1.0, 0.86, 0.60, 0.36, 0.22, 0.24, 0.44, 0.72)
@@ -201,6 +205,19 @@ def travelling_wave(
     ]
 
 
+#: How bright the deep end of a gradient is beside its light end.
+GRADIENT_DEEP = 0.7
+
+
+def gradient_shade(color: str, place: float, span_degrees: float) -> str:
+    """One shade of the gradient made from ``color``: the hue turns through
+    ``span_degrees`` and the light deepens from place 0 to place 1."""
+    from .light_frames import turned_hue
+
+    level = 1.0 - (1.0 - GRADIENT_DEEP) * place
+    return shade(turned_hue(color, (0.5 - place) * float(span_degrees)), level)
+
+
 def gradient_wave(
     color: str,
     *,
@@ -212,22 +229,20 @@ def gradient_wave(
     ends: tuple[str, str] | None = None,
     reverse: bool = False,
 ) -> list[str]:
-    """A hue ramp travelling the strip: colour moves, brightness does not.
+    """Several shades of one colour rolling along the strip.
 
-    The one motion with no dark LED at any instant, so it never reads as a
-    flash however fast it is set to run. The ramp goes there and back round
+    No LED is dark at any instant, so it never reads as a flash however fast
+    it is set to run. The ramp goes there and back round
     the strip (A to B to A), so the roll has no seam: a straight A-to-B
     ramp put B beside A once a lap, and that edge was what the eye followed.
-    ``ends`` replaces the hue ramp with a blend between two chosen colours.
+    ``ends`` replaces the shades with a blend between two chosen colours.
     """
-    from .light_frames import turned_hue
-
     count = max(1, int(led_count))
     there_and_back = [1.0 - abs(2.0 * index / count - 1.0) for index in range(count)]
     if ends is not None:
         shades = [mix(ends[0], ends[1], place) for place in there_and_back]
     else:
-        shades = [turned_hue(color, (place - 0.5) * float(span_degrees)) for place in there_and_back]
+        shades = [gradient_shade(color, place, span_degrees) for place in there_and_back]
     duration = max(MIN_STEP_MS * count, int(lap_ms))
     lead = step_ms_for(duration, count) if lead_ms is None else int(lead_ms)
     direction = "roll-left" if reverse else "roll-right"
@@ -605,6 +620,8 @@ def frontier(
 #: One bright LED's worth of glint: a thin crest and a short shoulder,
 #: so the pass reads as light catching a rim, not as a comet with a tail.
 GLINT_TAIL: tuple[float, ...] = (1.0, 0.18, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0)
+#: How white a glint is: light off the surface, not the surface's colour.
+GLINT_WHITE = 0.6
 
 
 def glint(
@@ -613,7 +630,7 @@ def glint(
     led_count: int,
     lap_ms: int,
     laps: int = 1,
-    bed: float = 0.62,
+    bed: float = 0.75,
     head: str | None = None,
     reverse: bool = False,
 ) -> list[str]:
@@ -657,13 +674,28 @@ def breath(
     ]
 
 
-def crossfade(color: str, other: str, *, cycle_ms: int) -> list[str]:
-    """Two tones trading places without either of them ever going dark."""
-    total = max(2, int(cycle_ms))
-    half = max(1, total // 2)
+#: How far round the colour wheel Two Tones' second tone and Gradient's two
+#: ends sit, unless chosen.
+SECOND_TONE_HUE = 60.0
+GRADIENT_HUES = 90.0
+#: How bright the second tone is beside the first: a deeper colour, not only
+#: another one, so the two part for an eye that sees few hues as well.
+SECOND_TONE_DEEP = 0.75
+#: How far round the wheel every other band of the Carousel sits.
+CAROUSEL_HUE = 60.0
+
+
+def two_tones(color: str, other: str, *, cycle_ms: int) -> list[str]:
+    """Two tones taking turns: each is held long enough to be seen for what
+    it is, and neither goes dark on the way to the other."""
+    total = max(4, int(cycle_ms))
+    move = max(1, int(total * 0.22))
+    hold = max(1, total // 2 - move)
     return [
-        f"{color} {_time(half)} cosine",
-        f"{other} {_time(total - half)} cosine",
+        f"{color} {_time(move)} cosine",
+        f"{color} {_time(hold)} linear",
+        f"{other} {_time(move)} cosine",
+        f"{other} {_time(total - 2 * move - hold)} linear",
     ]
 
 
@@ -1372,7 +1404,7 @@ def _motion_lines(
     laps = 1 if compact else ROLL_LAPS
     tinted = shade(head, ceiling) if head else None
     if motion in {KITT, SCANNER, PENDULUM}:
-        if count <= 2:
+        if count <= 2 and motion != SCANNER:
             # Keep a safe base cadence without flattening the speed control.
             cycle += 2200
         floor_color = shade(peak, _number(params, "background_glow", 0.0, 0.0, 100.0) / 100.0)
@@ -1395,9 +1427,9 @@ def _motion_lines(
     if motion == DUOTONE:
         palette = _palette(params, "palette", most=2)
         if palette:
-            return crossfade(shade(palette[0], ceiling), shade(palette[1], ceiling), cycle_ms=cycle)
-        offset = _number(params, "secondary_hue_offset_degrees", 40.0, -180.0, 180.0)
-        return crossfade(peak, frames.turned_hue(peak, offset), cycle_ms=cycle)
+            return two_tones(shade(palette[0], ceiling), shade(palette[1], ceiling), cycle_ms=cycle)
+        offset = _number(params, "secondary_hue_offset_degrees", SECOND_TONE_HUE, -180.0, 180.0)
+        return two_tones(peak, shade(frames.turned_hue(peak, offset), SECOND_TONE_DEEP), cycle_ms=cycle)
     if motion in (TWINKLE, FLICKER):
         # Twinkle sparks over darkness; flicker shimmers over a lit bed at a
         # shorter spark, so the two read as different weather rather than
@@ -1505,8 +1537,12 @@ def _motion_lines(
     if motion == CHASE:
         softness = _number(params, "softness", 1.0, 0.0, 1.0)
         crests = _whole(params, "crests", 1, 1, 3)
-        profile = periodic_tail(
-            blended_tail(CHASE_TAIL, COMET_TAIL, softness), crests=crests, led_count=count
+        wave = blended_tail(WIDE_WAVE, NARROW_WAVE, softness)
+        # A shorter strip takes the wave at even places round the ring, so
+        # it stays the same on both sides of its crest.
+        profile = (
+            periodic_tail(wave, crests=crests, led_count=count) if crests > 1
+            else tuple(wave[round(led * len(wave) / count) % len(wave)] for led in range(count))
         )
         backwards = _choice(params, "direction", "forward", ("forward", "reverse")) == "reverse"
         return travelling_wave(
@@ -1529,11 +1565,14 @@ def _motion_lines(
     if motion == GLINT:
         # Glint keeps its lit bed on every strip length -- even the Dot,
         # where the other travelling shapes wipe or crossfade.
-        bed = _number(params, "bed", 0.62, 0.3, 0.9)
-        return glint(peak, led_count=count, lap_ms=cycle, laps=laps, bed=bed, head=tinted)
+        bed = _number(params, "bed", 0.75, 0.3, 0.9)
+        spark = tinted or mix(peak, shade("#FFFFFF", max(_channels(peak)) / 255.0), GLINT_WHITE)
+        if alone:
+            return frames.gleam(peak, spark, led_count=count, cycle_ms=cycle, bed=bed)
+        return glint(peak, led_count=count, lap_ms=cycle, laps=laps, bed=bed, head=spark)
     if motion == MARQUEE:
         crests = _whole(params, "crests", 2, 1, 3)
-        rotation = _number(params, "palette_rotation_degrees", 0.0, 0.0, 180.0)
+        rotation = _number(params, "palette_rotation_degrees", CAROUSEL_HUE, 0.0, 180.0)
         backwards = _choice(params, "direction", "forward", ("forward", "reverse")) == "reverse"
         profile = periodic_tail(MARQUEE_TAIL[:4], crests=crests, led_count=count)
         lines = travelling_wave(
@@ -1549,7 +1588,7 @@ def _motion_lines(
         return travelling_wave(peak, led_count=count, lap_ms=2 * cycle, tail=profile, laps=laps)
     if motion == GRADIENT:
         palette = _palette(params, "palette", most=2)
-        span = _number(params, "hue_span_degrees", 48.0, 0.0, 120.0)
+        span = _number(params, "hue_span_degrees", GRADIENT_HUES, 0.0, 120.0)
         backwards = _choice(params, "direction", "forward", ("forward", "reverse")) == "reverse"
         return gradient_wave(
             peak,
@@ -1571,16 +1610,13 @@ def _motion_lines(
             tail_leds=round(2.0 * beam / 3.0, 3),
         )
     if motion == SCANNER:
-        # The same bounce with a tighter head and a quicker step: a machine
-        # looking for something, where KITT is a machine thinking.
         beam = _whole(params, "beam_width", 1, 1, 4)
-        trail = _number(params, "trail", 0.35, 0.0, 1.0)
-        return bounce(
-            peak,
-            floor_color,
-            led_count=count,
-            step_ms=max(300 if count <= 2 else MIN_STEP_MS, int(_travel_step(cycle, count) * 0.7)),
-            tail_leds=round(1.0 + 0.5 * (beam - 1) + trail / 0.7, 3),
+        glow = _number(params, "trail", 0.35, 0.0, 1.0)
+        if count <= 2:
+            return frames.dot_radar(peak, floor_color, pass_ms=cycle, glow=glow)
+        return frames.radar(
+            peak, floor_color, led_count=count, step_ms=max(MIN_STEP_MS, int(cycle * 0.7) // count),
+            line_leds=0.5 + 0.5 * beam, glow=glow,
         )
     if motion == PENDULUM:
         reach = _number(params, "glow", PENDULUM_TAIL_LEDS, 1.0, 3.0)
@@ -1666,14 +1702,15 @@ def _dot_drawing(
         return frames.dot_comet(peak, floor_color, lap_ms=cycle_ms, reverse=reverse, head=head)
     if motion == GRADIENT:
         palette = _palette(params, "palette", most=2)
-        span = _number(params, "hue_span_degrees", 48.0, 0.0, 120.0)
-        ends = (
-            (shade(palette[0], ceiling), shade(palette[1], ceiling)) if palette
-            else (frames.turned_hue(peak, -span / 2.0), frames.turned_hue(peak, span / 2.0))
-        )
-        return frames.dot_swap(*(ends[::-1] if reverse else ends), lap_ms=cycle_ms, move=1.0)
+        span = _number(params, "hue_span_degrees", GRADIENT_HUES, 0.0, 120.0)
+        if palette:
+            first, last = (shade(tone, ceiling) for tone in palette)
+            shades = [first, mix(first, last, 0.5), last]
+        else:
+            shades = [gradient_shade(peak, place, span) for place in (0.0, 0.5, 1.0)]
+        return frames.dot_shades(shades[::-1] if reverse else shades, lap_ms=cycle_ms)
     if motion == MARQUEE:
-        rotation = _number(params, "palette_rotation_degrees", 0.0, 0.0, 180.0)
+        rotation = _number(params, "palette_rotation_degrees", CAROUSEL_HUE, 0.0, 180.0)
         other = shade(frames.turned_hue(peak, rotation), 0.55 if rotation else MARQUEE_TAIL[2])
         return frames.dot_swap(*((other, peak) if reverse else (peak, other)), lap_ms=cycle_ms, move=0.4)
     if motion == TIDE:
@@ -1759,7 +1796,6 @@ __all__ = (
     "bounce",
     "breath",
     "converge",
-    "crossfade",
     "drift",
     "ember",
     "fill",
@@ -1775,4 +1811,5 @@ __all__ = (
     "shade",
     "step_ms_for",
     "travelling_wave",
+    "two_tones",
 )

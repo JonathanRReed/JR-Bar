@@ -157,74 +157,93 @@ def _swirl(phase: float, place: float, waves: float, seed: float) -> float:
     return max(0.0, min(1.0, 0.5 + 0.31 * first + 0.27 * second))
 
 
+#: How bright Drift's cloud gets, as a share of the agent's own light: it is
+#: the quiet one of the effects that move.
+CLOUD_CREST = 0.85
+
+
 @_kept
 def cloud(peak: str, *, led_count: int, cycle_ms: int, detune: float) -> list[str]:
-    """Drift: one soft patch of light wandering over a nearly dark strip.
-    ``detune`` (0-1) is how far the LEDs stray from each other."""
-    waves = 0.18 + 0.75 * detune
+    """Drift: one dim patch of light wandering up and down a dark strip, in
+    no hurry. ``detune`` (0-1) is how small the patch is, and so how far
+    each LED strays from its neighbours."""
+    last = max(1, led_count - 1)
+    width = 0.38 - 0.16 * detune
 
     def paint(phase: float, led: int) -> str:
-        level = _swirl(phase, led / max(1, led_count - 1), waves, 0.13)
-        return _shade(peak, DIMMEST_LEVEL + (1.0 - DIMMEST_LEVEL) * level**1.35)
+        turn = math.tau * phase
+        centre = 0.5 - 0.42 * math.cos(turn) + 0.14 * math.sin(2.0 * turn)
+        level = CLOUD_CREST * math.exp(-(((led / last - centre) / width) ** 2))
+        return _shade(peak, level) if level > DIMMEST_LEVEL else "#000000"
 
-    return field_loop(paint, led_count=led_count, period_ms=cycle_ms * 3.0)
+    return field_loop(paint, led_count=led_count, period_ms=cycle_ms * 3.6)
+
+
+#: How far round the colour wheel Aurora's curtains reach, end to end.
+AURORA_HUES = 96.0
 
 
 @_kept
 def aurora(peak: str, *, led_count: int, cycle_ms: int, waves: int, seed: int,
            palette: tuple[str, ...] = ()) -> list[str]:
-    """Curtains of light over a bed that never goes dark. The colour moves
-    too: a little either side of the agent's own, or through ``palette``."""
+    """Curtains of colour that never go dark: the neighbouring hues on
+    either side of the agent's own pass through it, or those of
+    ``palette``. The colour is the motion; the brightness only sways."""
     offset = (seed * 0.137) % 1.0
 
     def paint(phase: float, led: int) -> str:
         place = led / max(1, led_count - 1)
-        level = 0.24 + 0.76 * _swirl(phase, place, 0.28 * waves, offset) ** 1.2
+        level = 0.42 + 0.58 * _swirl(phase, place, 0.28 * waves, offset)
         turn = _swirl(phase + 0.35, place, 0.22 * waves, offset + 0.4)
         if palette:
             spot = turn * (len(palette) - 1)
             index = min(len(palette) - 2, int(spot))
             tone = _mix(palette[index], palette[index + 1], spot - index)
         else:
-            tone = turned_hue(peak, (turn - 0.5) * 56.0)
+            tone = turned_hue(peak, (turn - 0.5) * AURORA_HUES)
         return _shade(tone, level)
 
     return field_loop(paint, led_count=led_count, period_ms=cycle_ms * 3.4)
 
 
-#: A flame's own pace: leaps, falters and long steady stretches.
-CANDLE_BEATS: tuple[tuple[float, float, float], ...] = (
+#: A flame's own pace: it burns, a draught catches it, it half recovers, is
+#: caught again, and stands up. A lean of None is the whole flame at once.
+CANDLE_BEATS: tuple[tuple[float, float, float | None], ...] = (
     # share of the loop, height, lean
-    (0.20, 0.92, -0.10),
-    (0.11, 0.35, 0.55),
-    (0.15, 0.80, 0.10),
-    (0.27, 1.00, -0.25),
-    (0.10, 0.10, -0.70),
-    (0.17, 0.62, 0.30),
+    (0.36, 0.94, -0.30),
+    (0.05, 0.00, None),
+    (0.08, 0.72, None),
+    (0.06, 0.15, None),
+    (0.13, 1.00, 0.35),
+    (0.22, 0.86, None),
+    (0.04, 0.20, None),
+    (0.06, 0.96, None),
 )
 
 
 @_kept
 def candle(peak: str, *, led_count: int, cycle_ms: int, bed: float, variation: float,
            seed: int) -> list[str]:
-    """Flicker: one flame along the strip. It is tallest in the middle,
-    leans, ducks in a draught and stands up again, and never goes out.
+    """Flicker: one flame, so every LED moves together. It burns, ducks
+    suddenly in a draught, and stands up again, and never goes out.
     ``bed`` is how bright the ducked flame stays and ``variation`` how deep
     it ducks."""
     middle = (led_count - 1) / 2.0
-    order = CANDLE_BEATS[seed % 6:] + CANDLE_BEATS[:seed % 6]
+    start = seed % len(CANDLE_BEATS)
     nudge = math.sin(seed * 1.7) * 0.25
-    order = tuple((share, height, lean + nudge) for share, height, lean in order)
     pictures = []
-    for share, height, lean in order:
-        tall = 1.0 - (1.0 - height) * min(1.0, 0.2 + 1.6 * variation)
+    for share, height, lean in CANDLE_BEATS[start:] + CANDLE_BEATS[:start]:
+        tall = 1.0 - (1.0 - height) * min(1.0, 0.3 + 1.4 * variation)
         colors = []
         for led in range(led_count):
-            away = abs(led - middle - lean * middle * 0.5) / max(1.0, middle)
-            flame = tall * max(0.0, 1.0 - 0.55 * away**1.6 * (1.4 - 0.5 * tall))
-            colors.append(_shade(peak, bed + (1.0 - bed) * flame))
-        pictures.append((colors, max(140.0, share * cycle_ms * 1.5), "linear"))
+            away = 0.0 if lean is None else abs(led - middle - (lean + nudge) * middle) / max(1.0, middle)
+            colors.append(_shade(peak, bed + (1.0 - bed) * tall * max(0.0, 1.0 - 0.3 * away**1.6)))
+        pictures.append((colors, max(100.0, share * cycle_ms * 1.5), "linear"))
     return closed_loop(pictures)
+
+
+#: How warm the cooler of the Dot's two coals gets beside the hotter one.
+DOT_COAL = 0.92
 
 
 @_kept
@@ -237,7 +256,9 @@ def coals(peak: str, floor_color: str, *, led_count: int, cycle_ms: int, bed: fl
         colors = []
         for led in range(led_count):
             away = abs(led - middle - centre) / max(1.0, middle)
-            warmth = max(0.14, 1.0 - min(1.0, away) ** 1.6)
+            # Two LEDs are two coals in one bed: they glow together, and one
+            # is the hotter of the two on each breath.
+            warmth = max(0.14 if led_count > 2 else DOT_COAL, 1.0 - min(1.0, away) ** 1.6)
             colors.append(_mix(floor_color, _shade(peak, bed + (1.0 - bed) * heat * warmth),
                                0.45 + 0.55 * warmth))
         return colors
@@ -249,6 +270,85 @@ def coals(peak: str, floor_color: str, *, led_count: int, cycle_ms: int, bed: fl
         (profile(swing, 1.0), cycle_ms * 0.42, "cosine"),
         (profile(0.0, 0.0), cycle_ms * 0.58, "cosine"),
     ])
+
+
+#: How bright the Scanner's line is beside what it finds.
+RADAR_LINE = 0.45
+#: Where the line finds something, in steps from the start of the first of
+#: two passes, for eight LEDs. Three finds, on LEDs 5, 2 and 7.
+RADAR_FINDS = (5, 10, 15)
+
+
+@_kept
+def radar(peak: str, floor_color: str, *, led_count: int, step_ms: int, line_leds: float,
+          glow: float) -> list[str]:
+    """Scanner: a thin dim line runs along the strip, always the same way.
+    Where it finds something that LED flares and dies away slowly behind it,
+    and the second pass finds something else.
+
+    Each program line runs from one find to the next: the last find fades
+    while the sweep goes on, and the flare tops out just as the line ends.
+    ``glow`` (0-1) is how long a find takes to die away.
+    """
+    half = (led_count + 1) // 2
+    finds = RADAR_FINDS if led_count == 8 else (half, led_count + half - 1)
+    dim = _mix(floor_color, peak, RADAR_LINE)
+    lines = [f"{floor_color} 0ms; {finds[-1] % led_count}:{peak} 0ms"]
+    before = finds[-1] - 2 * led_count
+    for find in finds:
+        span = (find - before) * step_ms
+        faded = before % led_count
+        segments = [f"{faded}:{floor_color} {format_time(round(span * (0.7 + 0.3 * glow)))}"]
+        # The LED beside a flare is lost in its light, so the line picks up
+        # again one further on.
+        for place in range(before + 2, find):
+            led = place % led_count
+            if led != faded:
+                # A wide line narrows beside a find, so its width never
+                # makes the pass take longer.
+                passing = (place - before) * step_ms
+                reach = min(round(step_ms * line_leds), passing, span - passing)
+                segments.append(f"{led}:{dim} {format_time(2 * reach)} pulse {format_time(passing - reach)}")
+        rise = min(step_ms, 160)
+        segments.append(f"{find % led_count}:{peak} {format_time(rise)} {format_time(span - rise)}")
+        lines.append("; ".join(segments))
+        before = find
+    return lines
+
+
+def dot_radar(peak: str, floor_color: str, *, pass_ms: int, glow: float, brief: bool = False) -> list[str]:
+    """Scanner on two LEDs: a find flares on one and dies away slowly, then
+    another on the other, sooner than the eye expects. The old find goes out
+    as the new one flares, so the two are never lit alike.
+
+    ``brief`` is for four agents taking turns: it fades in from the turn
+    before, and a find always takes until the next one to die away."""
+    dim = _mix(floor_color, peak, RADAR_LINE)
+    rise = 140
+    lines = [f"{floor_color} 0ms; 0:{dim} 0ms"]
+    for found, old, share in ((1, 0, 1.2), (0, 1, 0.8)):
+        fade = round(pass_ms * share) - rise
+        dying = fade if brief else round(fade * (0.5 + 0.5 * glow))
+        # The LED that went out keeps the time, so the wait needs no line.
+        lines += [
+            f"{found}:{peak} {format_time(rise)}; {old}:{floor_color} {format_time(rise)}",
+            f"{found}:{dim} {format_time(dying)} ease-out; {old}:{floor_color} {format_time(fade)}" + (" ease-out" if brief else ""),
+        ]
+    return lines[1:] if brief else lines
+
+
+def gleam(peak: str, spark: str, *, led_count: int, cycle_ms: int, bed: float) -> list[str]:
+    """Glint: a strip that stays lit, and now and then one quick spark that
+    runs along it and is gone, the way light catches the rim of a glass."""
+    held = _shade(peak, bed)
+    step = max(60, round(cycle_ms * 0.32 / led_count))
+    flash = max(240, 2 * step)
+    segments = [
+        f"{led}:{spark} {format_time(flash)} pulse" + (f" {format_time(led * step)}" if led else "")
+        for led in range(led_count)
+    ]
+    crossing = (led_count - 1) * step + flash
+    return [f"{held} {format_time(max(200, cycle_ms - crossing))} cosine", "; ".join(segments)]
 
 
 def heart(peak: str, floor_color: str, *, led_count: int, cycle_ms: int, rest_ratio: float) -> list[str]:
@@ -302,13 +402,13 @@ def flower(peak: str, floor_color: str, *, led_count: int, cycle_ms: int, hold_m
 
     def line(target: str, span: float, easing: str, *, inward: bool) -> str:
         segments: dict[int, list[str]] = {}
-        step = span * 0.45 / reach
+        step = span * 0.62 / reach
         for led in range(led_count):
             away = max(0.0, abs(led - middle) - offset)
             delay = round((reach - away if inward else away) * step)
             segments.setdefault(delay, []).append(f"{led}:{target}")
         return "; ".join(
-            f"{' '.join(leds)} {format_time(round(span * 0.55))} {easing}"
+            f"{' '.join(leds)} {format_time(round(span * 0.38))} {easing}"
             + (f" {format_time(delay)}" if delay else "")
             for delay, leds in segments.items()
         )
@@ -341,8 +441,7 @@ def dot_comet(peak: str, floor_color: str, *, lap_ms: int, reverse: bool, head: 
 
 def dot_swap(first: str, second: str, *, lap_ms: int, move: float = 0.5) -> list[str]:
     """The two LEDs hold two colours and trade them. ``move`` is the share of
-    the time spent moving: a slow drift for a gradient, a quick change with a
-    hold for a marquee."""
+    the time spent moving; the rest is held."""
     half = lap_ms / 2.0
     moving = max(180.0, half * move)
     lines = []
@@ -351,6 +450,16 @@ def dot_swap(first: str, second: str, *, lap_ms: int, move: float = 0.5) -> list
         if half - moving >= 40.0:
             lines.append(picture(pair, half - moving, "linear"))
     return lines
+
+
+def dot_shades(shades: Sequence[str], *, lap_ms: int) -> list[str]:
+    """Gradient on two LEDs: both run through the same shades, there and
+    back, the second a quarter of the way behind the first."""
+    first, middle, last = shades
+    ring = (first, middle, last, middle)
+    return closed_loop([
+        ((ring[turn], ring[turn - 1]), lap_ms / 4.0, "linear") for turn in range(4)
+    ])
 
 
 def dot_tide(peak: str, *, lap_ms: int, low: float, high: float) -> list[str]:

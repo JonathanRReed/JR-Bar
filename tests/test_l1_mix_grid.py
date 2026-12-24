@@ -76,10 +76,7 @@ def expected_played(mix, animation, variant, providers, count):
             return "alternate"  # Pulse entry frames also consume program lines.
         # Four Dot turns with seed fades exhaust the text budget even
         # after reducing each provider to one complete motion cycle.
-        if count == 2 and providers == 4 and (
-            (animation == "kitt" and variant == "default")
-            or (animation == "scanner" and variant == "default")
-        ):
+        if count == 2 and providers == 4 and animation == "kitt" and variant == "default":
             return "alternate"
         # A little machine takes about half a strip's program, or a third of
         # a Dot's; the two longest never share one.

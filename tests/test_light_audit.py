@@ -42,7 +42,7 @@ def test_checker_rejects_skipped_and_one_way_bouncing_heads():
 
     assert not sweep_errors(frames([0, 1, 2, 3, 2, 1, 0]), (0, 1, 2, 3), "kitt")
     assert sweep_errors(frames([0, 3, 0]), (0, 1, 2, 3), "kitt")
-    assert "no return pass" in sweep_errors(frames([0, 1, 2, 3]), (0, 1, 2, 3), "scanner")
+    assert "no return pass" in sweep_errors(frames([0, 1, 2, 3]), (0, 1, 2, 3), "pendulum")
     assert not sweep_errors(frames([0, 1, 2, 3, 0]), (0, 1, 2, 3), "chase")
 
 
@@ -178,7 +178,7 @@ def mutated_mix(tmp_path, monkeypatch, old, new):
     monkeypatch.setattr(production, "_has_sweep", module._has_sweep)
 
 
-@pytest.mark.parametrize("motion,mix,glow", (("kitt", "round_robin", 0), ("scanner", "spatial_split", 20),
+@pytest.mark.parametrize("motion,mix,glow", (("kitt", "round_robin", 0), ("kitt", "spatial_split", 20),
                                              ("pendulum", "round_robin", 20)))
 def test_inspect_rejects_original_broken_automatic_follower(tmp_path, monkeypatch, motion, mix, glow):
     mutated_mix(tmp_path, monkeypatch, '''                leader = agents[explicit[0]]
@@ -225,7 +225,7 @@ def test_swift_mirror_matches_firmware(swift_sampler, program_bank):
     assert not mirror_failures(swift_sampler, rows)
 
 
-@pytest.mark.parametrize("motion,period", (("kitt", 2217), ("scanner", 1865), ("pendulum", 2217)))
+@pytest.mark.parametrize("motion,period", (("kitt", 2217), ("scanner", 3097), ("pendulum", 2217)))
 def test_firmware_period_includes_seed_frame(motion, period):
     from jrbar.motion_shapes import render_motion
 

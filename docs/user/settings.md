@@ -191,8 +191,12 @@ The other pages:
 ## Sweep background
 
 In Studio, Knight Rider, Scanner and Pendulum have a **Background glow**
-slider. At 0%, the space behind the moving head is dark. Raise it to keep a dim
+slider. At 0%, the space behind the moving light is dark. Raise it to keep a dim
 background. Use the effect for an agent to save the change. Pendulum's **Swing width** controls the head's width.
+
+Knight Rider is a wide bright eye that goes back and forth. Scanner works like
+radar: a thin dim line always runs the same way, and what it finds flares up and
+slowly fades. **Trail** sets how slowly.
 
 ## Water and the other playful motions
 

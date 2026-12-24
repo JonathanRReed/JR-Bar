@@ -12,7 +12,7 @@ from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 
 from . import colors as colors_module
-from .motion_shapes import PENDULUM_LONGEST_SECONDS
+from .motion_shapes import CAROUSEL_HUE, GRADIENT_HUES, PENDULUM_LONGEST_SECONDS, SECOND_TONE_HUE
 
 PACK_EFFECT_METADATA_KEYS = frozenset(
     {
@@ -404,7 +404,7 @@ def _number(
 
 
 def _background_glow() -> EffectParameter:
-    return _number("background_glow", 0.0, "Brightness behind the moving head.", 0.0, 100.0, unit="%")
+    return _number("background_glow", 0.0, "Brightness behind the moving light.", 0.0, 100.0, unit="%")
 
 
 def _integer(
@@ -479,14 +479,7 @@ def _duration(*, minimum: float | None = None, maximum: float | None = None) -> 
 _DIRECTIONS = ("forward", "reverse")
 _PASS_MODES = ("continuous", "once", "twice")
 _PROVIDER_PARAMETER_METADATA: dict[str, tuple[EffectParameter, ...]] = {
-    colors_module.PROVIDER_ANIMATION_AUTO: (
-        _choice(
-            "mapping_source",
-            "state",
-            "Choose the current state map or a Scene-specific map.",
-            ("state", "scene"),
-        ),
-    ),
+    colors_module.PROVIDER_ANIMATION_AUTO: (),
     colors_module.MOTION_BREATHE: (
         _duration(minimum=0.5),
         _number(
@@ -501,7 +494,7 @@ _PROVIDER_PARAMETER_METADATA: dict[str, tuple[EffectParameter, ...]] = {
         _duration(minimum=0.5),
         _number(
             "secondary_hue_offset_degrees",
-            40.0,
+            SECOND_TONE_HUE,
             "How far round the colour wheel the second tone sits, when no palette is set.",
             -150.0,
             150.0,
@@ -520,7 +513,7 @@ _PROVIDER_PARAMETER_METADATA: dict[str, tuple[EffectParameter, ...]] = {
         _number(
             "softness",
             1.0,
-            "How gently the wave's tail fades: 0 is a comet's short tail, 1 a long soft one.",
+            "How wide and soft the wave is: 0 is narrow, 1 is wide.",
             0.0,
             1.0,
         ),
@@ -530,8 +523,8 @@ _PROVIDER_PARAMETER_METADATA: dict[str, tuple[EffectParameter, ...]] = {
         _choice("direction", "forward", "Direction of gradient travel.", _DIRECTIONS),
         _number(
             "hue_span_degrees",
-            48.0,
-            "Derived palette span when no explicit endpoints are supplied.",
+            GRADIENT_HUES,
+            "How far round the colour wheel the shades reach, when no palette is set.",
             0.0,
             120.0,
             unit="degrees",
@@ -555,8 +548,8 @@ _PROVIDER_PARAMETER_METADATA: dict[str, tuple[EffectParameter, ...]] = {
     colors_module.MOTION_SCANNER: (
         _background_glow(),
         _duration(minimum=1.0),
-        _integer("beam_width", 1, "Width of the bright scanning beam in LEDs.", 1, 4),
-        _number("trail", 0.35, "Relative length of the fading trail.", 0.0, 1.0),
+        _integer("beam_width", 1, "How wide the passing line is.", 1, 4),
+        _number("trail", 0.35, "How long what the line finds takes to fade.", 0.0, 1.0),
     ),
     colors_module.MOTION_KITT: (
         _background_glow(),
@@ -579,8 +572,8 @@ _PROVIDER_PARAMETER_METADATA: dict[str, tuple[EffectParameter, ...]] = {
     colors_module.MOTION_FLICKER: (
         _duration(minimum=1.7),
         _integer("seed", 271, "Picks one of many repeatable flicker patterns.", 0, 2_147_483_647),
-        _number("luminance_floor", 0.35, "Lowest relative luminance.", 0.1, 0.8),
-        _number("variation", 0.25, "How far the brightness wanders as it flickers.", 0.0, 0.5),
+        _number("luminance_floor", 0.35, "How bright the flame stays when it ducks.", 0.1, 0.8),
+        _number("variation", 0.25, "How deep the flame ducks.", 0.0, 0.5),
     ),
     colors_module.MOTION_STACK: (
         _duration(minimum=0.5),
@@ -599,17 +592,9 @@ _PROVIDER_PARAMETER_METADATA: dict[str, tuple[EffectParameter, ...]] = {
     ),
     colors_module.MOTION_DRIFT: (
         _duration(minimum=1.0),
-        _number("detune", 0.08, "How far each LED's slow swell strays from the others.", 0.0, 0.25),
+        _number("detune", 0.08, "How small the wandering patch is: 0 is wide, the top is a single light.", 0.0, 0.25),
     ),
-    colors_module.MOTION_CONVERGE: (
-        _duration(minimum=1.2),
-        _choice(
-            "variant",
-            "endpoints_to_center",
-            "Convergence geometry used for merge or handoff meaning.",
-            ("endpoints_to_center", "source_to_destination"),
-        ),
-    ),
+    colors_module.MOTION_CONVERGE: (_duration(minimum=1.2),),
     colors_module.MOTION_AURORA: (
         _duration(minimum=1.0),
         _palette(
@@ -617,7 +602,7 @@ _PROVIDER_PARAMETER_METADATA: dict[str, tuple[EffectParameter, ...]] = {
             "Up to four colours; leave it empty to take tones from the session's colour.",
             maximum_items=4,
         ),
-        _integer("wave_count", 2, "How many slow waves drift across the strip.", 1, 4),
+        _integer("wave_count", 2, "How many curtains of colour share the strip.", 1, 4),
         _integer("seed", 617, "Picks one of many repeatable wave patterns.", 0, 2_147_483_647),
     ),
     colors_module.MOTION_TIDE: (
@@ -659,7 +644,7 @@ _PROVIDER_PARAMETER_METADATA: dict[str, tuple[EffectParameter, ...]] = {
         _duration(minimum=0.5),
         _number(
             "bed",
-            0.62,
+            0.75,
             "Relative luminance the strip holds while the glint passes.",
             0.3,
             0.9,
@@ -671,7 +656,7 @@ _PROVIDER_PARAMETER_METADATA: dict[str, tuple[EffectParameter, ...]] = {
         _choice("direction", "forward", "Direction of palette rotation.", _DIRECTIONS),
         _number(
             "palette_rotation_degrees",
-            0.0,
+            CAROUSEL_HUE,
             "Turns every other band's hue by this much; 0 keeps one colour.",
             0.0,
             180.0,
@@ -756,6 +741,29 @@ _CALM_ANIMATIONS = frozenset({
 })
 _BRIGHT_ANIMATIONS = frozenset({colors_module.MOTION_AURORA, colors_module.MOTION_BLINK})
 
+#: Raised when an animation's look, values or defaults change, so an open
+#: Studio asks for the catalog again. One is the version nothing names.
+_ANIMATION_VERSIONS: dict[str, int] = {
+    colors_module.MOTION_SCANNER: 3,
+    **dict.fromkeys(
+        (
+            colors_module.PROVIDER_ANIMATION_AUTO,
+            colors_module.MOTION_AURORA,
+            colors_module.MOTION_CHASE,
+            colors_module.MOTION_CONVERGE,
+            colors_module.MOTION_DRIFT,
+            colors_module.MOTION_DUOTONE,
+            colors_module.MOTION_FLICKER,
+            colors_module.MOTION_GLINT,
+            colors_module.MOTION_GRADIENT,
+            colors_module.MOTION_KITT,
+            colors_module.MOTION_MARQUEE,
+            colors_module.MOTION_PENDULUM,
+        ),
+        2,
+    ),
+}
+
 
 def _provider_animation_effect(identifier: str) -> EffectDefinition:
     return _effect(
@@ -770,7 +778,7 @@ def _provider_animation_effect(identifier: str) -> EffectDefinition:
         compilation=(("motion", identifier),),
         catalog="provider_animation",
         parameter_metadata=_PROVIDER_PARAMETER_METADATA[identifier],
-        version=2 if identifier in {colors_module.MOTION_KITT, colors_module.MOTION_SCANNER, colors_module.MOTION_PENDULUM} else 1,
+        version=_ANIMATION_VERSIONS.get(identifier, 1),
     )
 
 

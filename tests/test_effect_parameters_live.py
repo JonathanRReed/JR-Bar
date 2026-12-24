@@ -30,15 +30,6 @@ from jrbar.presentation_policy import (
     resolve_glance,
 )
 
-#: Parameters that choose a policy rather than draw anything: which state
-#: map Automatic follows, and which geometry a hand-off Moment uses. They
-#: are allowed to leave a working loop's bytes alone.
-POLICY_PARAMETERS = frozenset(
-    {
-        ("auto", "mapping_source"),
-        ("converge", "variant"),
-    }
-)
 PALETTE = ("#FF2D55", "#5AC8FA", "#FFCC00", "#34C759")
 
 
@@ -68,8 +59,6 @@ def test_every_render_parameter_changes_the_program() -> None:
     still passed."""
     inert = []
     for effect, parameter in _cases():
-        if (effect.identifier, parameter.name) in POLICY_PARAMETERS:
-            continue
         plain = core_effects.render_effect(
             effect, core_effects.normalize_parameters(effect, {}), led_count=8
         )
@@ -182,9 +171,17 @@ def test_retired_parameters_are_ignored_not_rejected() -> None:
     )
     assert "smooth_morph" not in normalized
     assert normalized["hue_span_degrees"] == 90.0
-    for retired in ("smooth_morph", "sample_interval_seconds", "max_cluster", "data_mapping", "urgent_overrides"):
+    for retired in ("smooth_morph", "sample_interval_seconds", "max_cluster", "data_mapping", "urgent_overrides",
+                    "mapping_source", "variant"):
         for effect in PROVIDER_ANIMATION_EFFECTS:
             assert retired not in effect.parameters
+    # A saved assignment that still carries a value nobody ever read loads without it.
+    for identifier, old in (("auto", {"mapping_source": "scene"}),
+                            ("converge", {"variant": "source_to_destination", "duration_seconds": 3.0})):
+        effect = EFFECT_REGISTRY.require(identifier)
+        kept = core_effects.normalize_parameters(effect, old)
+        assert kept == {name: value for name, value in old.items() if name == "duration_seconds"}
+        assert core_effects.render_effect(effect, kept, led_count=8)
     # A pack written before the retirement still loads and still renders.
     pack = validate_pack(
         {
@@ -308,7 +305,7 @@ def test_no_slider_position_stops_a_motion() -> None:
         if slowest:
             looks.append({"duration_seconds": knobs["duration_seconds"].minimum})
         for name, knob in knobs.items():
-            if name != "duration_seconds" and (effect.identifier, name) not in POLICY_PARAMETERS:
+            if name != "duration_seconds":
                 values = _extremes(knob)
                 if knob.value_type == "number":
                     values.append((knob.minimum + knob.maximum) / 2)

@@ -48,7 +48,10 @@ STATES = {
     "failed": AgentMode.BLOCKED_ERROR,
     "stale": AgentMode.WORKING,
 }
-BOUNCE = {"kitt", "scanner", "pendulum"}
+BOUNCE = {"kitt", "pendulum"}
+#: Every one of these keeps its share of the strip in one piece. Scanner runs
+#: one way with a line and a fading find lit at once, so it has no single head.
+ONE_PIECE = BOUNCE | {"scanner"}
 TRAVEL = BOUNCE | {"chase", "comet", "marquee", "glint", "tide"}
 TEMPORAL = {"breathe", "heartbeat", "blink", "duotone"}
 ERROR_CODES = {"budget", "geometry", "firmware", "exception", "explanation"}
@@ -376,7 +379,7 @@ def inspect(case, firmware):
             for index, agent in enumerate(agents):
                 size = sizes[index]
                 contiguous = played == "spatial_split" or any(
-                    settings.agent_animation(a.provider) in BOUNCE for a in agents)
+                    settings.agent_animation(a.provider) in ONE_PIECE for a in agents)
                 slots = (tuple(range(start, start + size)) if contiguous
                          else tuple(range(index, case.leds, len(agents))))
                 shares.append((agent, slots))
@@ -387,7 +390,7 @@ def inspect(case, firmware):
             motion = settings.agent_animation(agent.provider)
             reference_settings = settings
             if (motion == "auto" and len(agents) > 1 and leader is not None
-                    and settings.agent_animation(leader.provider) in BOUNCE
+                    and settings.agent_animation(leader.provider) in ONE_PIECE
                     and settings.animation_style("working") == "roll"):
                 motion = settings.agent_animation(leader.provider)
                 reference_settings = settings.with_agent_animation(agent.provider, motion)

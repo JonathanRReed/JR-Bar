@@ -13,6 +13,7 @@ from itertools import pairwise
 
 import pytest
 
+from jrbar import light_frames as frames_module
 from jrbar import motion_shapes as shapes
 from jrbar.flash_analysis import relative_luminance
 from jrbar.led_wasm import (  # raw engine: no safety compiler in the way
@@ -88,8 +89,9 @@ ALL_SHAPES = {
     ),
     "gradient": lambda n: shapes.gradient_wave(COLOR, led_count=n, lap_ms=2000, laps=6),
     "kitt": lambda n: shapes.bounce(COLOR, FLOOR, led_count=n, step_ms=140),
-    "scanner": lambda n: shapes.bounce(
-        COLOR, FLOOR, led_count=n, step_ms=95, tail_leds=1.5
+    "scanner": lambda n: (
+        frames_module.dot_radar(COLOR, FLOOR, pass_ms=2200, glow=0.35) if n == 2
+        else frames_module.radar(COLOR, FLOOR, led_count=n, step_ms=190, line_leds=1.0, glow=0.35)
     ),
     "converge": lambda n: shapes.converge(COLOR, FLOOR, led_count=n, step_ms=160),
     "stack": lambda n: shapes.fill(COLOR, FLOOR, led_count=n, cycle_ms=2200),
@@ -98,7 +100,7 @@ ALL_SHAPES = {
         COLOR, shapes.shade(COLOR, 0.06), led_count=n, cycle_ms=2200
     ),
     "breathe": lambda n: shapes.breath(COLOR, FLOOR, cycle_ms=2200),
-    "duotone": lambda n: shapes.crossfade(COLOR, "#12E3B0", cycle_ms=2200),
+    "duotone": lambda n: shapes.two_tones(COLOR, "#12E3B0", cycle_ms=2200),
     "heartbeat": lambda n: shapes.lub_dub(COLOR, FLOOR, cycle_ms=2200),
     "ember": lambda n: shapes.ember(COLOR, FLOOR, led_count=n, cycle_ms=3200),
     "bloom": lambda n: shapes.bloom(COLOR, FLOOR, led_count=n, step_ms=140),
@@ -106,6 +108,7 @@ ALL_SHAPES = {
         COLOR, FLOOR, led_count=n, cycle_ms=2400
     ),
     "glint": lambda n: shapes.glint(COLOR, led_count=n, lap_ms=2400, laps=6),
+    "gleam": lambda n: frames_module.gleam(COLOR, "#FFFFFF", led_count=n, cycle_ms=2200, bed=0.75),
     # 2026-09-24: the new motions, the upstream iris lid transitions and
     # the Dot's wipe.
     "ripple": lambda n: shapes.ripple(COLOR, FLOOR, led_count=n, cycle_ms=2200),

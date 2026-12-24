@@ -417,7 +417,9 @@ def test_continue_carries_every_pass_onto_the_dot__and_1_more(effect: str) -> No
     for moment in range(0, 3 * lap, 5):
         pro_frame = pro.step(moment)
         dot_frame = dot.step(moment) if moment >= joined_at * 1000 else None
-        if moment < lap or dot_frame is None:
+        # From a second before the loop turns: a wide wave is still leaving
+        # LED 7 there, and a recording cut through it has no crest to time.
+        if moment < lap - 1000 or dot_frame is None:
             continue
         led6.append((moment, _luma(pro_frame[6])))
         led7.append((moment, _luma(pro_frame[7])))
