@@ -33,7 +33,7 @@ from jrbar.creator_micro_adapter import Receipt
 from jrbar.creator_micro_keymap import keymap_digest, plan_keymap
 from jrbar.deck_actions_macos import DeckActionReceipt
 from jrbar.models import AgentMode, AgentStatus
-from jrbar.provider_facts import SourceKey, WorkIdentifier, WorkKey
+from jrbar.provider_facts import RequestIdentifier, RequestKey, SourceKey, WorkIdentifier, WorkKey
 from tests.test_core_runtime import headless  # noqa: F401  (the headless daemon fixture)
 from tests.test_creator_micro_setup import Device, keymap
 
@@ -167,6 +167,18 @@ def _board_with(controller, statuses) -> None:
     controller._deck_board_ready = True
     controller.monitor = SimpleNamespace(current_statuses_by_key=lambda: {status.agent_id: status for status in statuses})
     controller.last_snapshot = SimpleNamespace(statuses=tuple(statuses), stale_statuses=(), aggregate=None)
+
+
+def _open_ask(controller, status, request_id: str) -> None:
+    """The operator state holds one live ask for this session."""
+    controller.current_operator_state = SimpleNamespace(
+        requests=(
+            SimpleNamespace(
+                key=RequestKey(status.work_key, RequestIdentifier(request_id)),
+                phase=SimpleNamespace(value="live_unacknowledged"),
+            ),
+        )
+    )
 
 
 def _events(controller, kind: str) -> list[dict]:
@@ -331,6 +343,9 @@ def test_deck_press_reveals_answers_or_refuses(headless, monkeypatch: pytest.Mon
     _board_with(controller, live)
     slot_of = {slot["session"]: slot["index"] for slot in controller._core_build_state()["deck"]["slots"] if slot["session"]}
     ask_key, work_key = slot_of[live[0].agent_id], slot_of[live[1].agent_id]
+    monkeypatch.setattr(core_deck, "ASK_SETTLE_SECONDS", 0.0)
+    _open_ask(controller, live[0], "one")
+    controller._core_build_state()
     revealed: list[tuple[str, int | None]] = []
     monkeypatch.setattr(
         deck_control_center, "reveal_deck_session",
@@ -364,6 +379,7 @@ def test_deck_press_reveals_answers_or_refuses(headless, monkeypatch: pytest.Mon
     # A live ask whose terminal is not in front: reveal, never approve.
     reply = controller._core_dispatch("deck_press", {"index": ask_key})
     assert reply["action"] == "reveal_session" and answers[-1]["only_if_frontmost"] is True
+    assert answers[-1]["request"] == controller._core_deck_live_ask(live[0])
     # The terminal is in front: the press answers the ask through answer_ask.
     controller._terminal_in_front = True
     reply = controller._core_dispatch("deck_press", {"index": ask_key})
@@ -387,6 +403,63 @@ def test_deck_press_reveals_answers_or_refuses(headless, monkeypatch: pytest.Mon
     with pytest.raises(CommandError) as reserved:
         controller._core_dispatch("deck_press", {"index": ask_key})
     assert (reserved.value.code, reserved.value.message) == ("not_found", "Reserved: session not observed.")
+
+
+def test_a_press_approves_only_the_ask_its_key_has_been_showing(headless, monkeypatch: pytest.MonkeyPatch) -> None:  # noqa: F811
+    """An ask that arrives as the finger goes down is not the one the person
+    read: that press does nothing, and the next one answers what is shown."""
+    controller = headless
+    controller.applicationDidFinishLaunching_(None)
+    status = _status("session-a", AgentMode.WAITING_FOR_INPUT)
+    _board_with(controller, [status])
+    clock = [1_000.0]
+    monkeypatch.setattr(core_runtime.time, "monotonic", lambda: clock[0])
+    answers: list[dict] = []
+    monkeypatch.setattr(core_runtime, "_cmd_answer_ask", lambda self, args: answers.append(args) or {"decision": "approve"})
+    _open_ask(controller, status, "first")
+    slot = next(row["index"] for row in controller._core_build_state()["deck"]["slots"] if row["session"])
+
+    clock[0] += core_deck.ASK_SETTLE_SECONDS
+    controller._core_build_state()  # an unchanged ask keeps its time
+    controller._core_dispatch("deck_press", {"index": slot})
+    first = controller._core_deck_live_ask(status)
+    assert [answer["request"] for answer in answers] == [first]
+
+    # The ask is replaced as the key goes down, before and after the daemon shows it.
+    _open_ask(controller, status, "second")
+    for shown in (False, True):
+        if shown:
+            controller._core_build_state()
+        with pytest.raises(CommandError) as changed:
+            controller._core_dispatch("deck_press", {"index": slot})
+        assert (changed.value.code, changed.value.message) == ("stale_request", core_deck.ASK_CHANGED_MESSAGE)
+    identity = controller._core_deck_board().resolve_slot(slot)[1]
+    receipt = controller._core_deck_reveal_or_answer(identity, None)
+    assert (receipt.code, receipt.success) == ("ask_changed", False)
+    assert core_deck.receipt_message(receipt.code, source="action") == core_deck.ASK_CHANGED_MESSAGE
+    assert len(answers) == 1
+
+    clock[0] += core_deck.ASK_SETTLE_SECONDS
+    controller._core_dispatch("deck_press", {"index": slot})
+    assert answers[-1]["request"] == controller._core_deck_live_ask(status) != first
+
+
+def test_an_ask_replaced_between_the_look_and_the_answer_is_refused(headless, monkeypatch: pytest.MonkeyPatch) -> None:  # noqa: F811
+    controller = headless
+    controller.applicationDidFinishLaunching_(None)
+    status = _status("session-a", AgentMode.WAITING_FOR_INPUT)
+    _board_with(controller, [status])
+    monkeypatch.setattr(core_deck, "ASK_SETTLE_SECONDS", 0.0)
+    _open_ask(controller, status, "first")
+    slot = next(row["index"] for row in controller._core_build_state()["deck"]["slots"] if row["session"])
+
+    def replaced(self, args):
+        raise CommandError("stale_request", "that request was replaced")
+
+    monkeypatch.setattr(core_runtime, "_cmd_answer_ask", replaced)
+    with pytest.raises(CommandError) as changed:
+        controller._core_dispatch("deck_press", {"index": slot})
+    assert (changed.value.code, changed.value.message) == ("stale_request", core_deck.ASK_CHANGED_MESSAGE)
 
 
 def test_deck_answer_says_deny_always_or_a_choice_through_answer_ask(

@@ -5738,6 +5738,8 @@ def build_headless_controller_class() -> type:
             self._core_dashboard_history = DashboardHistory()
             # The Creator Micro 2 deck.
             self._core_deck_last_input: tuple[int, str, float] | None = None
+            # session -> (the ask its key shows, when the key first showed it).
+            self._core_deck_shown_asks: dict[str, tuple[str, float]] = {}
             self._core_deck_receipt: dict[str, Any] | None = None
             self._core_deck_last_output_reason: tuple[str, str] | None = None
             self._core_deck_inspection: tuple[float, Any] | None = None
@@ -8063,13 +8065,60 @@ def build_headless_controller_class() -> type:
                     return status
             return None
 
+        def _core_deck_live_ask(self, status) -> str | None:
+            """The exact ask a press on this session's key would approve."""
+            from .core_projection import _request_for_status, ask_request_identity
+
+            request = _request_for_status(getattr(self, "current_operator_state", None), status)
+            return ask_request_identity(request) if request is not None else None
+
+        def _core_deck_note_shown_asks(self, statuses) -> None:
+            """Remember which ask each key shows and since when (main thread).
+            A key that left the bank is forgotten: coming back is a new look."""
+            now, before = time.monotonic(), self._core_deck_shown_asks
+            shown: dict[str, tuple[str, float]] = {}
+            for status in statuses:
+                ask = self._core_deck_live_ask(status)
+                if ask is not None:
+                    known = before.get(status.agent_id)
+                    shown[status.agent_id] = known if known is not None and known[0] == ask else (ask, now)
+            self._core_deck_shown_asks = shown
+
+        def _core_deck_ask_to_approve(self, status) -> str | None:
+            """The ask this press may approve: the one the key has shown long
+            enough to be looked at. ``stale_request`` when it only just
+            changed; ``None`` when nothing exact is waiting."""
+            ask = self._core_deck_live_ask(status)
+            if ask is None:
+                return None
+            now = time.monotonic()
+            shown = self._core_deck_shown_asks.get(status.agent_id)
+            if shown is None or shown[0] != ask:
+                self._core_deck_shown_asks[status.agent_id] = (ask, now)
+            elif now - shown[1] >= core_deck.ASK_SETTLE_SECONDS:
+                return ask
+            raise CommandError("stale_request", core_deck.ASK_CHANGED_MESSAGE)
+
         def _core_deck_try_answer(self, status) -> dict[str, Any] | None:
-            """Answer the session's live ask through the answer_ask path when
-            the daemon confirms its terminal is frontmost; ``None`` means
-            reveal instead (no ask, not in front, or not answerable)."""
+            """Answer the ask the key has been showing, through the answer_ask
+            path, when the daemon confirms its terminal is frontmost; ``None``
+            means reveal instead (no ask, not in front, or not answerable).
+            Raises ``stale_request`` when the ask changed: that press does
+            nothing."""
+            on_main = getattr(self, "_core_on_main", None) or (lambda fn: fn())
+            if getattr(status, "restored_ask", False) is True:
+                return None
+            ask = on_main(lambda: self._core_deck_ask_to_approve(status))
+            if ask is None:
+                return None
             try:
-                return _cmd_answer_ask(self, {"session": status.agent_id, "decision": "approve", "only_if_frontmost": True})
+                return _cmd_answer_ask(
+                    self,
+                    {"session": status.agent_id, "decision": "approve", "only_if_frontmost": True, "request": ask},
+                )
             except CommandError as error:
+                if error.code == "stale_request":
+                    raise CommandError("stale_request", core_deck.ASK_CHANGED_MESSAGE) from error
                 if error.code not in ("not_found", "not_frontmost", "unsupported"):
                     legacy.log_status_bar(f"deck: answer refused: {error.code}")
                 return None
@@ -8084,8 +8133,12 @@ def build_headless_controller_class() -> type:
 
             on_main = getattr(self, "_core_on_main", None) or (lambda fn: fn())
             status = on_main(lambda: self._core_deck_status_for_identity(identity))
-            if status is not None and self._core_deck_try_answer(status) is not None:
-                return DeckActionReceipt("ask_answered", True)
+            try:
+                if status is not None and self._core_deck_try_answer(status) is not None:
+                    return DeckActionReceipt("ask_answered", True)
+            except CommandError as error:
+                legacy.log_status_bar(f"deck: press did nothing: {error.code}")
+                return DeckActionReceipt("ask_changed", False)
             return on_main(lambda: reveal_deck_session(self, identity, revision))
 
         def _core_deck_press(self, index: int) -> dict[str, Any]:
@@ -8396,6 +8449,9 @@ def build_headless_controller_class() -> type:
                 identity = session_identity(status)
                 if identity is not None:
                     statuses[identity] = status
+            self._core_deck_note_shown_asks(
+                status for slot in snapshot.slots if (status := statuses.get(slot.identity)) is not None
+            )
             slots = []
             for slot in snapshot.slots:
                 status = statuses.get(slot.identity) if slot.identity else None

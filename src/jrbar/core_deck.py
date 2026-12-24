@@ -101,9 +101,14 @@ ACTION_RECEIPT_MESSAGES: Final = {
     "target_not_frontmost": "Switch to the mapped app before using its shortcut.",
     "target_not_running": "Open the mapped app before using its shortcut.",
     "app_not_found": "The mapped app is not installed. Choose it again in Devices settings.",
+    "ask_changed": "The ask on that key just changed. Look at it, then press again.",
 }
 INPUT_CHECK_MESSAGE: Final = "Input check is on: device actions are paused."
 NO_SESSION_MESSAGE: Final = "No session assigned."
+ASK_CHANGED_MESSAGE: Final = "The ask on that key just changed. Look at it, then press again."
+#: How long a key must have shown an ask before a press may approve it. A
+#: shorter look means the finger was already on its way down for the one before.
+ASK_SETTLE_SECONDS: Final = 1.5
 RESERVED_MESSAGE: Final = "Reserved: session not observed."
 AUXILIARY_MESSAGE: Final = "Configure this control in the Creator Micro window."
 NO_DEVICE_MESSAGE: Final = "No Creator Micro 2 is connected."
@@ -459,6 +464,8 @@ def device_document(
 __all__ = [
     "ACTION_RECEIPT_MESSAGES",
     "ANALOG_AUX_LABELS",
+    "ASK_CHANGED_MESSAGE",
+    "ASK_SETTLE_SECONDS",
     "AUXILIARY_MESSAGE",
     "AUX_LABELS",
     "CONTROL_COUNT",
