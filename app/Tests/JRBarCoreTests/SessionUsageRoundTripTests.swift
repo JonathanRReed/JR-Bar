@@ -1,4 +1,5 @@
 import Foundation
+import JRBarTestSupport
 import Testing
 @testable import JRBarCore
 
@@ -8,7 +9,7 @@ import Testing
 /// null staying nil. The mock answers as the daemon does
 /// (`src/jrbar/session_usage.py`; `tests/test_session_usage.py` holds the
 /// two to the same keys).
-@Suite("session_usage round trip", .serialized)
+@Suite("session_usage round trip", .serialized, .hangGuard)
 struct SessionUsageRoundTripTests {
     @Test("window_tokens reaches the client, and null stays nil")
     @MainActor
