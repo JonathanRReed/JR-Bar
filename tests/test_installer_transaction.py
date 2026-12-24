@@ -134,7 +134,10 @@ def test_hook_edits_stage_acl_protected_config_in_private_dir_and_copy_acl_befor
     assert events == [("fcopyfile", 0o600), ("fchmod", 0o644)]
     assert seen_stage_modes == [0o700]
     assert stat.S_IMODE(config.stat().st_mode) == 0o644
-    assert "user:nobody deny read" in subprocess.check_output(["/bin/ls", "-le", str(config)], text=True)
+    # By number: with names, ``ls`` asks macOS who that is, and on a busy Mac
+    # the answer can be missing. This is the fixed id of the ``nobody`` account.
+    listed = subprocess.check_output(["/bin/ls", "-len", str(config)], text=True)
+    assert "FFFFEEEE-DDDD-CCCC-BBBB-AAAAFFFFFFFE deny read" in listed
     assert subprocess.check_output(["/usr/bin/xattr", "-p", "com.example.acl-stage", str(config)]) == b"yes\n"
     assert not any(entry.name.endswith((".stage", ".tmp")) for entry in parent.iterdir())
 
