@@ -38,6 +38,9 @@ and Command-D denies it. Both keys answer only the ask you have chosen, so one
 that arrives while you look is never answered by accident. Press the up or down
 arrow to choose another. Return opens the agent and answers nothing.
 
+Click an agent to open it. An agent with sub-agents says how many it has and
+how many are working; the chevron beside it shows them.
+
 To jump to the ask that has waited longest from any app, record a key for
 **Show the waiting ask** in **Settings > Advanced > Shortcuts and links > App actions**. It has no
 key until you record one (the app keeps it in its defaults as

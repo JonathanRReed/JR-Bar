@@ -612,7 +612,7 @@ final class PanelStore {
     /// Count the panel's groups and expanded members, rather than worker sessions twice.
     var layoutContent: PanelLayout.Content {
         let agents = currentPanelAgents + (earlierExpanded ? earlierPanelAgents : [])
-        let members = agents.filter { expandedAgentGroups.contains($0.id) }.reduce(0) { $0 + $1.displayMembers.count }
+        let members = agents.filter { expandedAgentGroups.contains($0.id) }.reduce(0) { $0 + $1.members.count }
         let providers = editingProviders ? panelEditProviders.count : panelUsage.count
         return PanelLayout.Content(asks: askCardCount, sessions: agents.count + members, hasWhyRow: false,
                                    usageProviders: providers, hasHiddenFooter: hiddenCount > 0 || !earlierPanelAgents.isEmpty,

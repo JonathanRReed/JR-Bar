@@ -118,11 +118,11 @@ An unsupported quota source gets a full-width `No quota source` line.
   on custom rows so they keep the same padding outside a group without
   doubling it inside one. Controls retain their own accessible labels.
 - `AgentGroupRow(provider:name:project:subtitle:elapsed:state:stateLabel:
-  memberMarks:workerCount:unlinked:expanded:members:)` takes proven members
-  and an expansion binding. Project is secondary; subtitle is the task;
+  memberMarks:unlinked:expandable:expanded:onOpen:members:)` takes proven members
+  and an expansion binding. The chevron shows them; the rest of the row opens the agent. Project is secondary; subtitle is the task;
   Done or Failed, elapsed and StateDot sit on the right. `stateLabel` is
-  the dot's spoken word when the state is ambiguous (idle, ended, stale). Mixed groups take provider IDs in
-  `memberMarks`. The left chevron rotates over 140 ms. Unlinked workers
+  the dot's spoken word when the state is ambiguous (idle, ended, stale). `memberMarks` takes
+  the provider IDs the parent is not. The left chevron rotates over 140 ms. Unlinked workers
   have an info icon, dim tile and one 0.55 opacity on normal label colours.
   They cannot expand or acquire a strip share.
 - Use `AgentMemberRow(provider:name:role:elapsed:state:stateLabel:isLast:)`

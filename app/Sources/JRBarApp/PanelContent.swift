@@ -50,7 +50,7 @@ struct PanelComposition {
         // A taller list takes free screen, never a usage row already shown.
         let compact = grown ? PanelComposition(store: store, grown: false) : nil
         let agents = store.currentPanelAgents + (store.earlierExpanded ? store.earlierPanelAgents : [])
-        let memberCount = agents.filter { store.expandedAgentGroups.contains($0.id) }.reduce(0) { $0 + $1.displayMembers.count }
+        let memberCount = agents.filter { store.expandedAgentGroups.contains($0.id) }.reduce(0) { $0 + $1.members.count }
         let emptyLine: CGFloat = store.showsEmptyAgentsLine ? Self.sectionHeight : 0
         let naturalAgents = agents.isEmpty ? emptyLine : CGFloat(agents.count) * Self.rowHeight + CGFloat(memberCount) * Self.memberHeight
         var agentHeight = grown ? naturalAgents : min(naturalAgents, Self.rowHeight * 5)
@@ -158,7 +158,7 @@ struct PanelComposition {
     private static func agentRows(store: PanelStore, earlier: CGFloat) -> [(row: SessionRow?, height: CGFloat)] {
         func rows(_ agents: [PanelAgent]) -> [(row: SessionRow?, height: CGFloat)] {
             agents.flatMap { agent in
-                let members = store.expandedAgentGroups.contains(agent.id) ? agent.displayMembers : []
+                let members = store.expandedAgentGroups.contains(agent.id) ? agent.members : []
                 return [(agent.row, rowHeight)] + members.map { ($0, memberHeight) }
             }
         }
@@ -315,11 +315,8 @@ struct PanelAgentView: View {
     var body: some View {
         Group {
             if agent.unlinked {
-                Button { store.open(agent.row) } label: {
-                    AgentGroupRow(provider: agent.row.style.id, name: agent.row.label,
-                        workerCount: 0, unlinked: true, expanded: .constant(false)) { EmptyView() }
-                }
-                .buttonStyle(.plain)
+                AgentGroupRow(provider: agent.row.style.id, name: agent.row.label, unlinked: true, expandable: false,
+                              expanded: .constant(false), onOpen: { store.open(agent.row) }) { EmptyView() }
                 .contextMenu { SessionContextMenu(row: agent.row, store: store, anchor: contextFrame) }
             } else if !agent.members.isEmpty || agent.workerCount > 0 {
                 ClockedReadout(clock: store.readoutClock) { _ in
@@ -327,13 +324,13 @@ struct PanelAgentView: View {
                                   project: agent.row.distinctFolder, subtitle: groupSubtitle,
                                   elapsed: agent.row.elapsedText(now: store.now), state: agent.row.panelState,
                                   stateLabel: agent.row.dotLabel,
-                                  memberMarks: Array(Set(agent.members.map { $0.style.id })).sorted(),
-                                  workerCount: agent.listedWorkers, askingCount: agent.askingCount, unlinked: agent.unlinked, expanded: expanded) {
-                        ForEach(Array(agent.displayMembers.enumerated()), id: \.element.id) { index, member in
+                                  memberMarks: agent.otherProviders, expandable: !agent.members.isEmpty, expanded: expanded,
+                                  onOpen: { store.open(agent.row) }) {
+                        ForEach(Array(agent.members.enumerated()), id: \.element.id) { index, member in
                             Button { store.open(member) } label: {
                                 AgentMemberRow(provider: member.style.id, name: member.label, role: memberRole(member),
                                                elapsed: member.elapsedText(now: store.now), state: member.panelState,
-                                               stateLabel: member.dotLabel, isLast: index == agent.displayMembers.count - 1)
+                                               stateLabel: member.dotLabel, isLast: index == agent.members.count - 1)
                             }
                             .buttonStyle(.plain)
                             .background(store.selectedID == member.id ? JRBarTokens.Ink.accentSoft : .clear,
@@ -405,22 +402,19 @@ struct PanelAgentView: View {
         .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { contextFrame = $0 }
     }
 
-    /// The group's second line: the lead's own caption (its folder is
-    /// already beside the title), then the workers' story when the count
-    /// alone is not it ("1 working", "1 failed").
-    private var groupSubtitle: String? {
+    /// The group's second line: its sub-agents, then the agent's own caption
+    /// (its folder is already beside the title).
+    private var groupSubtitle: String {
         let caption = agent.row.caption(now: store.now, feedQuiet: store.quietFeedText(for: agent.row))
-        let lead = caption?.text == agent.row.distinctFolder ? nil : caption?.text
-        let parts = [lead, agent.workerSummary].compactMap { $0 }
-        return parts.isEmpty ? nil : parts.joined(separator: " · ")
+        guard let caption, caption.text != agent.row.distinctFolder else { return agent.subAgentLine }
+        return "\(agent.subAgentLine) · \(caption.text)"
     }
 
-    /// A worker's role, or what it is doing when there is something to say.
-    private func memberRole(_ member: SessionRow) -> String {
-        if member.id == agent.id { return "Lead" }
+    /// What a sub-agent is doing, else its state. The row itself says Done or Failed.
+    private func memberRole(_ member: SessionRow) -> String? {
         let caption = member.caption(now: store.now, feedQuiet: store.quietFeedText(for: member))
-        guard let caption, caption.text != member.distinctFolder else { return "Sub-agent" }
-        return caption.text
+        if let caption, caption.text != member.distinctFolder { return caption.text }
+        return [.done, .failed].contains(member.activity) ? nil : member.dotLabel
     }
 
     private func captionText(_ text: String, warning: Bool) -> some View {

@@ -136,8 +136,8 @@ struct FoundationRenderProofTests {
 
 
     private var interactionRows: some View {
-        let hovered = AgentGroupRow(provider: "claude", name: "Claude", workerCount: 3, expanded: .constant(false)) { EmptyView() }.proofInteraction(hovered: true)
-        let focused = AgentGroupRow(provider: "codex", name: "Codex", workerCount: 1, expanded: .constant(false)) { EmptyView() }.proofInteraction(focused: true)
+        let hovered = AgentGroupRow(provider: "claude", name: "Claude", expanded: .constant(false)) { EmptyView() }.proofInteraction(hovered: true)
+        let focused = AgentGroupRow(provider: "codex", name: "Codex", expanded: .constant(false)) { EmptyView() }.proofInteraction(focused: true)
         return VStack(spacing: 8) { hovered; focused }.padding(8)
     }
 
@@ -165,16 +165,16 @@ struct FoundationRenderProofTests {
             HStack(spacing: 16) { ForEach(StateDot.State.allCases, id: \.self) { StateDot($0) } }
             AgentGroupRow(provider: "claude", name: "Claude", project: "A very long project name for layout verification",
                           subtitle: "Reviewing the account settings", elapsed: "2:41", state: .working,
-                          workerCount: 3, expanded: .constant(false)) { EmptyView() }
+                          expanded: .constant(false)) { EmptyView() }
             AgentGroupRow(provider: "codex", name: "Codex", project: "Sample workspace", subtitle: "Building the shared components",
                           elapsed: "4:02", state: .asking, memberMarks: ["claude", "hermes", "codex"],
-                          workerCount: 3, expanded: .constant(true)) {
+                          expanded: .constant(true)) {
                 AgentMemberRow(provider: "claude", name: "Claude", role: "Reviewer", elapsed: "1:10", state: .done)
                 AgentMemberRow(provider: "hermes", name: "Hermes", role: "Search", state: .working)
                 AgentMemberRow(provider: "codex", name: "Codex", role: "Tests", state: .failed, isLast: true)
             }
-            AgentGroupRow(provider: "hermes", name: "Hermes", workerCount: 1, expanded: .constant(false)) { EmptyView() }
-            AgentGroupRow(provider: "codex", name: "Codex", workerCount: 1, unlinked: true, expanded: .constant(false)) { EmptyView() }
+            AgentGroupRow(provider: "hermes", name: "Hermes", expanded: .constant(false)) { EmptyView() }
+            AgentGroupRow(provider: "codex", name: "Codex", unlinked: true, expanded: .constant(false)) { EmptyView() }
         }
         .padding(8)
     }

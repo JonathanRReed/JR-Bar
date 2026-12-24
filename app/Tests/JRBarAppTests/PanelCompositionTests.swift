@@ -174,7 +174,7 @@ struct PanelCompositionTests {
         let store = Self.store(sessions, groups: [Self.group(Array(sessions.prefix(3)).map(\.id))], asks: [ask])
         #expect(store.panelAgents.count == 2)
         #expect(store.panelAgents.first { $0.id == "claude:root" }?.members.map(\.id) == ["pi:child"])
-        #expect(store.panelAgents.first { $0.id == "claude:root" }?.workerCount == 2)
+        #expect(store.panelAgents.first { $0.id == "claude:root" }?.subAgentLine == "2 sub-agents · 1 needs you · 1 working")
         #expect(store.visibleAskRows.map(\.id) == ["codex:child"])
         #expect(store.panelAgents.first { $0.id == "factory:unlinked" }?.unlinked == true)
         #expect(store.panelSelectableRows.map(\.id) == ["codex:child", "claude:root", "factory:unlinked"])
@@ -377,7 +377,7 @@ struct PanelCompositionTests {
         let store = Self.store([root, child], groups: [Self.group([root.id, child.id, "codex:gone"])])
         let group = try #require(store.panelAgents.first)
         #expect(group.workerCount == 1)
-        #expect(group.displayMembers.map(\.id) == [root.id, child.id])
+        #expect(group.members.map(\.id) == [child.id], "the parent is the row above, not a child of itself")
     }
 
     @Test func aFinishedGroupCountsTheWorkersItLists() throws {
@@ -385,16 +385,19 @@ struct PanelCompositionTests {
         let done = (0..<3).map { Self.session("codex:done-\($0)", provider: "codex", mode: "done", group: "group", worker: true) }
         let store = Self.store([root] + done, groups: [Self.group([root.id] + done.map(\.id))])
         let group = try #require(store.panelAgents.first)
-        #expect(group.listedWorkers == 3, "never \"0 workers\" above three listed ones")
-        #expect(group.workerSummary == nil)
+        #expect(group.subAgentLine == "3 sub-agents", "never a zero above three listed ones")
+        #expect(group.otherProviders == ["codex"])
         let live = Self.session("codex:live", provider: "codex", group: "group", worker: true)
         let failed = Self.session("codex:failed", provider: "codex", mode: "failed", group: "group", worker: true)
         let mixedRoot = Self.session("claude:root", group: "group", workers: 1)
         let mixed = Self.store([mixedRoot, live, failed] + done,
                                groups: [Self.group([mixedRoot.id, live.id, failed.id] + done.map(\.id))])
         let summary = try #require(mixed.panelAgents.first)
-        #expect(summary.listedWorkers == 5)
-        #expect(summary.workerSummary == "1 working · 1 failed")
+        #expect(summary.subAgentLine == "5 sub-agents · 1 working · 1 failed")
+        let same = Self.session("claude:child", group: "group", worker: true)
+        let one = Self.store([mixedRoot, same], groups: [Self.group([mixedRoot.id, same.id])])
+        #expect(one.panelAgents.first?.subAgentLine == "1 sub-agent · 1 working")
+        #expect(one.panelAgents.first?.otherProviders == [], "no second copy of the parent's logo")
     }
 
     @Test func theAgentsViewportEndsAfterAWholeRow() {
