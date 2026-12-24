@@ -110,9 +110,8 @@ class ProviderPreference:
     open_session_action: str = OPEN_SESSION_APP
     consent_reference: str | None = None
     credential_account_reference: str | None = None
-    #: The person's consent to this provider's usage read, versioned like
-    #: ``claude_plan_limits_consent_version``. Zero is "never asked": the
-    #: read is off. ``usage_consent_source`` says where the consent came from
+    #: The person's consent to this provider's usage read, the one switch that
+    #: allows it. Zero is "never asked": the read is off. ``usage_consent_source`` says where the consent came from
     #: and ``usage_consented_at`` when (epoch seconds, None for a carried one).
     usage_consent_version: int = 0
     usage_consent_source: str | None = None

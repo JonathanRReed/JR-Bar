@@ -91,6 +91,11 @@ except Exception:
 # apart by default. The daemon passes its own interval, so only tests see this.
 socketserver.BaseServer.serve_forever.__defaults__ = (0.01,)
 
+# ``HTTPServer`` asks DNS for the name of its own address. On the hosted Macs
+# nobody answers, and the first test to open a server waited 35 seconds.
+_getfqdn = socket.getfqdn
+socket.getfqdn = lambda name="": "localhost" if name == "127.0.0.1" else _getfqdn(name)
+
 _LIVE_VOLUME_ROOT = Path("/Volumes")
 _WORKER_TEMP_LEAKS: list[str] = []
 _WORKER_SANDBOXES: set[Path] = set()
@@ -173,6 +178,15 @@ def _stop_test_history_builders():
         # Runtime callbacks can outlive the last test. They cannot reopen a
         # history builder after this process has started removing its files.
         module.set_enabled = lambda enabled: disable_history(False) if not enabled else None
+
+
+@pytest.fixture(autouse=True)
+def the_mac_is_awake():
+    """A sleep or wake edge one test reports must not hold another's writes."""
+    from jrbar import device_sleep
+
+    yield
+    device_sleep.reset()
 
 
 @pytest.fixture(autouse=True)

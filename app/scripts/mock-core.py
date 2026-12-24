@@ -1133,10 +1133,6 @@ def default_settings_document() -> dict:
         "calendar_alerts_enabled": False,
         "calendar_lead_minutes": 5.0,
         "calibration_profiles": {},
-        "capacity_history_enabled": False,
-        "capacity_history_retention_days": 7,
-        "claude_plan_limits_consent_version": 0,
-        "claude_plan_limits_enabled": False,
         "closed_lid_awake_policy": "never",
         "closed_lid_grace_minutes": 5.0,
         "cloud_ingest_enabled": False,
@@ -3060,12 +3056,8 @@ class World:
         elif name == "set_setting":
             path = str(args.get("path", ""))
             value = args.get("value")
-            # The daemon normalises on write: the plan-limits flag only
-            # sticks with this build's consent stamp already in the
-            # document, and a webhook URL must be http(s) or empty.
-            if path == "claude_plan_limits_enabled" and value is True and \
-                    int(self.document.get("claude_plan_limits_consent_version") or 0) < 1:
-                value = False
+            # The daemon normalises on write: a webhook URL must be http(s)
+            # or empty.
             if path == "escalation_webhook_url" and isinstance(value, str) \
                     and value and not value.startswith(("http://", "https://")):
                 return {"t": "reply", "v": PROTOCOL_VERSION, "id": cid, "ok": False,

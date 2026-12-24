@@ -1,10 +1,6 @@
 from __future__ import annotations
 
-import subprocess
 import threading
-import webbrowser
-from pathlib import Path
-from types import SimpleNamespace
 
 import pytest
 
@@ -13,28 +9,6 @@ def _adaptive_refresh():
     from jrbar import adaptive_refresh
 
     return adaptive_refresh
-
-
-def _refresh_state(
-    provider_id: str,
-    *,
-    enabled: bool = True,
-    visible: bool = True,
-    last_success_at: float | None = None,
-    in_flight: bool = False,
-    retry_not_before: float = 0.0,
-):
-    from jrbar.capacity_types import SourceKey
-    from jrbar.refresh_policy import ProviderRefreshState
-
-    return ProviderRefreshState(
-        SourceKey(provider_id, "quota", "local", "remote_quota_windows"),
-        enabled=enabled,
-        visible=visible,
-        last_success_at=last_success_at,
-        in_flight=in_flight,
-        retry_not_before=retry_not_before,
-    )
 
 
 def _usage_snapshot(
@@ -78,30 +52,6 @@ def _usage_snapshot(
         credits_remaining=None,
         incident=None,
     )
-
-
-def _controller_with_refresh_states(*, controller=None):
-    from jrbar.status_bar import StatusBarController
-
-    target = controller if controller is not None else SimpleNamespace()
-    target._usage_provider_states = {
-        "fresh": _refresh_state("fresh", last_success_at=9_900.0),
-        "stale": _refresh_state("stale", last_success_at=9_500.0),
-        "missing": _refresh_state("missing"),
-    }
-    target._usage_transcript_states = {}
-    target._capacity_row_enabled = lambda _provider_id: True
-    target._provider_refresh_calls = []
-
-    def request_usage_refresh(invocations, *, reason=None):
-        target._provider_refresh_calls.append(
-            {"invocations": tuple(invocations), "reason": reason}
-        )
-
-    target.request_usage_refresh = request_usage_refresh
-    target.jr_plane_owns_capacity = lambda _provider_id: False
-    target.request_jr_usage_refresh = lambda *_args, **_kwargs: None
-    return target, StatusBarController
 
 
 def test_adaptive_cadence_plan_preserves_current_interval_precedence__and_2_more() -> None:
@@ -161,7 +111,6 @@ def test_adaptive_cadence_plan_preserves_current_interval_precedence__and_2_more
     assert forward.interval_seconds == 120.0
 
 
-
 def test_rate_limiting_keeps_the_idle_cadence_for_failure_gate_backoff() -> None:
     adaptive_refresh = _adaptive_refresh()
 
@@ -172,48 +121,6 @@ def test_rate_limiting_keeps_the_idle_cadence_for_failure_gate_backoff() -> None
 
     assert plan.reason is adaptive_refresh.AdaptiveRefreshReason.IDLE
     assert plan.interval_seconds == 1800.0
-
-
-def test_maybe_refresh_usage_summary_does_not_run_io_on_the_caller_thread(monkeypatch: pytest.MonkeyPatch) -> None:
-    controller, StatusBarController = _controller_with_refresh_states()
-    caller_thread = threading.current_thread().name
-    observed_calls: list[str] = []
-    forbidden: list[str] = []
-
-    def refuse_io(*_args, **_kwargs):
-        forbidden.append(threading.current_thread().name)
-        raise AssertionError("caller-thread I/O")
-
-    original_request = controller.request_usage_refresh
-
-    def record_request(*args, **kwargs):
-        observed_calls.append(threading.current_thread().name)
-        return original_request(*args, **kwargs)
-
-    controller.request_usage_refresh = record_request
-    monkeypatch.setattr("jrbar.daemon_controller.time.monotonic", lambda: 10_000.0)
-    monkeypatch.setattr(
-        "jrbar.daemon_controller.runtime_render_environment",
-        lambda **_kwargs: SimpleNamespace(low_power=False),
-    )
-    monkeypatch.setattr(Path, "read_text", refuse_io)
-    monkeypatch.setattr(subprocess, "run", refuse_io)
-    monkeypatch.setattr(webbrowser, "open", refuse_io)
-
-    StatusBarController.maybe_refresh_usage_summary(controller, reason="menu-open")
-
-    assert observed_calls == [caller_thread]
-    assert not forbidden
-    assert controller._provider_refresh_calls == [
-        {
-            "invocations": tuple(
-                state.source_key
-                for name, state in controller._usage_provider_states.items()
-                if name in {"stale", "missing"}
-            ),
-            "reason": "menu-open",
-        },
-    ]
 
 
 def test_provider_usage_service_cadence_receipt_tracks_the_last_accepted_refresh__and_2_more(tmp_path,) -> None:

@@ -238,6 +238,17 @@ def eligibility(
         )
     if release is None or release.model != identity.model:
         return Refusal("no_release", f"JR-Bar has no firmware pinned for the {identity.name}.")
+    if release.board_revision != identity.board_revision:
+        if identity.board_revision is None:
+            return Refusal(
+                "revision_unknown",
+                f"JR-Bar cannot tell which hardware revision this {identity.name} is. Each revision needs its "
+                "own firmware, so JR-Bar will not offer an update for it.",
+            )
+        return Refusal(
+            "no_release",
+            f"JR-Bar has no firmware for {identity.name} hardware revision {identity.board_revision}.",
+        )
     behind = is_behind_latest(identity)
     if behind is None:
         return Refusal(
@@ -580,6 +591,7 @@ class FirmwareService:
             or reading.identity.model != job.model
             or reading.identity.serial != job.serial
             or reading.identity.version != job.from_version
+            or reading.identity.board_revision != release.board_revision
             or reading.busy is not None
         ):
             self._finish(

@@ -26,7 +26,7 @@ def test_external_edit_after_load_is_never_silently_overwritten__and_2_more(tmp_
 
     with pytest.raises(SettingsConcurrentWriteError):
         save_settings(
-            loaded.settings.with_tips_enabled(False),
+            loaded.settings.with_completion_sweep_enabled(False),
             target,
             compatibility=loaded.compatibility,
         )
@@ -36,12 +36,12 @@ def test_external_edit_after_load_is_never_silently_overwritten__and_2_more(tmp_
     # --- scenario: successful_save_refreshes_the_expected_document_digest
     target = tmp_path / "settings.json"
     loaded = load_settings_document(target)
-    updated = loaded.settings.with_tips_enabled(False)
+    updated = loaded.settings.with_completion_sweep_enabled(False)
 
     save_settings(updated, target, compatibility=loaded.compatibility)
     save_settings(updated, target)
 
-    assert json.loads(target.read_text(encoding="utf-8"))["tips_enabled"] is False
+    assert json.loads(target.read_text(encoding="utf-8"))["completion_sweep_enabled"] is False
 
     # --- scenario: concurrent_write_refuses_dnd_override_without_partial_durable_state
     target = tmp_path / "settings.json"
@@ -94,12 +94,12 @@ def test_an_incidental_untracked_load_does_not_rebaseline(tmp_path: Path) -> Non
     load_settings(target, track=False)
 
     with pytest.raises(SettingsConcurrentWriteError):
-        save_settings(loaded.settings.with_tips_enabled(False), target)
+        save_settings(loaded.settings.with_completion_sweep_enabled(False), target)
     assert json.loads(target.read_text(encoding="utf-8")) == external
     # A deliberate, tracked reload is the one that re-baselines.
     reloaded = load_settings(target)
-    save_settings(reloaded.with_tips_enabled(False), target)
-    assert json.loads(target.read_text(encoding="utf-8"))["tips_enabled"] is False
+    save_settings(reloaded.with_completion_sweep_enabled(False), target)
+    assert json.loads(target.read_text(encoding="utf-8"))["completion_sweep_enabled"] is False
     assert json.loads(target.read_text(encoding="utf-8"))["external_owner"] == {"edited": "by hand"}
 
 
@@ -120,7 +120,7 @@ def test_a_failed_incidental_read_does_not_forget_the_baseline(
 
     assert target.absolute() in settings_module._COMPATIBILITY_BY_PATH
     with pytest.raises(SettingsConcurrentWriteError):
-        save_settings(loaded.settings.with_tips_enabled(False), target)
+        save_settings(loaded.settings.with_completion_sweep_enabled(False), target)
 
 
 def test_an_untracked_load_of_a_corrupt_file_still_sets_it_aside_but_keeps_the_baseline(
@@ -173,7 +173,7 @@ def _read_extra_homes() -> object:
 def _read_hub_settings() -> object:
     from jrbar.cliproxy_hub import HubSource
 
-    return HubSource(key_reader=lambda: None)._settings()
+    return HubSource(key_reader=lambda: None, usage_on=lambda _provider: True)._settings()
 
 
 def _read_default_sources() -> object:
@@ -199,7 +199,7 @@ def test_the_daemons_incidental_readers_do_not_rebaseline(reader) -> None:
     reader()
 
     with pytest.raises(SettingsConcurrentWriteError):
-        save_settings(loaded.settings.with_tips_enabled(False))
+        save_settings(loaded.settings.with_completion_sweep_enabled(False))
     assert json.loads(target.read_text(encoding="utf-8")) == external
 
 
@@ -220,22 +220,22 @@ def test_a_valid_outside_edit_is_adopted_and_the_replaced_memory_is_kept(tmp_pat
     target = tmp_path / "settings.json"
     save_settings(AgentMonitorSettings(), target)
     load_settings_document(target)
-    memory = replace(AgentMonitorSettings(), alert_burst=6, tips_enabled=False)
+    memory = replace(AgentMonitorSettings(), alert_burst=6, completion_sweep_enabled=False)
     edited = _edit_outside(target, alert_burst=9, external_owner={"keep": True})
 
     adoption = adopt_outside_edit(memory, target)
 
     assert adoption.outcome is OutsideEditOutcome.ADOPTED
-    assert adoption.settings.alert_burst == 9 and adoption.settings.tips_enabled is True
+    assert adoption.settings.alert_burst == 9 and adoption.settings.completion_sweep_enabled is True
     assert json.loads(target.read_text(encoding="utf-8")) == edited, "the file is untouched"
     backup = target.with_name("settings.json.replaced")
     assert adoption.backup == backup and not adoption.backup_failed
     assert _mode(backup) == 0o600
     assert load_settings(backup, track=False) == memory, "the backup loads as the memory it kept"
     # The adopted file is the new baseline: the next save is allowed, and keeps what the edit added.
-    save_settings(adoption.settings.with_tips_enabled(False), target)
+    save_settings(adoption.settings.with_completion_sweep_enabled(False), target)
     after = json.loads(target.read_text(encoding="utf-8"))
-    assert after["alert_burst"] == 9 and after["tips_enabled"] is False
+    assert after["alert_burst"] == 9 and after["completion_sweep_enabled"] is False
     assert after["external_owner"] == {"keep": True}
 
 
@@ -267,7 +267,7 @@ def test_an_outside_edit_that_changes_nothing_we_hold_is_not_a_replacement(tmp_p
 
     assert adoption.outcome is OutsideEditOutcome.UNCHANGED
     assert not target.with_name("settings.json.replaced").exists()
-    save_settings(AgentMonitorSettings().with_tips_enabled(False), target)
+    save_settings(AgentMonitorSettings().with_completion_sweep_enabled(False), target)
     assert json.loads(target.read_text(encoding="utf-8"))["external_owner"] == "only an unknown field"
 
 

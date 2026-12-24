@@ -29,10 +29,8 @@ The load-bearing claims:
 from __future__ import annotations
 
 import json
-import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from unittest.mock import patch
 
 import pytest
 
@@ -44,7 +42,6 @@ from jrbar.activity_ledger import (
     ActivityLedger,
     ActivityRestoreHealth,
     ActivityValidationError,
-    activity_row_text,
     mark_activity_seen,
     record_activities,
     record_activity,
@@ -55,7 +52,6 @@ from jrbar.activity_ledger_store import (
     load_activity_ledger,
     save_activity_ledger,
 )
-from jrbar.capacity_refresh import RefreshCause
 from jrbar.capacity_types import (
     CapacitySourceHealth,
     CapacityUnit,
@@ -532,106 +528,6 @@ def test_a_ledger_that_cannot_be_read_restores_empty_not_a_crash(controller) -> 
     assert target.activity_ledger == ActivityLedger()
 
 
-def _run_codex_refresh(target, status_bar, limits):
-    """One real codex capacity refresh, worker to publish (no fake lanes)."""
-    target.rebuild_capacity_refresh_coordinator()
-    refresh_key = target._capacity_refresh_keys_by_provider["codex"]
-    monotonic_now = time.monotonic()
-    decision = target._capacity_refresh_coordinator.request_refresh(
-        refresh_key,
-        RefreshCause.MANUAL,
-        monotonic_now,
-    )
-    target._capacity_refresh_coordinator.register_started(
-        refresh_key,
-        decision.generation,
-        monotonic_now + 30.0,
-    )
-    published = []
-    with (
-        patch.object(
-            status_bar.usage_stats,
-            "cached_codex_rate_limits",
-            return_value=limits,
-        ),
-        patch.object(
-            target,
-            "performSelectorOnMainThread_withObject_waitUntilDone_",
-            side_effect=lambda _sel, payload, _wait: published.append(payload),
-        ),
-    ):
-        target._usage_refresh_source_worker(
-            refresh_key.source,
-            decision.generation,
-            None,
-            {},
-            None,
-        )
-    assert published, "the worker published nothing"
-    with patch.object(target, "schedule_capacity_timers"):
-        target.applyUsageSummary_(published[0])
-
-
-def _limits(primary_used: float):
-    reset = time.time() + 3_600.0
-    return {
-        "primary": {
-            "used_percent": primary_used,
-            "window_minutes": 300,
-            "resets_at": reset,
-        },
-        "secondary": {
-            "used_percent": 10.0,
-            "window_minutes": 7 * 24 * 60,
-            "resets_at": reset + 86_400.0,
-        },
-    }
-
-
-def test_a_ceiling_crossed_while_you_were_away_is_recorded(controller) -> None:
-    target, status_bar, _path = controller
-
-    _run_codex_refresh(target, status_bar, _limits(85.0))
-    # A first reading is a repaint, never an edge.
-    assert target.activity_ledger.entries == ()
-
-    _run_codex_refresh(target, status_bar, _limits(96.0))
-
-    rows = [
-        activity_row_text(entry, time.time())
-        for entry in target.activity_ledger.entries
-    ]
-    assert rows == [
-        "Codex 5-hour · passed 90% · just now",
-        "Codex 5-hour · passed 95% · just now",
-    ]
-
-
-def test_a_drifted_payload_cannot_mint_a_threshold_crossing(controller) -> None:
-    """The 97%-used `Spark` allowance that used to render as the 5-hour
-    ceiling authorises no lane, so it can cross nothing either."""
-    target, status_bar, _path = controller
-    reset = time.time() + 3_600.0
-
-    _run_codex_refresh(target, status_bar, _limits(85.0))
-    _run_codex_refresh(
-        target,
-        status_bar,
-        {
-            "additional_rate_limits": [
-                {
-                    "name": "GPT-5.3-Codex-Spark",
-                    "used_percent": 97.0,
-                    "window_minutes": 300,
-                    "resets_at": reset,
-                }
-            ]
-        },
-    )
-
-    assert target.activity_ledger.entries == ()
-
-
 def _lane(used_percent: float) -> QuotaLaneObservation:
     return QuotaLaneObservation(
         key=QuotaLaneKey(
@@ -662,65 +558,3 @@ def _lane(used_percent: float) -> QuotaLaneObservation:
         ),
         account_discriminator="codex-chatgpt",
     )
-
-
-def _authorised(status_bar, used_percent: float, state: ObservationState):
-    return status_bar.AuthorisedCapacity(
-        lanes=(_lane(used_percent),),
-        withheld=(),
-        freshness=(("5-hour", state),),
-    )
-
-
-def test_a_forgiven_reading_never_becomes_a_crossing(controller) -> None:
-    """An edge computed against a number the source can no longer stand
-    behind is not an edge: the refresh succeeded, but the NUMBER is a
-    memory the authority layer merely forgave."""
-    target, status_bar, _path = controller
-    target.record_capacity_threshold_crossings(
-        _authorised(status_bar, 85.0, ObservationState.OBSERVED),
-        occurred_at=NOW,
-    )
-
-    forgiven = target.record_capacity_threshold_crossings(
-        _authorised(status_bar, 96.0, ObservationState.LAST_KNOWN_GOOD),
-        occurred_at=NOW,
-    )
-    assert forgiven == ()
-
-    # The guard is about the reading's freshness, not about the number: the
-    # same percentage from a fresh reading does cross.
-    fresh = target.record_capacity_threshold_crossings(
-        _authorised(status_bar, 96.0, ObservationState.OBSERVED),
-        occurred_at=NOW,
-    )
-    assert [entry.detail for entry in fresh] == ["90%", "95%"]
-
-
-def test_named_accounts_crossing_together_keep_both_history_entries(controller) -> None:
-    from dataclasses import replace
-
-    target, status_bar, _path = controller
-
-    def capacity(used):
-        lanes = []
-        for instance in ("work", "personal"):
-            lane = _lane(used)
-            source = replace(lane.key.source, source_instance_id=instance)
-            lanes.append(replace(
-                lane,
-                key=replace(lane.key, source=source),
-                source_health=replace(lane.source_health, source=source),
-                account_discriminator=f"fixture-{instance}",
-            ))
-        return status_bar.AuthorisedCapacity(
-            lanes=tuple(lanes), withheld=(), freshness=(("5-hour", ObservationState.OBSERVED),),
-        )
-
-    assert target.record_capacity_threshold_crossings(capacity(85), occurred_at=NOW) == ()
-    entries = target.record_capacity_threshold_crossings(capacity(96), occurred_at=NOW + 1)
-    assert len(entries) == 4
-    assert {entry.source_instance_id for entry in entries} == {"work", "personal"}
-    ledger = record_activities(ActivityLedger(), entries)
-    assert len(ledger.entries) == 4
-    assert target.record_capacity_threshold_crossings(capacity(96), occurred_at=NOW + 2) == ()

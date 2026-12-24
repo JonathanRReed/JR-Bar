@@ -16,7 +16,6 @@ from jrbar.operator_state import (
     BootIdentifier,
     ClockSample,
     RetainedOrderMark,
-    active_work_went_silent,
     empty_operator_state,
     reduce_operator_state,
 )
@@ -95,7 +94,6 @@ def test_recent_ingress_orders_same_session_and_preserves_second_session_arrival
     assert second.lifecycle is WorkLifecycle.ACTIVE
     assert second.watermark.occurred_at_epoch == NOW - 600
     assert second.observed_at_epoch == NOW
-    assert not active_work_went_silent(second, NOW)
     deliver("UserPromptSubmit", "session:one", NOW - 10, "new:one")
     assert next(work for work in monitor.operator_state.works if work.key.work_id.value == "session:one").lifecycle is WorkLifecycle.ACTIVE
     deliver("UserPromptSubmit", "session:history", NOW - 1801, "history")

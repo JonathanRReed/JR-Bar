@@ -49,21 +49,11 @@ from enum import Enum
 from pathlib import Path
 from typing import BinaryIO, NamedTuple
 
-from .capacity_sources import (
-    EvidenceMetricKind,
-    SupportedCapacityEvidence,
-    SupportedLaneEvidence,
-)
 from .capacity_types import (
-    ObservationState,
-    QuotaEffect,
-    ResetState,
-    SourceHealthKind,
     SourceKey,
 )
 from .private_io import atomic_private_write, ensure_private_directory, read_private_text
 from .providers import NegotiatedProviderSource, negotiated_provider_sources
-from .reset_policy import parse_reset_epoch
 from .usage_file_index import UsageFileIndex
 from .usage_heatmap import build_usage_heatmap
 
@@ -969,13 +959,6 @@ def _token_counts(mapping: dict, keys: tuple[str, ...]) -> tuple[int, ...] | Non
     return tuple(values)
 
 
-def _record_from_line(line: str, session_id: str, dedupe_secret: bytes) -> tuple | None:
-    """[session, model, epoch, input, cached_in, cache_create, output,
-    dedupe_key] or None. The gate has already run."""
-    records = _records_from_line(line, session_id, dedupe_secret)
-    return records[0] if records else None
-
-
 def one_hour_cache_writes(usage: dict, created: int) -> int:
     """How many of a message's cache writes were for an hour (0 when unstated)."""
     breakdown = usage.get("cache_creation")
@@ -987,12 +970,6 @@ def one_hour_cache_writes(usage: dict, created: int) -> int:
     if not math.isfinite(float(value)) or value <= 0:
         return 0
     return min(int(value), created)
-
-
-def _records_from_line(line: str, session_id: str, dedupe_secret: bytes) -> list[tuple]:
-    """The record for one assistant message, plus a second one holding its
-    one-hour cache writes when it made any. Empty when the line is no usage."""
-    return _claude_line(line, session_id, dedupe_secret)[0]
 
 
 def _claude_line(
@@ -2026,54 +2003,6 @@ def codex_rate_limits(source: Path | UsageTotals) -> dict | None:
     return {"_inventory_windows": [dict(window) for window in windows]}
 
 
-def cached_codex_rate_limits(cache_path: Path) -> dict | None:
-    """Read only the freshest bounded Codex limit evidence from its cache.
-
-    This keeps the short capacity refresh independent from the much deeper
-    historical graph scan. The cache loader enforces the exact source binding,
-    private-file contract, and structural bounds before any window is admitted.
-    """
-    if not isinstance(cache_path, Path):
-        return None
-    source = next(
-        (
-            row
-            for row in negotiated_provider_sources()
-            if row.source_key.provider_id == "codex"
-            and row.source_key.capability_id == "transcript_usage"
-            and row.observation_invocation_allowed
-        ),
-        None,
-    )
-    if source is None:
-        return None
-    provider_cache = provider_cache_path(cache_path, source.source_key)
-    cache = _load_cache(provider_cache, source.source_key)
-    files = cache.get("files")
-    if not isinstance(files, dict):
-        return None
-    candidates: list[tuple[float, str, tuple[dict, ...]]] = []
-    for key, entry in tuple(files.items())[:USAGE_CACHE_MAX_FILES]:
-        if not isinstance(key, str) or not isinstance(entry, dict):
-            continue
-        mtime = entry.get("mtime")
-        windows = entry.get("rate_limit_windows")
-        if (
-            isinstance(mtime, bool)
-            or not isinstance(mtime, (int, float))
-            or not math.isfinite(float(mtime))
-            or not isinstance(windows, list)
-        ):
-            continue
-        admitted = tuple(dict(window) for window in windows[:32] if isinstance(window, dict))
-        if admitted:
-            candidates.append((float(mtime), key, admitted))
-    if not candidates:
-        return None
-    windows = max(candidates, key=lambda candidate: (candidate[0], candidate[1]))[2]
-    return {"_inventory_windows": [dict(window) for window in windows]}
-
-
 #: The limit FAMILY that describes the account's own Codex ceilings.
 #:
 #: Codex reports several families side by side. The app-server's
@@ -2275,223 +2204,6 @@ def codex_windows_from_limits(payload: object, *, allow_inventory: bool = True) 
         if balance is not None and math.isfinite(balance) and balance > 0.0:
             windows.append({"label": "credits", "credits_balance": balance})
     return windows
-
-
-# The only translation from a Codex window label to a declared lane identity.
-# `codex_windows_from_limits` already collapses the payload's shapes onto a
-# small product-owned label set; exactly two of those labels name a ceiling
-# this build declared. Everything else -- "Spark", a bare "limit", a nested
-# secondary -- is DROPPED rather than force-fitted, because Codex's own window
-# set is not stable: OpenAI removed the 5-hour window entirely for ~2.5 weeks
-# in 2026 and `additional_rate_limits[]` carries model-specific sub-caps. When
-# `primary` is absent, `windows[0]` is whatever that list held, and the legacy
-# path rendered it as the ceiling that stops work.
-CODEX_LANE_IDENTITIES = {
-    "primary": "five-hour",
-    "secondary": "weekly",
-}
-# What each declared lane's window actually IS, in minutes. The label map above
-# is a naming convention of OpenAI's that has already changed once; the window
-# length is the thing the lane means. When the payload states a length, that is
-# what binds -- a `primary` carrying a 10,080-minute window is the WEEKLY
-# ceiling under a renamed key, and filing it as `five-hour` produced a card
-# whose row said "7d" while the authority layer had it recorded as the 5-hour
-# lane. A stated length that matches no declared lane is dropped, exactly as an
-# unrecognised label is; the label map is the fallback for a payload that
-# states no length at all.
-CODEX_LANE_WINDOW_MINUTES = {
-    "five-hour": 300,
-    "weekly": 10_080,
-}
-# A window whose boundary is still a full window away and whose usage is zero
-# is not a reading of an empty allowance -- it is what Codex writes when it has
-# no attested balance to report, and the boundary slides forward with the wall
-# clock every time it writes another one. Two minutes of slack is far more than
-# a real fixed boundary needs to fall out of this band, and far less than the
-# lifetime of the placeholder, which never does.
-CODEX_FRESH_WINDOW_TOLERANCE_SECONDS = 120.0
-CODEX_QUOTA_SOURCE = SourceKey(
-    provider_id="codex",
-    adapter_id="quota",
-    source_instance_id="local",
-    capability_id="remote_quota_windows",
-)
-# One machine runs one signed-in Codex CLI at a time, so this scopes reset
-# continuity to "the ChatGPT plan currently signed in for Codex". Like
-# Claude's, it is deliberately NOT an account identifier and nothing derived
-# from a token reaches it; an account switch is handled by advancing the
-# source generation, which retires every reset boundary the old account set.
-CODEX_ACCOUNT_SCOPE = "codex-chatgpt"
-
-
-def _codex_window_minutes(window: dict) -> float | None:
-    minutes = window.get("window_minutes")
-    if (
-        isinstance(minutes, bool)
-        or not isinstance(minutes, (int, float))
-        or not math.isfinite(float(minutes))
-        or float(minutes) <= 0.0
-    ):
-        return None
-    return float(minutes)
-
-
-def _codex_lane_window_id(window: dict) -> str | None:
-    """Which declared lane this payload window IS.
-
-    Two gates, and both matter. The label gate is unchanged and still decides
-    WHETHER this window may become a lane at all: only the plan's own `primary`
-    and `secondary` qualify, so a `Spark` or `Fable` allowance is dropped rather
-    than promoted to a ceiling that stops work. The length gate then decides
-    WHICH declared lane it is, because the label is a name OpenAI has already
-    moved once and the window length is what the lane means -- a `primary`
-    carrying 10,080 minutes is the weekly ceiling under a renamed key. A
-    declared label carrying a length that matches no declared lane is dropped
-    for the same reason an undeclared label is: force-fitting it is how a
-    7-day ceiling ended up filed as the 5-hour one.
-    """
-    # The family gate comes first: `primary` under `codex_bengalfox`
-    # (GPT-5.3-Codex-Spark) is a model sub-cap, not the account's 5-hour
-    # ceiling, and binding it here put a permanent "5-hour · 100%" on an
-    # account whose plan has no 5-hour window at all.
-    if window.get("account_limit") is False:
-        return None
-    limit_id = window.get("limit_id")
-    if isinstance(limit_id, str) and limit_id and limit_id not in CODEX_ACCOUNT_LIMIT_IDS:
-        return None
-    window_id = CODEX_LANE_IDENTITIES.get(window.get("label"))
-    if window_id is None:
-        return None
-    minutes = _codex_window_minutes(window)
-    if minutes is None:
-        return window_id
-    for candidate, declared in CODEX_LANE_WINDOW_MINUTES.items():
-        if int(round(minutes)) == declared:
-            return candidate
-    return None
-
-
-def _codex_window_is_unattested(
-    window: dict,
-    *,
-    reset_epoch: float | None,
-    observed_at: float,
-    used: float,
-) -> bool:
-    """True when this window states no balance, only that it just opened.
-
-    Zero used with the whole window still ahead is not the same claim as
-    "none of this allowance has been spent". It is the shape Codex writes when
-    it has nothing to report, and rendering it as a confident percentage is the
-    Spark class of defect: a status bar inventing a number.
-    """
-    if used != 0.0 or reset_epoch is None:
-        return False
-    minutes = _codex_window_minutes(window)
-    if minutes is None:
-        return False
-    window_seconds = minutes * 60.0
-    remaining = float(reset_epoch) - float(observed_at)
-    return remaining >= window_seconds - CODEX_FRESH_WINDOW_TOLERANCE_SECONDS
-
-
-def _codex_lane_evidence(descriptor, window: object, *, observed_at: float):
-    """Map one normalized Codex window onto one declared lane, or nothing."""
-    if not isinstance(window, dict):
-        return None
-    window_id = _codex_lane_window_id(window)
-    if window_id is None:
-        return None
-    lane = next(
-        (
-            candidate
-            for candidate in descriptor.lanes
-            if candidate.key.window == window_id
-            and candidate.key.model is None
-            and candidate.key.effect is QuotaEffect.ALL_WORKLOADS
-        ),
-        None,
-    )
-    if lane is None:
-        return None
-
-    used = window.get("used_percent")
-    known = (
-        not isinstance(used, bool)
-        and isinstance(used, (int, float))
-        and math.isfinite(float(used))
-    )
-
-    # `parse_reset_epoch` is the one place that accepts both the ISO string and
-    # the epoch/second forms this file has carried, and returns None for
-    # anything that is not a credible future boundary. A window with no such
-    # boundary stays honestly reset-less rather than gaining a countdown.
-    reset_epoch = parse_reset_epoch(window.get("resets_at"), now=observed_at)
-    percent = max(0.0, min(100.0, float(used))) if known else None
-    # Three states, never two. A window the payload does not carry emits no
-    # evidence at all (`codex_windows_from_limits` never builds one); a window
-    # that is present and states no balance is NULL here, which the card reads
-    # as "no reading"; only a stated number becomes OBSERVED.
-    unattested = not known or _codex_window_is_unattested(
-        window,
-        reset_epoch=reset_epoch,
-        observed_at=observed_at,
-        used=percent,
-    )
-    return SupportedLaneEvidence(
-        key=lane.key,
-        metric_kind=EvidenceMetricKind.PERCENT_USED,
-        # The window and its boundary are still real facts and still carried.
-        # Only the balance is withheld, because only the balance was invented.
-        percent=None if unattested else percent,
-        state=ObservationState.NULL if unattested else ObservationState.OBSERVED,
-        reset_state=(ResetState.FUTURE if reset_epoch is not None else ResetState.UNKNOWN),
-        reset_epoch=reset_epoch,
-        window_minutes=_codex_window_minutes(window),
-    )
-
-
-def codex_capacity_evidence_from_windows(
-    descriptor,
-    windows,
-    *,
-    observed_at: float,
-):
-    """Project normalized Codex windows onto the declared lanes of one source.
-
-    The descriptor owns lane identity; this only decides which declared lane
-    each product label refers to. `used_percent` stays used-first all the way
-    into `SupportedLaneEvidence` -- the single inversion to remaining belongs
-    to `capacity_sources`, so exactly one place can invert it wrongly.
-
-    `auth_mode` is deliberately left unset: the codex policy declares two
-    ChatGPT modes and a rollout file on disk cannot say which credential wrote
-    it. Claiming one would be a guess, and it also has to match the refresh
-    key's scope, which is None for the same reason.
-    """
-    if descriptor.source != CODEX_QUOTA_SOURCE:
-        raise ValueError("codex capacity descriptor mismatch")
-    matched: dict[object, SupportedLaneEvidence] = {}
-    for window in windows or ():
-        evidence = _codex_lane_evidence(descriptor, window, observed_at=observed_at)
-        if evidence is not None:
-            # First match wins, and `codex_windows_from_limits` emits the
-            # plan's own primary and secondary windows before anything from
-            # `additional_rate_limits[]`. That ordering is load-bearing: an
-            # extra allowance that happens to be named "primary" must not be
-            # able to displace the real 5-hour ceiling.
-            matched.setdefault(evidence.key, evidence)
-    # Declaration order, not payload order: Codex has moved windows around
-    # between releases, and reading order (shortest window first) is a product
-    # decision rather than whatever the file happened to list first.
-    return SupportedCapacityEvidence(
-        source=CODEX_QUOTA_SOURCE,
-        health_kind=SourceHealthKind.HEALTHY,
-        lanes=tuple(matched[lane.key] for lane in descriptor.lanes if lane.key in matched),
-        account_discriminator=CODEX_ACCOUNT_SCOPE,
-        has_last_known_good=False,
-        auth_mode=None,
-    )
 
 
 def _parse_file(
@@ -3888,18 +3600,8 @@ def _model_amounts(
     return _card_amounts(card, inp, cached_in, cache_create, out)
 
 
-def _totals_from_records(records: list[tuple], since_epoch: float) -> UsageTotals:
-    """Sum one window's canonical records: tokens, sessions and estimated cost.
-
-    The scan and the cache readers both come through here, so a token figure
-    and its dollar estimate cannot be computed two different ways. Coverage
-    and rate-limit evidence are the caller's to fill in.
-    """
-    return _totals_from_window(_canonical_window_records(records, since_epoch))
-
-
 def _totals_from_window(window: list[tuple]) -> UsageTotals:
-    """``_totals_from_records`` for a stream that is already canonical."""
+    """Sum one canonical window: tokens, sessions and estimated cost."""
     totals = UsageTotals()
     priced_records = 0
     total_pricing_records = 0
@@ -4411,64 +4113,6 @@ def compact_token_count(count: int) -> str:
     return _compact_tokens(max(0, int(count)))
 
 
-def usage_summary_line(
-    totals: UsageTotals,
-    mode: str = "tokens",
-    *,
-    period_label: str = "Today",
-) -> str | None:
-    """Tokens-first (cost approximated in parens, the CodexBar
-    presentation) or cost-first -- None when there is nothing to say.
-
-    The provider is deliberately NOT named here. Every view that shows this
-    line already owns a provider title and prepends it, so naming the provider
-    a second time produced "Claude · Claude, last 365 days: ..." -- one fact
-    emitted by two owners who did not know about each other. The period is the
-    only prefix this line is entitled to.
-    """
-    count = len(totals.sessions) - len(totals.codex_sessions)
-    if count <= 0:
-        return None
-    plural = "session" if count == 1 else "sessions"
-    parts = [f"{count} {plural}"]
-    # The same four counts the heatmap and the Codex totals add up.
-    claude_tokens = (
-        totals.input_tokens
-        + totals.cached_input_tokens
-        + totals.cache_creation_tokens
-        + totals.output_tokens
-    )
-    if mode == "sessions":
-        pass
-    elif mode == "cost":
-        if totals.estimated_cost_usd >= 0.005:
-            parts.append(f"estimated ${totals.estimated_cost_usd:.2f}")
-        if totals.estimated_cache_savings_usd >= 0.005:
-            parts.append(f"saved ${totals.estimated_cache_savings_usd:.2f} with caching (estimated)")
-        pricing_fraction = totals.pricing_coverage.fraction
-        if pricing_fraction is not None:
-            parts.append(f"pricing coverage {pricing_fraction:.0%}")
-        if (
-            totals.pricing_coverage.priced_records > 0
-            and totals.pricing_coverage.priced_records < totals.pricing_coverage.total_records
-        ):
-            parts.append("Estimate, known models only")
-    else:
-        if claude_tokens:
-            approx = f" (~${totals.estimated_cost_usd:,.0f}) estimated" if totals.estimated_cost_usd >= 0.5 else ""
-            parts.append(f"{_compact_tokens(claude_tokens)} tokens{approx}")
-        if totals.estimated_cache_savings_usd >= 0.5:
-            parts.append(f"saved ~${totals.estimated_cache_savings_usd:,.0f} with caching (estimated)")
-        # A dollar figure without its coverage is a silent floor: the
-        # Overview line showed "$23k estimated" while 55% of the tokens
-        # were unpriced models (audit, 2026-08-26). Cost mode already
-        # disclosed; the tokens-mode line now does too when partial.
-        pricing_fraction = totals.pricing_coverage.fraction
-        if totals.estimated_cost_usd >= 0.5 and pricing_fraction is not None and pricing_fraction < 0.995:
-            parts.append(f"{pricing_fraction:.0%} of tokens priced")
-    return str(period_label) + ": " + " · ".join(parts)
-
-
 def usage_period_label(days: int) -> str:
     if days == 7:
         return "Last 7 days"
@@ -4707,16 +4351,3 @@ def usage_graph_model(
             now=now,
         ),
     }
-
-
-def hourly_session_counts(records, *, now: datetime | None = None) -> list[int]:
-    """Today's distinct sessions per hour (local), for the sparkline."""
-    current = now or datetime.now()
-    today = current.date()
-    hours: list[set] = [set() for _ in range(24)]
-    for provider, session, _model, epoch, *_rest in records:
-        stamp = datetime.fromtimestamp(epoch)
-        if stamp.date() != today:
-            continue
-        hours[stamp.hour].add(session)
-    return [len(bucket) for bucket in hours]

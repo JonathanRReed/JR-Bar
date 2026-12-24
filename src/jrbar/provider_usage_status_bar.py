@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import time
-from collections.abc import Callable
 from pathlib import Path
 
 from .provider_usage_status_bar_probe import (
@@ -40,6 +39,7 @@ else:
         profile_session_action,
     )
     from .provider_usage_event_store import save_reset_delivery_state
+    from .provider_usage_feedback import record_quota_thresholds
     from .provider_usage_feedback_actions import (
         alert_connection_loss,
         alert_new_critical_pace,
@@ -50,7 +50,6 @@ else:
         confirm_reset_events,
         detect_reset_events,
         merged_edge_baseline,
-        threshold_crossings,
     )
     from .provider_usage_runtime import (
         ProviderUsageApply,
@@ -70,11 +69,23 @@ else:
         dispatch_usage_hooks,
     )
     from .usage_percent_history import record_state_observations
+    from .usage_source_settings import normalize_cliproxy_hub
 
     _legacy = getattr(_host, "_legacy", _host)
     from .deck_status_bar import install_deck_status_bar
 
     _BaseStatusBarController = install_deck_status_bar(_host.JRStatusBarController)
+
+
+def provider_usage_is_on(provider_id: str, path: Path | None = None) -> bool:
+    """That provider's Read usage switch, as saved; off when it cannot be read."""
+    from .provider_usage_settings import load_provider_usage_settings
+
+    try:
+        preference = load_provider_usage_settings(path).settings.preference(provider_id)
+    except Exception:
+        return False
+    return preference.enabled and preference.usage_consented
 
 
 def _publish_reset_wire_events(controller, reset_events) -> None:
@@ -124,7 +135,6 @@ else:
             service = getattr(self, "_jrbar_provider_usage_service", None)
             if type(service) is ProviderUsageService:
                 return service
-            from .cliproxy_hub import HubSource
             from .provider_usage_consent import migrate_usage_consent
 
             # Once per install: a provider that was on and already returning
@@ -145,7 +155,7 @@ else:
                 state_saver=save_provider_usage_state,
                 # The CLIProxyAPI hub's accounts (off unless cliproxy_hub
                 # is enabled; loopback only, every 5 min at most).
-                extra_source=HubSource(settings_loader=lambda: self.settings),
+                extra_source=self._cliproxy_hub_snapshots,
                 # Provider status pages: off until Settings > Agents & Usage turns
                 # them on, and read live on every refresh.
                 incident_lookup=status_feed_incident_lookup(
@@ -155,6 +165,19 @@ else:
             self._jrbar_provider_usage_service = service
             self._jrbar_provider_usage_state = service.snapshot()
             return service
+
+        def _cliproxy_hub_snapshots(self, now, *, force=False):
+            """The hub's accounts. Its reader loads the first time the hub is on."""
+            source = getattr(self, "_jrbar_cliproxy_hub_source", None)
+            if source is None:
+                hub = normalize_cliproxy_hub(getattr(self.settings, "cliproxy_hub", None))
+                if not hub["enabled"]:
+                    return ()
+                from .cliproxy_hub import HubSource
+
+                source = HubSource(usage_on=provider_usage_is_on, settings_loader=lambda: self.settings)
+                self._jrbar_cliproxy_hub_source = source
+            return source(now, force=force)
 
         def _note_provider_usage_activity(self, service) -> None:
             snapshot = getattr(self, "last_snapshot", None)
@@ -317,12 +340,8 @@ else:
                 # not — a reset is a fact either way.
                 _publish_reset_wire_events(self, reset_events)
             self._deliver_pending_reset_events()
+            record_quota_thresholds(self, previous_state, state, log=self._provider_usage_log)
             thresholds = {preference.identity: preference.threshold_remaining for preference in settings.providers}
-            self._jrbar_provider_threshold_crossings = threshold_crossings(
-                previous_state.snapshots,
-                state.snapshots,
-                thresholds,
-            )
             # Usage hooks (usage_event_hooks): edges only, never states, run
             # by rule with a small environment and JSON on stdin. Their
             # quota_reset events are the confirmed ones above.
@@ -369,14 +388,6 @@ else:
                     settings = project_presentation_settings(durable)
             return settings if type(settings) is ProviderPresentationSettings else None
 
-        def screen_bar_quota_ember_level(self) -> float:
-            """The base's 0.0 answered with the real reading: how far
-            the tightest visible lane has sunk below its provider's
-            threshold. Exhausted windows use a finite notice instead."""
-            from .provider_usage_status_projection import screen_bar_quota_ember_level
-
-            return screen_bar_quota_ember_level(self)
-
         def quota_runway_state(self):
             """The base withholds this LED (it collects no usage). The JR
             plane's gated lanes ARE the authority it waited for -- the same
@@ -387,24 +398,6 @@ else:
 
         def _alert_new_critical_pace(self, previous_state, state) -> None:
             alert_new_critical_pace(self, previous_state, state, legacy=_legacy)
-
-        def request_jr_usage_refresh(
-            self,
-            providers: tuple[str | tuple[str, str], ...],
-            *,
-            force=False,
-            monotonic: Callable[[], float] = time.monotonic,
-        ):
-            now = float(monotonic())
-            last = getattr(self, "_jr_usage_refresh_at", 0.0)
-            if not force and now - last < 120.0:
-                return
-            self._jr_usage_refresh_at = now
-            self._request_provider_usage(force=force, providers=tuple(providers))
-
-        def jr_plane_owns_capacity(self, provider_id: str) -> bool:
-            """Claude usage polling is owned here, not by the legacy scheduler."""
-            return provider_id == "claude"
 
         def _report_reconnect_outcome(self, state) -> None:
             report_reconnect_outcome(self, state, legacy=_legacy)
@@ -548,24 +541,6 @@ else:
                     ),
                 )
             return result
-
-        def why_panel_body(
-            self,
-            *,
-            why_context=None,
-            wall_clock: Callable[[], float] = time.time,
-        ) -> str:
-            body = _BaseStatusBarController.why_panel_body(
-                self,
-                why_context=why_context,
-            )
-            from .provider_usage_status_projection import provider_usage_why_panel_body
-
-            return provider_usage_why_panel_body(
-                self,
-                body,
-                wall_clock=wall_clock,
-            )
 
         def applicationWillTerminate_(self, notification):
             if getattr(self, "_runtime_termination_started", False):

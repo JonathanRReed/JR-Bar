@@ -181,6 +181,8 @@ def test_ember_renewal_and_reassert_do_not_freeze_the_firmware(tmp_path, monkeyp
     second = controller.sync_program(base, LedDisplayState.WORKING, ambient=renewed)
     assert not second.changed, "an identical ember renewal must not restart the animation"
     clock[0] = 299.0
+    # The device lost its program, so it is put back where it was running.
+    (tmp_path / "LEDS.LED").write_text("")
     reassert = controller.sync_program(base, LedDisplayState.WORKING, ambient=renewed)
     assert reassert.changed
     assert loop_duration_ms(read_program(reassert.nominal_program)[0]) == loop_duration_ms(

@@ -41,6 +41,7 @@ from .provider_usage_platform import (
     names_an_account,
     provider_descriptor,
     select_authoritative_snapshot,
+    without_codex_placeholder,
 )
 from .provider_usage_settings import ProviderUsageSettings
 
@@ -851,7 +852,8 @@ class ProviderUsageService:
         reading whose provider's usage is off.
         """
         snapshots = tuple(
-            snapshot
+            # A 0% an older version saved for a window nobody had started.
+            without_codex_placeholder(snapshot, None)
             for snapshot in self._without_unconsented_readings(state.snapshots)
             if not self._is_invented_antigravity_reading(snapshot)
         )
@@ -937,11 +939,21 @@ class ProviderUsageService:
             return tuple(snapshots)
         from .provider_usage_consent import overlay_usage_off
 
+        def hub_reading_of_an_off_provider(item: ProviderUsageSnapshot) -> bool:
+            # The CLIProxyAPI hub's accounts follow the provider's own switch.
+            main = preferences.get((item.provider_id, "default"))
+            return (
+                item.provider_id in gated
+                and item.source_instance_id.startswith("cliproxy")
+                and not (main is not None and main.enabled and main.usage_consented)
+            )
+
         return tuple(
             overlay_usage_off(item, preferences[item.identity])
             if item.provider_id in gated and item.identity in preferences
             else item
             for item in snapshots
+            if not hub_reading_of_an_off_provider(item)
         )
 
     @staticmethod
@@ -1774,6 +1786,7 @@ class ProviderUsageService:
                 previous_good, observed_at=candidate.observed_at, read_at=previous_good.effective_read_at,
                 state=ProviderSourceState.STALE, reason_code="reading_evidence_missing", action_label="Retry",
             )
+        candidate = without_codex_placeholder(candidate, previous_good)
         if (
             candidate.state is ProviderSourceState.READY
             and not candidate.lanes
@@ -1992,12 +2005,14 @@ class ProviderUsageService:
                 for snapshot in previous_state.snapshots
                 if snapshot.source_instance_id.startswith("cliproxy")
             )
+        before = {self._continuity_key(item): item for item in previous_state.snapshots}
         kept: list[ProviderUsageSnapshot] = []
         for snapshot in extra:
             if type(snapshot) is not ProviderUsageSnapshot or snapshot.identity in taken:
                 continue
             taken.add(snapshot.identity)
-            kept.append(snapshot)
+            previous = before.get(self._continuity_key(snapshot))
+            kept.append(without_codex_placeholder(snapshot, previous))
         return (*ordered, *kept)
 
     def refresh_now(

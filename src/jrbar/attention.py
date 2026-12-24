@@ -132,8 +132,7 @@ class AttentionProjection:
     def all_rows(self) -> tuple[ProjectedAgentRow, ...]:
         """Every row at every depth, for the few callers entitled to one.
 
-        The mailbox and the dropdown's per-family worker rollup, and
-        nothing else. Asking for this is deliberately conspicuous: the
+        Asking for this is deliberately conspicuous: the
         default field is the safe one, and a consumer has to say out loud
         that it wants sub-agents.
         """
@@ -590,8 +589,7 @@ def _light_driver_candidates(
     something the user cannot see, click, or answer.
 
     Workers are considered only when there is no main agent at all. That
-    is the orphaned-worker case the mailbox already surfaces as one
-    "Background agents" row: a worker blocked with nobody above it is
+    is the orphaned-worker case: a worker blocked with nobody above it is
     still the only thing happening, and going dark would be a worse lie
     than naming it.
     """

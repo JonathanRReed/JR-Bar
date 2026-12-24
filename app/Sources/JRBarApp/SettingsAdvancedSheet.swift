@@ -903,12 +903,6 @@ struct SettingsPrivacyPage: View {
         SettingGroup("Presence") {
             SettingToggle(store, SettingsFormRows.micAndCameraPresence.title, path: SettingsFormRows.micAndCameraPresence.path, default: true)
         }
-        SettingGroup(SurfaceWords.history) {
-            SettingToggle(store, SettingsFormRows.keepHistory.title, path: SettingsFormRows.keepHistory.path)
-            SettingIntPicker(store, SettingsFormRows.keepFor.title, path: SettingsFormRows.keepFor.path, options: [
-                (1, "1 day"), (7, "7 days"), (30, "30 days"), (90, "90 days"),
-            ], default: 7).disabled(!(store.values.bool("capacity_history_enabled") ?? false))
-        }
         OutcomeSettings(core: store.core)
         SettingGroup("Network requests") {
             SettingToggle(store, SettingsFormRows.providerStatusPages.title, subtitle: ProviderStatusPagesCopy.subtitle,

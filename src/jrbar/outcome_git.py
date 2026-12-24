@@ -111,7 +111,8 @@ def _commits_made(log: str, start: float, end: float) -> dict[str, tuple[str, ..
         if at.isdigit() and start - _ROUNDING <= int(at) <= end + _ROUNDING:
             if action.startswith("commit (amend)"):
                 made.pop(previous, None)
-            if action.partition(":")[0].partition(" ")[0] in _COMMIT_ACTIONS:
+            if (action.partition(":")[0].partition(" ")[0] in _COMMIT_ACTIONS
+                    and not action.startswith("commit (merge)")):
                 made[commit] = tuple(authorship)
         previous = commit
     return made

@@ -9,7 +9,6 @@ from __future__ import annotations
 
 import json
 import sqlite3
-from types import SimpleNamespace
 
 import pytest
 
@@ -212,33 +211,6 @@ def test_t3s_own_pending_request_makes_the_same_ask_alert_until_it_is_gone(tmp_p
         db.execute("UPDATE orchestration_v2_projection_runtime_requests SET status='resolved'")
     assert not poll()
     assert _outcome(session) == "quiet"
-
-
-def test_the_controller_checks_t3_again_soon_while_an_ask_may_need_a_person(monkeypatch):
-    from jrbar import daemon_controller, t3_compat
-
-    monkeypatch.setattr(t3_compat, "update_t3_snapshot_runtime", lambda *_: SimpleNamespace(base_dir=None))
-    again, timers, refreshes = [True], [], []
-    controller = SimpleNamespace(
-        monitor=SimpleNamespace(follow_t3_asks=lambda read: again[0]),
-        performSelector_withObject_afterDelay_=lambda *call: timers.append(call),
-        refresh_=refreshes.append,
-    )
-    look = daemon_controller.StatusBarController._request_t3_snapshot
-    follow_up = daemon_controller.StatusBarController.t3AskFollowUp_
-    look = getattr(look, "callable", look)
-    follow_up = getattr(follow_up, "callable", follow_up)
-    look(controller)
-    look(controller)
-    assert timers == [("t3AskFollowUp:", None, 1.0)]
-    follow_up(controller, None)
-    assert refreshes == [None]
-    look(controller)
-    assert len(timers) == 2
-    follow_up(controller, None)
-    again[0] = False
-    look(controller)
-    assert len(timers) == 2
 
 
 def test_a_settled_ask_stays_quiet_across_a_restart(tmp_path, t3):

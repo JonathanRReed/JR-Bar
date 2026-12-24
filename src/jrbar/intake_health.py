@@ -64,8 +64,6 @@ DEFAULT_INGEST_LAG_SECONDS: Final = 300.0
 MAX_LOG_TAIL_BYTES: Final = 16 * 1024
 MAX_TAIL_LINES_SCANNED: Final = 64
 
-NOT_SET_UP_LABEL: Final = "Not set up"
-NOT_HEARING_LABEL: Final = "Not hearing agents"
 
 # Delivery codes that mean "this provider is fine, or at least has not
 # been shown to be broken".
@@ -432,20 +430,6 @@ def build_intake_report(
     )
 
 
-def format_age_ago(seconds: float | None) -> str:
-    """"never" / "just now" / "4m ago" -- the same ladder the cards use."""
-    if seconds is None:
-        return "never"
-    age = max(0.0, float(seconds))
-    if age <= 30.0:
-        return "just now"
-    if age < 3_600.0:
-        return f"{max(1, int(age // 60.0))}m ago"
-    if age < 86_400.0:
-        return f"{max(1, int(age // 3_600.0))}h ago"
-    return f"{max(1, int(age // 86_400.0))}d ago"
-
-
 def format_duration(seconds: float) -> str:
     age = max(0.0, float(seconds))
     if age < 3_600.0:
@@ -453,19 +437,3 @@ def format_duration(seconds: float) -> str:
     if age < 86_400.0:
         return f"{max(1, int(age // 3_600.0))}h"
     return f"{max(1, int(age // 86_400.0))}d"
-
-
-def idle_disclosure(report: IntakeReport | None) -> str | None:
-    """The honest replacement for "Idle", or None when Idle is the truth.
-
-    Only whole-surface failures reach the menu bar. One stuck provider
-    beside one live provider is never a title claiming JR-Bar hears
-    nothing -- it hears the other one.
-    """
-    if type(report) is not IntakeReport:
-        return None
-    if report.hook_state.code is DiagnosticCode.NOT_CONFIGURED:
-        return NOT_SET_UP_LABEL
-    if report.source_health.code is DiagnosticCode.UNAVAILABLE and report.any_installed:
-        return NOT_HEARING_LABEL
-    return None

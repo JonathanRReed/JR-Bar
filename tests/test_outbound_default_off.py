@@ -118,8 +118,6 @@ def test_every_outbound_switch_is_off(settings: AgentMonitorSettings) -> None:
     assert settings.remote_peers.publish_enabled is False
     assert settings.usage_hooks == {"enabled": False, "rules": []}
     assert settings.usage_event_hook_path == ""
-    assert settings.claude_plan_limits_enabled is False
-    assert settings.claude_plan_limits_consent_version == 0
 
 
 def test_status_pages_ask_no_vendor(settings: AgentMonitorSettings) -> None:
@@ -156,13 +154,16 @@ def test_the_hub_reads_no_key_and_asks_no_proxy(settings: AgentMonitorSettings) 
 
     with tripwires() as net:
         source = HubSource(
+            usage_on=lambda _provider: True,
             settings_loader=lambda: settings,
             key_reader=net.trap("hub management key read"),
             identities=net.trap("hub local identities read"),
         )
         assert source(NOW) == ()
         assert source(NOW + 1000.0, force=True) == ()
-        assert collect_hub(settings, now=NOW, key_reader=net.trap("hub management key read")) == ()
+        assert collect_hub(
+            settings, now=NOW, key_reader=net.trap("hub management key read"), usage_on=lambda _provider: True
+        ) == ()
     assert net.calls == []
 
 
@@ -317,35 +318,6 @@ class ControllerDefaultOffTests(unittest.TestCase):
         self.assertEqual((result.ledgers, result.health), ((), ()))
         publisher.request.assert_not_called()
         self.assertEqual(net.calls, [])
-
-    def test_claude_plan_limits_read_no_keychain_and_fetch_nothing(self) -> None:
-        from jrbar.capacity_types import SourceKey
-
-        controller = self.controller
-        self.assertFalse(controller.settings.claude_plan_limits_enabled)
-        published: list[dict] = []
-        source_key = SourceKey("claude", "quota", "local", "remote_quota_windows")
-        with (
-            mock.patch.object(
-                controller,
-                "performSelectorOnMainThread_withObject_waitUntilDone_",
-                side_effect=lambda _sel, payload, _wait: published.append(payload),
-            ),
-            tripwires(
-                commands=(
-                    "jrbar.daemon_controller.read_keychain_secret",
-                    "jrbar.claude_quota.fetch_windows",
-                )
-            ) as net,
-        ):
-            self.assertFalse(controller._capacity_source_enabled("claude"))
-            self.assertIsNone(controller.claude_access_token())
-            controller._usage_refresh_source_worker(source_key, 1, None, {}, None)
-        self.assertEqual(net.calls, [])
-        self.assertEqual(len(published), 1)
-        result = next(iter(published[0]["results"].values()))
-        self.assertFalse(result["capacity_requested"])
-        self.assertEqual(result["capacity_observations"], ())
 
 
 def test_sparkle_automatic_checks_are_written_off_before_the_updater_starts() -> None:

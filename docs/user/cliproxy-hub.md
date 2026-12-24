@@ -21,6 +21,10 @@ hub is off by default.
    jrbar set cliproxy_hub.url http://127.0.0.1:8317   # only if yours differs
    ```
 
+3. Turn on Read usage for each provider you want, in Settings > Agents. The
+   hub asks only about providers whose switch is on. With Claude's off, for
+   example, it never asks for a Claude account's usage.
+
 Without the key, the hub says it needs one and makes no requests.
 
 ## What it does

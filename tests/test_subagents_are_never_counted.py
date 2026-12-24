@@ -14,7 +14,7 @@ to filter) at its own call site. So the rule is enforced at the SOURCE:
 and a consumer cannot opt out of that by constructing one carelessly.
 
 Sub-agents matter in exactly one way -- they hold their parent's
-completion open -- so the mailbox still sees them, through
+completion open -- so the projection still carries them, in
 ``worker_rows``.
 """
 
@@ -24,11 +24,6 @@ from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 from typing import ClassVar
 
-from jrbar.agent_browser import (
-    AgentBrowserQuery,
-    build_agent_browser_documents,
-    project_agent_browser,
-)
 from jrbar.attention import (
     AttentionProjection,
     LifecycleMode,
@@ -38,32 +33,12 @@ from jrbar.attention import (
 from jrbar.capacity_types import SourceKey
 from jrbar.collector import aggregate_status
 from jrbar.colors import ColorSettings, program_for_projection
-from jrbar.local_triage import LocalTriageState
-from jrbar.mailbox import project_canonical_mailbox, project_mailbox
-from jrbar.mailbox_preferences import MailboxPreferenceProjection
 from jrbar.models import AgentMode, AgentStatus
-from jrbar.operator_accessibility import status_item_accessibility
-from jrbar.operator_state import (
-    CanonicalWorkTruth,
-    empty_operator_state,
-)
 from jrbar.presentation_policy import (
     GlanceOverrideReason,
     GlanceSemantic,
     ResolvedGlance,
     SemanticGlyph,
-)
-from jrbar.provider_facts import (
-    EventToken,
-    NextActor,
-    ObservationAuthority,
-    ProviderWatermark,
-    SourceFreshness,
-    SourceHealth,
-    WatermarkBasis,
-    WorkIdentifier,
-    WorkKey,
-    WorkLifecycle,
 )
 from jrbar.settings import AgentMonitorSettings
 from jrbar.status_bar import StatusBarController
@@ -71,9 +46,6 @@ from jrbar.status_bar import StatusBarController
 
 _NOW = datetime(2026, 8, 14, 12, 0, tzinfo=timezone.utc)
 
-#: The fixed instant the canonical work fixtures are stamped at (`_watermark`).
-#: The browser documents are built as of it, never as of the day the test runs.
-_EVENTS_EPOCH = 1_800_000_000.0
 
 #: The live fan-out that produced "Active: 34". One main agent can spawn
 #: 100+ Task workers; 200 have been observed on this machine.
@@ -183,7 +155,6 @@ def test_one_main_agent_fanning_out_is_still_one_row__and_2_more() -> None:
     assert projection.dominant_provider == "claude"
 
 
-
 def test_a_lone_main_agent_is_not_a_crowd__and_2_more() -> None:
     # --- scenario: a_lone_main_agent_is_not_a_crowd
     """``should_render_multi_agent`` gates on row count.
@@ -238,158 +209,23 @@ def test_a_lone_main_agent_is_not_a_crowd__and_2_more() -> None:
         scale_hex_brightness(colors.agent_color("codex"), ceiling),
     }
 
-    # --- scenario: the_mailbox_still_counts_a_family_s_workers
-    """The one legitimate consumer must not lose them in the split."""
+    # --- scenario: the_split_still_carries_a_family_s_workers
+    """The split must not lose them: they hold their parent open."""
     statuses = [_main("main", AgentMode.WORKING)] + [
         _worker(index, AgentMode.WORKING) for index in range(_OBSERVED_FANOUT)
     ]
 
-    mailbox = project_mailbox(_project(statuses))
-    rows = [row for section in mailbox.sections for row in section.rows]
+    projection = _project(statuses)
 
-    assert len(rows) == 1
-    assert rows[0].worker_count == _OBSERVED_FANOUT
-    assert mailbox.active_count == 1
-
+    assert len(projection.visible_rows) == 1
+    assert len(projection.worker_rows) == _OBSERVED_FANOUT
 
 
 def _source(provider: str = "claude") -> SourceKey:
     return SourceKey(provider, "local", "local.01", "sessions")
 
 
-def _watermark(source: SourceKey, rank: int) -> ProviderWatermark:
-    return ProviderWatermark(
-        source_key=source,
-        basis=WatermarkBasis.OCCURRED_AT_TIE_BREAK,
-        occurred_at_epoch=1_800_000_000.0 + rank,
-        event_token=EventToken(f"event:{rank}"),
-        sequence=None,
-        tie_break_rank=rank,
-    )
-
-
-def _work(
-    work_id: str,
-    lifecycle: WorkLifecycle,
-    *,
-    rank: int,
-    parent_key: WorkKey | None = None,
-) -> CanonicalWorkTruth:
-    source = _source()
-    return CanonicalWorkTruth(
-        key=WorkKey(source, WorkIdentifier(work_id)),
-        lifecycle=lifecycle,
-        watermark=_watermark(source, rank),
-        observation_authority=ObservationAuthority.AUTHORITATIVE_PROVIDER,
-        source_health=SourceHealth.HEALTHY,
-        source_freshness=SourceFreshness.FRESH,
-        next_actor=NextActor.PROVIDER,
-        safe_label=f"Claude {work_id}",
-        parent_key=parent_key,
-        request_keys=(),
-        timing_uncertain=False,
-    )
-
-
-def _fanned_out_state():
-    main = _work("main", WorkLifecycle.ACTIVE, rank=1)
-    workers = tuple(
-        _work(f"w{index}", WorkLifecycle.ACTIVE, rank=index + 2, parent_key=main.key)
-        for index in range(_OBSERVED_FANOUT)
-    )
-    return replace(empty_operator_state(), generation=1, works=(main, *workers))
-
-
-def test_the_menu_bar_title_counts_main_agents_only__and_2_more() -> None:
-    # --- scenario: the_menu_bar_title_counts_main_agents_only
-    state = _fanned_out_state()
-    glance = ResolvedGlance(
-        semantic=GlanceSemantic.ACTIVE,
-        glyph=SemanticGlyph.CENTER_PAIR,
-        cue=None,
-        override_reason=GlanceOverrideReason.NONE,
-        relay_epoch=10.0,
-        next_visual_change_at=None,
-    )
-
-    value = status_item_accessibility(state, glance).value
-
-    assert "Active: 1" in value
-    assert f"Active: {_OBSERVED_FANOUT + 1}" not in value
-
-    # --- scenario: the_dropdown_header_counts_working_families_only
-    """"N active" must mean working, not retained.
-
-    Live: 27 retained families, of which 16 completed and 8 idle. The
-    header called all 27 "active".
-    """
-    state = replace(
-        _fanned_out_state(),
-        works=(
-            _work("main", WorkLifecycle.ACTIVE, rank=1),
-            _work("done-1", WorkLifecycle.COMPLETED, rank=2),
-            _work("done-2", WorkLifecycle.COMPLETED, rank=3),
-            _work("idle-1", WorkLifecycle.IDLE, rank=4),
-        ),
-    )
-    mailbox = project_canonical_mailbox(state)
-    documents = build_agent_browser_documents(
-        state,
-        mailbox,
-        MailboxPreferenceProjection(
-            projection=mailbox,
-            retained_preferences=(),
-            next_wake_epoch=None,
-            woke_work_keys=(),
-        ),
-        LocalTriageState(acknowledgements=()),
-        now_epoch=_EVENTS_EPOCH,
-    )
-
-    projection = project_agent_browser(
-        documents,
-        AgentBrowserQuery(text=""),
-        generation=1,
-        selected_work_key=None,
-    )
-
-    assert projection.total_count == 4
-    assert projection.active_count == 1
-    assert projection.active_count == mailbox.active_count
-
-
-
-def test_the_menu_bar_title_is_a_ledger_not_a_spoken_sentence__and_2_more() -> None:
-    # --- scenario: the_menu_bar_title_is_a_ledger_not_a_spoken_sentence
-    """The eye gets one number; VoiceOver still gets the whole sentence.
-
-    Both were the same string, so the menu bar rendered the screen-reader
-    value verbatim and AppKit cut it off mid-word:
-    "Agents active, Active: 34, Source partially availabl..."
-    """
-    from jrbar.operator_accessibility import (
-        MAX_STATUS_ITEM_TITLE_LENGTH,
-        status_item_title,
-    )
-
-    state = _fanned_out_state()
-    glance = ResolvedGlance(
-        semantic=GlanceSemantic.ACTIVE,
-        glyph=SemanticGlyph.CENTER_PAIR,
-        cue=None,
-        override_reason=GlanceOverrideReason.NONE,
-        relay_epoch=10.0,
-        next_visual_change_at=None,
-    )
-
-    title = status_item_title(state, glance)
-
-    assert title == "1 working"
-    assert len(title) <= MAX_STATUS_ITEM_TITLE_LENGTH
-    assert "," not in title
-    spoken = status_item_accessibility(state, glance).value
-    assert "," in spoken and len(spoken) > len(title)
-
+def test_collector_refreshes_a_delegating_parents_presence__and_1_more() -> None:
     # --- scenario: collector_refreshes_a_delegating_parents_presence
     """A fresh child event is evidence of the parent's presence.
 
@@ -430,7 +266,6 @@ def test_the_menu_bar_title_is_a_ledger_not_a_spoken_sentence__and_2_more() -> N
     )
 
     assert reconciled == (stopped_main, finished_child)
-
 
 
 def test_collector_never_rewrites_an_asking_or_failed_parent__and_2_more() -> None:
@@ -516,7 +351,6 @@ def test_collector_never_rewrites_an_asking_or_failed_parent__and_2_more() -> No
     )
 
 
-
 def test_an_idle_only_fleet_keeps_its_ambient_presence__and_1_more() -> None:
     # --- scenario: an_idle_only_fleet_keeps_its_ambient_presence
     from jrbar.colors import program_for_snapshot
@@ -556,7 +390,6 @@ def test_an_idle_only_fleet_keeps_its_ambient_presence__and_1_more() -> None:
     solo = program_for_snapshot((statuses[0],), led_count=8,
         colors=ColorSettings.defaults().with_blend_mode("round_robin"), brightness=255)[1]
     assert program == solo, "idle companions do not change the active provider animation"
-
 
 
 # --- the legacy CLI's aggregate: a quiet worker never picks the mode -------

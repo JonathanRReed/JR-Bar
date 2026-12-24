@@ -1,5 +1,7 @@
 # SidePulse upstream review, 2026-10-07
 
+Status: superseded by the [2026-12-23 review](UPSTREAM-REFRESH-2026-12-23.md).
+
 Reviewed 2026-10-07 (America/Chicago) against everything the original
 SidePulse project has published since the last sync: the 57 commits on `main`
 after merge base `f4dd7e0` (the first 13 were reviewed on 2026-08-15 and

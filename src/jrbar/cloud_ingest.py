@@ -49,14 +49,14 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from enum import Enum
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from http.server import BaseHTTPRequestHandler
 from pathlib import Path
 
 from .models import HookEvent, parse_datetime
 from .origin import CLOUD_INGEST_SOURCE
 from .private_io import atomic_private_write, ensure_private_file, read_private_text
 from .providers import HOOK_PROVIDERS, canonical_event_name
-from .request_deadline import RequestDeadlines
+from .request_deadline import LoopbackHTTPServer, RequestDeadlines
 from .state_paths import CLOUD_INGEST_TOKEN_FILE
 from .state_paths import cloud_ingest_token_path as default_token_path
 
@@ -844,7 +844,7 @@ class _IngestHandler(BaseHTTPRequestHandler):
             return
 
 
-class _IngestHTTPServer(ThreadingHTTPServer):
+class _IngestHTTPServer(LoopbackHTTPServer):
     daemon_threads = True
     allow_reuse_address = False
 

@@ -160,8 +160,6 @@ status_bar.default_latest_state_path = lambda: tmp / "latest.json"
 status_bar.default_activity_ledger_path = lambda: tmp / "activity-ledger.json"
 status_bar.discover_devices = lambda: []
 status_bar.focus_sync.active_focus_mode_identifiers = lambda: []
-status_bar.runtime_render_environment = lambda *, visible, display_asleep=False, process_info=None: SimpleNamespace(
-    visible=visible, display_asleep=display_asleep, process_info=process_info)
 
 
 class Timers:
@@ -285,7 +283,9 @@ def lifecycle(session):
     rows = controller._core_documents.get("state", {}).get("sessions", [])
     return next((row.get("mode") for row in rows if session in row.get("id", "")), None)
 
+"""
 
+_NO_OPS = r"""
 session = "0c0ffee0-5a5a-4b4b-8c8c-000000000001"
 hook(session, "SessionStart")
 hook(session, "UserPromptSubmit")
@@ -318,34 +318,77 @@ print(json.dumps(out))
 """
 
 
+_ASK_FOLLOW_UP = r"""
+from jrbar import ask_authority, t3_compat
+
+pending, looks, timers, events = [frozenset()], [], [], []
+t3_compat.update_t3_snapshot_runtime = lambda *a, **k: SimpleNamespace(base_dir=None)
+t3_compat.t3_pending_approvals = lambda *, base_dir=None: looks.append(1) or pending[0]
+ask_authority.host_settles_ask = lambda provider, text: "PermissionRequest" in text
+controller.performSelector_withObject_afterDelay_ = lambda selector, value, delay: timers.append(selector)
+controller._core_publish_event = lambda kind, **fields: events.append(kind)
+session = "0c0ffee0-5a5a-4b4b-8c8c-000000000001"
+hook(session, "SessionStart")
+hook(session, "UserPromptSubmit")
+controller._production_force_refresh = True
+controller.refresh_(None)
+controller.refresh_(None)
+process_hook_payload(
+    "claude", log_path,
+    json.dumps({"hook_event_name": "PermissionRequest", "session_id": session, "cwd": "/tmp/synthetic",
+                "transcript_path": f"/tmp/synthetic/{session}.jsonl", "tool_name": "Bash",
+                "tool_input": {"command": "x"}, "permission_mode": "bypassPermissions"}),
+    refresh_hint_handler=lambda hint: controller.monitor.reconcile_refresh_hint(hint, log_path=log_path),
+)
+controller.refresh_(None)
+needs_you = []
+for second in range(1, 5):
+    if second == 3:
+        pending[0] = frozenset({session})
+    fired = timers.count("t3AskFollowUp:")
+    timers.clear()
+    looks.clear()
+    if fired:
+        controller.t3AskFollowUp_(None)
+    needs_you.append([fired, len(looks), controller._core_documents["state"]["aggregate"]["needs_you"]])
+out = {"seconds": needs_you, "opened": events.count("ask_opened")}
+controller.applicationWillTerminate_(None)
+print(json.dumps(out))
+"""
+
+
+def _in_a_daemon(script: str) -> dict:
+    """What ``script`` printed, run in a composed daemon with a temporary home."""
+    # ``ignore_cleanup_errors``: the child is done when ``run`` returns and the
+    # guard above keeps it from starting anything that outlives it, but a stray
+    # file in a temporary folder must never be what fails this test.
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as home:
+        env = {**os.environ, "HOME": home, "XDG_STATE_HOME": f"{home}/state", "XDG_CONFIG_HOME": f"{home}/config",
+               "PYTHONPATH": str(ROOT / "src"), "JRBAR_NO_SHELL_PATH": "1"}
+        env.pop("PYTEST_CURRENT_TEST", None)
+        completed = subprocess.run([sys.executable, "-c", _DAEMON_REFRESH + script], cwd=ROOT, env=env,
+                                   capture_output=True, text=True, timeout=120, check=False)
+    assert completed.returncode == 0, completed.stderr[-3000:]
+    return json.loads(completed.stdout.strip().splitlines()[-1])
+
+
+def test_an_ask_t3_shows_late_reaches_the_person_within_a_second() -> None:
+    """A blocked agent sends no hook, so only the follow-up can find T3's
+    prompt. It used to be skipped as a refresh with nothing new in it."""
+    out = _in_a_daemon(_ASK_FOLLOW_UP)
+    assert out["seconds"][:2] == [[1, 1, 0], [1, 1, 0]], "T3 is read once each second, and says nothing waits"
+    assert [row[2] for row in out["seconds"][2:]] == [1, 1]
+    assert out["opened"] == 1
+
+
+
 def test_a_hook_that_only_moves_the_monitor_is_admitted_at_once__and_2_more() -> None:
     # --- scenario: a_hook_that_only_moves_the_monitor_is_admitted_at_once
     """A hook changed the monitor's operator state and nothing the old
     fingerprint read, so its refresh was a no-op and the app heard about it
     at the next 15 s heartbeat (p90 11 s late, live). The monitor's
     revision is fingerprinted now: the Stop is admitted and published."""
-    # ``ignore_cleanup_errors``: the child is done when ``run`` returns and the
-    # guard above keeps it from starting anything that outlives it, but a stray
-    # file in a temporary folder must never be what fails this test.
-    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tempdir:
-        env = os.environ.copy()
-        env["HOME"] = tempdir
-        env["XDG_STATE_HOME"] = str(Path(tempdir) / "state")
-        env["XDG_CONFIG_HOME"] = str(Path(tempdir) / "config")
-        env["PYTHONPATH"] = str(ROOT / "src")
-        env["JRBAR_NO_SHELL_PATH"] = "1"
-        env.pop("PYTEST_CURRENT_TEST", None)
-        completed = subprocess.run(
-            [sys.executable, "-c", _DAEMON_REFRESH],
-            cwd=ROOT,
-            env=env,
-            capture_output=True,
-            text=True,
-            timeout=120,
-            check=False,
-        )
-    assert completed.returncode == 0, completed.stderr[-3000:]
-    out = json.loads(completed.stdout.strip().splitlines()[-1])
+    out = _in_a_daemon(_NO_OPS)
     assert out["probes"] == [], "the daemon under test reached a provider tool, the Keychain or the network"
     assert out["working"] not in (None, "completed")
     assert out["after_stop"]["refreshed"] == 1

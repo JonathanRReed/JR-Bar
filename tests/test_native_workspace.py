@@ -14,11 +14,12 @@ def test_native_readings_repeated_wake_delivery_and_observer_teardown(tmp_path):
 import ctypes as c
 import sys
 from types import SimpleNamespace
+from jrbar import device_sleep
 from jrbar.native_workspace import NativeWorkspace, WILL_SLEEP, HAS_POWERED_ON
 from jrbar.daemon_loop import application
 from jrbar.daemon_controller import StatusBarController
 received = []
-led = SimpleNamespace(last_attempt_monotonic=42.0)
+led = SimpleNamespace(pending_reboot_repaint=False)
 controller = SimpleNamespace(
     agent_led_controllers_by_device={"synthetic": led},
     _refresh_dnd_environment=received.append,
@@ -43,13 +44,13 @@ try:
     # Exercise the real C callback, but never acknowledge a synthetic ID to powerd.
     owner.power = SimpleNamespace(IOAllowPowerChange=lambda *args: acks.append(args))
     for _ in range(2):
-        led.last_attempt_monotonic = 42.0
+        led.pending_reboot_repaint = False
         owner.power_callback(None, 0, WILL_SLEEP, 123)
         drain()
-        assert led.last_attempt_monotonic == 42.0
+        assert led.pending_reboot_repaint is False and device_sleep.asleep()
         owner.power_callback(None, 0, HAS_POWERED_ON, None)
         drain()
-        assert led.last_attempt_monotonic == 0.0
+        assert led.pending_reboot_repaint is True and not device_sleep.asleep()
     assert received == ["handle_sleep", "handle_wake", "refresh"] * 2
     assert len(acks) == 2
     owner.power = native_power

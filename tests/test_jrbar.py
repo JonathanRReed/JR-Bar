@@ -122,7 +122,6 @@ from jrbar.navigation_policy import (
     OperatorActionKind,
     resolve_navigation,
 )
-from jrbar.operator_accessibility import status_item_accessibility
 from jrbar.operator_state import BootIdentifier, ClockSample, empty_operator_state
 from jrbar.origin import (
     ProcessInfo,
@@ -1437,17 +1436,6 @@ for (const event of [
                     "session-b": WorkLifecycle.ACTIVE,
                 },
             )
-
-
-    def test_bracket_style_setting_round_trips(self) -> None:
-        configured = AgentMonitorSettings().with_screen_bar_bracket_style("spatial")
-        with tempfile.TemporaryDirectory() as tmp:
-            path = Path(tmp) / "settings.json"
-            save_settings(configured, path)
-            reloaded = load_settings(path)
-        self.assertEqual(reloaded.screen_bar_bracket_style, "spatial")
-        with self.assertRaises(ValueError):
-            AgentMonitorSettings().with_screen_bar_bracket_style("plaid")
 
     def test_wraps_menu_bar_settings(self) -> None:
         """The wrap flag persists and defaults false in old settings files."""
@@ -3162,9 +3150,9 @@ for (const event of [
         self.assertNotIn("none", program)
 
     def test_battery_led_controller(self) -> None:
-        """The battery controller animates charging on cadence and skips
+        """The battery controller writes a charging loop once and skips
         unchanged static levels."""
-        # --- scenario: battery_led_controller_animates_charging_on_cadence
+        # --- scenario: battery_led_controller_writes_a_charging_loop_once
         with tempfile.TemporaryDirectory() as tmp:
             device = Path(tmp) / "SidePulsePro"
             device.mkdir()
@@ -3194,7 +3182,9 @@ for (const event of [
 
             self.assertTrue(first.changed)
             self.assertFalse(second.changed)
-            self.assertTrue(third.changed)
+            # The program loops on the device: writing it again would only
+            # restart its pulse.
+            self.assertFalse(third.changed)
 
         # --- scenario: battery_led_controller_skips_unchanged_static_level
         with tempfile.TemporaryDirectory() as tmp:
@@ -3638,10 +3628,10 @@ for (const event of [
                 1.6,
             )
 
-            completed = dataclass_replace(settings, setup_screen_completed=True)
+            completed = dataclass_replace(settings, milestone_odometer_enabled=True)
             save_settings(completed, settings_path)
             loaded_completed = load_settings(settings_path)
-            self.assertTrue(loaded_completed.setup_screen_completed)
+            self.assertTrue(loaded_completed.milestone_odometer_enabled)
 
             # Missing fields migrate to defaults.
             settings_path.write_text(json.dumps({"led_display": "agent"}))
@@ -3649,7 +3639,7 @@ for (const event of [
             loaded = load_settings(settings_path)
 
             self.assertEqual(loaded.closed_lid_awake_policy, CLOSED_LID_AWAKE_NEVER)
-            self.assertFalse(loaded.setup_screen_completed)
+            self.assertFalse(loaded.milestone_odometer_enabled)
             self.assertEqual(
                 loaded.lid_animation(LID_ANIMATION_CLOSED),
                 default_lid_animation(LID_ANIMATION_CLOSED),
@@ -6869,7 +6859,7 @@ class AgentLedControllerSnapshotTests(unittest.TestCase):
             failed = controller.sync_snapshot((), settings, fallback_mode=AgentMode.BLOCKED_ERROR)
             self.assertEqual(failed.state, LedDisplayState.FAILED)
 
-    def test_unchanged_program_is_periodically_reasserted_after_firmware_timeout(
+    def test_a_program_the_device_lost_is_written_again_at_the_timeout(
         self,
     ) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -6889,6 +6879,9 @@ class AgentLedControllerSnapshotTests(unittest.TestCase):
                 clock[0] = 69.999
                 self.assertFalse(controller.sync_snapshot(statuses, settings).changed)
                 clock[0] = 70.0
+                self.assertFalse(controller.sync_snapshot(statuses, settings).changed)
+                (device_dir / "LEDS.LED").write_text("")
+                clock[0] = 130.0
                 self.assertTrue(controller.sync_snapshot(statuses, settings).changed)
 
 
@@ -7120,17 +7113,9 @@ def isolate_controller(case, *, build_controller=True):
         if worker is not None and worker.is_alive():
             worker.join(timeout=5.0)
 
-    def _drain_usage_refresh_workers():
-        controller = getattr(case, "controller", None)
-        owner = getattr(controller, "_usage_refresh_workers", None) if controller is not None else None
-        close = getattr(owner, "close_all", None)
-        if callable(close):
-            close(timeout_seconds=5.0)
-
     # Cleanups run LIFO: the worker join runs BEFORE tmp.cleanup, so a
     # daemon LED write can never race shutil.rmtree (a real flake).
     case.addCleanup(_join_led_worker)
-    case.addCleanup(_drain_usage_refresh_workers)
     case._tmp = tmp
     case._settings_path = Path(tmp.name) / "settings.json"
     for target in (
@@ -7183,44 +7168,18 @@ def isolate_controller(case, *, build_controller=True):
     )
     focus.start()
     case.addCleanup(focus.stop)
-    # Refresh cadence and render pacing read the machine's LIVE Low
-    # Power Mode through runtime_render_environment -- at 20% battery
-    # macOS flips it on and the capacity fresh window silently becomes
-    # 900s instead of 300s. Real incident 2026-08-20: the reset-boundary
-    # suppression test failed only while the gate machine's battery was
-    # low. Other machine-truthy fields (thermal, accessibility) are
-    # pinned to the same hermetic defaults. Tests that WANT low power or
-    # a thermal state patch this themselves.
-    from jrbar.render_policy import RenderEnvironment
-
-    def _mains_powered_environment(*, visible, display_asleep=False, process_info=None):
-        return RenderEnvironment(visible=visible, display_asleep=display_asleep)
-
-    render_env = patch(
-        "jrbar.status_bar.runtime_render_environment",
-        _mains_powered_environment,
-    )
-    render_env.start()
-    case.addCleanup(render_env.stop)
     try:
-        from jrbar import status_bar
+        from jrbar import status_bar, usage_stats
     except SystemExit as exc:
         case.skipTest(str(exc))
     case.status_bar = status_bar
     usage_scan = patch.object(
-        status_bar.usage_stats,
+        usage_stats,
         "scan_usage",
-        side_effect=lambda *_args, **_kwargs: status_bar.usage_stats.UsageTotals(),
+        side_effect=lambda *_args, **_kwargs: usage_stats.UsageTotals(),
     )
     usage_scan.start()
     case.addCleanup(usage_scan.stop)
-    cached_codex_limits = patch.object(
-        status_bar.usage_stats,
-        "cached_codex_rate_limits",
-        return_value={},
-    )
-    cached_codex_limits.start()
-    case.addCleanup(cached_codex_limits.stop)
     if build_controller:
         case.controller = status_bar.StatusBarController.alloc().init()
 
@@ -8072,15 +8031,9 @@ class DeviceBrightnessWatcherTests(unittest.TestCase):
         self.assertEqual(listed.brightness, 200)
         self.assertFalse(listed.auto_brightness_enabled)
 
-    def test_refresh_does_not_crash_before_the_status_item_exists(self) -> None:
-        # Regression guard: set_closed_lid_awake_policy (and several other
-        # settings actions) call refresh_() as their final step, which
-        # unconditionally touched self.status_item.setMenu_(...) -- a
-        # crash in any context where the app hasn't finished launching
-        # yet (status_item is only created in
-        # applicationDidFinishLaunching_), which a Settings-window action
-        # invoked in a headless/test context hits directly.
-        self.assertIsNone(self.controller.status_item)
+    def test_refresh_does_not_crash_before_launch_has_finished(self) -> None:
+        # Settings actions call refresh_() as their final step, and one can
+        # arrive before applicationDidFinishLaunching_ has run.
         # This test is about refresh_ itself, not device writes: leave
         # the LED worker and keepalive process unspawned, or their
         # daemon-thread writes race the tempdir teardown (a real flake).
@@ -8108,7 +8061,7 @@ class ColorSettingsPersistenceTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "settings.json"
             save_settings(
-                dataclass_replace(AgentMonitorSettings(), setup_screen_completed=True),
+                dataclass_replace(AgentMonitorSettings(), milestone_odometer_enabled=True),
                 path,
             )
             data = json.loads(path.read_text())
@@ -8119,7 +8072,7 @@ class ColorSettingsPersistenceTests(unittest.TestCase):
             loaded = load_settings(path)
 
         self.assertEqual(loaded.colors.to_dict(), ColorSettings.defaults().to_dict())
-        self.assertTrue(loaded.setup_screen_completed)
+        self.assertTrue(loaded.milestone_odometer_enabled)
 
 
 class TranscriptFallbackTests(unittest.TestCase):
@@ -8503,19 +8456,15 @@ class EscalationControllerTests(unittest.TestCase):
         # Age the episode past stage 2: attention stays semantic and static.
         self.controller.ask_blocked_by_agent = {"codex": time.monotonic() - 200.0}
         self.controller.ask_blocked_since = time.monotonic() - 200.0
-        self.controller.status_item = MagicMock()
-        button = self.controller.status_item.button.return_value
         with patch.object(self.status_bar, "NSTimer") as timer_api:
             self.controller.apply_escalation()
         self.assertGreaterEqual(self.controller.current_escalation_stage(), 2)
         timer_api.scheduledTimerWithTimeInterval_target_selector_userInfo_repeats_.assert_not_called()
-        self.assertNotIn(call(""), button.setTitle_.call_args_list)
         self.assertFalse(hasattr(self.controller, "escalationFlashTick_"))
 
         # Any non-ask state ends the episode without a blank intermediate frame.
         self.controller.track_ask_blocked((_status("codex", AgentMode.WORKING),))
         self.assertIsNone(self.controller.ask_blocked_since)
-        self.assertNotIn(call(""), button.setTitle_.call_args_list)
 
     def test_escalation_follows_the_oldest_current_ask_per_agent(self) -> None:
         # Agent A blocked for ages, agent B just asked; answering A must
@@ -8736,7 +8685,7 @@ class PrivateStateSecurityTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             base = Path(tmp)
             external_settings = base / "external-settings.json"
-            external_settings.write_text(json.dumps(dataclass_replace(AgentMonitorSettings(), setup_screen_completed=True).to_dict()))
+            external_settings.write_text(json.dumps(dataclass_replace(AgentMonitorSettings(), milestone_odometer_enabled=True).to_dict()))
             settings_link = base / "settings.json"
             settings_link.symlink_to(external_settings)
             self.assertEqual(load_settings(settings_link), AgentMonitorSettings())
@@ -8819,7 +8768,7 @@ class PrivateStateSecurityTests(unittest.TestCase):
                 directory.chmod(0o777)
 
             settings_path = settings_dir / "settings.json"
-            expected_settings = dataclass_replace(AgentMonitorSettings(), setup_screen_completed=True)
+            expected_settings = dataclass_replace(AgentMonitorSettings(), milestone_odometer_enabled=True)
             settings_path.write_text(json.dumps(expected_settings.to_dict()))
             self.assertEqual(load_settings(settings_path), expected_settings)
 
@@ -10111,2059 +10060,13 @@ class UsageGraphRangeTests(unittest.TestCase):
         self.assertEqual(model["heatmap"].providers["claude"].totals.tokens, 160)
 
 
-class ProviderAwareUsageRefreshTests(unittest.TestCase):
-    CLAUDE_ACCOUNT = "claude-account-capacity-fixture"
-
+class StatusLogTests(unittest.TestCase):
     def setUp(self) -> None:
-        with patch(
-            "jrbar.claude_quota.account_facts_from_claude_config",
-            return_value=("Max", self.CLAUDE_ACCOUNT),
-        ):
-            isolate_controller(self)
-        self.controller.claude_access_token = lambda: None
-        from jrbar.capacity_refresh import (
-            CapacityRefreshCoordinator,
-            RefreshFailureKind,
-            RefreshSourceKey,
-            RefreshSourceRegistration,
-        )
-        from jrbar.capacity_types import SourceKey
-        from jrbar.refresh_policy import ProviderRefreshState, mark_refresh_started
+        isolate_controller(self)
 
-        run_loop_patch = patch.object(self.status_bar, "NSRunLoop")
-        self.capacity_run_loop_type = run_loop_patch.start()
-        self.addCleanup(run_loop_patch.stop)
-        self.ProviderRefreshState = ProviderRefreshState
-        self.RefreshFailureKind = RefreshFailureKind
-        self.mark_refresh_started = mark_refresh_started
-        # This class exercises the reusable supported-source machinery with a
-        # synthetic second source. Production advertises only the implemented
-        # Codex source; Claude consumer-plan capacity is explicitly unsupported.
-        if "claude" not in self.controller._capacity_refresh_keys_by_provider:
-            self.controller._capacity_refresh_keys_by_provider = {
-                **self.controller._capacity_refresh_keys_by_provider,
-                "claude": RefreshSourceKey(
-                    SourceKey(
-                        "claude",
-                        "quota",
-                        "test-only",
-                        "remote_quota_windows",
-                    ),
-                    "plan",
-                    None,
-                ),
-            }
-        self.controller._capacity_refresh_coordinator = CapacityRefreshCoordinator(
-            tuple(
-                RefreshSourceRegistration(
-                    key=refresh_key,
-                    enabled=True,
-                    supported=True,
-                )
-                for refresh_key in self.controller._capacity_refresh_keys_by_provider.values()
-            )
-        )
-        self.controller._usage_provider_states = {
-            provider_id: ProviderRefreshState(source_key=refresh_key.source)
-            for provider_id, refresh_key in (self.controller._capacity_refresh_keys_by_provider.items())
-        }
-        self.controller.settings = dataclass_replace(
-            self.controller.settings,
-            claude_plan_limits_enabled=True,
-        )
-
-    def _source(self, provider_id):
-        return self._refresh_key(provider_id).source
-
-    def _transcript_source(self, provider_id):
-        return self.status_bar.TRANSCRIPT_SOURCE_KEYS_BY_PROVIDER[provider_id]
-
-    def _refresh_key(self, provider_id):
-        return self.controller._capacity_refresh_keys_by_provider[provider_id]
-
-    def _capacity_refresh_state(self, provider_id, *, now):
-        refresh_key = self._refresh_key(provider_id)
-        return next(
-            row
-            for row in self.controller._capacity_refresh_coordinator.snapshot_state(now).sources
-            if row.key == refresh_key
-        )
-
-    def _requests(self, **generations):
-        return {self._source(provider_id): generation for provider_id, generation in generations.items()}
-
-    def _results(self, **results):
-        return {self._source(provider_id): result for provider_id, result in results.items()}
-
-    def _failures(self, **failures):
-        return {self._source(provider_id): failure for provider_id, failure in failures.items()}
-
-    def _prime_refreshes(self, *provider_ids, completed_at=None):
-        from jrbar.capacity_refresh import RefreshCause, RefreshDecisionKind
-
-        completed_at = time.monotonic() if completed_at is None else float(completed_at)
-        states = getattr(self.controller, "_usage_provider_states", {})
-        requests = {}
-        for provider_id in provider_ids:
-            refresh_key = self._refresh_key(provider_id)
-            decision = self.controller._capacity_refresh_coordinator.request_refresh(
-                refresh_key,
-                RefreshCause.AUTOMATIC,
-                max(0.0, completed_at - 1.0),
-            )
-            self.assertIs(decision.kind, RefreshDecisionKind.START)
-            generation = decision.generation
-            self.assertIsNotNone(generation)
-            self.controller._capacity_refresh_coordinator.register_started(
-                refresh_key,
-                generation,
-                completed_at + 29.0,
-            )
-            states[provider_id] = self.mark_refresh_started(
-                states.get(provider_id, self._state(provider_id)),
-                generation=generation,
-            )
-            self.controller._capacity_refresh_deadline_timers[refresh_key] = MagicMock()
-            requests[self._source(provider_id)] = generation
-        self.controller._usage_provider_states = states
-        return requests
-
-    def _prime_transcript_refreshes(self, *provider_ids):
-        states = self.controller._usage_transcript_states
-        requests = {}
-        for provider_id in provider_ids:
-            source_key = self._transcript_source(provider_id)
-            state = self.mark_refresh_started(states[source_key])
-            states[source_key] = state
-            requests[source_key] = state.generation
-        self.controller._usage_transcript_states = states
-        return requests
-
-    def _state(self, provider_id, **changes):
-        values = {
-            "source_key": self._refresh_key(provider_id).source,
-            "enabled": True,
-            "visible": True,
-        }
-        values.update(changes)
-        return self.ProviderRefreshState(**values)
-
-    def _declared_observation(
-        self,
-        provider_id,
-        percent,
-        *,
-        minutes=300,
-        resets_at=None,
-        observed_at=None,
-    ):
-        """One contract-stamped lane, exactly as this provider's producer makes it.
-
-        The fixture used to hand `applyUsageSummary_` a raw
-        ``{"label": "primary", "used_percent": ...}`` window, which is the
-        shape the display is no longer allowed to accept from anyone: it
-        arrives without ever passing the authority layer. Building it through
-        the real descriptor keeps every rendered string in these tests the
-        string a real refresh produces.
-        """
-        from jrbar import usage_stats
-        from jrbar.capacity_sources import normalize_supported_quota_evidence
-        from jrbar.status_bar import CAPACITY_DESCRIPTORS_BY_SOURCE
-
-        evidence_builders = {
-            "codex": usage_stats.codex_capacity_evidence_from_windows,
-            "claude": self._claude_evidence_from_windows,
-        }
-        window_labels = {"codex": "primary", "claude": "5-hour"}
-        percent_keys = {"codex": "used_percent", "claude": "utilization"}
-        source = self._refresh_key(provider_id).source
-        descriptor = CAPACITY_DESCRIPTORS_BY_SOURCE[source]
-        stamp = time.time() if observed_at is None else float(observed_at)
-        window = {
-            "label": window_labels[provider_id],
-            percent_keys[provider_id]: percent,
-            "window_minutes": minutes,
-            "resets_at": resets_at,
-        }
-        evidence = evidence_builders[provider_id](
-            descriptor,
-            [window],
-            observed_at=stamp,
-        )
-        return normalize_supported_quota_evidence(
-            descriptor,
-            evidence,
-            observed_at=stamp,
-        ).snapshot.lanes
-
-    def _claude_evidence_from_windows(self, descriptor, windows, *, observed_at):
-        from jrbar import claude_quota
-
-        return claude_quota.capacity_evidence_from_windows(
-            descriptor,
-            windows,
-            observed_at=observed_at,
-            account_discriminator=self._refresh_key("claude").account_discriminator,
-        )
-
-    def _result(self, provider_id, percent, *, minutes=300, summary=None):
-        return {
-            "provider_id": provider_id,
-            "title": provider_id.title(),
-            "capacity_observations": self._declared_observation(
-                provider_id,
-                percent,
-                minutes=minutes,
-            ),
-            "capacity_requested": True,
-            "source_generation": 1,
-            "summary_text": summary,
-            "detail_text": None,
-            "day_bars": [],
-            "hourly": [],
-        }
-
-    def _capacity_observation(self, provider_id, remaining, observed_at):
-        from jrbar.capacity_types import (
-            CapacitySourceHealth,
-            CapacityUnit,
-            CapacityValue,
-            ObservationState,
-            QuotaEffect,
-            QuotaHorizon,
-            QuotaLaneKey,
-            QuotaLaneObservation,
-            ResetFact,
-            ResetState,
-            SourceHealthKind,
-        )
-
-        # Scoped from the controller's own refresh key: the coordinator
-        # rejects a snapshot whose lanes sit outside it, so a fixture that
-        # invented its own pool would only ever exercise the reject path.
-        refresh_key = self._refresh_key(provider_id)
-        source = refresh_key.source
-        health = CapacitySourceHealth(
-            source,
-            SourceHealthKind.HEALTHY,
-            observed_at,
-            observed_at,
-            None,
-            None,
-            False,
-        )
-        return QuotaLaneObservation(
-            QuotaLaneKey(
-                source,
-                "all",
-                refresh_key.pool,
-                None,
-                "session",
-                QuotaEffect.ALL_WORKLOADS,
-            ),
-            "Session window",
-            QuotaHorizon.SHORT,
-            CapacityValue(
-                CapacityUnit.PERCENT_REMAINING,
-                remaining,
-                (ObservationState.OBSERVED_ZERO if remaining == 0.0 else ObservationState.OBSERVED),
-            ),
-            ResetFact(ResetState.UNKNOWN, None, 300.0, observed_at),
-            observed_at,
-            health,
-            refresh_key.account_discriminator,
-        )
-
-    def _reset_result(
-        self,
-        provider_id,
-        percent,
-        reset_epoch,
-        *,
-        minutes=300,
-        partial=False,
-        source_text=None,
-    ):
-        result = self._result(provider_id, percent, minutes=minutes)
-        result["capacity_observations"] = self._declared_observation(
-            provider_id,
-            percent,
-            minutes=minutes,
-            resets_at=reset_epoch,
-        )
-        result["partial"] = partial
-        result["source_text"] = source_text
-        return result
-
-    def _started_states(self, *, generation=1, completed_at=None):
-        self.assertEqual(generation, 1)
-        self._prime_refreshes(
-            "codex",
-            "claude",
-            completed_at=completed_at,
-        )
-        return self.controller._usage_provider_states
-
-    def test_refresh_authority_initialization(self) -> None:
-        """The controller initializes bounded capacity timer state and the
-        exact registry-scoped refresh authority."""
-        # --- scenario: controller_initializes_bounded_capacity_timer_state
-        self.setUp()  # fresh isolated controller per scenario
-        self.assertIsNone(self.controller._capacity_reset_timer)
-        self.assertIsNone(self.controller._capacity_reset_plan.deadline)
-        self.assertEqual(self.controller._capacity_reset_plan.provider_ids, ())
-        self.assertIsNone(self.controller._capacity_reset_retry_deadline)
-        self.assertEqual(self.controller._attempted_capacity_boundary_keys, ())
-
-        # --- scenario: controller_initializes_exact_registry_scoped_refresh_authority
-        self.setUp()  # fresh isolated controller per scenario
-        from jrbar.capacity_refresh import RefreshStatusKind
-
-        source_states = self.controller._capacity_refresh_coordinator.snapshot_state(100.0).sources
-
-        self.assertEqual(len(source_states), 2)
-        self.assertEqual(
-            {row.key.source for row in source_states},
-            {self._source("codex"), self._source("claude")},
-        )
-        # The refresh scope is the pool the capacity policy declares, not a
-        # literal. The coordinator rejects any snapshot whose lanes fall
-        # outside its key's scope, so a hardcoded "plan" would have thrown
-        # away every reading the moment a producer emitted a real lane.
-        self.assertEqual(
-            {row.key.source.provider_id: row.key.pool for row in source_states},
-            {"codex": "codex-chatgpt-plan", "claude": "claude-consumer-plan"},
-        )
-        # Both producers stamp the exact scope their coordinator key declares.
-        # Claude's fixture is a proved synthetic account, not the old global
-        # "claude-consumer" placeholder shared by every account.
-        self.assertEqual(
-            {row.key.source.provider_id: row.key.account_discriminator for row in source_states},
-            {"codex": "codex-chatgpt", "claude": self.CLAUDE_ACCOUNT},
-        )
-        self.assertTrue(all(row.status is RefreshStatusKind.IDLE for row in source_states))
-        self.assertEqual(self.controller._capacity_refresh_deadline_timers, {})
-
-    def test_menu_open_enqueues_and_request_registers_deadlines(self) -> None:
-        """Opening the menu enqueues the exact source without doing source
-        work; a request registers per-source deadlines before workers
-        launch."""
-        # --- scenario: menu_open_enqueues_exact_source_without_executing_source_work
-        self.setUp()  # fresh isolated controller per scenario
-        now = time.monotonic()
-        self.controller._usage_provider_states = {
-            "codex": self._state("codex", last_success_at=now),
-            "claude": self._state("claude"),
-        }
-
-        with (
-            patch.object(self.controller, "request_usage_refresh") as request,
-            patch("jrbar.status_bar.usage_stats.scan_usage") as scan,
-            patch("jrbar.status_bar.usage_stats.codex_rate_limits") as codex,
-            patch("jrbar.status_bar.claude_quota.fetch_windows") as claude,
-        ):
-            self.controller.maybe_refresh_usage_summary(reason="menu-open")
-
-        request.assert_called_once_with(
-            (
-                # Claude plan limits are on in this fixture, so its capacity
-                # source is stale-and-due like any other. Enqueued only --
-                # opening the menu must never run the fetch inline.
-                self._source("claude"),
-            ),
-            reason="menu-open",
-        )
-        scan.assert_not_called()
-        codex.assert_not_called()
-        claude.assert_not_called()
-
-        # --- scenario: request_registers_independent_exact_deadlines_before_worker_launch
-        self.setUp()  # fresh isolated controller per scenario
-        timer_api = MagicMock()
-        timer_api.scheduledTimerWithTimeInterval_target_selector_userInfo_repeats_.side_effect = (
-            MagicMock(),
-            MagicMock(),
-        )
-        source_keys = (self._source("codex"), self._source("claude"))
-
-        with (
-            patch.object(self.status_bar.time, "monotonic", return_value=100.0),
-            patch.object(self.status_bar, "NSTimer", timer_api),
-            patch("jrbar.status_bar.threading.Thread") as thread_type,
-        ):
-            started = self.controller.request_usage_refresh(
-                source_keys,
-                reason="menu-open",
-            )
-
-        self.assertEqual(started, source_keys)
-        authority = {
-            row.key.source: row for row in self.controller._capacity_refresh_coordinator.snapshot_state(100.0).sources
-        }
-        self.assertEqual(authority[source_keys[0]].generation, 1)
-        self.assertEqual(authority[source_keys[1]].generation, 1)
-        self.assertEqual(authority[source_keys[0]].deadline, 130.0)
-        self.assertEqual(authority[source_keys[1]].deadline, 130.0)
-        self.assertTrue(authority[source_keys[0]].in_flight)
-        self.assertTrue(authority[source_keys[1]].in_flight)
-        self.assertEqual(
-            set(self.controller._capacity_refresh_deadline_timers),
-            {self._refresh_key("codex"), self._refresh_key("claude")},
-        )
-        thread_type.assert_called_once()
-        requests = thread_type.call_args.kwargs["args"][0]
-        self.assertEqual(requests, {source_keys[0]: 1, source_keys[1]: 1})
-
-    def test_usage_refresh_worker_ownership(self) -> None:
-        """A worker is owned until a bounded drain, refuses to start after
-        termination, stays owned past its timeout until close, and a
-        batch keeps the started source owned during termination."""
-        # --- scenario: usage_refresh_worker_is_owned_until_bounded_drain
-        self.setUp()  # fresh isolated controller per scenario
-        started = threading.Event()
-        release = threading.Event()
-
-        def blocking_worker(_requests) -> None:
-            started.set()
-            release.wait(timeout=5.0)
-
-        try:
-            with patch.object(
-                self.controller,
-                "_usage_refresh_worker",
-                side_effect=blocking_worker,
-            ):
-                self.assertTrue(
-                    self.controller._usage_refresh_workers.start(
-                        self.controller._usage_refresh_worker,
-                        {self._source("codex"): 1},
-                    )
-                )
-                self.assertTrue(started.wait(timeout=1.0))
-                self.assertEqual(
-                    len(self.controller._usage_refresh_workers.snapshot()),
-                    1,
-                )
-                release.set()
-                self.assertTrue(self.controller._usage_refresh_workers.close_all(timeout_seconds=1.0))
-        finally:
-            release.set()
-
-        self.assertEqual(self.controller._usage_refresh_workers.snapshot(), ())
-
-        # --- scenario: usage_refresh_worker_refuses_start_after_termination
-        self.setUp()  # fresh isolated controller per scenario
-        self.controller._runtime_termination_started = True
-        self.controller._usage_refresh_workers.close_all(timeout_seconds=0.0)
-
-        with patch.object(self.controller, "_usage_refresh_worker") as worker:
-            self.assertFalse(
-                self.controller._usage_refresh_workers.start(
-                    self.controller._usage_refresh_worker,
-                    {self._source("codex"): 1},
-                )
-            )
-
-        worker.assert_not_called()
-        self.assertEqual(self.controller._usage_refresh_workers.snapshot(), ())
-
-        # --- scenario: usage_refresh_worker_timeout_keeps_worker_owned_until_later_close
-        self.setUp()  # fresh isolated controller per scenario
-        self.controller._runtime_termination_started = False  # undo the termination flag above
-        started = threading.Event()
-        release = threading.Event()
-
-        def blocking_worker(_requests) -> None:
-            started.set()
-            release.wait(timeout=5.0)
-
-        try:
-            self.assertTrue(
-                self.controller._usage_refresh_workers.start(
-                    blocking_worker,
-                    {self._source("codex"): 1},
-                )
-            )
-            self.assertTrue(started.wait(timeout=1.0))
-            self.assertFalse(self.controller._usage_refresh_workers.close_all(timeout_seconds=0.0))
-            self.assertEqual(
-                len(self.controller._usage_refresh_workers.snapshot()),
-                1,
-            )
-        finally:
-            release.set()
-
-        self.assertTrue(self.controller._usage_refresh_workers.close_all(timeout_seconds=1.0))
-        self.assertEqual(self.controller._usage_refresh_workers.snapshot(), ())
-
-        # --- scenario: usage_refresh_batch_keeps_started_source_owned_during_termination
-        self.setUp()  # fresh isolated controller per scenario
-        scan_started = threading.Event()
-        release_scan = threading.Event()
-        source_started = threading.Event()
-        release_source = threading.Event()
-
-        def blocked_scan(*_args, **_kwargs):
-            scan_started.set()
-            release_scan.wait(timeout=5.0)
-            raise OSError("scan stopped")
-
-        def blocked_source(_totals):
-            source_started.set()
-            release_source.wait(timeout=5.0)
-            return {"primary": {"used_percent": 20, "window_minutes": 300}}
-
-        requests = {
-            self._transcript_source("codex"): 1,
-            self._source("codex"): 1,
-        }
-        try:
-            with (
-                patch(
-                    "jrbar.status_bar.usage_stats.scan_usage",
-                    side_effect=blocked_scan,
-                ),
-                patch(
-                    "jrbar.status_bar.usage_stats.cached_codex_rate_limits",
-                    side_effect=blocked_source,
-                ),
-            ):
-                self.assertTrue(
-                    self.controller._usage_refresh_workers.start(
-                        self.controller._usage_refresh_worker,
-                        requests,
-                    )
-                )
-                self.assertTrue(scan_started.wait(timeout=1.0))
-                self.assertTrue(source_started.wait(timeout=1.0))
-                self.controller._runtime_termination_started = True
-                release_scan.set()
-                self.assertFalse(self.controller._usage_refresh_workers.close_all(timeout_seconds=0.05))
-        finally:
-            release_scan.set()
-            release_source.set()
-
-        self.assertTrue(self.controller._usage_refresh_workers.close_all(timeout_seconds=1.0))
-        self.assertEqual(self.controller._usage_refresh_workers.snapshot(), ())
-
-    def test_termination_and_disabled_source_guards(self) -> None:
-        """Payloads are refused after termination, status log is best-effort
-        during teardown, a disabled source starts no worker and owns no
-        timer."""
-        # --- scenario: apply_usage_summary_refuses_payload_after_termination
-        self.setUp()  # fresh isolated controller per scenario
-        class ExplodingPayload(dict):
-            def get(self, _key, _default=None):
-                raise AssertionError("terminated payload was inspected")
-
-        self.controller._runtime_termination_started = True
-
-        self.controller.applyUsageSummary_(ExplodingPayload())
-
-        # --- scenario: status_log_is_best_effort_during_output_teardown
-        self.setUp()  # fresh isolated controller per scenario
+    def test_the_status_log_is_best_effort_while_output_is_closing(self) -> None:
         with patch("builtins.print", side_effect=OSError("closed output")):
             self.status_bar.log_status_bar("worker is stopping")
-
-        # --- scenario: disabled_exact_source_starts_no_worker_and_owns_no_timer
-        self.setUp()  # fresh isolated controller per scenario
-        from jrbar.capacity_refresh import (
-            CapacityRefreshCoordinator,
-            RefreshSourceRegistration,
-        )
-
-        codex_key = self._refresh_key("codex")
-        claude_key = self._refresh_key("claude")
-        self.controller._capacity_refresh_coordinator = CapacityRefreshCoordinator(
-            (
-                RefreshSourceRegistration(codex_key, False, True),
-                RefreshSourceRegistration(claude_key, True, True),
-            )
-        )
-
-        with (
-            patch.object(self.status_bar, "NSTimer") as timer_api,
-            patch("jrbar.status_bar.threading.Thread") as thread_type,
-        ):
-            started = self.controller.request_usage_refresh(
-                (self._source("codex"),),
-                reason="menu-open",
-            )
-
-        self.assertEqual(started, ())
-        self.assertEqual(self.controller._capacity_refresh_deadline_timers, {})
-        timer_api.scheduledTimerWithTimeInterval_target_selector_userInfo_repeats_.assert_not_called()
-        thread_type.assert_not_called()
-
-    def test_deadline_timeout_and_stale_generation(self) -> None:
-        """A deadline times out only its source; a late timed-out generation
-        cannot overwrite a newer success; last-known-good keeps its
-        original observation time after a failure."""
-        # --- scenario: exact_deadline_times_out_only_its_source
-        self.setUp()  # fresh isolated controller per scenario
-        from jrbar.capacity_refresh import RefreshFailureKind, RefreshStatusKind
-
-        codex_timer = MagicMock()
-        claude_timer = MagicMock()
-        timer_api = MagicMock()
-        timer_api.scheduledTimerWithTimeInterval_target_selector_userInfo_repeats_.side_effect = (
-            codex_timer,
-            claude_timer,
-        )
-        with (
-            patch.object(self.status_bar.time, "monotonic", return_value=100.0),
-            patch.object(self.status_bar, "NSTimer", timer_api),
-            patch("jrbar.status_bar.threading.Thread"),
-        ):
-            self.controller.request_usage_refresh(
-                (self._source("codex"), self._source("claude")),
-                reason="menu-open",
-            )
-        codex_timer.userInfo.return_value = (self._refresh_key("codex"), 1)
-
-        with (
-            patch.object(self.status_bar.time, "monotonic", return_value=130.0),
-            patch.object(self.controller, "schedule_capacity_timers"),
-        ):
-            self.controller.capacityRefreshDeadline_(codex_timer)
-
-        states = {row.key: row for row in self.controller._capacity_refresh_coordinator.snapshot_state(130.0).sources}
-        codex = states[self._refresh_key("codex")]
-        claude = states[self._refresh_key("claude")]
-        self.assertIs(codex.status, RefreshStatusKind.COOLDOWN)
-        self.assertIs(codex.last_failure, RefreshFailureKind.TIMED_OUT)
-        self.assertFalse(codex.in_flight)
-        self.assertTrue(claude.in_flight)
-        self.assertEqual(claude.deadline, 130.0)
-        self.assertNotIn(
-            self._refresh_key("codex"),
-            self.controller._capacity_refresh_deadline_timers,
-        )
-        self.assertIs(
-            self.controller._capacity_refresh_deadline_timers[self._refresh_key("claude")],
-            claude_timer,
-        )
-
-        # --- scenario: late_timed_out_generation_cannot_overwrite_newer_success
-        self.setUp()  # fresh isolated controller per scenario
-        first_timer = MagicMock()
-        second_timer = MagicMock()
-        timer_api = MagicMock()
-        timer_api.scheduledTimerWithTimeInterval_target_selector_userInfo_repeats_.side_effect = (
-            first_timer,
-            second_timer,
-        )
-        with (
-            patch.object(self.status_bar.time, "monotonic", return_value=100.0),
-            patch.object(self.status_bar, "NSTimer", timer_api),
-            patch("jrbar.status_bar.threading.Thread"),
-        ):
-            self.controller.request_usage_refresh((self._source("codex"),))
-        first_timer.userInfo.return_value = (self._refresh_key("codex"), 1)
-        with (
-            patch.object(self.status_bar.time, "monotonic", return_value=130.0),
-            patch.object(self.controller, "schedule_capacity_timers"),
-        ):
-            self.controller.capacityRefreshDeadline_(first_timer)
-
-        with (
-            patch.object(self.status_bar.time, "monotonic", return_value=145.0),
-            patch.object(self.status_bar, "NSTimer", timer_api),
-            patch("jrbar.status_bar.threading.Thread") as thread_type,
-        ):
-            self.controller.request_usage_refresh((self._source("codex"),))
-        newest_requests = thread_type.call_args.kwargs["args"][0]
-        with patch.object(self.status_bar.time, "monotonic", return_value=146.0):
-            self.controller.applyUsageSummary_(
-                {
-                    "requests": newest_requests,
-                    "results": self._results(codex=self._result("codex", 20)),
-                    "failures": {},
-                }
-            )
-        current = self.controller._usage_provider_models["codex"]
-
-        with patch.object(self.status_bar.time, "monotonic", return_value=147.0):
-            self.controller.applyUsageSummary_(
-                {
-                    "requests": self._requests(codex=1),
-                    "results": self._results(codex=self._result("codex", 99)),
-                    "failures": {},
-                }
-            )
-
-        self.assertIs(self.controller._usage_provider_models["codex"], current)
-        self.assertEqual(current.windows[0].percent_used, 20.0)
-
-        # --- scenario: last_known_good_keeps_original_observation_time_after_failure
-        self.setUp()  # fresh isolated controller per scenario
-        requests = self._prime_refreshes("codex", completed_at=100.0)
-        observation = self._capacity_observation("codex", 80.0, 1_000.0)
-        with (
-            patch.object(self.status_bar.time, "monotonic", return_value=100.0),
-            patch.object(self.status_bar.time, "time", return_value=1_000.0),
-            patch.object(self.controller, "schedule_capacity_timers"),
-        ):
-            self.controller.applyUsageSummary_(
-                {
-                    "requests": requests,
-                    "results": self._results(
-                        codex={
-                            "title": "Codex",
-                            "capacity_observations": (observation,),
-                        }
-                    ),
-                    "failures": {},
-                }
-            )
-
-        requests = self._prime_refreshes("codex", completed_at=200.0)
-        with (
-            patch.object(self.status_bar.time, "monotonic", return_value=200.0),
-            patch.object(self.status_bar.time, "time", return_value=2_000.0),
-        ):
-            self.controller.applyUsageSummary_(
-                {
-                    "requests": requests,
-                    "results": {},
-                    "failures": self._failures(codex=self.RefreshFailureKind.SOURCE_UNAVAILABLE),
-                }
-            )
-
-        state = self._capacity_refresh_state("codex", now=200.0)
-        self.assertTrue(state.has_last_known_good)
-        self.assertEqual(state.last_known_good.observed_at, 1_000.0)
-        self.assertEqual(state.last_known_good.lanes[0].observed_at, 1_000.0)
-
-    def test_usage_request_planner(self) -> None:
-        """Menu open requests only stale/missing visible providers; rapid
-        opens coalesce in-flight work."""
-        # --- scenario: menu_open_requests_only_stale_or_missing_visible_providers
-        self.setUp()  # fresh isolated controller per scenario
-        now = time.monotonic()
-        self.controller._usage_provider_states = {
-            "codex": self._state("codex", last_success_at=now),
-            "claude": self._state("claude"),
-        }
-
-        with patch.object(self.controller, "request_usage_refresh") as request:
-            self.controller.maybe_refresh_usage_summary(reason="menu-open")
-
-        request.assert_called_once_with(
-            (self._source("claude"),),
-            reason="menu-open",
-        )
-
-        # --- scenario: two_rapid_menu_opens_coalesce_in_flight_provider_work
-        self.setUp()  # fresh isolated controller per scenario
-        self.controller._usage_provider_states = {
-            "codex": self._state("codex"),
-            "claude": self._state("claude"),
-        }
-
-        with patch("jrbar.status_bar.threading.Thread") as thread_type:
-            self.controller.maybe_refresh_usage_summary(reason="menu-open")
-            self.controller.maybe_refresh_usage_summary(reason="menu-open")
-
-        self.assertEqual(thread_type.call_count, 1)
-        thread_type.return_value.start.assert_called_once_with()
-        self.assertTrue(self.controller._usage_provider_states["codex"].in_flight)
-        self.assertTrue(self.controller._usage_provider_states["claude"].in_flight)
-        self.assertFalse(self.controller._usage_transcript_states[self._transcript_source("codex")].in_flight)
-        self.assertFalse(self.controller._usage_transcript_states[self._transcript_source("claude")].in_flight)
-
-    def test_disabled_plan_limits_and_window_clearing__and_1_more(self) -> None:
-        """Local Claude usage stays eligible with plan limits disabled,
-        publishing local usage without network."""
-        # --- scenario: claude_local_usage_stays_eligible_when_plan_limits_are_disabled
-        self.setUp()  # fresh isolated controller per scenario
-        self.controller.settings = self.controller.settings.with_claude_plan_limits_enabled(False)
-        self.controller._usage_provider_states = {
-            "codex": self._state("codex"),
-            "claude": self._state("claude"),
-        }
-
-        with patch.object(self.controller, "request_usage_refresh") as request:
-            self.controller.maybe_refresh_usage_summary(reason="menu-open")
-
-        request.assert_called_once_with(
-            (self._source("codex"),),
-            reason="menu-open",
-        )
-
-        # --- scenario: disabled_plan_limits_skip_network_but_publish_local_claude_usage
-        self.setUp()  # fresh isolated controller per scenario
-        from jrbar import usage_stats
-
-        self.controller.settings = self.controller.settings.with_claude_plan_limits_enabled(False)
-        totals = usage_stats.UsageTotals()
-        totals.sessions.add("s1")
-        totals.input_tokens = 123
-        published = []
-        with (
-            patch(
-                "jrbar.status_bar.usage_stats.scan_usage",
-                return_value=totals,
-            ),
-            patch("jrbar.status_bar.claude_quota.fetch_windows") as fetch,
-            patch.object(
-                self.controller,
-                "performSelectorOnMainThread_withObject_waitUntilDone_",
-                side_effect=lambda _selector, payload, _wait: published.append(payload),
-            ),
-        ):
-            self.controller._usage_refresh_worker({self._transcript_source("claude"): 1})
-
-        fetch.assert_not_called()
-        self.assertIn(self._transcript_source("claude"), published[0]["results"])
-        self.assertIn(
-            "1 session",
-            published[0]["results"][self._transcript_source("claude")]["summary_text"],
-        )
-
-
-    def test_failure_isolation_and_last_known_good(self) -> None:
-        """A quota refresh preserves the selected model; one provider failure
-        keeps the other success and last-known-good; a failed LKG keeps
-        remaining but clears reset timers; an unscoped generation
-        disputes the reset."""
-        # --- scenario: quota_refresh_preserves_the_activity_workers_selected_model
-        self.setUp()  # fresh isolated controller per scenario
-        requests = self._prime_refreshes("codex")
-        activity = {"summary": "Selected local history", "heatmap": "selected heatmap"}
-        self.controller.usage_graph_model = activity
-        self.controller.applyUsageSummary_(
-            {
-                "requests": requests,
-                "results": self._results(codex=self._result("codex", 22)),
-                "failures": {},
-                "shared": {"usage_graph": {"series": "unfiltered legacy graph"}},
-            }
-        )
-        self.assertIs(self.controller.usage_graph_model, activity)
-
-        # --- scenario: one_provider_failure_keeps_other_success_and_last_known_good
-        self.setUp()  # fresh isolated controller per scenario
-        from jrbar.usage_view import build_provider_usage_view
-
-        requests = self._prime_refreshes("codex", "claude")
-        old_claude = build_provider_usage_view(
-            "claude",
-            "Claude",
-            ({"label": "five_hour", "utilization": 31, "window_minutes": 300},),
-            last_success_at=500.0,
-            now=500.0,
-        )
-        self.controller._usage_provider_models = {"claude": old_claude}
-
-        self.controller.applyUsageSummary_(
-            {
-                "requests": requests,
-                "results": self._results(codex=self._result("codex", 22)),
-                "failures": self._failures(claude=self.RefreshFailureKind.SOURCE_UNAVAILABLE),
-            }
-        )
-
-        codex = self.controller._usage_provider_models["codex"]
-        claude = self.controller._usage_provider_models["claude"]
-        self.assertEqual(codex.windows[0].percent_used, 22.0)
-        self.assertEqual(claude.windows[0].percent_used, 31.0)
-        self.assertIn("Capacity source unavailable", claude.error_text)
-        self.assertEqual(self.controller._usage_provider_states["codex"].consecutive_failures, 0)
-        self.assertEqual(self.controller._usage_provider_states["claude"].consecutive_failures, 1)
-
-        # --- scenario: failed_last_known_good_keeps_remaining_but_clears_reset_timers
-        self.setUp()  # fresh isolated controller per scenario
-        from jrbar.capacity_types import ResetState
-        from jrbar.usage_view import build_provider_usage_view
-
-        requests = self._prime_refreshes("claude", completed_at=1_000.0)
-        self.controller._usage_provider_models = {
-            "claude": build_provider_usage_view(
-                "claude",
-                "Claude",
-                (
-                    {
-                        "label": "five_hour",
-                        "utilization": 37,
-                        "window_minutes": 300,
-                        "resets_at": 1_040.0,
-                    },
-                ),
-                last_success_at=600.0,
-                now=600.0,
-                reset_now=1_000.0,
-            )
-        }
-        timer_api = MagicMock()
-
-        with (
-            patch.object(self.status_bar.time, "monotonic", return_value=1_000.0),
-            patch.object(self.status_bar.time, "time", return_value=1_000.0),
-            patch.object(self.status_bar, "NSTimer", timer_api),
-        ):
-            self.controller.applyUsageSummary_(
-                {
-                    "requests": requests,
-                    "results": {},
-                    "failures": self._failures(claude=self.RefreshFailureKind.SOURCE_UNAVAILABLE),
-                }
-            )
-
-        window = self.controller._usage_provider_models["claude"].windows[0]
-        self.assertEqual(window.percent_remaining, 63.0)
-        self.assertIs(window.reset_state, ResetState.STALE)
-        self.assertFalse(window.reset_known)
-        schedule = timer_api.scheduledTimerWithTimeInterval_target_selector_userInfo_repeats_
-        reset_calls = [
-            call for call in schedule.call_args_list if call.args[2] == "capacityResetBoundary:"
-        ]
-        self.assertEqual(reset_calls, [])
-
-        # --- scenario: unscoped_source_generation_keeps_remaining_but_disputes_reset
-        self.setUp()  # fresh isolated controller per scenario
-        from dataclasses import replace as dataclass_replace
-
-        from jrbar.capacity_types import (
-            CapacitySourceHealth,
-            CapacityUnit,
-            CapacityValue,
-            ObservationState,
-            QuotaEffect,
-            QuotaHorizon,
-            QuotaLaneKey,
-            QuotaLaneObservation,
-            ResetFact,
-            ResetState,
-            SourceHealthKind,
-        )
-
-        # A source whose policy declares no account scope -- several in the
-        # table do not. Its lanes carry no discriminator, so reset continuity
-        # has no identity to scope a boundary to. Codex's own key names one
-        # now, and the coordinator would refuse an unscoped lane as
-        # cross-scope long before continuity ever saw it.
-        self.controller._capacity_refresh_keys_by_provider = {
-            **self.controller._capacity_refresh_keys_by_provider,
-            "codex": dataclass_replace(
-                self._refresh_key("codex"),
-                account_discriminator=None,
-            ),
-        }
-        self.controller.rebuild_capacity_refresh_coordinator()
-        refresh_key = self._refresh_key("codex")
-        source = refresh_key.source
-        lane_key = QuotaLaneKey(
-            source,
-            "all",
-            refresh_key.pool,
-            None,
-            "session",
-            QuotaEffect.ALL_WORKLOADS,
-        )
-
-        def observation(remaining, observed_at):
-            health = CapacitySourceHealth(
-                source,
-                SourceHealthKind.HEALTHY,
-                observed_at,
-                observed_at,
-                None,
-                None,
-                False,
-            )
-            return QuotaLaneObservation(
-                lane_key,
-                "Session window",
-                QuotaHorizon.SHORT,
-                CapacityValue(
-                    CapacityUnit.PERCENT_REMAINING,
-                    remaining,
-                    ObservationState.OBSERVED,
-                ),
-                ResetFact(ResetState.FUTURE, 1_200.0, 300.0, observed_at),
-                observed_at,
-                health,
-                None,
-            )
-
-        requests = self._prime_refreshes("codex", completed_at=1_000.0)
-        with (
-            patch.object(self.status_bar.time, "monotonic", return_value=1_000.0),
-            patch.object(self.status_bar.time, "time", return_value=1_000.0),
-            patch.object(self.controller, "schedule_capacity_timers"),
-        ):
-            self.controller.applyUsageSummary_(
-                {
-                    "requests": requests,
-                    "results": self._results(
-                        codex={
-                            "title": "Codex",
-                            "capacity_observations": (observation(80.0, 1_000.0),),
-                            "source_generation": 7,
-                        }
-                    ),
-                    "failures": {},
-                }
-            )
-
-        requests = self._prime_refreshes("codex", completed_at=1_100.0)
-        timer_api = MagicMock()
-        with (
-            patch.object(self.status_bar.time, "monotonic", return_value=1_100.0),
-            patch.object(self.status_bar.time, "time", return_value=1_100.0),
-            patch.object(self.status_bar, "NSTimer", timer_api),
-        ):
-            self.controller.applyUsageSummary_(
-                {
-                    "requests": requests,
-                    "results": self._results(
-                        codex={
-                            "title": "Codex",
-                            "capacity_observations": (observation(70.0, 1_100.0),),
-                            "source_generation": 8,
-                        }
-                    ),
-                    "failures": {},
-                }
-            )
-
-        window = self.controller._usage_provider_models["codex"].windows[0]
-        self.assertEqual(window.percent_remaining, 70.0)
-        self.assertIs(window.reset_state, ResetState.DISPUTED)
-        self.assertFalse(window.reset_known)
-        continuity = self.controller._capacity_reset_continuity[lane_key]
-        self.assertIsNone(continuity.confirmed)
-        self.assertIsNone(continuity.pending)
-        schedule = timer_api.scheduledTimerWithTimeInterval_target_selector_userInfo_repeats_
-        reset_calls = [
-            call for call in schedule.call_args_list if call.args[2] == "capacityResetBoundary:"
-        ]
-        self.assertEqual(reset_calls, [])
-
-    def test_backoff_and_manual_refresh_cooldown(self) -> None:
-        """A failed provider backs off and success resets the failures; a
-        queued manual refresh starts once at the cooldown boundary and
-        never during termination; an obsolete generation cannot
-        publish."""
-        # --- scenario: failed_provider_backs_off_and_success_resets_failures
-        self.setUp()  # fresh isolated controller per scenario
-        requests = self._prime_refreshes("claude", completed_at=100.0)
-        with patch.object(self.status_bar.time, "monotonic", return_value=100.0):
-            self.controller.applyUsageSummary_(
-                {
-                    "requests": requests,
-                    "results": {},
-                    "failures": self._failures(claude=self.RefreshFailureKind.SOURCE_UNAVAILABLE),
-                }
-            )
-        failed = self.controller._usage_provider_states["claude"]
-        self.assertEqual(failed.consecutive_failures, 1)
-        self.assertEqual(failed.retry_not_before, 115.0)
-
-        with (
-            patch.object(self.status_bar.time, "monotonic", return_value=101.0),
-            patch("jrbar.status_bar.threading.Thread") as thread_type,
-        ):
-            queued = self.controller.request_usage_refresh(
-                (self._source("claude"),),
-                reason="manual",
-            )
-            duplicate = self.controller.request_usage_refresh(
-                (self._source("claude"),),
-                reason="manual",
-            )
-        self.assertEqual(queued, ())
-        self.assertEqual(duplicate, ())
-        thread_type.assert_not_called()
-        self.assertTrue(self._capacity_refresh_state("claude", now=102.0).queued_manual)
-
-        timer_api = MagicMock()
-        with (
-            patch.object(self.status_bar.time, "monotonic", return_value=115.0),
-            patch.object(self.status_bar, "NSTimer", timer_api),
-            patch("jrbar.status_bar.threading.Thread") as thread_type,
-        ):
-            started = self.controller.request_usage_refresh((self._source("claude"),))
-        self.assertEqual(started, (self._source("claude"),))
-        requests = thread_type.call_args.kwargs["args"][0]
-        with patch.object(self.status_bar.time, "monotonic", return_value=116.0):
-            self.controller.applyUsageSummary_(
-                {
-                    "requests": requests,
-                    "results": self._results(claude=self._result("claude", 44)),
-                    "failures": {},
-                }
-            )
-
-        recovered = self.controller._usage_provider_states["claude"]
-        self.assertEqual(recovered.consecutive_failures, 0)
-        self.assertEqual(recovered.retry_not_before, 0.0)
-        self.assertIsNone(recovered.error_text)
-
-        # --- scenario: queued_manual_refresh_starts_once_at_cooldown_boundary
-        self.setUp()  # fresh isolated controller per scenario
-        requests = self._prime_refreshes("claude", completed_at=100.0)
-        with patch.object(self.status_bar.time, "monotonic", return_value=100.0):
-            self.controller.applyUsageSummary_(
-                {
-                    "requests": requests,
-                    "results": {},
-                    "failures": self._failures(claude=self.RefreshFailureKind.SOURCE_UNAVAILABLE),
-                }
-            )
-
-        retry_timer = MagicMock()
-        retry_timer.userInfo.return_value = self._refresh_key("claude")
-        timer_api = MagicMock()
-        timer_api.scheduledTimerWithTimeInterval_target_selector_userInfo_repeats_.return_value = retry_timer
-        with (
-            patch.object(self.status_bar.time, "monotonic", return_value=101.0),
-            patch.object(self.status_bar, "NSTimer", timer_api),
-            patch("jrbar.status_bar.threading.Thread") as thread_type,
-        ):
-            first = self.controller.request_usage_refresh(
-                (self._source("claude"),),
-                reason="manual",
-            )
-            duplicate = self.controller.request_usage_refresh(
-                (self._source("claude"),),
-                reason="manual",
-            )
-
-        self.assertEqual(first, ())
-        self.assertEqual(duplicate, ())
-        thread_type.assert_not_called()
-        timer_api.scheduledTimerWithTimeInterval_target_selector_userInfo_repeats_.assert_called_once_with(
-            14.0,
-            self.controller,
-            "capacityRefreshRetry:",
-            self._refresh_key("claude"),
-            False,
-        )
-
-        deadline_timer = MagicMock()
-        deadline_api = MagicMock()
-        deadline_api.scheduledTimerWithTimeInterval_target_selector_userInfo_repeats_.return_value = deadline_timer
-        with (
-            patch.object(self.status_bar.time, "monotonic", return_value=115.0),
-            patch.object(self.status_bar, "NSTimer", deadline_api),
-            patch("jrbar.status_bar.threading.Thread") as thread_type,
-        ):
-            self.controller.capacityRefreshRetry_(retry_timer)
-            self.controller.capacityRefreshRetry_(retry_timer)
-
-        thread_type.assert_called_once()
-        self.assertEqual(
-            thread_type.call_args.kwargs["args"][0],
-            {self._source("claude"): 2},
-        )
-        state = self._capacity_refresh_state("claude", now=115.0)
-        self.assertTrue(state.in_flight)
-        self.assertFalse(state.queued_manual)
-        self.assertNotIn(
-            self._refresh_key("claude"),
-            self.controller._capacity_refresh_retry_timers,
-        )
-
-        # --- scenario: queued_manual_refresh_does_not_start_during_termination
-        self.setUp()  # fresh isolated controller per scenario
-        refresh_key = self._refresh_key("claude")
-        retry_timer = MagicMock()
-        retry_timer.userInfo.return_value = refresh_key
-        self.controller._capacity_refresh_retry_timers = {refresh_key: retry_timer}
-        self.controller._runtime_termination_started = True
-
-        with (
-            patch.object(
-                self.controller._capacity_refresh_coordinator,
-                "take_due_queued_refresh",
-            ) as take_due,
-            patch.object(
-                self.controller._usage_refresh_workers,
-                "start",
-            ) as start,
-        ):
-            self.controller.capacityRefreshRetry_(retry_timer)
-
-        take_due.assert_not_called()
-        start.assert_not_called()
-        self.assertNotIn(
-            refresh_key,
-            self.controller._capacity_refresh_retry_timers,
-        )
-
-        # --- scenario: obsolete_worker_generation_cannot_publish
-        self.setUp()  # fresh isolated controller per scenario
-        from jrbar.usage_view import build_provider_usage_view
-
-        requests = self._prime_refreshes("codex", completed_at=800.0)
-        with patch.object(self.status_bar.time, "monotonic", return_value=800.0):
-            self.controller.applyUsageSummary_(
-                {
-                    "requests": requests,
-                    "results": self._results(codex=self._result("codex", 10)),
-                    "failures": {},
-                }
-            )
-        self._prime_refreshes("codex", completed_at=900.0)
-        current = build_provider_usage_view(
-            "codex",
-            "Codex",
-            ({"used_percent": 10, "window_minutes": 300},),
-            last_success_at=900.0,
-            now=900.0,
-        )
-        self.controller._usage_provider_models = {"codex": current}
-
-        with patch.object(self.status_bar.time, "monotonic", return_value=900.0):
-            self.controller.applyUsageSummary_(
-                {
-                    "requests": self._requests(codex=1),
-                    "results": self._results(codex=self._result("codex", 99)),
-                    "failures": {},
-                }
-            )
-
-        self.assertIs(self.controller._usage_provider_models["codex"], current)
-        self.assertTrue(self.controller._usage_provider_states["codex"].in_flight)
-
-    def test_local_scan_sharing_and_hung_source_isolation(self) -> None:
-        """One local scan serves a same-batch Codex+Claude refresh; a hung
-        source cannot block siblings; a scan failure is isolated from
-        remote capacity and keeps local LKG; workers publish local
-        coverage without paths and an adapter failure publishes new
-        local coverage while keeping the old window."""
-        # --- scenario: one_local_scan_serves_same_batch_codex_and_claude_refresh
-        self.setUp()  # fresh isolated controller per scenario
-        from jrbar import usage_stats
-
-        totals = usage_stats.UsageTotals()
-        published = []
-        with (
-            patch("jrbar.status_bar.usage_stats.scan_usage", return_value=totals) as scan,
-            patch(
-                "jrbar.status_bar.usage_stats.cached_codex_rate_limits",
-                return_value={"primary": {"used_percent": 20, "window_minutes": 300}},
-            ),
-            patch(
-                "jrbar.status_bar.claude_quota.fetch_windows",
-                return_value=[{"label": "5-hour", "utilization": 30, "window_minutes": 300}],
-            ),
-            patch.object(
-                self.controller,
-                "performSelectorOnMainThread_withObject_waitUntilDone_",
-                side_effect=lambda _selector, payload, _wait: published.append(payload),
-            ),
-        ):
-            self.controller._usage_refresh_worker(
-                {
-                    self._transcript_source("codex"): 1,
-                    self._transcript_source("claude"): 1,
-                    self._source("codex"): 1,
-                    self._source("claude"): 1,
-                }
-            )
-
-        scan.assert_called_once()
-        self.assertEqual(len(published), 4)
-        self.assertEqual(
-            {source_key for payload in published for source_key in payload["results"]},
-            {
-                self._transcript_source("codex"),
-                self._transcript_source("claude"),
-                self._source("codex"),
-                self._source("claude"),
-            },
-        )
-
-        # --- scenario: hung_source_cannot_block_sibling_publication
-        self.setUp()  # fresh isolated controller per scenario
-        import threading
-
-        from jrbar import usage_stats
-
-        totals = usage_stats.UsageTotals()
-        codex_entered = threading.Event()
-        release_codex = threading.Event()
-        claude_published = threading.Event()
-        published = []
-
-        def hung_codex(_totals):
-            codex_entered.set()
-            release_codex.wait(2.0)
-            return {"primary": {"used_percent": 20, "window_minutes": 300}}
-
-        def publish(_selector, payload, _wait):
-            published.append(payload)
-            if self._source("claude") in payload["requests"]:
-                claude_published.set()
-
-        with (
-            patch("jrbar.status_bar.usage_stats.scan_usage", return_value=totals),
-            patch(
-                "jrbar.status_bar.usage_stats.cached_codex_rate_limits",
-                side_effect=hung_codex,
-            ),
-            patch(
-                "jrbar.status_bar.claude_quota.fetch_windows",
-                return_value=[{"label": "5-hour", "utilization": 30, "window_minutes": 300}],
-            ),
-            patch.object(
-                self.controller,
-                "performSelectorOnMainThread_withObject_waitUntilDone_",
-                side_effect=publish,
-            ),
-        ):
-            batch = threading.Thread(
-                target=self.controller._usage_refresh_worker,
-                args=(self._requests(codex=1, claude=1),),
-                daemon=True,
-            )
-            batch.start()
-            self.assertTrue(codex_entered.wait(1.0))
-            self.assertTrue(claude_published.wait(1.0))
-            self.assertTrue(batch.is_alive())
-            self.assertFalse(any(self._source("codex") in payload["requests"] for payload in published))
-            release_codex.set()
-            batch.join(1.0)
-
-        self.assertFalse(batch.is_alive())
-        self.assertTrue(any(self._source("claude") in payload["requests"] for payload in published))
-
-        # --- scenario: scan_failure_isolated_from_supported_remote_capacity_and_keeps_local_lkg
-        self.setUp()  # fresh isolated controller per scenario
-        from jrbar.usage_view import build_provider_usage_view
-
-        requests = self._prime_refreshes("codex", "claude")
-        self.controller._usage_provider_models = {
-            "codex": build_provider_usage_view(
-                "codex",
-                "Codex",
-                ({"used_percent": 10, "window_minutes": 300},),
-                last_success_at=700.0,
-                now=700.0,
-                summary_text="Codex today: 2 sessions · 1M tokens",
-            ),
-            "claude": build_provider_usage_view(
-                "claude",
-                "Claude",
-                ({"utilization": 15, "window_minutes": 300},),
-                last_success_at=700.0,
-                now=700.0,
-                summary_text="2 sessions · 3M tokens",
-                detail_text="100 in · 20 cached · 30 out",
-            ),
-        }
-        old_day_bars = [{"label": "08/12", "claude_cost": 4.0, "codex_tokens": 5}]
-        old_hourly = [1, 2, 3]
-        self.controller.usage_day_bars = old_day_bars
-        self.controller.usage_hourly = old_hourly
-        published = []
-        with (
-            patch(
-                "jrbar.status_bar.usage_stats.scan_usage",
-                side_effect=OSError("scan broke"),
-            ),
-            patch(
-                "jrbar.status_bar.usage_stats.cached_codex_rate_limits",
-                return_value={"primary": {"used_percent": 22, "window_minutes": 300}},
-            ) as codex_limits,
-            patch(
-                "jrbar.status_bar.claude_quota.fetch_windows",
-                return_value=[{"label": "5-hour", "utilization": 33, "window_minutes": 300}],
-            ) as claude_limits,
-            patch.object(
-                self.controller,
-                "performSelectorOnMainThread_withObject_waitUntilDone_",
-                side_effect=lambda _selector, payload, _wait: published.append(payload),
-            ),
-        ):
-            self.controller._usage_refresh_worker(requests)
-
-        codex_limits.assert_called_once()
-        claude_limits.assert_called_once_with(access_token=None)
-        self.assertEqual(len(published), 2)
-        by_source = {next(iter(payload["requests"])): payload for payload in published}
-        self.assertEqual(
-            by_source[self._source("codex")]["failures"],
-            {},
-        )
-        self.assertEqual(by_source[self._source("claude")]["failures"], {})
-        self.assertTrue(all(payload["shared_error"] is None for payload in published))
-
-        for payload in published:
-            self.controller.applyUsageSummary_(payload)
-
-        codex = self.controller._usage_provider_models["codex"]
-        claude = self.controller._usage_provider_models["claude"]
-        self.assertEqual(codex.windows[0].percent_used, 22.0)
-        self.assertEqual(claude.windows[0].percent_used, 33.0)
-        self.assertIn("Codex today: 2 sessions", codex.summary_text)
-        self.assertIn("2 sessions · 3M tokens", claude.summary_text)
-        self.assertEqual(self.controller._usage_provider_states["codex"].consecutive_failures, 0)
-        self.assertEqual(self.controller._usage_provider_states["claude"].consecutive_failures, 0)
-        self.assertIs(self.controller.usage_day_bars, old_day_bars)
-        self.assertIs(self.controller.usage_hourly, old_hourly)
-
-        # --- scenario: usage_refresh_worker_publishes_provider_local_coverage_without_paths
-        self.setUp()  # fresh isolated controller per scenario
-        from jrbar import usage_stats
-
-        totals = usage_stats.UsageTotals()
-        totals.sessions.add("claude-session")
-        totals.input_tokens = 120
-        totals.source_coverage = {
-            "claude": usage_stats.UsageSourceCoverage(
-                provider_id="claude",
-                status=usage_stats.UsageSourceStatus.PARTIAL,
-                root_present=True,
-                root_walked=True,
-                files_discovered=18,
-                files_read=17,
-                cache_hits=0,
-                malformed_lines=0,
-                unreadable_files=1,
-                skipped_symlinks=0,
-                duplicate_physical_files=0,
-            ),
-            "codex": usage_stats.UsageSourceCoverage(
-                provider_id="codex",
-                status=usage_stats.UsageSourceStatus.OK,
-                root_present=True,
-                root_walked=True,
-                files_discovered=4,
-                files_read=1,
-                cache_hits=3,
-                malformed_lines=0,
-                unreadable_files=0,
-                skipped_symlinks=0,
-                duplicate_physical_files=0,
-            ),
-        }
-        published = []
-
-        with (
-            patch("jrbar.status_bar.usage_stats.scan_usage", return_value=totals),
-            patch(
-                "jrbar.status_bar.usage_stats.cached_codex_rate_limits",
-                return_value={"primary": {"used_percent": 22, "window_minutes": 300}},
-            ),
-            patch(
-                "jrbar.status_bar.claude_quota.fetch_windows",
-                return_value=[{"label": "5-hour", "utilization": 33, "window_minutes": 300}],
-            ),
-            patch.object(
-                self.controller,
-                "performSelectorOnMainThread_withObject_waitUntilDone_",
-                side_effect=lambda _selector, payload, _wait: published.append(payload),
-            ),
-        ):
-            self.controller._usage_refresh_worker(
-                {
-                    self._transcript_source("codex"): 1,
-                    self._transcript_source("claude"): 1,
-                    self._source("codex"): 1,
-                    self._source("claude"): 1,
-                }
-            )
-
-        payloads = {next(iter(payload["requests"])): payload for payload in published}
-        claude_payload = payloads[self._transcript_source("claude")]
-        codex_payload = payloads[self._transcript_source("codex")]
-        self.assertEqual(
-            claude_payload["results"][self._transcript_source("claude")]["source_text"],
-            "Local transcripts · 18 files · partial",
-        )
-        self.assertTrue(claude_payload["results"][self._transcript_source("claude")]["partial"])
-        self.assertEqual(
-            codex_payload["results"][self._transcript_source("codex")]["source_text"],
-            "Local transcripts · 4 files",
-        )
-        self.assertFalse(codex_payload["results"][self._transcript_source("codex")]["partial"])
-        self.assertNotIn(
-            "/",
-            claude_payload["results"][self._transcript_source("claude")]["source_text"],
-        )
-        self.assertNotIn(
-            "/",
-            codex_payload["results"][self._transcript_source("codex")]["source_text"],
-        )
-
-        requests = self._prime_refreshes("codex", "claude")
-        requests.update(self._prime_transcript_refreshes("codex", "claude"))
-        for payload in published:
-            source_key = next(iter(payload["requests"]))
-            payload["requests"] = {source_key: requests[source_key]}
-            self.controller.applyUsageSummary_(payload)
-
-        claude_model = self.controller._usage_provider_models["claude"]
-        codex_model = self.controller._usage_provider_models["codex"]
-        self.assertEqual(claude_model.windows[0].percent_used, 33.0)
-        self.assertFalse(claude_model.stale)
-        self.assertTrue(claude_model.partial)
-        self.assertEqual(
-            claude_model.source_text,
-            "Local transcripts · 18 files · partial",
-        )
-        self.assertEqual(codex_model.windows[0].percent_used, 22.0)
-        self.assertFalse(codex_model.partial)
-
-        # --- scenario: codex_adapter_failure_publishes_new_local_coverage_and_keeps_old_window
-        self.setUp()  # fresh isolated controller per scenario
-        from jrbar import usage_stats
-        from jrbar.usage_view import build_provider_usage_view
-
-        totals = usage_stats.UsageTotals()
-        totals.codex_sessions.add("codex-session")
-        totals.sessions.add("codex-session")
-        totals.codex_tokens = 2_000_000
-        totals.source_coverage = {
-            "codex": usage_stats.UsageSourceCoverage(
-                provider_id="codex",
-                status=usage_stats.UsageSourceStatus.PARTIAL,
-                root_present=True,
-                root_walked=True,
-                files_discovered=9,
-                files_read=8,
-                cache_hits=0,
-                malformed_lines=0,
-                unreadable_files=1,
-                skipped_symlinks=0,
-                duplicate_physical_files=0,
-            )
-        }
-        requests = self._prime_refreshes("codex")
-        requests.update(self._prime_transcript_refreshes("codex"))
-        self.controller._usage_provider_models = {
-            "codex": build_provider_usage_view(
-                "codex",
-                "Codex",
-                ({"used_percent": 12, "window_minutes": 300},),
-                last_success_at=700.0,
-                now=700.0,
-                source_text="Local transcripts · 1 file",
-            )
-        }
-        published = []
-        with (
-            patch("jrbar.status_bar.usage_stats.scan_usage", return_value=totals),
-            patch(
-                "jrbar.status_bar.usage_stats.cached_codex_rate_limits",
-                side_effect=OSError("Bearer secret-token /Users/person/private-capacity.json"),
-            ),
-            patch.object(
-                self.controller,
-                "performSelectorOnMainThread_withObject_waitUntilDone_",
-                side_effect=lambda _selector, payload, _wait: published.append(payload),
-            ),
-        ):
-            self.controller._usage_refresh_worker(requests)
-
-        for payload in published:
-            self.controller.applyUsageSummary_(payload)
-
-        model = self.controller._usage_provider_models["codex"]
-        self.assertEqual(model.windows[0].percent_used, 12.0)
-        self.assertTrue(model.stale)
-        self.assertTrue(model.partial)
-        self.assertEqual(
-            model.source_text,
-            "Local transcripts · 9 files · partial",
-        )
-        self.assertIn(
-            "Last 7 days: 1 session · 2M processed tokens",
-            model.summary_text,
-        )
-        # One title, one owner. The summary names the period; the view names
-        # the provider.
-        self.assertNotIn("Codex", model.summary_text)
-        self.assertIn("Capacity source unavailable", model.error_text)
-        for text in (model.error_text, model.summary_text, model.source_text):
-            self.assertNotIn("secret-token", text)
-            self.assertNotIn("/Users", text)
-
-    def test_capacity_copy_follows_the_latest_shared_models(self) -> None:
-        """The capacity copy states remaining, reset and age without
-        borrowing the scan's coverage."""
-        # --- scenario: capacity_copy_states_remaining_reset_and_age_only
-        self.setUp()  # fresh isolated controller per scenario
-        requests = self._prime_refreshes("codex", "claude", completed_at=500.0)
-
-        with (
-            patch.object(self.status_bar.time, "monotonic", return_value=500.0),
-            patch.object(self.status_bar.time, "time", return_value=1_000.0),
-            patch.object(self.controller, "schedule_capacity_timers"),
-        ):
-            self.controller.applyUsageSummary_(
-                {
-                    "requests": requests,
-                    "results": self._results(
-                        codex=self._reset_result(
-                            "codex",
-                            62,
-                            4_600.0,
-                            partial=True,
-                            source_text=("18 files · /Users/person/.codex/sessions · 1 unreadable"),
-                        ),
-                        claude=self._reset_result("claude", 25, 1_120.0),
-                    ),
-                    "failures": {},
-                }
-            )
-
-        model = self.controller._usage_provider_models["codex"]
-        window = model.windows[0]
-        self.assertEqual((window.duration_text, window.percent_remaining), ("5h", 38.0))
-        # Reset and freshness are facts of the ceiling, and nothing from
-        # another rung. `partial` and the transcript file count describe the
-        # local SCAN's coverage, not this ceiling's.
-        self.assertTrue(window.reset_known)
-        self.assertEqual(window.reset_epoch, 4_600.0)
-        self.assertEqual(model.last_success_at, 500.0)
-        # The local coverage is still carried, still scrubbed, on its own rung.
-        self.assertTrue(model.partial)
-        self.assertIn("18 files", model.source_text)
-        self.assertNotIn("/Users", model.source_text)
-
-    def test_capacity_window_truthfulness(self) -> None:
-        """A reset-only window never displays a fake zero percent; apply uses
-        monotonic freshness and epoch reset clocks."""
-        # --- scenario: capacity_reset_only_window_never_displays_fake_zero_percent
-        self.setUp()  # fresh isolated controller per scenario
-        from jrbar.usage_view import build_provider_usage_view
-
-        self.controller._usage_provider_models = {
-            "codex": build_provider_usage_view(
-                "codex",
-                "Codex",
-                (
-                    {
-                        "label": "5-hour",
-                        "used_percent": "unknown",
-                        "window_minutes": 300,
-                        "resets_at": 1_120.0,
-                    },
-                ),
-                last_success_at=500.0,
-                now=500.0,
-                reset_now=1_000.0,
-            )
-        }
-
-        # A window with no usable percentage carries none, so no surface can
-        # print a fake zero for it; its reset is still a known fact.
-        window = self.controller._usage_provider_models["codex"].windows[0]
-        self.assertFalse(window.usage_known)
-        self.assertIsNone(window.percent_remaining)
-        self.assertIsNone(window.percent_used)
-        self.assertTrue(window.reset_known)
-        self.assertEqual(window.reset_epoch, 1_120.0)
-
-        # --- scenario: apply_uses_monotonic_freshness_and_epoch_reset_clocks
-        self.setUp()  # fresh isolated controller per scenario
-        requests = self._prime_refreshes("codex", completed_at=500.0)
-        with (
-            patch.object(self.status_bar.time, "monotonic", return_value=500.0),
-            patch.object(self.status_bar.time, "time", return_value=1_800_000_000.0),
-            patch.object(self.controller, "schedule_capacity_timers"),
-        ):
-            self.controller.applyUsageSummary_(
-                {
-                    "requests": requests,
-                    "results": self._results(codex=self._reset_result("codex", 20, 1_800_000_120.0)),
-                    "failures": {},
-                }
-            )
-
-        model = self.controller._usage_provider_models["codex"]
-        self.assertEqual(model.last_success_at, 500.0)
-        self.assertFalse(model.stale)
-        self.assertEqual(model.windows[0].reset_epoch, 1_800_000_120.0)
-        self.assertTrue(model.windows[0].reset_known)
-
-    def test_reset_timer_scheduling(self) -> None:
-        """Apply schedules one earliest grouped reset timer across providers;
-        a due normal refresh suppresses the reset boundary timer; an
-        unchanged plan keeps timer identity; timers join the default
-        run-loop mode."""
-        # --- scenario: apply_schedules_one_earliest_grouped_reset_timer
-        self.setUp()  # fresh isolated controller per scenario
-        timer = MagicMock()
-        timer_api = MagicMock()
-        timer_api.scheduledTimerWithTimeInterval_target_selector_userInfo_repeats_.return_value = timer
-        requests = self._prime_refreshes("codex", "claude", completed_at=500.0)
-
-        with (
-            patch.object(self.status_bar.time, "monotonic", return_value=500.0),
-            patch.object(self.status_bar.time, "time", return_value=1_000.0),
-            patch.object(self.status_bar, "NSTimer", timer_api),
-        ):
-            self.controller.applyUsageSummary_(
-                {
-                    "requests": requests,
-                    "results": self._results(
-                        codex=self._reset_result("codex", 20, 1_040.0),
-                        claude=self._reset_result("claude", 30, 1_040.0),
-                    ),
-                    "failures": {},
-                }
-            )
-
-        schedule = timer_api.scheduledTimerWithTimeInterval_target_selector_userInfo_repeats_
-        reset_calls = [call for call in schedule.call_args_list if call.args[2] == "capacityResetBoundary:"]
-        self.assertEqual(len(reset_calls), 1)
-        self.assertEqual(reset_calls[0].args[0], 42.0)
-        self.assertIs(self.controller._capacity_reset_timer, timer)
-        self.assertEqual(
-            self.controller._capacity_reset_plan.provider_ids,
-            ("codex", "claude"),
-        )
-
-        # --- scenario: capacity_reset_timer_uses_earliest_window_across_all_providers
-        self.setUp()  # fresh isolated controller per scenario
-        from jrbar.usage_view import build_provider_usage_view
-
-        timer_api = MagicMock()
-        timer_api.scheduledTimerWithTimeInterval_target_selector_userInfo_repeats_.side_effect = (
-            MagicMock(),
-            MagicMock(),
-        )
-        self.controller._usage_provider_states = {
-            "codex": self._state("codex", last_success_at=500.0),
-            "claude": self._state("claude", last_success_at=500.0),
-        }
-        self.controller._usage_provider_models = {
-            "codex": build_provider_usage_view(
-                "codex",
-                "Codex",
-                (
-                    {"label": "primary", "used_percent": 20, "resets_at": 1_100.0},
-                    {"label": "weekly", "used_percent": 30, "resets_at": 1_040.0},
-                ),
-                last_success_at=500.0,
-                now=500.0,
-                reset_now=1_000.0,
-            ),
-            "claude": build_provider_usage_view(
-                "claude",
-                "Claude",
-                ({"label": "5-hour", "utilization": 40, "resets_at": 1_080.0},),
-                last_success_at=500.0,
-                now=500.0,
-                reset_now=1_000.0,
-            ),
-        }
-
-        with (
-            patch.object(self.status_bar.time, "monotonic", return_value=500.0),
-            patch.object(self.status_bar, "NSTimer", timer_api),
-        ):
-            self.controller.schedule_capacity_timers(epoch_now=1_000.0)
-
-        self.assertEqual(self.controller._capacity_reset_plan.provider_ids, ("codex",))
-        self.assertEqual(
-            self.controller._capacity_reset_plan.boundary_keys,
-            ("codex|quota|local|remote_quota_windows|legacy:1|unspecified|unspecified|unspecified|all_workloads",),
-        )
-        self.assertEqual(self.controller._capacity_reset_plan.deadline, 1_042.0)
-
-        # --- scenario: normal_refresh_due_first_suppresses_reset_boundary_timer
-        self.setUp()  # fresh isolated controller per scenario
-        from jrbar.usage_view import build_provider_usage_view
-
-        timer_api = MagicMock()
-        self.controller._usage_provider_states = {"codex": self._state("codex", last_success_at=100.0)}
-        self.controller._usage_provider_models = {
-            "codex": build_provider_usage_view(
-                "codex",
-                "Codex",
-                ({"used_percent": 20, "resets_at": 1_040.0},),
-                last_success_at=100.0,
-                now=100.0,
-                reset_now=1_000.0,
-            )
-        }
-
-        with (
-            patch.object(self.status_bar.time, "monotonic", return_value=500.0),
-            patch.object(self.status_bar, "NSTimer", timer_api),
-        ):
-            self.controller.schedule_capacity_timers(epoch_now=1_000.0)
-
-        selectors = [
-            call.args[2]
-            for call in timer_api.scheduledTimerWithTimeInterval_target_selector_userInfo_repeats_.call_args_list
-        ]
-        self.assertNotIn("capacityResetBoundary:", selectors)
-        self.assertIsNone(self.controller._capacity_reset_timer)
-
-        # --- scenario: unchanged_capacity_plan_keeps_existing_timer_identity
-        self.setUp()  # fresh isolated controller per scenario
-        from jrbar.usage_view import build_provider_usage_view
-
-        reset_timer = MagicMock()
-        timer_api = MagicMock()
-        timer_api.scheduledTimerWithTimeInterval_target_selector_userInfo_repeats_.side_effect = (
-            reset_timer,
-        )
-        self.controller._usage_provider_states = {"codex": self._state("codex", last_success_at=500.0)}
-        self.controller._usage_provider_models = {
-            "codex": build_provider_usage_view(
-                "codex",
-                "Codex",
-                ({"used_percent": 20, "resets_at": 1_130.0},),
-                last_success_at=500.0,
-                now=500.0,
-                reset_now=1_000.0,
-            )
-        }
-
-        with (
-            patch.object(self.status_bar.time, "monotonic", return_value=500.0),
-            patch.object(self.status_bar, "NSTimer", timer_api),
-        ):
-            self.controller.schedule_capacity_timers(epoch_now=1_000.0)
-            self.controller.schedule_capacity_timers(epoch_now=1_000.0)
-
-        self.assertEqual(
-            timer_api.scheduledTimerWithTimeInterval_target_selector_userInfo_repeats_.call_count,
-            1,
-        )
-        self.assertIs(self.controller._capacity_reset_timer, reset_timer)
-
-        # --- scenario: capacity_timers_join_the_default_run_loop_mode
-        self.setUp()  # fresh isolated controller per scenario
-        from jrbar.usage_view import build_provider_usage_view
-
-        self.controller._usage_provider_states = {"codex": self._state("codex", last_success_at=500.0)}
-        self.controller._usage_provider_models = {
-            "codex": build_provider_usage_view(
-                "codex",
-                "Codex",
-                ({"used_percent": 20, "resets_at": 1_200.0},),
-                last_success_at=500.0,
-                now=500.0,
-                reset_now=1_000.0,
-            )
-        }
-        reset_timer = MagicMock()
-        timer_api = MagicMock()
-        timer_api.scheduledTimerWithTimeInterval_target_selector_userInfo_repeats_.side_effect = (
-            reset_timer,
-        )
-
-        with (
-            patch.object(self.status_bar.time, "monotonic", return_value=500.0),
-            patch.object(self.status_bar, "NSTimer", timer_api),
-        ):
-            self.controller.schedule_capacity_timers(epoch_now=1_000.0)
-
-        add_timer = self.capacity_run_loop_type.currentRunLoop.return_value.addTimer_forMode_
-        add_timer.assert_called_once_with(reset_timer, self.status_bar.NSDefaultRunLoopMode)
-        reset_timer.invalidate.assert_not_called()
-
-    def test_reset_callback_reconciliation__and_3_more(self) -> None:
-        """The reset callback records keys before requesting providers; a
-        partial grouped request rolls back all new keys; early and late
-        callbacks reconcile before requesting."""
-        # --- scenario: reset_callback_records_keys_before_requesting_grouped_providers
-        self.setUp()  # fresh isolated controller per scenario
-        self.controller._usage_provider_states = {
-            "codex": self._state("codex", last_success_at=500.0),
-            "claude": self._state("claude", last_success_at=500.0),
-        }
-        self.controller._capacity_reset_plan = SimpleNamespace(
-            deadline=1_000.0,
-            provider_ids=("codex", "claude"),
-            boundary_keys=("codex|primary|998", "claude|primary|998"),
-        )
-        self.controller._capacity_reset_timer = MagicMock()
-        observed = []
-
-        def request(provider_ids, *, reason=None):
-            observed.append(
-                (
-                    provider_ids,
-                    reason,
-                    tuple(self.controller._attempted_capacity_boundary_keys),
-                )
-            )
-            return provider_ids
-
-        with (
-            patch.object(self.status_bar.time, "time", return_value=1_000.0),
-            patch.object(self.controller, "request_usage_refresh", side_effect=request),
-            patch.object(self.controller, "schedule_capacity_timers"),
-        ):
-            self.controller.capacityResetBoundary_(self.controller._capacity_reset_timer)
-
-        self.assertEqual(
-            observed,
-            [
-                (
-                    # Both providers share this boundary, so both are asked in
-                    # one grouped request -- the point of the test is that the
-                    # attempt keys are recorded BEFORE the request goes out.
-                    (self._source("codex"), self._source("claude")),
-                    "reset-boundary",
-                    ("codex|primary|998", "claude|primary|998"),
-                )
-            ],
-        )
-
-        # --- scenario: partial_grouped_reset_request_rolls_back_all_new_semantic_keys
-        self.setUp()  # fresh isolated controller per scenario
-        timer = MagicMock()
-        self.controller._capacity_reset_timer = timer
-        self.controller._capacity_reset_plan = SimpleNamespace(
-            deadline=1_000.0,
-            provider_ids=("codex", "claude"),
-            boundary_keys=(
-                "codex|primary|998",
-                "codex|secondary|998",
-                "claude|primary|998",
-            ),
-        )
-        self.controller._attempted_capacity_boundary_keys = ("older",)
-        attempts_seen_during_request = []
-
-        def partially_blocked_request(provider_ids, *, reason=None):
-            del provider_ids, reason
-            attempts_seen_during_request.append(tuple(self.controller._attempted_capacity_boundary_keys))
-            return (self._source("claude"),)
-
-        with (
-            patch.object(self.status_bar.time, "time", return_value=1_000.0),
-            patch.object(
-                self.controller,
-                "request_usage_refresh",
-                side_effect=partially_blocked_request,
-            ),
-            patch.object(self.controller, "schedule_capacity_timers"),
-        ):
-            self.controller.capacityResetBoundary_(timer)
-
-        self.assertEqual(
-            attempts_seen_during_request,
-            [
-                (
-                    "older",
-                    "codex|primary|998",
-                    "codex|secondary|998",
-                    "claude|primary|998",
-                )
-            ],
-        )
-        self.assertEqual(self.controller._attempted_capacity_boundary_keys, ("older",))
-
-        # --- scenario: early_reset_callback_reconciles_without_requesting_provider_work
-        self.setUp()  # fresh isolated controller per scenario
-        timer = MagicMock()
-        self.controller._capacity_reset_timer = timer
-        self.controller._capacity_reset_plan = SimpleNamespace(
-            deadline=1_042.0,
-            provider_ids=("codex",),
-            boundary_keys=("codex|primary|1040",),
-        )
-
-        with (
-            patch.object(self.status_bar.time, "time", return_value=1_020.0),
-            patch.object(self.controller, "request_usage_refresh") as request,
-            patch.object(self.controller, "schedule_capacity_timers") as schedule,
-        ):
-            self.controller.capacityResetBoundary_(timer)
-
-        request.assert_not_called()
-        schedule.assert_called_once_with(epoch_now=1_020.0)
-        self.assertEqual(self.controller._attempted_capacity_boundary_keys, ())
-
-        # --- scenario: late_reset_callback_reconciles_changed_windows_before_requesting
-        self.setUp()  # fresh isolated controller per scenario
-        from jrbar.usage_view import build_provider_usage_view
-
-        timer = MagicMock()
-        self.controller._capacity_reset_timer = timer
-        self.controller._capacity_reset_plan = SimpleNamespace(
-            deadline=1_042.0,
-            provider_ids=("codex",),
-            boundary_keys=("codex|primary|1040",),
-        )
-        self.controller._usage_provider_models = {
-            "codex": build_provider_usage_view(
-                "codex",
-                "Codex",
-                ({"label": "primary", "used_percent": 20, "resets_at": 1_100.0},),
-                last_success_at=500.0,
-                now=500.0,
-                reset_now=1_000.0,
-            )
-        }
-
-        with (
-            patch.object(self.status_bar.time, "time", return_value=1_050.0),
-            patch.object(self.controller, "request_usage_refresh") as request,
-            patch.object(self.controller, "schedule_capacity_timers") as schedule,
-        ):
-            self.controller.capacityResetBoundary_(timer)
-
-        request.assert_not_called()
-        schedule.assert_called_once_with(epoch_now=1_050.0)
-        self.assertEqual(self.controller._attempted_capacity_boundary_keys, ())
-
-
-    def test_capacity_invalidation__and_1_more(self) -> None:
-        """Attempt state caps at 64; termination invalidates everything."""
-        # --- scenario: controller_capacity_attempt_state_stays_capped_at_64
-        self.setUp()  # fresh isolated controller per scenario
-        timer = MagicMock()
-        self.controller._capacity_reset_timer = timer
-        self.controller._capacity_reset_plan = SimpleNamespace(
-            deadline=1_000.0,
-            provider_ids=("codex",),
-            boundary_keys=("new",),
-        )
-        self.controller._attempted_capacity_boundary_keys = tuple(f"old-{index:02d}" for index in range(64))
-
-        with (
-            patch.object(self.status_bar.time, "time", return_value=1_000.0),
-            patch.object(
-                self.controller,
-                "request_usage_refresh",
-                return_value=(self._source("codex"),),
-            ),
-            patch.object(self.controller, "schedule_capacity_timers"),
-        ):
-            self.controller.capacityResetBoundary_(timer)
-
-        self.assertEqual(len(self.controller._attempted_capacity_boundary_keys), 64)
-        self.assertNotIn("old-00", self.controller._attempted_capacity_boundary_keys)
-        self.assertEqual(self.controller._attempted_capacity_boundary_keys[-1], "new")
-
-        # --- scenario: termination_invalidates_capacity_timers_and_clears_attempts
-        self.setUp()  # fresh isolated controller per scenario
-        reset_timer = MagicMock()
-        deadline_timer = MagicMock()
-        retry_timer = MagicMock()
-        self.controller._capacity_reset_timer = reset_timer
-        self.controller._capacity_refresh_deadline_timers = {self._refresh_key("codex"): deadline_timer}
-        self.controller._capacity_refresh_retry_timers = {self._refresh_key("claude"): retry_timer}
-        self.controller._capacity_reset_retry_deadline = 530.0
-        self.controller._attempted_capacity_boundary_keys = tuple(f"key-{index}" for index in range(64))
-        self.controller.monitor = None
-        self.controller.closed_lid_awake = MagicMock()
-        self.controller.keep_awake = MagicMock()
-
-        with patch.object(self.controller, "stop_event_server"):
-            self.controller.applicationWillTerminate_(None)
-
-        reset_timer.invalidate.assert_called_once_with()
-        deadline_timer.invalidate.assert_called_once_with()
-        retry_timer.invalidate.assert_called_once_with()
-        self.assertEqual(self.controller._capacity_refresh_deadline_timers, {})
-        self.assertEqual(self.controller._capacity_refresh_retry_timers, {})
-        self.assertIsNone(self.controller._capacity_reset_retry_deadline)
-        self.assertEqual(self.controller._attempted_capacity_boundary_keys, ())
 
 
 class HookIngressLifecycleTests(unittest.TestCase):
@@ -12668,7 +10571,6 @@ class FailureSignalProjectionContractTests(unittest.TestCase):
                 self.assertEqual({row["provider"] for row in plan["providers"]}, {"codex"}, label)
 
 
-
 class QuotaRunwayTests(unittest.TestCase):
     def setUp(self) -> None:
         isolate_controller(self)
@@ -12793,11 +10695,6 @@ class SnoozeScopeControllerTests(unittest.TestCase):
         self.assertEqual(projection.visible_rows, ())
         self.assertEqual(projection.light_rows, ())
         self.assertIs(self.controller.current_attention_projection, projection)
-        # The dropdown's mailbox path keeps the row -- its own
-        # preference pass owns dropdown/browser wake semantics.
-        mailbox = self.controller.current_mailbox_projection
-        row_ids = [row.agent_id for section in mailbox.sections for row in section.rows]
-        self.assertIn("codex:session:main", row_ids)
 
     def test_agent_browser_answer_payload_requires_exact_identity_and_reply_shape(self) -> None:
         from jrbar.agent_browser_payloads import AgentBrowserAnswerPayload
@@ -13281,30 +11178,7 @@ class AgentMailboxMenuTests(unittest.TestCase):
             collected_at=datetime.now(timezone.utc),
         )
 
-
-    def test_mailbox_projection_details(self) -> None:
-        """Provider name, color and accessible icon survive projection;
-        background refresh does not mark a completion seen; a fresh
-        stale completion stays ready while another session is active."""
-        # --- scenario: background_refresh_does_not_mark_completion_seen
-        self.setUp()  # fresh isolated controller per scenario
-        completed = self._status(
-            "claude",
-            "done",
-            AgentMode.COMPLETED,
-            event_name="Stop",
-        )
-        snapshot = self._snapshot((completed,))
-
-        self.controller.update_attention_projection(snapshot)
-        self.assertNotIn(completed.agent_id, self.controller.mailbox_seen_completion_ids)
-        self.assertEqual(
-            [section.kind.value for section in self.controller.current_mailbox_projection.sections if section.rows],
-            ["ready_for_review"],
-        )
-
-        # --- scenario: fresh_stale_completion_stays_ready_while_another_session_is_active
-        self.setUp()  # fresh isolated controller per scenario
+    def test_a_fresh_stale_completion_stays_while_another_session_is_active(self) -> None:
         active = self._status("codex", "active", AgentMode.WORKING)
         completed = self._status(
             "claude",
@@ -13318,21 +11192,17 @@ class AgentMailboxMenuTests(unittest.TestCase):
             collected_at=datetime.now(timezone.utc),
         )
 
-        self.controller.update_attention_projection(snapshot)
+        projection = self.controller.update_attention_projection(snapshot)
 
-        ready = next(
-            section
-            for section in self.controller.current_mailbox_projection.sections
-            if section.kind.value == "ready_for_review"
-        )
-        self.assertEqual(tuple(row.agent_id for row in ready.rows), (completed.agent_id,))
+        ready = [row.agent_id for row in projection.all_rows if row.lifecycle_mode.value == "completed_recently"]
+        self.assertEqual(ready, [completed.agent_id])
 
     def test_stale_completion_guards(self) -> None:
-        """Session-end stale completions never enter the mailbox; an older one
+        """Session-end stale completions never reach the attention rows; an older one
         cannot override a newer active identity; an expired one cannot
         enter; the menu signature tracks content but ignores private
         payloads."""
-        # --- scenario: session_end_stale_completion_never_enters_mailbox
+        # --- scenario: session_end_stale_completion_never_enters
         self.setUp()  # fresh isolated controller per scenario
         active = self._status("codex", "active", AgentMode.WORKING)
         closed = self._status(
@@ -13347,11 +11217,9 @@ class AgentMailboxMenuTests(unittest.TestCase):
             collected_at=datetime.now(timezone.utc),
         )
 
-        self.controller.update_attention_projection(snapshot)
+        projection = self.controller.update_attention_projection(snapshot)
 
-        visible_ids = {
-            row.agent_id for section in self.controller.current_mailbox_projection.sections for row in section.rows
-        }
+        visible_ids = {row.agent_id for row in projection.all_rows}
         self.assertNotIn(closed.agent_id, visible_ids)
 
         # --- scenario: older_stale_completion_cannot_override_newer_current_active_identity
@@ -13376,16 +11244,12 @@ class AgentMailboxMenuTests(unittest.TestCase):
             collected_at=now,
         )
 
-        self.controller.update_attention_projection(snapshot)
+        projection = self.controller.update_attention_projection(snapshot)
 
-        visible = [
-            (section.kind.value, row.agent_id)
-            for section in self.controller.current_mailbox_projection.sections
-            for row in section.rows
-        ]
-        self.assertEqual(visible, [("in_progress", active.agent_id)])
+        visible = [(row.lifecycle_mode.value, row.agent_id) for row in projection.all_rows]
+        self.assertEqual(visible, [("active", active.agent_id)])
 
-        # --- scenario: expired_stale_completion_cannot_enter_mailbox
+        # --- scenario: expired_stale_completion_cannot_enter
         self.setUp()  # fresh isolated controller per scenario
         now = datetime.now(timezone.utc)
         active = self._status("codex", "active", AgentMode.WORKING, updated_at=now)
@@ -13402,11 +11266,9 @@ class AgentMailboxMenuTests(unittest.TestCase):
             collected_at=now,
         )
 
-        self.controller.update_attention_projection(snapshot)
+        projection = self.controller.update_attention_projection(snapshot)
 
-        visible_ids = {
-            row.agent_id for section in self.controller.current_mailbox_projection.sections for row in section.rows
-        }
+        visible_ids = {row.agent_id for row in projection.all_rows}
         self.assertNotIn(expired.agent_id, visible_ids)
 
 
@@ -13925,18 +11787,6 @@ class ProjectHueFamilyTests(unittest.TestCase):
         self.assertFalse(ColorSettings.defaults().color_by_project)
 
 
-class WingTipGaugeTests(unittest.TestCase):
-    """Story #14: the wing tips as standing micro-gauges."""
-
-    def test_setting_defaults_off_and_round_trips(self) -> None:
-        self.assertFalse(AgentMonitorSettings().screen_bar_gauges_enabled)
-        configured = dataclass_replace(AgentMonitorSettings(), screen_bar_gauges_enabled=True)
-        with tempfile.TemporaryDirectory() as tmp:
-            path = Path(tmp) / "settings.json"
-            save_settings(configured, path)
-            self.assertTrue(load_settings(path).screen_bar_gauges_enabled)
-
-
 class ProviderPinTests(unittest.TestCase):
     """Story #16: a pinned device is one provider's channel -- and asks
     are never partitioned."""
@@ -14069,24 +11919,6 @@ class QuotaAlertTests(unittest.TestCase):
 
     def setUp(self) -> None:
         isolate_controller(self)
-
-    def test_crossings_fire_upward_only_and_never_on_first_sight(self) -> None:
-        from jrbar.signals import quota_crossings
-
-        thresholds = (75.0, 90.0)
-        self.assertEqual(quota_crossings({}, {"Codex weekly": 92.0}, thresholds), [])
-        self.assertEqual(
-            quota_crossings({"Codex weekly": 70.0}, {"Codex weekly": 80.0}, thresholds),
-            [("Codex weekly", 75.0)],
-        )
-        self.assertEqual(
-            quota_crossings({"Codex weekly": 80.0}, {"Codex weekly": 85.0}, thresholds),
-            [],
-        )
-        self.assertEqual(
-            quota_crossings({"Codex weekly": 60.0}, {"Codex weekly": 95.0}, thresholds),
-            [("Codex weekly", 75.0), ("Codex weekly", 90.0)],
-        )
 
     def test_threshold_settings_normalise_and_round_trip(self) -> None:
         from jrbar.settings import AgentMonitorSettings, load_settings, save_settings
@@ -14293,25 +12125,6 @@ class UsageStatsTests(unittest.TestCase):
             cache.write_text("{corrupt")
             recovered = usage_stats.scan_usage(root, cache)
             self.assertEqual(recovered.input_tokens, cold.input_tokens)
-
-    def test_summary_line_shapes(self) -> None:
-        from jrbar import usage_stats
-
-        empty = usage_stats.UsageTotals()
-        self.assertIsNone(usage_stats.usage_summary_line(empty))
-        totals = usage_stats.UsageTotals()
-        totals.sessions.add("s1")
-        totals.input_tokens = 2_000_000
-        totals.cost_usd = 1.5
-        totals.cache_savings_usd = 4.0
-        cost_line = usage_stats.usage_summary_line(totals, "cost")
-        self.assertIn("1 session", cost_line)
-        self.assertIn("$1.50", cost_line)
-        self.assertIn("saved $4.00", cost_line)
-        token_line = usage_stats.usage_summary_line(totals, "tokens")
-        self.assertIn("2M tokens", token_line)
-        self.assertIn("(~$2)", token_line)
-        self.assertIn("saved ~$4", token_line)
 
 
 class T3AdoptionTests(unittest.TestCase):
@@ -15330,7 +13143,6 @@ class CalendarObservationRuntimeTests(unittest.TestCase):
         )
 
 
-
 class _PresentationTimerDouble:
     def __init__(self, feature, *, delay, interval, target, selector) -> None:
         self.feature = feature
@@ -15419,8 +13231,6 @@ class PresentationRuntimeIntegrationTests(unittest.TestCase):
         self.controller._runtime_started = True
         self.controller.leds_enabled = False
         self.controller.current_operator_state = empty_operator_state()
-        button = MagicMock()
-        self.controller.status_item = SimpleNamespace(button=lambda: button)
         inputs = self._inputs(screen_bar_enabled=False, visible=False)
         self.controller._presentation_scheduler_inputs = inputs
         glance = ResolvedGlance(
@@ -15474,20 +13284,12 @@ class PresentationRuntimeIntegrationTests(unittest.TestCase):
             self.status_bar.RuntimeFeature.TEST_SIGNAL_DEADLINE,
             self.controller._runtime_timer_registry.snapshot().active_features,
         )
-        steady = status_item_accessibility(
-            self.controller.current_operator_state,
-            glance,
-        )
-        self.assertEqual(button.setTitle_.call_args.args[0].strip(), steady.value)
-        self.assertTrue(all(call.args[0].strip() for call in button.setTitle_.call_args_list))
 
         # --- scenario: task10_sleep_through_production_status_cue_settles_without_wake_replay
         self.setUp()  # fresh isolated controller per scenario
         self.controller._runtime_started = True
         self.controller.leds_enabled = False
         self.controller.current_operator_state = empty_operator_state()
-        button = MagicMock()
-        self.controller.status_item = SimpleNamespace(button=lambda: button)
         inputs = self._inputs(screen_bar_enabled=False, visible=False)
         self.controller._presentation_scheduler_inputs = inputs
         glance = ResolvedGlance(
@@ -15530,11 +13332,6 @@ class PresentationRuntimeIntegrationTests(unittest.TestCase):
             self.status_bar.RuntimeFeature.TEST_SIGNAL_DEADLINE,
             self.controller._runtime_timer_registry.snapshot().active_features,
         )
-        steady = status_item_accessibility(
-            self.controller.current_operator_state,
-            glance,
-        )
-        self.assertEqual(button.setTitle_.call_args.args[0].strip(), steady.value)
 
         # --- scenario: task10_status_plan_rejects_unbounded_invalid_stale_or_inactive_input
         self.setUp()  # fresh isolated controller per scenario
@@ -15583,19 +13380,8 @@ class PresentationRuntimeIntegrationTests(unittest.TestCase):
         self.controller._runtime_started = True
         self.controller.leds_enabled = False
         self.controller.current_operator_state = empty_operator_state()
-        self.controller.settings = dataclass_replace(
-            self.controller.settings,
-            menu_bar_label_enabled=False,
-        )
-        button = MagicMock()
-        self.controller.status_item = SimpleNamespace(button=lambda: button)
 
         self.controller.set_status(self.status_bar.STATE_DONE)
-        self.assertEqual(button.setTitle_.call_args.args[0], "")
-        self.assertEqual(
-            button.setToolTip_.call_args.args[0],
-            "JR-Bar Agent Monitor: Done",
-        )
 
         glance = ResolvedGlance(
             semantic=GlanceSemantic.REST,
@@ -15613,11 +13399,8 @@ class PresentationRuntimeIntegrationTests(unittest.TestCase):
         )
         self.assertTrue(self.controller.set_status_emphasis_plan(glance, (cue,)))
         self.controller._accessibility_generation += 1
-        button.reset_mock()
-
         self.controller.set_status(self.status_bar.STATE_DONE)
 
-        self.assertEqual(button.setTitle_.call_args.args[0], "")
         self.assertIsNone(self.controller._current_resolved_glance)
         self.assertEqual(self.controller._status_cue_candidates, ())
         self.assertNotIn(
@@ -16509,16 +14292,14 @@ class DeviceRuntimeSchedulingTests(unittest.TestCase):
         second_target = second_root / "LEDS.LED"
         disappeared_target = Path(self._tmp.name) / "Gone" / "LEDS.LED"
 
-        battery = BatteryLedController(device_path=first_target)
-        battery.last_target = first_target
+        first = AgentLedController(device_path=first_target)
+        first.last_target = first_target
         duplicate = AgentLedController(device_path=first_target)
         agent = AgentLedController(device_path=second_target)
         agent.last_target = second_target
         disappeared = AgentLedController(device_path=disappeared_target)
-        self.controller.battery_led_controllers_by_device = {
-            "first": battery,
-        }
         self.controller.agent_led_controllers_by_device = {
+            "first": first,
             "duplicate": duplicate,
             "second": agent,
             "gone": disappeared,
@@ -17476,9 +15257,7 @@ class RelayControllerContinuityTests(unittest.TestCase):
         virtual = SimpleNamespace(
             set_wraps_menu_bar=MagicMock(),
             set_geometry_overrides=MagicMock(),
-            set_bracket_style=MagicMock(),
             set_follow_alcove=MagicMock(),
-            set_standing_gauges=MagicMock(),
             set_click_handler=MagicMock(),
             set_pointer_interaction_relevant=MagicMock(),
             set_announcer_stack=MagicMock(),
@@ -17656,9 +15435,7 @@ class RelayControllerContinuityTests(unittest.TestCase):
         virtual = SimpleNamespace(
             set_wraps_menu_bar=MagicMock(),
             set_geometry_overrides=MagicMock(),
-            set_bracket_style=MagicMock(),
             set_follow_alcove=MagicMock(),
-            set_standing_gauges=MagicMock(),
             set_click_handler=MagicMock(),
             set_pointer_interaction_relevant=MagicMock(),
             set_announcer_stack=MagicMock(),
@@ -17724,9 +15501,7 @@ class RelayControllerContinuityTests(unittest.TestCase):
         virtual = SimpleNamespace(
             set_wraps_menu_bar=MagicMock(),
             set_geometry_overrides=MagicMock(),
-            set_bracket_style=MagicMock(),
             set_follow_alcove=MagicMock(),
-            set_standing_gauges=MagicMock(),
             set_click_handler=MagicMock(),
             set_pointer_interaction_relevant=MagicMock(),
             set_announcer_stack=MagicMock(),
@@ -17931,8 +15706,7 @@ class CanonicalAgentBrowserIntegrationTests(unittest.TestCase):
     def test_action_generation_fencing(self) -> None:
         """Actions revalidate generation and keep a failed save visible; the
         worker preference action inverts to family and rejects late
-        generations; a duplicate worker event is inert before family
-        projection."""
+        generations; a duplicate worker event is inert."""
         # --- scenario: worker_preference_action_inverts_to_family_and_rejects_late_generation
         self.setUp()  # fresh isolated controller per scenario
         snapshot = self._canonical_snapshot(1)
@@ -17979,7 +15753,7 @@ class CanonicalAgentBrowserIntegrationTests(unittest.TestCase):
             worker_key,
         )
 
-        # --- scenario: duplicate_worker_event_is_inert_before_family_projection
+        # --- scenario: duplicate_worker_event_is_inert
         self.setUp()  # fresh isolated controller per scenario
         source = SourceKey("codex", "hooks", "local:duplicate", "live_agent_events")
         watermark = ProviderWatermark(
@@ -18031,50 +15805,10 @@ class CanonicalAgentBrowserIntegrationTests(unittest.TestCase):
         first = monitor.snapshot()
         monitor.ingest_batch(batch, clock=clock)
         duplicate = monitor.snapshot()
-        projection = self.status_bar._canonical_agent_browser_projection(
-            duplicate,
-            self.controller,
-            family_key=parent_key,
-            selected_work_key=worker_key,
-        )
 
         self.assertEqual(duplicate.operator_state, first.operator_state)
         self.assertEqual(len(duplicate.operator_state.works), 2)
         self.assertEqual(duplicate.operator_events, ())
-        self.assertEqual(projection.scoped_count, 1)
-        self.assertEqual(tuple(row.work_key for row in projection.rows), (worker_key,))
-
-    def test_browser_controller_and_patching(self) -> None:
-        """Opening the browser reuses one controller with generation
-        validation; tracked canonical state patches the same native
-        item in place; patchable mailbox changes and runtime signature
-        drift never trigger a periodic full rebuild; the mailbox
-        boundary uses an exact deadline in common modes."""
-        # --- scenario: mailbox_boundary_uses_exact_deadline_in_common_modes
-        self.setUp()  # fresh isolated controller per scenario
-        timer = MagicMock()
-        run_loop = MagicMock()
-        with (
-            patch.object(self.status_bar, "NSTimer") as timers,
-            patch.object(self.status_bar, "NSRunLoop") as run_loops,
-            patch("jrbar.status_bar.time.time", return_value=100.0),
-        ):
-            timers.timerWithTimeInterval_target_selector_userInfo_repeats_.return_value = timer
-            run_loops.currentRunLoop.return_value = run_loop
-            self.controller.schedule_mailbox_boundary(101.25)
-
-        self.assertEqual(
-            self.controller.mailbox_boundary_schedule.deadline_epoch,
-            101.25,
-        )
-        self.assertEqual(
-            timers.timerWithTimeInterval_target_selector_userInfo_repeats_.call_args.args[0],
-            1.25,
-        )
-        run_loop.addTimer_forMode_.assert_called_once_with(
-            timer,
-            self.status_bar.NSRunLoopCommonModes,
-        )
 
 
 class Task10AccessibilityObservationTests(unittest.TestCase):
@@ -18338,8 +16072,6 @@ class Task10FiniteStatusEmphasisTests(unittest.TestCase):
         self.controller._runtime_started = True
         self.controller._presentation_scheduler_inputs = None
         self.controller.current_operator_state = empty_operator_state()
-        self.button = MagicMock()
-        self.controller.status_item = SimpleNamespace(button=lambda: self.button)
         self.glance = ResolvedGlance(
             semantic=GlanceSemantic.REST,
             glyph=SemanticGlyph.REST,
@@ -18349,7 +16081,7 @@ class Task10FiniteStatusEmphasisTests(unittest.TestCase):
             next_visual_change_at=None,
         )
 
-    def test_one_active_one_pending_never_blank_and_settles_to_formatter_text(
+    def test_one_active_one_pending_then_settles(
         self,
     ) -> None:
         first = FiniteCue("task10:first", GlanceSemantic.FRESH_FAILURE, 2, 0.5)
@@ -18372,7 +16104,6 @@ class Task10FiniteStatusEmphasisTests(unittest.TestCase):
         original_deadline = state.next_deadline
         self.controller._presentation_monotonic = lambda: 10.0
         self.controller.set_status(self.status_bar.STATE_IDLE)
-        self.assertTrue(self.button.setTitle_.call_args.args[0].strip())
 
         duplicate = self.controller.reconcile_status_emphasis(
             self.glance,
@@ -18381,7 +16112,6 @@ class Task10FiniteStatusEmphasisTests(unittest.TestCase):
             sleeping=False,
         )
         self.assertEqual(duplicate.next_deadline, original_deadline)
-        self.assertTrue(all(call.args[0].strip() for call in self.button.setTitle_.call_args_list))
 
         pending = self.controller.reconcile_status_emphasis(
             self.glance,
@@ -18398,15 +16128,8 @@ class Task10FiniteStatusEmphasisTests(unittest.TestCase):
         )
         self.assertIsNone(settled.active)
         self.assertIsNone(settled.pending)
-        steady = status_item_accessibility(
-            self.controller.current_operator_state,
-            self.glance,
-        )
-        self.assertEqual(self.button.setTitle_.call_args.args[0].strip(), steady.value)
-        self.assertEqual(self.button.setAccessibilityLabel_.call_args.args[0], steady.label)
-        self.assertEqual(self.button.setAccessibilityHelp_.call_args.args[0], steady.help)
 
-    def test_sleep_consumes_status_cue_and_wake_keeps_steady_truth(self) -> None:
+    def test_sleep_consumes_the_status_cue_and_wake_does_not_replay_it(self) -> None:
         cue = FiniteCue("task10:sleep", GlanceSemantic.FRESH_COMPLETION, 2, 0.5)
 
         asleep = self.controller.reconcile_status_emphasis(
@@ -18424,11 +16147,6 @@ class Task10FiniteStatusEmphasisTests(unittest.TestCase):
 
         self.assertIsNone(asleep.active)
         self.assertIsNone(awake.active)
-        steady = status_item_accessibility(
-            self.controller.current_operator_state,
-            self.glance,
-        )
-        self.assertEqual(self.button.setTitle_.call_args.args[0].strip(), steady.value)
 
 
 if __name__ == "__main__":

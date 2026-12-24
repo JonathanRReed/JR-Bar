@@ -103,7 +103,7 @@ reads.
 | macOS Focus following with a dim rule per Focus (Full Disk Access) | Implemented | Off |
 | Keep awake while agents work (`caffeinate -ims`), released with a grace period when they finish; optional display assertion; battery threshold | Implemented | On |
 | Closed-lid policy `never` / `agents` / `always` through the `pmset` helper (one sudoers rule) | Implemented | Never |
-| Release the hold after repeated authoritative zero-quota evidence (`quota_power_hold`) | Implemented | On |
+| Release the hold when every working agent is a Claude or Codex agent gone quiet with no quota left: two fresh readings from the provider itself, never a stale or unknown one (`quota_power_hold`) | Implemented | On |
 
 ## Usage and quota
 
@@ -120,7 +120,7 @@ reads.
 | Update a provider's CLI from Settings › Agents & Usage: uses the updater or trusted npm/Homebrew installation that owns the CLI, preserves its installation prefix, and reports the version change or failure | Implemented, unverified live | On click only |
 | "Update available" on an agent CLI's row from `registry.npmjs.org`, once per 6 hours and on the Agents refresh | Implemented | Off (Settings › Agents & Usage › Check for agent updates; nothing is contacted until you turn it on) |
 | Quota Runway device display | Implemented | Selectable per device |
-| Capacity history and operator history behind retention consent | Implemented | Off |
+| Operator history behind retention consent | Implemented | Off |
 | Factory subscription usage through an explicitly connected browser session or optional API key, with separate Standard/Core windows or labeled organization allowances from the account's billing mode | Implemented, unverified live | Off |
 | Devin browser-session import: exact CLI consent, Usage Center import and revoke, token in Keychain | Implemented | Off |
 

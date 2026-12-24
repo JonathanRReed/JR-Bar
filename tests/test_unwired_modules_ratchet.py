@@ -2,7 +2,7 @@
 
 Every serious bug found in this round was reachability, not logic: all six
 blend modes unreachable, two log janitors with zero callers, a 1,139-line
-capacity presentation layer nothing imports, and a threshold detector I
+presentation layer nothing imported, and a threshold detector I
 duplicated because I did not find the one that already existed.
 
 So the set of unwired modules is pinned. Adding to it requires editing this
@@ -11,13 +11,9 @@ from it -- by wiring a module up -- is always allowed.
 
 The list was emptied by deciding each entry rather than re-describing it.
 The disabled Claude CLI probe is retained by explicit release decision.
-`capacity_view` and `capacity_history_store` were
-wired -- the "Why Is It Doing That?" panel says which capacity window was
-refused and why, and remembers how the numbers moved. `provider_runtime`,
-`delivery_ledger_store` and `reply_classifier` were deleted: the first two
-were second implementations of jobs the shipped code already does
-(`capacity_refresh` plus the status bar's own workers, and the activity
-ledger's own store), and the third classified message replies for an inbox
+`provider_runtime`, `delivery_ledger_store` and `reply_classifier` were
+deleted: the first two were second implementations of jobs the shipped code
+already does, and the third classified message replies for an inbox
 this product does not have. The W21/W24/W25/W26 scaffolds (`acp_transport`,
 `coordinator_policy`, `opencode_bridge`, `utility_generation`) sat here
 waiting for adapters that were never built, and were deleted the same way;
@@ -30,7 +26,10 @@ it for a planner nothing invoked, so a ~700-line delivery-planning subsystem
 read as reachable here while being as dormant as anything this list ever
 held. The owner decided it on 2026-08-26: the planner, the ledger, and the
 quiet plane were deleted, and `interruption_policy` shrank to the
-notification-identity surface the app actually calls.
+notification-identity surface the app actually calls. The old capacity
+engine hid the same way until 2026-12-23. A check per function was tried
+then: about 270 functions have no caller in the daemon, so it would need a
+long list of exceptions. Trim those first, then add it.
 """
 
 from __future__ import annotations
@@ -55,7 +54,6 @@ KNOWN_UNWIRED: dict[str, str] = {
 }
 
 # Legitimate separate entry points -- not imported by the app by design.
-# Fixture ownership is a build/test provenance gate, not shipped runtime work.
 ENTRY_POINTS = {
     "__init__",
     "__main__",
@@ -63,7 +61,6 @@ ENTRY_POINTS = {
     "doctor",
     "hook",
     "hook_entry",
-    "provider_fixture_ownership",
     "token_history_build",  # Utility child launched with -m by token_history_index.
     "_packaging_probe",  # Run with -m by packaging/verify_daemon_runtime.py on the frozen daemon.
 }

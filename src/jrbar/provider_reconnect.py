@@ -1123,6 +1123,14 @@ def codex_app_server_probe(
         count = credits_block.get("availableCount", credits_block.get("available_count"))
         if isinstance(count, int) and not isinstance(count, bool) and 0 <= count <= 10_000:
             reset_credits = count
+    # Whether credits carry the account past an empty window.
+    paid_usage_open: bool | None = None
+    banked = limits.get("credits") if isinstance(limits, dict) else None
+    if isinstance(banked, dict):
+        if banked.get("unlimited") is True:
+            paid_usage_open = True
+        elif isinstance(banked.get("hasCredits"), bool):
+            paid_usage_open = banked["hasCredits"]
     authenticated: bool | None = None
     account = replies.get(3)
     if account is not None:
@@ -1143,6 +1151,7 @@ def codex_app_server_probe(
         "window_minutes": window_minutes,
         "version": version,
         "reset_credits": reset_credits,
+        "paid_usage_open": paid_usage_open,
     }
 
 

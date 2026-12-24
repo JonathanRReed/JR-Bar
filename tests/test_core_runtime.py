@@ -394,13 +394,6 @@ def headless(request: pytest.FixtureRequest, tmp_path: Path):
     monkeypatch.setattr(status_bar, "default_activity_ledger_path", lambda: tmp_path / "activity-ledger.json")
     monkeypatch.setattr(status_bar, "discover_devices", lambda: [])
     monkeypatch.setattr(status_bar.focus_sync, "active_focus_mode_identifiers", lambda: [])
-    monkeypatch.setattr(
-        status_bar,
-        "runtime_render_environment",
-        lambda *, visible, display_asleep=False, process_info=None: SimpleNamespace(
-            visible=visible, display_asleep=display_asleep, process_info=process_info
-        ),
-    )
 
     def forbidden_status_bar():
         raise AssertionError("headless mode created a status item")
@@ -510,7 +503,6 @@ def test_headless_launch_skips_every_appkit_surface_and_serves__and_2_more(headl
     # live hook can overtake it; the interval thread starts after.
     assert _FakeDrainer.order == ["drain", "ingress", "start"]
     assert len(_FakeDrainer.instances) == 1
-    assert controller.status_item is None
     controller.virtual_status_device.show.assert_not_called()
     controller.virtual_status_device.hide.assert_called()
     selectors = [selector for _interval, selector, _repeats in _TimerAPI.calls]

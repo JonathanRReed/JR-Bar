@@ -460,7 +460,7 @@ def test_urgent_rows_survive_truncation__and_2_more() -> None:
 
 def test_the_wire_schema_has_no_capacity_field():
     """A capacity reading may only reach a user-visible consumer through
-    capacity_authority.select_binding_lanes. A remote provider's raw
+    capacity_authority.evaluate_lane_authority. A remote provider's raw
     number has no binding lane on this machine, so it has no field here
     -- and the exact-field parser refuses a document that grows one."""
     assert not any(

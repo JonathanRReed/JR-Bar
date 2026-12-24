@@ -72,6 +72,8 @@ class FirmwareRelease:
     drive_name: str
     #: Plain-words release notes for the person.
     notes: tuple[str, ...]
+    #: The only board a Dot image is for. ``None`` for a Pro: it has one board.
+    board_revision: int | None = None
 
     @property
     def name(self) -> str:
@@ -93,7 +95,9 @@ class FirmwareRelease:
 
 #: The newest firmware published for each model when this table was last
 #: reviewed (upstream firmware/README.md at 6d55225, 2026-09-30). The hashes
-#: were taken from the downloaded packages on 2026-10-07.
+#: were taken from the downloaded packages on 2026-10-07. Pro 1.1.18 and Dot
+#: 1.1.17 are published but not offered: no device here has run them. Their
+#: hashes are in docs/archive/UPSTREAM-REFRESH-2026-12-23.md.
 RELEASES: Final[tuple[FirmwareRelease, ...]] = (
     FirmwareRelease(
         model="pro",
@@ -135,8 +139,24 @@ RELEASES: Final[tuple[FirmwareRelease, ...]] = (
             "Animation updates also work on a drive macOS mounts read-only, "
             "where policy allows.",
         ),
+        board_revision=2,
     ),
 )
+
+#: The Dot builds (version, git, build time) made before a second board
+#: existed, so a Dot running one of them is hardware revision 2. The version
+#: alone proves nothing: both boards may use the same number. From
+#: inteliwear/sidepulse ``src/sidepulse/firmware.py`` at 132117d (MIT).
+REV2_DOT_BUILDS: Final = frozenset({
+    ("1.0.0", "0f4011cb5d35", "2026-08-05T22:44:12Z"),
+    ("1.0.2", "6378ab999ab0", "2026-08-05T23:25:42Z"),
+    ("1.0.4", "bedb63ebd0bf", "2026-08-19T20:08:39Z"),
+    ("1.0.5", "8ec26860bc91", "2026-09-29T07:59:01Z"),
+    ("1.1.0", "8b0b76875ef9", "2026-09-29T17:40:50Z"),
+    ("1.1.14", "1e20afc0965f", "2026-09-30T17:27:03Z"),
+    ("1.1.17", "8fe3e5b3f168", "2026-11-22T20:18:07Z"),
+})
+_REVISION_FIELDS: Final = ("board_revision", "board_rev")
 
 #: The newest version published for each model.
 LATEST_KNOWN_VERSIONS: Final[Mapping[str, str]] = {
@@ -160,6 +180,8 @@ class FirmwareIdentity:
     model: str  # "pro" or "dot"
     version: str
     serial: str | None = None
+    #: A Dot's hardware revision, or ``None`` when nothing proves one.
+    board_revision: int | None = None
 
     @property
     def name(self) -> str:
@@ -173,7 +195,24 @@ def parse_status_fields(text: str) -> dict[str, str]:
         parts = line.strip().split(None, 1)
         if len(parts) == 2 and parts[0] not in fields:
             fields[parts[0]] = parts[1].strip()
+        elif parts and parts[0] in _REVISION_FIELDS:
+            # Empty, or said twice: a revision that proves nothing.
+            fields[parts[0]] = ""
     return fields
+
+
+def dot_board_revision(fields: Mapping[str, str]) -> int | None:
+    """The one hardware revision everything in this status agrees on, or
+    ``None`` when nothing names one or two facts disagree."""
+    found: set[int] = set()
+    for name in _REVISION_FIELDS:
+        if name in fields:
+            if re.fullmatch(r"[0-9]{1,3}", fields[name]) is None:
+                return None
+            found.add(int(fields[name]))
+    if (fields.get("app_version"), fields.get("app_git"), fields.get("app_build")) in REV2_DOT_BUILDS:
+        found.add(2)
+    return found.pop() if len(found) == 1 else None
 
 
 def identify_firmware(fields: Mapping[str, str]) -> FirmwareIdentity | None:
@@ -190,7 +229,8 @@ def identify_firmware(fields: Mapping[str, str]) -> FirmwareIdentity | None:
     else:
         model, version = "pro", fields.get("release_version", "unknown")
     serial = fields.get("serial")
-    return FirmwareIdentity(model=model, version=version, serial=serial or None)
+    revision = dot_board_revision(fields) if dot else None
+    return FirmwareIdentity(model=model, version=version, serial=serial or None, board_revision=revision)
 
 
 @dataclass(frozen=True, slots=True)
@@ -326,7 +366,11 @@ def is_behind_latest(
     latest: Mapping[str, str] = LATEST_KNOWN_VERSIONS,
 ) -> bool | None:
     """True when a newer release is published, False when this is the newest
-    (or newer), ``None`` when the version cannot be read."""
+    (or newer), ``None`` when the version cannot be read or the releases are
+    not known to be for this hardware."""
+    release = release_for(identity.model)
+    if release is None or release.board_revision != identity.board_revision:
+        return None
     mine = _parsed(identity.version)
     newest = _parsed(latest.get(identity.model, ""))
     if mine is None or newest is None:
@@ -345,15 +389,23 @@ def balances_colour_itself(identity: FirmwareIdentity) -> bool:
 
 def describe_identity(identity: FirmwareIdentity) -> str:
     behind = is_behind_latest(identity)
+    release = release_for(identity.model)
     latest = LATEST_KNOWN_VERSIONS.get(identity.model, "?")
+    if release is not None and release.board_revision != identity.board_revision:
+        revision = "unknown" if identity.board_revision is None else identity.board_revision
+        return (
+            f"{identity.name}: firmware {identity.version}, hardware revision {revision}; "
+            "JR-Bar has no firmware for it"
+        )
     if behind is None:
         return f"{identity.name}: firmware {identity.version} (version not recognised)"
+    revision = "" if identity.board_revision is None else f", hardware revision {identity.board_revision}"
     if behind:
         return (
-            f"{identity.name}: firmware {identity.version}; {latest} is published "
+            f"{identity.name}: firmware {identity.version}{revision}; {latest} is published "
             "(run `jrbar firmware upgrade` to install it)"
         )
-    return f"{identity.name}: firmware {identity.version}, up to date"
+    return f"{identity.name}: firmware {identity.version}{revision}, up to date"
 
 
 def identity_document(identity: FirmwareIdentity, *, root: Path | str) -> dict[str, object]:
@@ -362,6 +414,7 @@ def identity_document(identity: FirmwareIdentity, *, root: Path | str) -> dict[s
         "name": identity.name,
         "version": identity.version,
         "serial": identity.serial,
+        "board_revision": identity.board_revision,
         "latest_known": LATEST_KNOWN_VERSIONS.get(identity.model),
         "behind": is_behind_latest(identity),
         "device": str(root),

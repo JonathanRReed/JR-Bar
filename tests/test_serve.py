@@ -801,3 +801,19 @@ def test_a_client_that_never_finishes_its_headers_is_hung_up_on_at_the_deadline(
         server.shutdown()
         server.server_close()
         thread.join(timeout=5.0)
+
+
+def test_the_loopback_servers_open_without_asking_dns(monkeypatch) -> None:
+    """The daemon opens these on its main thread; a dead resolver would hold it for 35 seconds."""
+    from jrbar.cloud_ingest import CloudIngest, _IngestHTTPServer
+
+    def no_lookup(*_args):
+        raise AssertionError("a loopback server looked its own name up")
+
+    monkeypatch.setattr("socket.getfqdn", no_lookup)
+    for server in (
+        create_serve_server(port=0),
+        _IngestHTTPServer(("127.0.0.1", 0), CloudIngest(token="synthetic-token-synthetic-token")),
+    ):
+        assert server.server_port == server.server_address[1] > 0
+        server.server_close()

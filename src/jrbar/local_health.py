@@ -7,7 +7,6 @@ import threading
 import time
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
-from datetime import datetime, timezone
 
 from .dnd_policy import DndMode, DndProjection, DndSource
 from .performance_metrics import MetricSnapshot, PerformanceSnapshot
@@ -209,79 +208,10 @@ class LocalHealthMonitor:
         )
 
 
-def _timing_text(value: LocalHealthTiming | None) -> str:
-    if value is None:
-        return "Unavailable"
-    return (
-        f"P50 {value.p50_ms:.1f} ms, P95 {value.p95_ms:.1f} ms, "
-        f"latest {value.latest_ms:.1f} ms, n={value.count}"
-    )
-
-
-def format_local_health(snapshot: LocalHealthSnapshot) -> str:
-    """Render the fixed rows without dynamic identities or content."""
-    if not isinstance(snapshot, LocalHealthSnapshot):
-        raise ValueError("invalid local health projection")
-    unavailable = "Unavailable"
-    dnd = snapshot.dnd_status
-    dnd_text = "DND Unavailable"
-    if dnd.available:
-        mode_labels = {
-            DndMode.MUTE: "Mute",
-            DndMode.DIM: "Dim",
-            DndMode.PAUSE: "Pause",
-            DndMode.ASKS_ONLY: "Asks Only",
-            DndMode.DARK: "Fully Dark",
-        }
-        source_labels = {
-            DndSource.MANUAL: "Manual",
-            DndSource.SCHEDULE: "Scheduled",
-            DndSource.MACOS_FOCUS: "macOS Focus",
-            DndSource.NAMED_FOCUS: "Named Focus",
-            DndSource.CALL: "Call",
-            DndSource.CALENDAR: "Meeting",
-            DndSource.AWAY: "Away",
-        }
-        modes = "+".join(mode_labels[value] for value in dnd.modes) or (
-            "Named Rule" if dnd.sources else "Off"
-        )
-        sources = "+".join(source_labels[value] for value in dnd.sources) or "None"
-        source_label = "source" if len(dnd.sources) == 1 else "sources"
-        returns = (
-            datetime.fromtimestamp(dnd.return_epoch, tz=timezone.utc).strftime(
-                "%Y-%m-%d %H:%MZ"
-            )
-            if dnd.return_epoch is not None
-            else "Unscheduled"
-        )
-        dnd_text = f"DND {modes}; {source_label} {sources}; returns {returns}"
-    return "\n".join(
-        (
-            "Local Health (current run, never sent)",
-            f"Runtime queue depth: {snapshot.queue_depth} current, "
-            f"{snapshot.peak_queue_depth} peak",
-            "Hardware write latency: "
-            + _timing_text(snapshot.hardware_write_latency),
-            "Source freshness: "
-            + (
-                f"oldest visible update {snapshot.source_freshness_seconds:.1f} s"
-                if snapshot.source_freshness_seconds is not None
-                else unavailable
-            )
-            + f"; {dnd_text}",
-            f"Runtime workers: {snapshot.worker_count} registered, "
-            f"{snapshot.active_worker_count} live",
-            "Shutdown latency: " + _timing_text(snapshot.shutdown_latency),
-            "Refresh duration: " + _timing_text(snapshot.refresh_duration),
-        )
-    )
-
-
 __all__ = [
     "MAX_DND_HEALTH_RETURN_EPOCH",
     "LocalHealthDndStatus",
     "LocalHealthMonitor",
     "LocalHealthSnapshot",
     "LocalHealthTiming",
-    "format_local_health",
 ]

@@ -1,6 +1,4 @@
 import json
-import subprocess
-import sys
 from dataclasses import replace
 from pathlib import Path
 
@@ -57,7 +55,6 @@ def test_new_settings_leave_global_actions_unassigned__and_1_more(tmp_path: Path
     assert settings.dnd_focus_mode == "pause"
     assert settings.dnd_persisted_refusals == ()
     assert settings.focus_sync_enabled is False
-
 
 
 def test_dnd_scalars_round_trip_losslessly_and_preserve_unknown_fields(
@@ -206,7 +203,7 @@ def test_global_action_shortcuts_round_trip_without_losing_unknown_top_level_fie
     original = {
         "settings_schema_version": 999,
         "future_feature": {"preserve": True},
-        "tips_enabled": False,
+        "completion_sweep_enabled": False,
         **_DND_FIELDS,
     }
     target.write_text(json.dumps(original), encoding="utf-8")
@@ -214,14 +211,13 @@ def test_global_action_shortcuts_round_trip_without_losing_unknown_top_level_fie
     loaded = load_settings_document(target)
 
     assert loaded.compatibility.read_only is True
-    assert loaded.settings.tips_enabled is False
+    assert loaded.settings.completion_sweep_enabled is False
     assert loaded.settings.dnd_schedule_enabled is True
     assert loaded.settings.dnd_schedule_mode == "dim"
     assert loaded.settings.dnd_override_mode == "asks_only"
     with pytest.raises(SettingsWriteRefusedError):
         save_settings(loaded.settings, target, compatibility=loaded.compatibility)
     assert json.loads(target.read_text(encoding="utf-8")) == original
-
 
 
 def test_legacy_convenience_loader_also_blocks_future_schema_writes__and_1_more(tmp_path: Path,) -> None:
@@ -233,7 +229,7 @@ def test_legacy_convenience_loader_also_blocks_future_schema_writes__and_1_more(
     settings = load_settings(target)
 
     with pytest.raises(SettingsWriteRefusedError):
-        save_settings(settings.with_tips_enabled(False), target)
+        save_settings(settings.with_completion_sweep_enabled(False), target)
     assert json.loads(target.read_text(encoding="utf-8")) == original
 
     # --- scenario: schema_one_migrates_to_two_without_changing_user_values
@@ -242,7 +238,7 @@ def test_legacy_convenience_loader_also_blocks_future_schema_writes__and_1_more(
         json.dumps(
             {
                 "settings_schema_version": 1,
-                "tips_enabled": False,
+                "completion_sweep_enabled": False,
                 "future_but_readable_extension": {"keep": True},
             }
         ),
@@ -251,14 +247,13 @@ def test_legacy_convenience_loader_also_blocks_future_schema_writes__and_1_more(
 
     loaded = load_settings_document(target)
     assert loaded.compatibility.migrated is True
-    assert loaded.settings.tips_enabled is False
+    assert loaded.settings.completion_sweep_enabled is False
 
     save_settings(loaded.settings, target, compatibility=loaded.compatibility)
     document = json.loads(target.read_text(encoding="utf-8"))
     assert document["settings_schema_version"] == CURRENT_SETTINGS_SCHEMA_VERSION
-    assert document["tips_enabled"] is False
+    assert document["completion_sweep_enabled"] is False
     assert document["future_but_readable_extension"] == {"keep": True}
-
 
 
 def test_current_schema_round_trip_is_idempotent__and_1_more(tmp_path: Path) -> None:
@@ -282,11 +277,10 @@ def test_current_schema_round_trip_is_idempotent__and_1_more(tmp_path: Path) -> 
 
     loaded = load_settings_document(target)
 
-    assert loaded.settings.tips_enabled is True
+    assert loaded.settings.completion_sweep_enabled is True
     assert not target.exists()
     (corrupt,) = target.parent.glob("settings.json.corrupt-*")
     assert json.loads(corrupt.read_text(encoding="utf-8"))["sentinel"] == "keep"
-
 
 
 @pytest.mark.parametrize(
@@ -356,29 +350,46 @@ def test_untracked_save_refuses_unreadable_existing_file(tmp_path: Path) -> None
     assert target.read_text(encoding="utf-8") == '{"x": NaN}'
 
 
-def test_a_saved_bracket_style_survives_a_load_in_a_fresh_interpreter() -> None:
-    # The Screen Bar draws the "bracket" style, and a settings file may carry
-    # it. The choice belongs to the settings model itself: nothing installed
-    # at boot widens it, so it is checked in an interpreter that imports only
-    # the settings module.
-    script = """
-from jrbar.settings import AgentMonitorSettings, settings_from_mapping
+#: Settings 0.9.15 wrote that did nothing and are gone (the last four since 0.15).
+RETIRED_SINCE_0_9_15 = {
+    "screen_bar_bracket_style": "spatial",
+    "screen_bar_gauges_enabled": True,
+    "menu_bar_label_enabled": True,
+    "codex_percent_enabled": False,
+    "tips_enabled": False,
+    "dismissed_tips": ["a synthetic tip"],
+    "setup_screen_completed": True,
+    "claude_plan_limits_enabled": False,
+    "claude_plan_limits_consent_version": 0,
+    "capacity_history_enabled": False,
+    "capacity_history_retention_days": 7,
+}
 
-for style in ("auto", "spatial", "identity", "bracket"):
-    loaded = settings_from_mapping({"screen_bar_bracket_style": style})
-    assert loaded.screen_bar_bracket_style == style, (style, loaded.screen_bar_bracket_style)
-    chosen = AgentMonitorSettings().with_screen_bar_bracket_style(style)
-    assert chosen.screen_bar_bracket_style == style
-assert settings_from_mapping(
-    {"screen_bar_bracket_style": "plaid"}
-).screen_bar_bracket_style == "auto"
-"""
-    completed = subprocess.run(
-        [sys.executable, "-c", script],
-        capture_output=True,
-        text=True,
-        timeout=60,
-        check=False,
-    )
 
-    assert completed.returncode == 0, completed.stderr
+def test_a_settings_file_from_0_9_15_loads_and_keeps_what_this_version_does_not_know(tmp_path: Path) -> None:
+    """The fixture is the whole file 0.9.15 saves, with some choices changed and one key nobody wrote.
+
+    The retired settings are left in the file, so going back to an older
+    version finds them as they were.
+    """
+    fixture = Path(__file__).parent / "fixtures" / "settings-0.9.15.json"
+    target = tmp_path / "settings.json"
+    target.write_bytes(fixture.read_bytes())
+    old = json.loads(fixture.read_text(encoding="utf-8"))
+
+    loaded = load_settings_document(target)
+
+    settings = loaded.settings
+    assert (settings.alert_burst, settings.away_quiet_mode, settings.usage_graph_days) == (5, "asks_only", 30)
+    assert settings.quota_alert_thresholds == (80.0, 97.0)
+    assert settings.screen_bar_notch_wings is False
+    assert not RETIRED_SINCE_0_9_15.keys() & settings.to_dict().keys()
+
+    save_settings(settings.with_completion_sweep_enabled(False), target)
+    saved = json.loads(target.read_text(encoding="utf-8"))
+
+    assert saved["completion_sweep_enabled"] is False
+    assert {key: saved[key] for key in RETIRED_SINCE_0_9_15} == RETIRED_SINCE_0_9_15
+    assert saved["a_setting_from_elsewhere"] == {"kept": [1, 2]}
+    assert not old.keys() - saved.keys()
+    assert load_settings(target).alert_burst == 5

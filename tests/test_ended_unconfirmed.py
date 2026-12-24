@@ -86,7 +86,6 @@ def test_silent_working_ends_unconfirmed_not_completed__and_2_more() -> None:
     assert live.mode is AgentMode.WORKING
 
 
-
 def test_liveness_beats_silence_for_a_long_quiet_tool_run__and_2_more() -> None:
     # --- scenario: liveness_beats_silence_for_a_long_quiet_tool_run
     """A silence timer INFERS an ending; the process table OBSERVES one.
@@ -161,7 +160,6 @@ def test_liveness_beats_silence_for_a_long_quiet_tool_run__and_2_more() -> None:
     assert _lifecycle_mode(ended, False) is LifecycleMode.IDLE
 
 
-
 def test_replayed_normalized_records_keep_their_own_time__and_2_more() -> None:
     # --- scenario: replayed_normalized_records_keep_their_own_time
     """parse_log_line must read occurred_at_epoch: normalized hook records
@@ -194,12 +192,10 @@ def test_replayed_normalized_records_keep_their_own_time__and_2_more() -> None:
     ACTIVE -- 'it says an agent's running even though it's been done for
     10 minutes.'"""
     from jrbar.capacity_types import SourceKey
-    from jrbar.mailbox import project_canonical_mailbox
     from jrbar.operator_state import (
         ACTIVE_SILENCE_SECONDS,
         BootIdentifier,
         ClockSample,
-        active_work_went_silent,
         empty_operator_state,
         reduce_operator_state,
     )
@@ -263,14 +259,6 @@ def test_replayed_normalized_records_keep_their_own_time__and_2_more() -> None:
     assert all(
         row.lifecycle_mode.value != "active" for row in projection.visible_rows
     ), "the lights must not claim work from a silent session"
-
-    mailbox = project_canonical_mailbox(state)
-    assert mailbox.active_count == 0
-    in_progress = next(
-        section for section in mailbox.sections if section.kind.value == "in_progress"
-    )
-    assert not in_progress.rows
-    assert active_work_went_silent(state.works[0], state.last_clock.wall_epoch)
 
     # --- scenario: completed_settles_to_idle_after_the_recent_window
     """'The completed state doesn't go away after two minutes' -- a
@@ -365,87 +353,4 @@ def test_replayed_normalized_records_keep_their_own_time__and_2_more() -> None:
     ), "done is a moment, not a state"
     assert completed_work_no_longer_recent(
         stale.works[0], stale.last_clock.wall_epoch
-    )
-
-
-
-def test_sparse_cadence_providers_get_a_longer_silence_line() -> None:
-    """Hermes fires one hook per turn with no transcript heartbeats: a
-    flat four-minute silence window flipped it to invisible mid-thought
-    on any long turn (upstream PR #20's false-Completed). Sparse
-    providers carry their own line; everyone else keeps the default."""
-    from jrbar.capacity_types import SourceKey
-    from jrbar.operator_state import (
-        ACTIVE_SILENCE_SECONDS,
-        BootIdentifier,
-        ClockSample,
-        active_silence_seconds_for,
-        active_work_went_silent,
-        empty_operator_state,
-        reduce_operator_state,
-    )
-    from jrbar.provider_facts import (
-        EventToken,
-        NextActor,
-        ObservationAuthority,
-        ProviderFactBatch,
-        ProviderWatermark,
-        ProviderWorkFact,
-        SourceFreshness,
-        SourceHealth,
-        WatermarkBasis,
-        WorkIdentifier,
-        WorkKey,
-        WorkLifecycle,
-    )
-
-    assert active_silence_seconds_for("hermes") > ACTIVE_SILENCE_SECONDS
-    assert active_silence_seconds_for("codex") == ACTIVE_SILENCE_SECONDS
-    assert active_silence_seconds_for(None) == ACTIVE_SILENCE_SECONDS
-
-    source = SourceKey("hermes", "hooks", "global", "live_agent_events")
-    watermark = ProviderWatermark(
-        source_key=source,
-        basis=WatermarkBasis.PROVIDER_EVENT_ID,
-        occurred_at_epoch=1_800_000_000.0,
-        event_token=EventToken("tok"),
-        sequence=None,
-        tie_break_rank=10,
-    )
-    batch = ProviderFactBatch(
-        source_key=source,
-        observation_authority=ObservationAuthority.DIRECT_PROVIDER_OBSERVATION,
-        source_health=SourceHealth.HEALTHY,
-        source_freshness=SourceFreshness.FRESH,
-        observed_at_epoch=1_800_000_000.0,
-        watermark=watermark,
-        work_facts=(
-            ProviderWorkFact(
-                key=WorkKey(source, WorkIdentifier("session:h")),
-                lifecycle=WorkLifecycle.ACTIVE,
-                watermark=watermark,
-                safe_label="Hermes session:h",
-                parent_key=None,
-                next_actor=NextActor.PROVIDER,
-            ),
-        ),
-        request_facts=(),
-        diagnostics=(),
-    )
-    past_default = ACTIVE_SILENCE_SECONDS + 60.0
-    state = reduce_operator_state(
-        empty_operator_state(),
-        batch,
-        clock=ClockSample(
-            1_800_000_000.0 + past_default,
-            100.0 + past_default,
-            BootIdentifier("boot:01"),
-        ),
-    ).state
-    # Past the default line but inside hermes's own: still heard.
-    assert not active_work_went_silent(state.works[0], state.last_clock.wall_epoch)
-    # Past hermes's own line: silent like anyone else.
-    assert active_work_went_silent(
-        state.works[0],
-        1_800_000_000.0 + active_silence_seconds_for("hermes") + 1.0,
     )

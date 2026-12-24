@@ -69,34 +69,4 @@ struct SettingsWriteOrderTests {
             == "Couldn't save that setting. The background service did not answer in time. Try again.")
         #expect(store.pendingWrites == 0)
     }
-
-    @Test("turning plan limits off during consent does not send the older enable command",
-          .hangGuard)
-    func planLimitsStayOff() async throws {
-        let core = CoreModel(socketPath: NSTemporaryDirectory() + "jrbar-plan-limits-order.sock")
-        core.apply(.settings(CoreSettings(generation: 1, schema: CoreProtocol.knownSettingsSchema,
-            document: .object(["claude_plan_limits_enabled": .bool(false)]))))
-        let store = SettingsStore(core: core)
-        let gate = OverviewLoadOrderTests.Gate<CoreReply>()
-        var sent: [(String, JSONValue)] = []
-        store.settingWriter = { path, value in
-            sent.append((path.description, value))
-            return try await gate.request()
-        }
-
-        let enable = store.setClaudePlanLimits(true)
-        await gate.untilRequests(1)
-        let disable = store.setClaudePlanLimits(false)
-        await gate.untilRequests(2)
-        gate.answer(2, with: CoreReply(id: "disable", ok: true, result: .object(["value": .bool(false)])))
-        await disable.value
-        gate.answer(1, with: CoreReply(id: "consent", ok: true, result: .object(["value": .number(1)])))
-        await enable.value
-
-        #expect(sent.map { $0.0 } == ["claude_plan_limits_consent_version", "claude_plan_limits_enabled"])
-        #expect(sent.last?.1 == .bool(false))
-        #expect(store.values.bool("claude_plan_limits_enabled") == false)
-        #expect(store.lastError == nil)
-        #expect(store.pendingWrites == 0)
-    }
 }

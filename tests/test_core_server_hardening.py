@@ -499,7 +499,7 @@ def test_a_deeply_nested_frame_is_refused_as_not_json_and_the_connection_lives(s
     instance = _serve(sock_dir, lambda name, args: {"pong": True})
     try:
         client = _connect(instance)
-        _read_strict(client, 2)
+        _read_strict(client, 1)
         client.sendall(b"[" * 50_000 + b"]" * 50_000 + b"\n")
         client.sendall(_command("after", "ping"))
         replies = _read_strict(client, 2)

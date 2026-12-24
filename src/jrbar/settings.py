@@ -156,16 +156,7 @@ _MENU_BAR_ICON_ALIASES = {
 }
 _MENU_BAR_MARK_MIGRATION = "menu_bar_mark_migrated"
 
-# The consent generation the Claude plan-limits opt-in was granted under.
-# 0.2.1 shipped a build that PERSISTED `claude_plan_limits_enabled` while the
-# code documented the flag as inert, so a `true` sitting in a settings file
-# today may never have been a decision to present a Keychain credential to
-# api.anthropic.com. Only a value stamped with this generation is consent;
-# anything older is re-asked. Bump this whenever what the opt-in permits
-# changes.
-CLAUDE_PLAN_LIMITS_CONSENT_VERSION = 1
 CALIBRATION_PROFILE_SLOTS = ("Day", "Night", "Travel")
-BRACKET_STYLE_CHOICES = ("auto", "spatial", "identity", "bracket")
 SCREEN_BAR_NOTCH_PROFILE_CHOICES = (
     "auto",
     "macbook_air_13",
@@ -506,7 +497,6 @@ class AgentMonitorSettings:
     # provider's never go past the light (signals.provider_escalation_stage).
     escalation_tier_by_provider: dict[str, str] = field(default_factory=dict)
     session_open_preferences: dict[str, str] = field(default_factory=dict)
-    setup_screen_completed: bool = False
     colors: ColorSettings = field(default_factory=ColorSettings.defaults)
     # Extends the Screen Bar's glow beyond the notch's own width, reaching
     # toward the menu bar's edges on both sides -- an opt-in look (default
@@ -530,11 +520,6 @@ class AgentMonitorSettings:
     # syncs to other clients, and resets like its siblings, the same role
     # menu_bar_icon_style plays for the status item.
     screen_bar_notch_wings: bool = True
-    # How the Alcove bracket colors itself: "auto" mirrors the physical
-    # LEDs whenever at least two are lit and collapses to one identity
-    # hue otherwise; "spatial" always mirrors; "identity" always
-    # collapses. Auto keeps the ripple in sync with the light bar.
-    screen_bar_bracket_style: str = "auto"
     # Apps the native Screen Bar steps aside for while one is frontmost,
     # the way it does over a full-screen video: bundle ids, carried for
     # the app like screen_bar_notch_wings (the daemon never reads it).
@@ -646,16 +631,12 @@ class AgentMonitorSettings:
     # And for an empty desk (a locked screen, a long idle). Off by default;
     # "asks_only" keeps the Dot beacon and every ask while the rest goes.
     away_quiet_mode: str = DEFAULT_AWAY_QUIET_MODE
-    tips_enabled: bool = True
-    menu_bar_label_enabled: bool = False
     # The native app's status item picture (MENU_BAR_ICON_STYLES).
     menu_bar_icon_style: str = DEFAULT_MENU_BAR_ICON_STYLE
     # The Screen Bar's dim floor as a USER dial. 0 = pitch black: only
     # the moving signal shows (the relay dot ticking round, the timer
     # filling). 0.25 preserves the pre-dial behavior.
     screen_bar_min_glow: float = 0.25
-    # Story #14: wing tips as standing micro-gauges (quota ember left,
-    # unseen-done green right). Screen-Bar-only luxury; off by default.
     # One light language across both surfaces: the Screen Bar renders
     # with the SAME animation the hardware is running, so the notch and
     # the LEDs are never two different opinions about the same moment.
@@ -683,7 +664,6 @@ class AgentMonitorSettings:
     # Whether the "asks" beacon also lights (green) for a completion nobody
     # has looked at yet. Off: an unseen completion is not someone waiting.
     dot_role_include_completions: bool = False
-    screen_bar_gauges_enabled: bool = False
     # Follow Alcove's visible capsule width (alpha-measured) so an
     # expanded live activity never outgrows the bracket. On by default;
     # manual wing lengths always win over it.
@@ -692,13 +672,6 @@ class AgentMonitorSettings:
     # full-screen VIDEO reads as a glitch, not a feature. Off by default;
     # the switch exists for people who want the bar everywhere.
     screen_bar_show_in_full_screen: bool = False
-    # Off by default and opt-in by policy: reading consumer Claude limits
-    # means presenting the user's own subscription credential.
-    claude_plan_limits_enabled: bool = False
-    # Which consent generation the flag above was granted under. Zero means
-    # "no consent this build recognises" -- the state a settings file written
-    # by an older build is in, and the state a hand-forged dataclass is in.
-    claude_plan_limits_consent_version: int = 0
     # Local quota moments: the threshold crossing, the pace warning and the
     # reset. They are banners and lights on this Mac and send nothing off it
     # (the webhook is its own sealed opt-in). On for a settings file that
@@ -723,11 +696,7 @@ class AgentMonitorSettings:
     # The semantic ambient cues switched off by name (jrbar.ambient_cues):
     # firefly, meniscus, baton and the rest play unless listed here.
     ambient_cues_disabled: tuple[str, ...] = ()
-    # Capacity retention is a separate, explicit consent boundary. Existing
-    # transcript and broad usage settings never enable either history stream.
     token_history_enabled: bool = True
-    capacity_history_enabled: bool = False
-    capacity_history_retention_days: int = 7
     # The second Mac. Off by default in every direction: nothing is
     # discovered, nothing is fetched, nothing about this desk is written
     # where a peer could read it, and a peer's row may not take a light
@@ -746,7 +715,6 @@ class AgentMonitorSettings:
     usage_display_mode: str = "tokens"
     usage_run_out_style: str = "time_left"
     usage_graph_providers: tuple[str, ...] = ("claude", "codex")
-    codex_percent_enabled: bool = True
     escalation_webhook_url: str = ""
     #: Executable run on edge-triggered usage events (usage_event_hooks).
     usage_event_hook_path: str = ""
@@ -793,7 +761,6 @@ class AgentMonitorSettings:
     # signal gets before it goes back to normal. Three, per the locked
     # law. Critical signals ignore it -- they blink until dealt with.
     alert_burst: int = DEFAULT_ALERT_BURST
-    dismissed_tips: tuple[str, ...] = ()
     # Per-Focus dim rules, keyed by the Focus mode identifier (e.g.
     # "com.apple.donotdisturb.mode.default"): 1.0 = don't dim, 0.0 = LEDs
     # fully off while that Focus is active. A Focus with no rule falls
@@ -1365,25 +1332,6 @@ class AgentMonitorSettings:
         courtesy signal may repeat."""
         return replace(self, alert_burst=normalize_alert_burst(burst))
 
-    def with_claude_plan_limits_enabled(self, enabled: bool) -> AgentMonitorSettings:
-        # Honours its argument now that the consumer policy declares real
-        # lanes and claude/quota/oauth negotiates them, so there is something
-        # for capacity_authority.select_binding_lanes to authorise. It stays
-        # OFF by default: the policy is opt_in_required, and the opt-in is the
-        # user's consent to present their subscription credential at all.
-        #
-        # Only this mutator stamps consent, and only a stamp from THIS
-        # generation survives `load_settings`. That is what stops a `true`
-        # written by a build where the flag did nothing from turning into a
-        # credentialed network read on first launch after upgrading.
-        return replace(
-            self,
-            claude_plan_limits_enabled=bool(enabled),
-            claude_plan_limits_consent_version=(
-                CLAUDE_PLAN_LIMITS_CONSENT_VERSION if enabled else 0
-            ),
-        )
-
     def with_link_screen_bar_to_hardware(self, enabled: bool) -> AgentMonitorSettings:
         return replace(self, link_screen_bar_to_hardware=bool(enabled))
 
@@ -1465,9 +1413,6 @@ class AgentMonitorSettings:
             if device.device_id == device_id:
                 return device.resting_glow
         return 0.0
-
-    def with_tips_enabled(self, enabled: bool) -> AgentMonitorSettings:
-        return replace(self, tips_enabled=bool(enabled))
 
     def with_focus_sync_enabled(self, enabled: bool) -> AgentMonitorSettings:
         return replace(self, focus_sync_enabled=bool(enabled))
@@ -1589,11 +1534,6 @@ class AgentMonitorSettings:
 
     def with_screen_bar_hidden_apps(self, apps: object) -> AgentMonitorSettings:
         return replace(self, screen_bar_hidden_apps=_screen_bar_hidden_apps_setting(apps))
-
-    def with_screen_bar_bracket_style(self, style: str) -> AgentMonitorSettings:
-        if style not in BRACKET_STYLE_CHOICES:
-            raise ValueError(f"Unknown bracket style: {style}")
-        return replace(self, screen_bar_bracket_style=style)
 
     def device_blend_mode(self, device_id: str) -> str | None:
         for device in self.devices:
@@ -1719,17 +1659,6 @@ class AgentMonitorSettings:
     def with_reminder_alerts_enabled(self, enabled: bool) -> AgentMonitorSettings:
         return replace(self, reminder_alerts_enabled=bool(enabled))
 
-    def with_capacity_history_retention_days(self, days: int) -> AgentMonitorSettings:
-        """Only the three retentions the store will actually accept.
-
-        `HistoryRetentionPolicy` raises on anything else, and a settings
-        value that makes the store refuse to construct turns capacity
-        history off without ever saying so.
-        """
-        value = int(days)
-        if value not in (7, 30, 90):
-            raise ValueError("unsupported capacity history retention")
-        return replace(self, capacity_history_retention_days=value)
 
     def with_studio_program(self, program: str) -> AgentMonitorSettings:
         return replace(self, studio_program=str(program))
@@ -1874,7 +1803,6 @@ class AgentMonitorSettings:
             "screen_bar_notch_profile": self.screen_bar_notch_profile,
             "screen_bar_notch_corner": self.screen_bar_notch_corner,
             "screen_bar_notch_wings": self.screen_bar_notch_wings,
-            "screen_bar_bracket_style": self.screen_bar_bracket_style,
             "screen_bar_hidden_apps": list(self.screen_bar_hidden_apps),
             "agent_keep_awake_enabled": self.agent_keep_awake_enabled,
             "keep_display_awake": self.keep_display_awake,
@@ -1922,7 +1850,6 @@ class AgentMonitorSettings:
                 self.escalation_tier_by_provider
             ),
             "session_open_preferences": dict(sorted(self.session_open_preferences.items())),
-            "setup_screen_completed": self.setup_screen_completed,
             "colors": self.colors.to_dict(),
             "idle_dim_enabled": self.idle_dim_enabled,
             "idle_dim_after_minutes": self.idle_dim_after_minutes,
@@ -1952,8 +1879,6 @@ class AgentMonitorSettings:
                 else None
             ),
             **dnd_payload,
-            "tips_enabled": self.tips_enabled,
-            "menu_bar_label_enabled": self.menu_bar_label_enabled,
             "menu_bar_icon_style": normalize_menu_bar_icon_style(self.menu_bar_icon_style),
             "screen_bar_min_glow": self.screen_bar_min_glow,
             "link_screen_bar_to_hardware": self.link_screen_bar_to_hardware,
@@ -1962,24 +1887,9 @@ class AgentMonitorSettings:
             "linked_dot_scale": self.linked_dot_scale,
             "dot_role": normalize_dot_role(self.dot_role),
             "dot_role_include_completions": self.dot_role_include_completions,
-            "screen_bar_gauges_enabled": self.screen_bar_gauges_enabled,
             "screen_bar_follow_alcove": self.screen_bar_follow_alcove,
             "screen_bar_show_in_full_screen": self.screen_bar_show_in_full_screen,
-            "claude_plan_limits_enabled": self.claude_plan_limits_enabled,
-            "claude_plan_limits_consent_version": (
-                self.claude_plan_limits_consent_version
-                if type(self.claude_plan_limits_consent_version) is int
-                and self.claude_plan_limits_enabled
-                else 0
-            ),
             "token_history_enabled": self.token_history_enabled,
-            "capacity_history_enabled": self.capacity_history_enabled,
-            "capacity_history_retention_days": (
-                self.capacity_history_retention_days
-                if type(self.capacity_history_retention_days) is int
-                and self.capacity_history_retention_days in (7, 30, 90)
-                else 7
-            ),
             "remote_peers": self.remote_peers.to_dict(),
             "cloud_ingest_enabled": self.cloud_ingest_enabled,
             "operator_history_retention_days": (
@@ -1992,7 +1902,6 @@ class AgentMonitorSettings:
             "usage_display_mode": self.usage_display_mode,
             "usage_run_out_style": self.usage_run_out_style,
             "usage_graph_providers": list(self.usage_graph_providers),
-            "codex_percent_enabled": self.codex_percent_enabled,
             "escalation_webhook_url": self.escalation_webhook_url,
             "usage_event_hook_path": self.usage_event_hook_path,
             "studio_library": [list(item) for item in self.studio_library],
@@ -2033,7 +1942,6 @@ class AgentMonitorSettings:
                 self.ask_expire_after_days, self.ask_stale_after_hours
             ),
             "alert_burst": normalize_alert_burst(self.alert_burst),
-            "dismissed_tips": list(self.dismissed_tips),
             "focus_dim_rules": dict(sorted(self.focus_dim_rules.items())),
             "linked_dot_clock_correction": self.linked_dot_clock_correction,
             "linked_dot_phase_trim_ms": _clamp_phase_trim(self.linked_dot_phase_trim_ms),
@@ -2267,11 +2175,6 @@ def settings_from_data(data: dict) -> AgentMonitorSettings:
             or 8.0
         ),
         screen_bar_notch_wings=_bool_setting(data.get("screen_bar_notch_wings"), True),
-        screen_bar_bracket_style=(
-            data.get("screen_bar_bracket_style")
-            if data.get("screen_bar_bracket_style") in BRACKET_STYLE_CHOICES
-            else "auto"
-        ),
         screen_bar_hidden_apps=_screen_bar_hidden_apps_setting(data.get("screen_bar_hidden_apps")),
         agent_keep_awake_enabled=_bool_setting(
             data.get("agent_keep_awake_enabled"), True
@@ -2362,7 +2265,6 @@ def settings_from_data(data: dict) -> AgentMonitorSettings:
         ),
         **_escalation_thresholds(data),
         session_open_preferences=_session_open_preferences(data.get("session_open_preferences")),
-        setup_screen_completed=_bool_setting(data.get("setup_screen_completed"), False),
         colors=ColorSettings.from_dict(data.get("colors")),
         idle_dim_enabled=_bool_setting(data.get("idle_dim_enabled"), True),
         idle_dim_after_minutes=normalize_idle_dim_after_minutes(
@@ -2420,8 +2322,6 @@ def settings_from_data(data: dict) -> AgentMonitorSettings:
         **dnd_override_fields(parsed_dnd.override),
         dnd_focus_mode=parsed_dnd.focus_mode.value,
         dnd_persisted_refusals=parsed_dnd.refusals,
-        tips_enabled=_bool_setting(data.get("tips_enabled"), True),
-        menu_bar_label_enabled=_bool_setting(data.get("menu_bar_label_enabled"), False),
         menu_bar_icon_style=normalize_menu_bar_icon_style(data.get("menu_bar_icon_style")),
         screen_bar_min_glow=_fraction_setting(data.get("screen_bar_min_glow"), 0.25),
         link_screen_bar_to_hardware=_bool_setting(
@@ -2436,22 +2336,9 @@ def settings_from_data(data: dict) -> AgentMonitorSettings:
         dot_role_include_completions=_bool_setting(
             data.get("dot_role_include_completions"), False
         ),
-        screen_bar_gauges_enabled=_bool_setting(data.get("screen_bar_gauges_enabled"), False),
         screen_bar_follow_alcove=_bool_setting(data.get("screen_bar_follow_alcove"), True),
         screen_bar_show_in_full_screen=_bool_setting(
             data.get("screen_bar_show_in_full_screen"), False
-        ),
-        # A stored `true` is honoured only when it carries this build's
-        # consent stamp. 0.2.1 persisted this key from a build whose own
-        # comments called the flag inert, so on those machines the value is
-        # not a decision to hand a Keychain credential to api.anthropic.com on
-        # a 5-minute timer -- and an upgrade must not read it as one. Absent
-        # or older stamp: off, and the user is asked again.
-        claude_plan_limits_enabled=_claude_plan_limits_consented(data),
-        claude_plan_limits_consent_version=(
-            CLAUDE_PLAN_LIMITS_CONSENT_VERSION
-            if _claude_plan_limits_consented(data)
-            else 0
         ),
         quota_alerts_enabled=_bool_setting(data.get("quota_alerts_enabled"), True),
         rainstick_idle_enabled=_bool_setting(
@@ -2468,15 +2355,6 @@ def settings_from_data(data: dict) -> AgentMonitorSettings:
         ),
         ambient_cues_disabled=_ambient_cues_disabled_setting(data.get("ambient_cues_disabled")),
         token_history_enabled=_bool_setting(data.get("token_history_enabled"), True),
-        capacity_history_enabled=_bool_setting(
-            data.get("capacity_history_enabled"), False
-        ),
-        capacity_history_retention_days=(
-            data.get("capacity_history_retention_days")
-            if type(data.get("capacity_history_retention_days")) is int
-            and data.get("capacity_history_retention_days") in (7, 30, 90)
-            else 7
-        ),
         # RemotePeerSettings.from_dict never raises and normalises every
         # bound itself, so a hand-edited or truncated block degrades to
         # the off-by-default record rather than to an exception on launch.
@@ -2516,7 +2394,6 @@ def settings_from_data(data: dict) -> AgentMonitorSettings:
         usage_graph_providers=_usage_graph_providers_setting(
             data.get("usage_graph_providers")
         ),
-        codex_percent_enabled=_bool_setting(data.get("codex_percent_enabled"), True),
         escalation_webhook_url=str(data.get("escalation_webhook_url") or "").strip(),
         usage_event_hook_path=str(data.get("usage_event_hook_path") or "").strip(),
         global_brightness_scale=max(
@@ -2577,11 +2454,6 @@ def settings_from_data(data: dict) -> AgentMonitorSettings:
             normalize_alert_burst(data.get("alert_burst"))
             if "alert_burst" in data
             else DEFAULT_ALERT_BURST
-        ),
-        dismissed_tips=tuple(
-            str(item)
-            for item in (data.get("dismissed_tips") or [])
-            if isinstance(item, str) and item.strip()
         ),
         focus_dim_rules=_focus_dim_rules(data.get("focus_dim_rules")),
         linked_dot_clock_correction=_bool_setting(
@@ -2665,21 +2537,6 @@ def _migrate_saved_menu_bar_style(data: dict) -> dict:
             and normalize_menu_bar_icon_style(data.get("menu_bar_icon_style")) == "meters"):
         return {**data, "menu_bar_icon_style": "mark"}
     return data
-
-
-def _claude_plan_limits_consented(data: dict) -> bool:
-    """Whether a persisted opt-in is consent THIS build may act on.
-
-    `type(...) is int` on purpose: JSON `true` compares equal to 1, so an
-    `is int` test is the difference between requiring a real stamp and letting
-    any truthy leftover pass for one.
-    """
-    stamp = data.get("claude_plan_limits_consent_version")
-    return (
-        _bool_setting(data.get("claude_plan_limits_enabled"), False)
-        and type(stamp) is int
-        and stamp == CLAUDE_PLAN_LIMITS_CONSENT_VERSION
-    )
 
 
 def normalize_idle_dim_after_minutes(

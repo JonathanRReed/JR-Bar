@@ -56,7 +56,6 @@ def test_production_health_snapshot_reads_only_existing_memory_owners(
     target = _target(performance)
 
     snapshot = production.JRStatusBarController.local_health_snapshot(target)
-    rendered = production.JRStatusBarController.performance_diagnostics_text(target)
 
     assert snapshot.worker_count == 1
     assert snapshot.queue_depth == 0
@@ -64,12 +63,9 @@ def test_production_health_snapshot_reads_only_existing_memory_owners(
     assert 4.0 <= snapshot.source_freshness_seconds <= 10.0
     assert snapshot.refresh_duration is not None
     assert snapshot.refresh_duration.latest_ms == 12
-    assert "Local Health (current run, never sent)" in rendered
-    assert "Detailed timings (current run)" in rendered
-    assert "DND Mute; source Manual; returns 2027-01-15 08:00Z" in rendered
-    assert "private-provider-label" not in rendered
-    assert "private-agent-id" not in rendered
-    assert "private-event-name" not in rendered
+    assert snapshot.dnd_status.modes == (DndMode.MUTE,)
+    assert snapshot.dnd_status.sources == (DndSource.MANUAL,)
+    assert "private-" not in repr(snapshot)
 
 
 def test_production_shutdown_records_latency_without_changing_close_order__and_2_more() -> None:

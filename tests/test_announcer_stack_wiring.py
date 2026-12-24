@@ -228,14 +228,11 @@ def controller(monkeypatch: pytest.MonkeyPatch, tmp_path):
     target.settings = replace(
         target.settings,
         virtual_status_device_enabled=True,
-        screen_bar_gauges_enabled=False,
     )
     target.virtual_status_device = SimpleNamespace(
         set_wraps_menu_bar=MagicMock(),
         set_geometry_overrides=MagicMock(),
-        set_bracket_style=MagicMock(),
         set_follow_alcove=MagicMock(),
-        set_standing_gauges=MagicMock(),
         set_click_handler=MagicMock(),
         set_pointer_interaction_relevant=MagicMock(),
         set_announcer_stack=MagicMock(),
@@ -284,7 +281,6 @@ def test_fully_dark_hides_announcer_and_pointer_without_erasing_stack_truth(
     controller.virtual_status_device.set_pointer_interaction_relevant.assert_called_with(
         False
     )
-    controller.virtual_status_device.set_standing_gauges.assert_called_with(0.0, False)
     assert controller._announcer_stack_state.ordered_identities
 
 
@@ -589,10 +585,8 @@ def test_presentation_intents_resync_only_typed_announcer_and_stale_intent_is_no
     controller.sync_leds = MagicMock(wraps=controller.sync_leds)
     controller._hardware_write_worker = MagicMock()
     controller.local_triage_state = object()
-    controller.mailbox_seen_completion_ids = {"completion:one"}
     controller._notification_action_bindings = {"notification:one": object()}
     local_triage = controller.local_triage_state
-    completion_receipts = set(controller.mailbox_seen_completion_ids)
     notification_bindings = dict(controller._notification_action_bindings)
     canonical_requests = controller.current_operator_state.requests
 
@@ -608,7 +602,6 @@ def test_presentation_intents_resync_only_typed_announcer_and_stale_intent_is_no
 
     assert hidden.visibility is AnnouncerStackVisibility.HIDDEN
     assert controller.local_triage_state is local_triage
-    assert controller.mailbox_seen_completion_ids == completion_receipts
     assert controller._notification_action_bindings == notification_bindings
     assert controller.current_operator_state.requests == canonical_requests
     controller._apply_triage_action.assert_not_called()
@@ -934,7 +927,6 @@ def test_noop_screen_refresh_and_browser_share_one_request_attempt__and_1_more(c
     controller.virtual_status_device.terminate.side_effect = lambda: order.append(
         "virtual-device"
     )
-    controller._usage_refresh_workers = MagicMock()
     controller._runtime_worker_registry = MagicMock()
     controller._persistence_writer = MagicMock()
     controller._persistence_writer.snapshot.return_value = SimpleNamespace(
@@ -955,7 +947,6 @@ def test_shutdown_logs_when_answer_handler_outlives_close_budget(
 ) -> None:
     controller.answer_runtime.close = MagicMock(return_value=False)
     controller.virtual_status_device.terminate = MagicMock()
-    controller._usage_refresh_workers = MagicMock()
     controller._runtime_worker_registry = MagicMock()
     controller._persistence_writer = MagicMock()
     controller._persistence_writer.snapshot.return_value = SimpleNamespace(

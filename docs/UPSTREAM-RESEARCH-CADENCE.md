@@ -97,6 +97,7 @@ not describe stale findings as current, and do not erase the prior snapshot.
 After a later review, mark the old ledger `superseded` and link the new dated
 snapshot. The 2026-08-30 snapshot was the current reference when this cadence was
 written; it is superseded by the
-[2026-10-07 snapshot](archive/UPSTREAM-REFRESH-2026-10-07.md), which also
+[2026-12-23 snapshot](archive/UPSTREAM-REFRESH-2026-12-23.md) for SidePulse. The
+[2026-10-07 snapshot](archive/UPSTREAM-REFRESH-2026-10-07.md) before it also
 records the two sibling repositories (bridge and iPhone app) and the
 licences and trademark policy that bear on what may be reused.

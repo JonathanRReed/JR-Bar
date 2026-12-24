@@ -95,13 +95,12 @@ def test_a_pro_account_gets_a_weekly_lane_and_no_five_hour_lane__and_2_more() ->
     assert all(window["account_limit"] for window in windows)
 
 
-
 # --------------------------------------------------------------------------
 # A model-scoped sub-cap is never the account's ceiling.
 # --------------------------------------------------------------------------
 
 
-def test_the_spark_family_keeps_its_own_lanes_and_claims_no_account_lane__and_2_more() -> None:
+def test_the_spark_family_keeps_its_own_lanes_and_claims_no_account_lane__and_1_more() -> None:
     # --- scenario: the_spark_family_keeps_its_own_lanes_and_claims_no_account_lane
     probe = _probe(_fixture("codex-app-server-rate-limits-pro.json"))
     lanes = _lanes(probe)
@@ -136,28 +135,6 @@ def test_the_spark_family_keeps_its_own_lanes_and_claims_no_account_lane__and_2_
     assert lane_ids == {"spark-five-hour", "spark-weekly"}
     assert "five-hour" not in lane_ids
     assert "weekly" not in lane_ids
-
-    # --- scenario: the_capacity_plane_refuses_the_same_sub_cap
-    """The second plane that reads these windows must agree."""
-    from jrbar.provider_capacity import negotiate_provider_capacity_policies
-    from jrbar.providers import negotiated_provider_sources
-
-    descriptor = next(
-        row.descriptor
-        for row in negotiate_provider_capacity_policies(negotiated_provider_sources())
-        if row.descriptor is not None
-        and row.descriptor.source == usage_stats.CODEX_QUOTA_SOURCE
-    )
-    evidence = usage_stats.codex_capacity_evidence_from_windows(
-        descriptor,
-        usage_stats.codex_windows_from_limits(
-            _fixture("codex-rollout-rate-limits-spark.json")
-        ),
-        observed_at=1_789_073_144.0,
-    )
-
-    assert evidence.lanes == ()
-
 
 
 def test_a_window_with_no_stated_percentage_is_unknown_not_spent__and_2_more() -> None:
@@ -213,7 +190,6 @@ def test_a_window_with_no_stated_percentage_is_unknown_not_spent__and_2_more() -
     )
 
     assert [window["label"] for window in windows] == ["secondary"]
-
 
 
 # --------------------------------------------------------------------------
@@ -291,8 +267,8 @@ def test_claude_plan_comes_from_claude_codes_own_config__and_2_more(tmp_path: Pa
         encoding="utf-8",
     )
 
-    assert claude_quota.plan_from_claude_config(tmp_path) == "Max 20x"
-    assert claude_quota.plan_from_claude_config(tmp_path / "missing") is None
+    assert claude_quota.account_facts_from_claude_config(tmp_path)[0] == "Max 20x"
+    assert claude_quota.account_facts_from_claude_config(tmp_path / "missing")[0] is None
 
     # --- scenario: codex_plan_falls_back_to_the_id_token_claim
     """No live probe and no rollout plan: auth.json still names the plan."""
@@ -361,4 +337,3 @@ def test_claude_plan_comes_from_claude_codes_own_config__and_2_more(tmp_path: Pa
     )
 
     assert load_provider_usage_state(path).snapshots[0].account_plan == "pro"
-

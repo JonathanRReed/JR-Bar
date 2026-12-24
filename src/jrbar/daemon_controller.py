@@ -29,7 +29,7 @@ from . import (
 )
 
 from . import colors as colors_module
-from . import firmware_hold
+from . import device_sleep, firmware_hold
 from . import signals as signals_module
 from .accessibility_display import (
     AccessibilityDisplayPreferences,
@@ -50,11 +50,6 @@ from .activity_ledger_store import (
     default_activity_ledger_path,
     load_activity_ledger,
     save_activity_ledger,
-)
-from .agent_browser import (
-    AgentBrowserQuery,
-    build_agent_browser_documents,
-    project_agent_browser,
 )
 from .agent_browser_payloads import (
     AgentBrowserActionPayload,
@@ -88,7 +83,6 @@ from .audit import (
 )
 from .battery import (
     CHARGING_HELLO_SECONDS,
-    BatteryLedController,
     BatterySnapshot,
     charging_hello_program,
     format_watts,
@@ -134,37 +128,9 @@ from .focus_status import (
     FocusActivity,
     FocusAuthorization,
 )
-from .capacity_authority import (
-    FALLBACK_OBSERVATION_STATES,
-    CapacityProjection,
-    select_binding_lanes,
-)
-from .capacity_history_store import CapacityHistoryStore
-from .capacity_history_runtime import (
-    build_capacity_history_presentation,
-    flush_capacity_history_store_runtime,
-    record_capacity_history_runtime,
-)
-from .capacity_refresh import (
-    CapacityRefreshCoordinator,
-    RefreshCause,
-    RefreshCommitKind,
-    RefreshDecisionKind,
-    RefreshFailureKind,
-    RefreshSourceKey,
-    RefreshSourceRegistration,
-)
-from .capacity_sources import normalize_supported_quota_evidence
 from .capacity_types import (
-    CapacitySnapshot,
-    CapacitySourceHealth,
-    ExecutionContext,
-    ObservationState,
-    QuotaLaneObservation,
-    SourceHealthKind,
     SourceKey,
 )
-from .capacity_view import CapacityHistoryPresentation, build_capacity_detail
 from .collector import (
     CLAUDE_TRANSCRIPT_PROVIDER,
     CODEX_TRANSCRIPT_PROVIDER,
@@ -197,7 +163,6 @@ from .capacity_limit_feedback import is_capacity_terminal
 from .clear_agents import (
     ClearAgentsPreview,
     ClearAgentsState,
-    completion_presentation_key,
 )
 from .clear_agents_store import (
     ClearAgentsRestoreHealth,
@@ -215,13 +180,8 @@ from .completions import (
     worker_ready_at,
 )
 from .credentials import (
-    CLAUDE_CODE_KEYCHAIN,
-    KeychainConsentLedger,
     read_keychain_secret,
 )
-from .decision_trace import build_decision_trace
-from .why_light_runtime import project_current_why_light_context
-from . import why_panel as why_panel_module
 from .device_writer import (
     DEFAULT_FILE_NAME,
     MOUNT_ROOT,
@@ -242,12 +202,9 @@ from .installed_agent_inventory import (
     execute_inventory_command,
 )
 from .intake_health import (
-    NOT_HEARING_LABEL,
-    NOT_SET_UP_LABEL,
     IntakeReport,
     accepted_epochs_by_provider,
     build_intake_report,
-    idle_disclosure,
     probe_providers,
 )
 from .interruption_policy import ActionTokenBinding
@@ -265,6 +222,7 @@ from .ipc import (
 )
 from .keep_awake import (
     KEEPALIVE_FILE_NAME,
+    WORK_MODES,
     KeepAwakeController,
     battery_yields_hold,
     fresh_battery_snapshot,
@@ -310,12 +268,6 @@ from .local_triage import (
     apply_local_triage_mutation,
     reconcile_local_triage,
 )
-from .mailbox import (
-    AgentMailboxProjection,
-    MailboxSectionKind,
-    project_canonical_mailbox,
-    project_mailbox,
-)
 from .mailbox_preference_store import (
     MailboxSnoozePreset,
     load_mailbox_preference_document,
@@ -325,12 +277,9 @@ from .mailbox_preference_store import (
 from .mailbox_preferences import (
     MailboxPreference,
     MailboxPreferenceMode,
-    MailboxPreferenceProjection,
     MailboxSnoozeScope,
-    apply_mailbox_preferences,
 )
 from .snooze_scope import filter_snoozed_statuses, status_snoozed
-from .exact_boundary_schedule import ExactBoundarySchedule
 from .models import (
     AgentMode,
     AgentStatus,
@@ -353,7 +302,6 @@ from .signal_selection import (
     SignalClaimKey,
     select_active_led_display_kind,
 )
-from .operator_accessibility import status_item_accessibility, status_item_title
 from .operator_history import (
     HistoryEventKind,
     RuntimeHistoryEvent,
@@ -400,28 +348,21 @@ from .presentation_scheduler import (
     PresentationSchedulerState,
     plan_presentation_schedule,
 )
-from .provider_capacity import negotiate_provider_capacity_policies
 from .provider_contracts import NegotiatedProviderContract, ProviderIdentifier
 from .provider_facts import NextActor, RequestKey, SourceFreshness, WorkKey
 from .power_assertion import CaffeinateHold
 from .power_policy import apply_power_hold_settings
-from .quota_power_hold import QuotaPowerHoldCoordinator, quota_adjusted_work_mode
+from .quota_power_hold import (
+    QuotaPowerHoldCoordinator,
+    quota_adjusted_work_mode,
+    quota_hold_evidence,
+)
 from .providers import (
     HOOK_PROVIDERS,
     default_state_dir,
     detect_log_path,
     negotiated_provider_sources,
     parse_log_line,
-)
-from .refresh_policy import (
-    DEFAULT_FRESH_SECONDS,
-    LOW_POWER_FRESH_SECONDS,
-    ProviderRefreshState,
-    mark_refresh_failed,
-    mark_refresh_started,
-    mark_refresh_succeeded,
-    plan_menu_open_refresh,
-    retain_attempted_boundary_keys,
 )
 from .remote_peer_model import (
     LedgerRow,
@@ -432,14 +373,6 @@ from .remote_peer_model import (
     local_machine_name,
     merge_ledger,
     quiet_ticks_to_skip,
-)
-from .render_policy import runtime_render_environment
-from .reset_policy import (
-    DEFAULT_RESET_GRACE_SECONDS,
-    MINIMUM_RESET_REFRESH_DELAY_SECONDS,
-    ResetBoundaryPlan,
-    evaluate_reset_continuity,
-    plan_reset_boundary_refresh,
 )
 from .runtime_scheduler import (
     AppKitTimerRegistry,
@@ -488,17 +421,9 @@ from .status_bar_launch import (
     resolve_terminal_launch,
     terminal_launch_arguments,
 )
-from .usage_view import (
-    LocalActivitySection,
-    ProviderUsageViewModel,
-    build_provider_usage_view,
-    source_text_for_coverage,
-)
-from .usage_refresh_workers import UsageRefreshWorkerOwner
 
 
 NSDefaultRunLoopMode = "default"
-NSRunLoopCommonModes = "common"
 NSStatusBar = None
 NSWorkspaceAccessibilityDisplayOptionsDidChangeNotification = "NSWorkspaceAccessibilityDisplayOptionsDidChangeNotification"
 NSWorkspaceDidWakeNotification = "NSWorkspaceDidWakeNotification"
@@ -509,251 +434,6 @@ NSWorkspaceSessionDidResignActiveNotification = "NSWorkspaceSessionDidResignActi
 NSWorkspaceWillSleepNotification = "NSWorkspaceWillSleepNotification"
 NSSystemClockDidChangeNotification = "NSSystemClockDidChangeNotification"
 NSSystemTimeZoneDidChangeNotification = "NSSystemTimeZoneDidChangeNotification"
-
-
-def _capacity_source_keys_by_provider():
-    rows = tuple(
-        row.source_key
-        for row in negotiated_provider_sources()
-        if row.source_key.capability_id == "remote_quota_windows"
-        and row.observation_invocation_allowed
-    )
-    keys = {source_key.provider_id: source_key for source_key in rows}
-    if len(keys) != len(rows):
-        raise RuntimeError("ambiguous capacity source registry")
-    return keys
-
-
-CAPACITY_SOURCE_KEYS_BY_PROVIDER = _capacity_source_keys_by_provider()
-
-
-def _capacity_descriptors_by_source():
-    """Bind each negotiated capacity source to the lanes its policy declares.
-
-    Resolved once, at import: negotiation is pure, and a worker that had to
-    re-derive it per refresh could disagree with the policy table midway
-    through a run. A source with no descriptor never negotiated, and its
-    producer must stay silent rather than invent lanes.
-    """
-    return {
-        row.policy.source: row.descriptor
-        for row in negotiate_provider_capacity_policies(negotiated_provider_sources())
-        if row.descriptor is not None
-    }
-
-
-CAPACITY_DESCRIPTORS_BY_SOURCE = _capacity_descriptors_by_source()
-
-
-def _capacity_evidence_classes_by_source():
-    """Retain negotiated evidence authority by exact canonical source."""
-    return {
-        row.policy.source: row.policy.evidence_class
-        for row in negotiate_provider_capacity_policies(negotiated_provider_sources())
-        if row.descriptor is not None and row.policy.source is not None
-    }
-
-
-CAPACITY_EVIDENCE_CLASSES_BY_SOURCE = _capacity_evidence_classes_by_source()
-# The refresh scope and the producer's account scope have to be the same
-# string. `CapacityRefreshCoordinator._validate_snapshot` rejects a snapshot
-# whose lanes sit outside the key's (source, pool, account, auth_mode) scope,
-# so a discriminator invented in one place and not the other loses every
-# reading as "cross-scope" -- silently, because the commit just fails.
-CAPACITY_ACCOUNT_SCOPES_BY_SOURCE = {
-    usage_stats.CODEX_QUOTA_SOURCE: usage_stats.CODEX_ACCOUNT_SCOPE,
-}
-
-
-def _capacity_account_scope(source_key):
-    if source_key == claude_quota.CLAUDE_QUOTA_SOURCE:
-        try:
-            return claude_quota.account_facts_from_claude_config()[1]
-        except Exception:
-            return None
-    return CAPACITY_ACCOUNT_SCOPES_BY_SOURCE.get(source_key)
-
-
-def _capacity_auth_modes_by_source():
-    """Bind each negotiated source to the one auth mode its policy declares.
-
-    A policy that lists several modes cannot be pinned without knowing which
-    credential is in play, so it stays None rather than picking one. Deriving
-    this from the policy table is the point: the refresh key's scope and the
-    producer's `auth_mode` have to be the same string or every reading is
-    thrown away as cross-scope.
-    """
-    return {
-        row.policy.source: row.policy.auth_modes[0]
-        for row in negotiate_provider_capacity_policies(negotiated_provider_sources())
-        if row.descriptor is not None and len(row.policy.auth_modes) == 1
-    }
-
-
-CAPACITY_AUTH_MODES_BY_SOURCE = _capacity_auth_modes_by_source()
-
-
-def _capacity_refresh_pool(source_key: SourceKey) -> str:
-    """Return the one declared account pool this source refreshes.
-
-    Was the literal "plan" for every provider, which matches no declared pool
-    at all -- harmless only because no producer had ever emitted a lane. A
-    source declaring several pools needs several refresh keys, so it keeps
-    the old literal rather than picking one of them silently.
-    """
-    descriptor = CAPACITY_DESCRIPTORS_BY_SOURCE.get(source_key)
-    pools = (
-        tuple(dict.fromkeys(lane.key.pool for lane in descriptor.lanes))
-        if descriptor is not None
-        else ()
-    )
-    return pools[0] if len(pools) == 1 else "plan"
-
-
-def capacity_execution_context() -> ExecutionContext:
-    """Bound the authority layer to the sources this build actually registered.
-
-    The scope is the COMPLETE SourceKey of each registered source, not a pair
-    and not two flat lists. Two flat lists matched their cross product, so
-    registering a second source (claude/quota/oauth) also taught it to accept
-    claude/*/local and codex/*/oauth. Pairs closed that but still compared two
-    of a SourceKey's four components, so claude/transcripts/oauth -- an
-    adapter this build never registered for capacity -- passed as well.
-
-    `selected_model` stays None because nothing here knows which model the
-    user is on. That is not a gap to paper over: it makes every per-model
-    sub-cap AMBIGUOUS rather than APPLICABLE, so a weekly-Opus reading can be
-    listed in the ledger but can never be treated as binding on a Sonnet run.
-    """
-    sources = tuple(sorted(CAPACITY_SOURCE_KEYS_BY_PROVIDER.values()))
-    return ExecutionContext(
-        provider_ids=tuple(sorted({source.provider_id for source in sources})),
-        source_instances=tuple(sorted({source.source_instance_id for source in sources})),
-        selected_model=None,
-        selected_feature=None,
-        source_keys=sources,
-    )
-
-
-@dataclass(frozen=True)
-class AuthorisedCapacity:
-    """The lanes a context may show, plus why anything else is missing.
-
-    Withheld lanes are carried rather than dropped so the surface the owner is
-    already looking at can say a reading exists and could not be trusted,
-    instead of a row quietly disappearing.
-
-    `freshness` carries `LaneAuthority.freshness` for each lane that survived.
-    The authority layer deliberately FORGIVES an old reading -- a source that
-    is STALE, or one that failed while holding a last-known-good, still shows
-    its number -- and that forgiveness was computed and then dropped on the
-    floor, so a reading the layer had just called old rendered identically to
-    one taken a second ago.
-
-    `projection` is the same discipline one rung further: the authority
-    decision for EVERY lane, kept instead of thrown away. `withheld` flattens
-    each refusal to a bare code for the log; the projection is what the
-    "Why Is It Doing That?" panel needs to say the refusal in a sentence.
-    """
-
-    lanes: tuple[QuotaLaneObservation, ...]
-    withheld: tuple[tuple[str, str], ...]
-    freshness: tuple[tuple[str, ObservationState], ...] = ()
-    projection: CapacityProjection | None = None
-
-    def __iter__(self):
-        return iter(self.lanes)
-
-    def __len__(self) -> int:
-        return len(self.lanes)
-
-    def __contains__(self, value) -> bool:
-        return value in self.lanes
-
-    @property
-    def stale(self) -> bool:
-        """Whether any published number is a forgiven, not a fresh, reading."""
-        return any(
-            state in FALLBACK_OBSERVATION_STATES for _name, state in self.freshness
-        )
-
-
-def authorised_capacity_lanes(snapshot, *, now: float) -> AuthorisedCapacity:
-    """Return the lanes of one snapshot that this context may present at all.
-
-    `limit=0` is not a workaround: no `CapacityAccountBinding` exists for any
-    source yet, so asking for zero binding rows is the honest statement that
-    this build makes no binding claim. Display never needed one -- a binding
-    gates EFFECTS (an alert, an LED, a forecast), and the ledger is not an
-    effect -- which is why the filter below is `presentable`, not `bindable`.
-
-    `presentable` enforces the whole evidence-level refusal, not just
-    applicability. A PARTIAL batch, a null reading and a source that answered
-    ACCESS_DENIED each computed a refusal that was then discarded, so all
-    three would have rendered as an ordinary percentage.
-    """
-    projection = select_binding_lanes(snapshot, capacity_execution_context(), now, 0)
-    decisions = {
-        authority.lane.key: authority for authority in projection.detail_lanes
-    }
-    # Filter, never reorder: the projection sorts by lane key, but reading
-    # order is the producer's declaration order.
-    lanes = tuple(
-        lane
-        for lane in snapshot.lanes
-        if lane.key in decisions and decisions[lane.key].presentable
-    )
-    withheld = tuple(
-        (
-            lane.semantic_name,
-            (decisions[lane.key].presentation_refusal if lane.key in decisions else None)
-            or "unauthorised",
-        )
-        for lane in snapshot.lanes
-        if lane.key not in decisions or not decisions[lane.key].presentable
-    )
-    # Carried, not recomputed. `_effective_freshness` already folded the
-    # source's health into the value's own state -- an OBSERVED number from a
-    # source that had failed is LAST_KNOWN_GOOD -- and nothing downstream can
-    # rederive that from the observation alone.
-    freshness = tuple(
-        (lane.semantic_name, decisions[lane.key].freshness) for lane in lanes
-    )
-    return AuthorisedCapacity(
-        lanes=lanes,
-        withheld=withheld,
-        freshness=freshness,
-        projection=projection,
-    )
-
-
-def _transcript_source_keys_by_provider():
-    rows = tuple(
-        row.source_key
-        for row in negotiated_provider_sources()
-        if row.source_key.capability_id == "transcript_usage"
-        and row.observation_invocation_allowed
-    )
-    keys = {source_key.provider_id: source_key for source_key in rows}
-    if len(keys) != len(rows):
-        raise RuntimeError("ambiguous transcript usage source registry")
-    return keys
-
-
-TRANSCRIPT_SOURCE_KEYS_BY_PROVIDER = _transcript_source_keys_by_provider()
-CAPACITY_REFRESH_DEADLINE_SECONDS = 30.0
-CAPACITY_REFRESH_FAILURE_COPY = {
-    RefreshFailureKind.FAILED: "Capacity refresh failed",
-    RefreshFailureKind.TIMED_OUT: "Capacity refresh timed out",
-    RefreshFailureKind.SIGN_IN_REQUIRED: "Sign in to refresh capacity",
-    RefreshFailureKind.ACCESS_DENIED: "Capacity access denied",
-    RefreshFailureKind.SOURCE_UNAVAILABLE: "Capacity source unavailable",
-}
-# What the card says when the fetch worked and the authority layer kept
-# nothing. The alternative -- falling through to the raw window list -- is the
-# exact bug this copy exists to make impossible: a never-authorised percentage
-# rendered as if it were the ceiling that stops work.
-CAPACITY_UNAUTHORISED_COPY = "Capacity reading unavailable"
 
 
 @dataclass(frozen=True)
@@ -1143,14 +823,6 @@ def color_for_resolved_glance(
 
 
 STATE_IDLE = StatusBarState("Idle", "circle", 4)
-# The other two things "Idle" used to mean. These are DISPLAY states only:
-# self.current_state stays STATE_IDLE so idle-dim, state equality and every
-# existing comparison keep working -- what changes is what the user is told.
-# A fresh install said "Idle" whether it was idle, never connected, or
-# hearing nothing because its hooks spoke a wire format that died in a
-# TypeError. Those are three different things to do next.
-STATE_NOT_SET_UP = StatusBarState(NOT_SET_UP_LABEL, "circle.dotted", 4)
-STATE_NOT_HEARING = StatusBarState(NOT_HEARING_LABEL, "exclamationmark.circle", 4)
 STATE_WORKING = StatusBarState("Working", "arrow.triangle.2.circlepath", 2)
 STATE_DONE = StatusBarState("Done", "checkmark.circle", 3)
 STATE_ASK = StatusBarState("Ask", "questionmark.circle", 1)
@@ -1261,8 +933,6 @@ _WEBHOOK_EVENT_BY_ACTIVITY_KIND = {
 BATTERY_SNAPSHOT_CACHE_SECONDS = 5.0
 # One /Volumes scan per second instead of 4-6 per refresh.
 DEVICE_DISCOVERY_CACHE_SECONDS = 1.0
-# Green unseen-done tip: shorter than the menu badge's window.
-GAUGE_UNSEEN_COMPLETION_SECONDS = 300.0
 SCREEN_BAR_FEATURE_ENABLED = True
 STATUS_BAR_STARTUP_REPLAY_LINES = 200
 LID_ANIMATION_RESTORE_FUDGE_SECONDS = 0.15
@@ -1277,23 +947,6 @@ CLOSED_LID_AWAKE_LABELS = {
     CLOSED_LID_AWAKE_AGENTS: "When Agents Work",
     CLOSED_LID_AWAKE_ALWAYS: "Always",
 }
-
-
-def displayed_state(state: StatusBarState, report) -> StatusBarState:
-    """The state the USER is shown -- Idle told apart from its impostors.
-
-    Only Idle is ambiguous: Working, Ask, Done and Failed each carry their
-    own evidence. Idle carries none, which is why it was the one word this
-    app could say for an hour while every event died in a TypeError.
-    """
-    if state != STATE_IDLE:
-        return state
-    disclosure = idle_disclosure(report)
-    if disclosure == NOT_SET_UP_LABEL:
-        return STATE_NOT_SET_UP
-    if disclosure == NOT_HEARING_LABEL:
-        return STATE_NOT_HEARING
-    return state
 
 
 def settled_completion_display_mode(display_mode, snapshot):
@@ -1352,10 +1005,10 @@ def eligible_mailbox_completion_statuses(
     *,
     include_subagents: bool = False,
 ) -> tuple[AgentStatus, ...]:
-    """Fresh completion rows that the mailbox may show and clear.
+    """Fresh completion rows that may be shown and cleared.
 
-    Primary sessions remain the public default. The mailbox projection also
-    requests terminal workers so a collapsed family preserves their outcome.
+    Primary sessions remain the public default. The attention rows also
+    request terminal workers so a collapsed family preserves their outcome.
     """
     return select_clearable_completions(
         snapshot.statuses,
@@ -1703,7 +1356,6 @@ class StatusBarController(NSObject):
         self._remote_peers_refresh_running = False
         self._published_ledger_signature = None
         self._published_ledger_at = None
-        self.status_item = None
         self.timer = None
         self.current_operator_state = None
         self.mailbox_preferences: tuple[MailboxPreference, ...] = ()
@@ -1713,8 +1365,6 @@ class StatusBarController(NSObject):
         self.mailbox_preferences_saver = self._save_mailbox_preferences
         self.operator_triage_saver = self._save_operator_triage
         self.navigation_candidates_by_work_key = {}
-        self.mailbox_boundary_schedule = ExactBoundarySchedule()
-        self.mailbox_boundary_timer = None
         # The "what did I miss" ledger. Loaded lazily on first use: __init__
         # runs on the AppKit launch path and must not block on disk, and a
         # ledger that cannot be read is only ever an empty section.
@@ -1729,13 +1379,11 @@ class StatusBarController(NSObject):
         # when both ends of the stint were seen here, never guessed from the
         # provider's own clock.
         self._session_active_since: dict[str, float] = {}
-        self._activity_quota_percents: dict[str, float] = {}
         self.operator_history_store = OperatorHistoryStore(
             default_operator_history_path(),
             retention_days=self.settings.operator_history_retention_days,
         )
         self._operator_history_lock = threading.RLock()
-        self._capacity_history_lock = threading.RLock()
         self._persistence_writer = SerialPersistenceWriter(
             receipt_handler=self._record_persistence_receipt,
         )
@@ -1775,9 +1423,6 @@ class StatusBarController(NSObject):
             self.answer_controller.requests_by_identity
         )
         self._announcer_stack_context = self.answer_controller.context
-        self.current_mailbox_projection: AgentMailboxProjection | None = None
-        self.mailbox_retained_order: dict[str, int] = {}
-        self.mailbox_seen_completion_ids: set[str] = set()
         self.clear_agents_state = ClearAgentsState()
         self.clear_agents_restore_health = ClearAgentsRestoreHealth.MISSING
         self.clear_agents_path = default_clear_agents_path()
@@ -1798,11 +1443,6 @@ class StatusBarController(NSObject):
         self._status_cue_deadline = None
         self._current_resolved_glance = None
         self._status_emphasis_accessibility_generation = None
-        # "Why is it doing that": when the light's DECISION last changed,
-        # not when the strip was last written. A repaint is not a change.
-        self._glance_decision_key: tuple[str, str] | None = None
-        self._glance_changed_at_epoch: float | None = None
-        self._glance_changed_at_monotonic: float | None = None
         # First-run honesty: can JR-Bar hear anything at all? Probed on
         # a timer rather than per refresh -- it costs one detector read and
         # one log tail per provider.
@@ -1842,7 +1482,6 @@ class StatusBarController(NSObject):
         self.escalation_chimed = False
         self.escalation_webhook_fired = False
         self.agent_led_controllers_by_device = {}
-        self.battery_led_controllers_by_device = {}
         self.last_led_display_kind_by_device = {}
         self.device_errors = {}
         self.leds_enabled = True
@@ -1904,7 +1543,6 @@ class StatusBarController(NSObject):
         self._presentation_monotonic = time.monotonic
         self._runtime_started = False
         self._runtime_termination_started = False
-        self._usage_refresh_workers = UsageRefreshWorkerOwner()
         self._lid_observation_active = False
         self._lid_observation_fire_at = None
         self._lid_observation_scheduled_interval: float | None = None
@@ -1943,48 +1581,7 @@ class StatusBarController(NSObject):
         self._provider_probe_at = 0.0
         self._studio_validation_cache = None
         self._trailing_refresh_timer = None
-        self._capacity_source_generations = {}
-        self._usage_provider_states = {
-            provider_id: ProviderRefreshState(
-                source_key=source_key,
-                enabled=self._capacity_row_enabled(provider_id),
-            )
-            for provider_id, source_key in CAPACITY_SOURCE_KEYS_BY_PROVIDER.items()
-        }
-        self._usage_transcript_states = {
-            source_key: ProviderRefreshState(source_key=source_key)
-            for source_key in TRANSCRIPT_SOURCE_KEYS_BY_PROVIDER.values()
-        }
-        self._capacity_refresh_keys_by_provider = {
-            provider_id: RefreshSourceKey(
-                source=source_key,
-                pool=_capacity_refresh_pool(source_key),
-                account_discriminator=_capacity_account_scope(source_key),
-                auth_mode=CAPACITY_AUTH_MODES_BY_SOURCE.get(source_key),
-            )
-            for provider_id, source_key in CAPACITY_SOURCE_KEYS_BY_PROVIDER.items()
-        }
-        self.rebuild_capacity_refresh_coordinator()
-        self._capacity_refresh_deadline_timers = {}
-        self._capacity_refresh_retry_timers = {}
-        self._usage_provider_models: dict[str, ProviderUsageViewModel] = {}
-        self._usage_local_scan_complete = False
-        self._capacity_reset_timer = None
-        self._capacity_reset_plan = ResetBoundaryPlan(None, (), ())
-        self._capacity_reset_retry_deadline: float | None = None
-        self._capacity_reset_continuity = {}
-        self._attempted_capacity_boundary_keys: tuple[str, ...] = ()
-        # The authority decision for every lane of the last refresh, per
-        # provider. Retained so the Why panel can name a refusal; the card
-        # only ever gets to say how MANY windows went missing.
-        self._capacity_detail_inputs: dict[str, tuple[CapacitySnapshot, CapacityProjection]] = {}
-        # Empty until an account-aware runtime explicitly binds a canonical
-        # WorkKey. Provider names alone never authorise quota to release a hold.
-        self._power_hold_account_bindings_by_work = {}
         self._quota_power_holds = QuotaPowerHoldCoordinator()
-        self._capacity_history_store: CapacityHistoryStore | None = None
-        self._capacity_history_retention_days: int | None = None
-        self._capacity_history_generation = 0
         return self
 
     def current_dnd_projection(self) -> DndProjection:
@@ -2144,21 +1741,23 @@ class StatusBarController(NSObject):
                 pass
 
     def dndWorkspaceDidWake_(self, _notification) -> None:
+        device_sleep.note_wake()
         self._refresh_dnd_environment("handle_wake")
-        # If the bus powered down over the sleep each strip rebooted into
-        # its stored program at t=0; if it stayed powered our anchor still
-        # holds. Either way the monotonic reassert clocks froze while the
-        # device clock did not, so the next write goes out as a reassert:
-        # the strip restarts at the program the anchor already describes
-        # and the published anchor moves to the write.
+        # The SD slot loses power in every sleep: each strip restarted, and
+        # the last write before the sleep may never have reached it. So each
+        # one is painted again, once, as soon as its drive answers.
         for controller in (self.agent_led_controllers_by_device or {}).values():
-            controller.last_attempt_monotonic = 0.0
+            controller.pending_reboot_repaint = True
         self.refresh_(None)
 
     def dndWorkspaceWillSleep_(self, _notification) -> None:
+        device_sleep.note_sleep()
         self._refresh_dnd_environment("handle_sleep")
 
     def dndScreensDidWake_(self, _notification) -> None:
+        if device_sleep.asleep():
+            # A lit screen is a wake, whichever notice comes first.
+            device_sleep.note_wake()
         self._refresh_dnd_environment("handle_screen_wake")
 
     def dndScreensDidSleep_(self, _notification) -> None:
@@ -2321,9 +1920,6 @@ class StatusBarController(NSObject):
         statuses = mailbox_attention_statuses(snapshot)
         # Snooze scope (2026-08-26): a snoozed session stops claiming the
         # lights too; a raised hand still breaks through (snooze_scope).
-        # The mailbox below keeps the FULL rows -- its preference pass
-        # owns dropdown wake semantics, and the Agent Browser keeps
-        # showing snoozed sessions on purpose.
         visible = filter_snoozed_statuses(
             statuses,
             getattr(self, "mailbox_preferences", ()),
@@ -2370,29 +1966,6 @@ class StatusBarController(NSObject):
                     for agent_id, mode in light_signature
                 ) or "none")
             )
-        mailbox_projection = (
-            projection
-            if visible is statuses
-            else project_attention(
-                SimpleNamespace(statuses=statuses, collected_at=snapshot.collected_at),
-                self.settings,
-            )
-        )
-        if live_request_keys is not None and mailbox_projection is not projection:
-            mailbox_projection = regate_actionable_attention(
-                mailbox_projection, live_request_keys
-            )
-        active_ids = {
-            row.agent_id
-            for row in mailbox_projection.visible_rows
-            if row.lifecycle_mode
-            not in {LifecycleMode.COMPLETED_RECENTLY, LifecycleMode.FAILED_VISIBLE}
-        }
-        if active_ids:
-            self.mailbox_seen_completion_ids.difference_update(active_ids)
-        mailbox = project_mailbox_for_target(mailbox_projection, self)
-        self.current_mailbox_projection = mailbox
-        self.mailbox_retained_order = dict(mailbox.retained_order)
         if not self.failure_signal_watermark_established:
             self.failure_signal_coordinator.establish_watermark(
                 projection,
@@ -2871,6 +2444,9 @@ class StatusBarController(NSObject):
     def t3AskFollowUp_(self, _payload) -> None:
         """Read T3 again soon: a blocked agent sends no hook to refresh on."""
         self._t3_ask_follow_up = False
+        # T3's answer is outside everything a refresh compares, so an
+        # ordinary one would be skipped as "nothing changed".
+        self._production_force_refresh = True
         self.refresh_(None)
 
     def merged_ledger_for(self, snapshot) -> MergedLedger:
@@ -3087,438 +2663,6 @@ class StatusBarController(NSObject):
             return False
         return True
 
-    def maybe_refresh_usage_summary(self, *, reason: str | None = None) -> None:
-        """Plan due provider work without putting transcript IO on AppKit."""
-        now = time.monotonic()
-        states = getattr(self, "_usage_provider_states", {})
-        for provider_id, state in tuple(states.items()):
-            states[provider_id] = dataclass_replace(
-                state,
-                enabled=self._capacity_row_enabled(provider_id),
-                visible=True,
-            )
-        transcript_states = getattr(self, "_usage_transcript_states", {})
-        for source_key, state in tuple(transcript_states.items()):
-            transcript_states[source_key] = dataclass_replace(
-                state,
-                enabled=True,
-                # Local activity has a dedicated on-demand graph worker. It
-                # used to be admitted here as well, so opening the menu or
-                # Settings launched a second 35 GB transcript inventory walk
-                # beside the graph scan and made the whole app beachball.
-                visible=False,
-            )
-        self._usage_provider_states = states
-        self._usage_transcript_states = transcript_states
-        low_power = runtime_render_environment(visible=True).low_power
-        plan = plan_menu_open_refresh(
-            (*transcript_states.values(), *states.values()),
-            now=now,
-            low_power=low_power,
-        )
-        if plan.invocations:
-            if reason is None:
-                self.request_usage_refresh(plan.invocations)
-            else:
-                self.request_usage_refresh(plan.invocations, reason=reason)
-        # Providers the JR plane owns are DISABLED above on purpose (one
-        # scheduler per endpoint) -- but disabling the legacy poll must
-        # not orphan the refresh entirely, which is exactly what made
-        # "Refresh Capacity" a dead button for Claude (2026-08-27).
-        jr_owned = tuple(
-            provider_id
-            for provider_id in states
-            if self.jr_plane_owns_capacity(provider_id)
-        )
-        if jr_owned:
-            self.request_jr_usage_refresh(jr_owned, force=(reason == "manual"))
-
-    def request_usage_refresh(
-        self,
-        source_keys: tuple[SourceKey, ...],
-        *,
-        reason: str | None = None,
-    ) -> tuple[SourceKey, ...]:
-        """Reserve exact source generations before launching provider work."""
-        if getattr(self, "_runtime_termination_started", False):
-            return ()
-        now = time.monotonic()
-        cause = {
-            "menu-open": RefreshCause.MENU_OPEN,
-            "manual": RefreshCause.MANUAL,
-        }.get(reason, RefreshCause.AUTOMATIC)
-        requests: dict[SourceKey, int] = {}
-        states = getattr(self, "_usage_provider_states", {})
-        transcript_states = getattr(self, "_usage_transcript_states", {})
-        for source_key in dict.fromkeys(source_keys):
-            if type(source_key) is not SourceKey:
-                continue
-            transcript_state = transcript_states.get(source_key)
-            if transcript_state is not None:
-                if (
-                    not transcript_state.enabled
-                    or not transcript_state.visible
-                    or transcript_state.in_flight
-                    or transcript_state.retry_not_before > now
-                ):
-                    continue
-                started = mark_refresh_started(transcript_state)
-                transcript_states[source_key] = started
-                requests[source_key] = started.generation
-                continue
-            provider_id = source_key.provider_id
-            state = states.get(provider_id)
-            refresh_key = self._capacity_refresh_keys_by_provider.get(provider_id)
-            if (
-                state is None
-                or not state.enabled
-                or not state.visible
-                or refresh_key is None
-                or refresh_key.source != source_key
-            ):
-                continue
-            decision = self._capacity_refresh_coordinator.request_refresh(
-                refresh_key,
-                cause,
-                now,
-            )
-            if decision.kind is not RefreshDecisionKind.START:
-                if cause is RefreshCause.MANUAL and decision.retry_at is not None:
-                    self._schedule_capacity_refresh_retry(
-                        refresh_key,
-                        retry_at=decision.retry_at,
-                        now=now,
-                    )
-                continue
-            generation = decision.generation
-            assert generation is not None
-            self._register_capacity_refresh_start(
-                refresh_key,
-                generation,
-                now=now,
-            )
-            requests[source_key] = generation
-        if not requests:
-            return ()
-        self._usage_provider_states = states
-        self._usage_transcript_states = transcript_states
-        if not self._usage_refresh_workers.start(self._usage_refresh_worker, requests):
-            return ()
-        return tuple(requests)
-
-    def _register_capacity_refresh_start(
-        self,
-        refresh_key: RefreshSourceKey,
-        generation: int,
-        *,
-        now: float,
-    ) -> None:
-        retry_timer = self._capacity_refresh_retry_timers.pop(refresh_key, None)
-        if retry_timer is not None:
-            retry_timer.invalidate()
-        deadline = now + CAPACITY_REFRESH_DEADLINE_SECONDS
-        self._capacity_refresh_coordinator.register_started(
-            refresh_key,
-            generation,
-            deadline,
-        )
-        timer = NSTimer.scheduledTimerWithTimeInterval_target_selector_userInfo_repeats_(
-            CAPACITY_REFRESH_DEADLINE_SECONDS,
-            self,
-            "capacityRefreshDeadline:",
-            (refresh_key, generation),
-            False,
-        )
-        NSRunLoop.currentRunLoop().addTimer_forMode_(timer, NSDefaultRunLoopMode)
-        self._capacity_refresh_deadline_timers[refresh_key] = timer
-        provider_id = refresh_key.source.provider_id
-        states = getattr(self, "_usage_provider_states", {})
-        state = states.get(provider_id)
-        if state is None:
-            state = ProviderRefreshState(source_key=refresh_key.source)
-        states[provider_id] = mark_refresh_started(state, generation=generation)
-        self._usage_provider_states = states
-
-    def _schedule_capacity_refresh_retry(
-        self,
-        refresh_key: RefreshSourceKey,
-        *,
-        retry_at: float,
-        now: float,
-    ) -> None:
-        timers = self._capacity_refresh_retry_timers
-        if refresh_key in timers:
-            return
-        timer = NSTimer.scheduledTimerWithTimeInterval_target_selector_userInfo_repeats_(
-            max(0.05, retry_at - now),
-            self,
-            "capacityRefreshRetry:",
-            refresh_key,
-            False,
-        )
-        NSRunLoop.currentRunLoop().addTimer_forMode_(timer, NSDefaultRunLoopMode)
-        timers[refresh_key] = timer
-
-    def capacityRefreshRetry_(self, timer):
-        refresh_key = timer.userInfo()
-        if type(refresh_key) is not RefreshSourceKey:
-            return
-        timers = getattr(self, "_capacity_refresh_retry_timers", {})
-        if timers.get(refresh_key) is not timer:
-            return
-        timers.pop(refresh_key, None)
-        if getattr(self, "_runtime_termination_started", False):
-            return
-        now = time.monotonic()
-        decision = self._capacity_refresh_coordinator.take_due_queued_refresh(
-            refresh_key,
-            now,
-        )
-        if decision.kind is not RefreshDecisionKind.START:
-            if decision.retry_at is not None:
-                self._schedule_capacity_refresh_retry(
-                    refresh_key,
-                    retry_at=decision.retry_at,
-                    now=now,
-                )
-            return
-        generation = decision.generation
-        assert generation is not None
-        self._register_capacity_refresh_start(
-            refresh_key,
-            generation,
-            now=now,
-        )
-        self._usage_refresh_workers.start(
-            self._usage_refresh_worker,
-            {refresh_key.source: generation},
-        )
-
-    def capacityRefreshDeadline_(self, timer):
-        """Expire only the exact source generation owned by this timer."""
-        user_info = timer.userInfo()
-        if not (
-            type(user_info) is tuple
-            and len(user_info) == 2
-            and type(user_info[0]) is RefreshSourceKey
-            and type(user_info[1]) is int
-        ):
-            return
-        refresh_key, generation = user_info
-        timers = getattr(self, "_capacity_refresh_deadline_timers", {})
-        if timers.get(refresh_key) is not timer:
-            return
-        commit = self._capacity_refresh_coordinator.expire_deadline(
-            refresh_key,
-            generation,
-            time.monotonic(),
-        )
-        if commit.kind is RefreshCommitKind.NOT_DUE:
-            return
-        timers.pop(refresh_key, None)
-        if commit.kind is not RefreshCommitKind.TIMED_OUT:
-            return
-        self._project_capacity_refresh_state(refresh_key, now=commit.committed_at)
-        provider_id = refresh_key.source.provider_id
-        models = getattr(self, "_usage_provider_models", {})
-        old_model = models.get(provider_id)
-        error_text = CAPACITY_REFRESH_FAILURE_COPY[RefreshFailureKind.TIMED_OUT]
-        if old_model is not None:
-            models[provider_id] = dataclass_replace(
-                old_model,
-                stale=True,
-                refreshing=False,
-                error_text=error_text,
-            )
-        else:
-            models[provider_id] = build_provider_usage_view(
-                provider_id,
-                provider_id.title(),
-                (),
-                now=commit.committed_at,
-                error_text=error_text,
-            )
-        self._usage_provider_models = models
-        self.schedule_capacity_timers()
-
-    def _capacity_refresh_state(self, refresh_key, *, now):
-        return next(
-            row
-            for row in self._capacity_refresh_coordinator.snapshot_state(now).sources
-            if row.key == refresh_key
-        )
-
-    def _project_capacity_refresh_state(self, refresh_key, *, now):
-        row = self._capacity_refresh_state(refresh_key, now=now)
-        provider_id = refresh_key.source.provider_id
-        states = getattr(self, "_usage_provider_states", {})
-        state = states.get(provider_id)
-        if state is None:
-            state = ProviderRefreshState(source_key=refresh_key.source)
-        states[provider_id] = dataclass_replace(
-            state,
-            last_success_at=row.last_success_at,
-            in_flight=row.in_flight,
-            consecutive_failures=row.consecutive_failures,
-            retry_not_before=row.retry_at or 0.0,
-            error_text=(
-                CAPACITY_REFRESH_FAILURE_COPY.get(row.last_failure)
-                if row.last_failure is not None
-                else None
-            ),
-            generation=row.generation,
-        )
-        self._usage_provider_states = states
-        return row
-
-    def _finish_capacity_refresh_timer(self, refresh_key) -> None:
-        timer = self._capacity_refresh_deadline_timers.pop(refresh_key, None)
-        if timer is not None:
-            timer.invalidate()
-
-    def rebuild_capacity_refresh_coordinator(self) -> None:
-        """Rebuild refresh registrations from current settings.
-
-        Registrations are immutable and were built once at startup, so a
-        provider toggled on later stayed disabled for the life of the
-        process -- the setting appeared to do nothing until relaunch.
-        """
-        self._capacity_refresh_coordinator = CapacityRefreshCoordinator(
-            tuple(
-                RefreshSourceRegistration(
-                    key=refresh_key,
-                    enabled=self._capacity_source_enabled(
-                        refresh_key.source.provider_id
-                    ),
-                    supported=True,
-                )
-                for refresh_key in self._capacity_refresh_keys_by_provider.values()
-            )
-        )
-
-    def _capacity_source_enabled(self, provider_id: str) -> bool:
-        """Whether this provider's capacity source may be refreshed at all.
-
-        Claude was hardcoded off here -- the last of four independent kill
-        switches that each, alone, made Claude limits unreachable. It is now
-        the user's opt-in that decides -- UNLESS the JR usage plane owns
-        the provider (coalescence step 1, 2026-08-26): two schedulers
-        polling the same api.anthropic.com usage endpoint with the same
-        subscription token is how the owner spent an afternoon rate
-        limited. The JR plane is presentation authority for these
-        providers; the legacy plane's card was already deleted at
-        runtime, so nothing user-visible changes.
-        """
-        if self.jr_plane_owns_capacity(provider_id):
-            return False
-        if provider_id == "claude":
-            return bool(self.settings.claude_plan_limits_enabled)
-        return True
-
-    def jr_plane_owns_capacity(self, provider_id: str) -> bool:
-        """Overridden by the JR provider-usage controller. The base
-        class predates that plane and owns its own capacity reads."""
-        del provider_id
-        return False
-
-    def request_jr_usage_refresh(
-        self,
-        providers: tuple[str, ...],
-        *,
-        force: bool = False,
-    ) -> None:
-        """Overridden by the JR provider-usage controller: providers the
-        JR plane owns refresh through ITS scheduler when the legacy
-        planner would have polled them. Base: nothing owns, nothing to do.
-        """
-        del providers, force
-
-    def _capacity_row_enabled(self, provider_id: str) -> bool:
-        """Whether this provider's capacity row is one the user asked to see.
-
-        Codex's percentages are a display preference on an always-available
-        local read; Claude's are an opt-in to reading a credential at all.
-        Both end up here so the scheduler never carries a provider name of
-        its own -- the previous `provider_id != "claude"` was the reason the
-        opt-in did nothing even after the other three switches opened.
-        """
-        if provider_id == "codex":
-            return bool(self.settings.codex_percent_enabled)
-        return self._capacity_source_enabled(provider_id)
-
-    def claude_access_token(self) -> str | None:
-        """Claude Code's own OAuth token, cached for this process.
-
-        Turning on Claude plan limits is the consent: there is no way to show
-        a subscription's limits without presenting that subscription's token.
-        The read still goes through the hardened path, so a refusal earns an
-        escalating cooldown instead of a dialog on every refresh tick.
-
-        The token is held in memory only. It is never written to settings, to
-        the state directory, or to any log.
-        """
-        if not self.settings.claude_plan_limits_enabled:
-            self._claude_credential = None
-            return None
-        now = time.time()
-        credential = getattr(self, "_claude_credential", None)
-        if credential is not None and not credential.is_expired(now):
-            return credential.access_token
-
-        ledger = getattr(self, "_keychain_consent_ledger", None)
-        if ledger is None:
-            ledger = KeychainConsentLedger(
-                default_state_dir() / "keychain-consent.json"
-            )
-            self._keychain_consent_ledger = ledger
-        result = read_keychain_secret(
-            CLAUDE_CODE_KEYCHAIN,
-            allow_prompt=True,
-            ledger=ledger,
-            now=now,
-        )
-        if not result.ok:
-            self._claude_credential = None
-            return None
-        credential = claude_quota.credential_from_keychain_payload(result.secret)
-        if credential is None or credential.is_expired(now):
-            # An expired or absent access token is Claude Code's to mint, not
-            # ours: the refresh token ROTATES on use, so refreshing it here
-            # would invalidate the copy Claude Code holds and break the user's
-            # `claude` login. Record the distinction so the UI can say
-            # "sign in to Claude Code" instead of a shrug.
-            self._claude_needs_sign_in = claude_quota.credential_needs_sign_in(
-                result.secret
-            )
-            self._claude_credential = None
-            return None
-        self._claude_needs_sign_in = False
-        self._claude_credential = credential
-        return credential.access_token
-
-    def _normal_capacity_refresh_deadline(
-        self,
-        *,
-        monotonic_now: float,
-        epoch_now: float,
-    ) -> float | None:
-        low_power = runtime_render_environment(visible=True).low_power
-        fresh_seconds = LOW_POWER_FRESH_SECONDS if low_power else DEFAULT_FRESH_SECONDS
-        deadlines = []
-        for state in getattr(self, "_usage_provider_states", {}).values():
-            if not state.enabled or not state.visible:
-                continue
-            if state.in_flight:
-                deadlines.append(epoch_now)
-                continue
-            if state.last_success_at is None:
-                due_monotonic = max(monotonic_now, float(state.retry_not_before))
-            else:
-                due_monotonic = float(state.last_success_at) + fresh_seconds
-                due_monotonic = max(due_monotonic, float(state.retry_not_before))
-            deadlines.append(epoch_now + max(0.0, due_monotonic - monotonic_now))
-        return min(deadlines) if deadlines else None
-
     def _schedule_capacity_timer(self, delay: float, selector: str):
         timer = NSTimer.scheduledTimerWithTimeInterval_target_selector_userInfo_repeats_(
             delay,
@@ -3531,873 +2675,6 @@ class StatusBarController(NSObject):
         # gesture; a deferred deadline settles the moment tracking ends.
         NSRunLoop.currentRunLoop().addTimer_forMode_(timer, NSDefaultRunLoopMode)
         return timer
-
-    def schedule_capacity_timers(self, *, epoch_now: float | None = None) -> None:
-        epoch_now = time.time() if epoch_now is None else float(epoch_now)
-        monotonic_now = time.monotonic()
-        models = getattr(self, "_usage_provider_models", {})
-        plan = plan_reset_boundary_refresh(
-            tuple(models.values()),
-            now=epoch_now,
-            normal_refresh_deadline=self._normal_capacity_refresh_deadline(
-                monotonic_now=monotonic_now,
-                epoch_now=epoch_now,
-            ),
-            attempted_boundary_keys=set(
-                getattr(self, "_attempted_capacity_boundary_keys", ())
-            ),
-        )
-        old_plan = getattr(
-            self,
-            "_capacity_reset_plan",
-            ResetBoundaryPlan(None, (), ()),
-        )
-        reset_timer = getattr(self, "_capacity_reset_timer", None)
-        retry_deadline = getattr(self, "_capacity_reset_retry_deadline", None)
-        preserve_retry = False
-        if reset_timer is not None and retry_deadline is not None and models:
-            reference_now = (
-                min(epoch_now, old_plan.deadline)
-                - DEFAULT_RESET_GRACE_SECONDS
-                - 0.001
-            )
-            current_boundary = plan_reset_boundary_refresh(
-                tuple(models.values()),
-                now=reference_now,
-                normal_refresh_deadline=None,
-            )
-            preserve_retry = (
-                current_boundary.provider_ids == old_plan.provider_ids
-                and current_boundary.boundary_keys == old_plan.boundary_keys
-            )
-        if preserve_retry:
-            pass
-        elif plan.deadline is None:
-            if reset_timer is not None:
-                reset_timer.invalidate()
-            self._capacity_reset_timer = None
-            self._capacity_reset_plan = plan
-            self._capacity_reset_retry_deadline = None
-        elif reset_timer is None or plan != old_plan:
-            if reset_timer is not None:
-                reset_timer.invalidate()
-            self._capacity_reset_plan = plan
-            self._capacity_reset_retry_deadline = None
-            self._capacity_reset_timer = self._schedule_capacity_timer(
-                max(0.05, plan.deadline - epoch_now),
-                "capacityResetBoundary:",
-            )
-
-    def _schedule_capacity_reset_retry(
-        self,
-        plan: ResetBoundaryPlan,
-        *,
-        monotonic_now: float,
-    ) -> None:
-        delay = MINIMUM_RESET_REFRESH_DELAY_SECONDS
-        states = getattr(self, "_usage_provider_states", {})
-        for provider_id in plan.provider_ids:
-            state = states.get(provider_id)
-            if state is None:
-                continue
-            delay = max(
-                delay,
-                float(state.retry_not_before) - monotonic_now,
-            )
-        self._capacity_reset_plan = plan
-        self._capacity_reset_retry_deadline = monotonic_now + delay
-        self._capacity_reset_timer = self._schedule_capacity_timer(
-            delay,
-            "capacityResetBoundary:",
-        )
-
-    def capacityResetBoundary_(self, timer):
-        if timer is not getattr(self, "_capacity_reset_timer", None):
-            return
-        self._capacity_reset_timer = None
-        self._capacity_reset_retry_deadline = None
-        plan = getattr(
-            self,
-            "_capacity_reset_plan",
-            ResetBoundaryPlan(None, (), ()),
-        )
-        epoch_now = time.time()
-        if plan.deadline is None or epoch_now + 0.05 < plan.deadline:
-            self.schedule_capacity_timers(epoch_now=epoch_now)
-            return
-
-        models = getattr(self, "_usage_provider_models", {})
-        if models:
-            reference_now = (
-                min(epoch_now, plan.deadline)
-                - DEFAULT_RESET_GRACE_SECONDS
-                - 0.001
-            )
-            current_plan = plan_reset_boundary_refresh(
-                tuple(models.values()),
-                now=reference_now,
-                normal_refresh_deadline=None,
-            )
-            if (
-                current_plan.provider_ids != plan.provider_ids
-                or current_plan.boundary_keys != plan.boundary_keys
-            ):
-                self.schedule_capacity_timers(epoch_now=epoch_now)
-                return
-
-        monotonic_now = time.monotonic()
-        states = getattr(self, "_usage_provider_states", {})
-        boundary_states = [states.get(provider_id) for provider_id in plan.provider_ids]
-        if any(
-            state is None or not state.enabled or not state.visible
-            for state in boundary_states
-        ):
-            self.schedule_capacity_timers(epoch_now=epoch_now)
-            return
-        if any(
-            state.in_flight or state.retry_not_before > monotonic_now
-            for state in boundary_states
-        ):
-            self._schedule_capacity_reset_retry(
-                plan,
-                monotonic_now=monotonic_now,
-            )
-            return
-
-        previous_attempts = getattr(
-            self, "_attempted_capacity_boundary_keys", ()
-        )
-        self._attempted_capacity_boundary_keys = retain_attempted_boundary_keys(
-            previous_attempts,
-            plan.boundary_keys,
-        )
-        source_keys = tuple(
-            CAPACITY_SOURCE_KEYS_BY_PROVIDER[provider_id]
-            for provider_id in plan.provider_ids
-            if provider_id in CAPACITY_SOURCE_KEYS_BY_PROVIDER
-        )
-        started = self.request_usage_refresh(
-            source_keys,
-            reason="reset-boundary",
-        )
-        if set(started) != set(source_keys):
-            self._attempted_capacity_boundary_keys = tuple(previous_attempts)
-            self._schedule_capacity_reset_retry(
-                plan,
-                monotonic_now=time.monotonic(),
-            )
-            return
-        self.schedule_capacity_timers(epoch_now=epoch_now)
-
-    def _usage_refresh_worker(self, requests: dict[SourceKey, int]) -> None:
-        """Build one frozen local snapshot, then start every source independently."""
-        if getattr(self, "_runtime_termination_started", False):
-            return
-        shared: dict[str, list] = {}
-        shared_error = None
-        totals = None
-        workers = []
-        for source_key, generation in requests.items():
-            if (
-                type(source_key) is not SourceKey
-                or source_key.capability_id == "transcript_usage"
-            ):
-                continue
-            worker = threading.Thread(
-                target=self._usage_refresh_source_worker,
-                args=(source_key, generation, None, {}, None),
-                daemon=True,
-            )
-            workers.append(worker)
-            worker.start()
-        local_sources = tuple(
-            source_key
-            for source_key in requests
-            if source_key.capability_id == "transcript_usage"
-        )
-        if local_sources and not getattr(self, "headless", False):
-            try:
-                graph_days = self.settings.usage_graph_days
-                period_start = (
-                    datetime.now() - timedelta(days=graph_days - 1)
-                ).replace(
-                    hour=0,
-                    minute=0,
-                    second=0,
-                    microsecond=0,
-                )
-                totals = usage_stats.scan_usage(
-                    Path.home() / ".claude" / "projects",
-                    default_state_dir() / "usage-scan-cache.json",
-                    since_epoch=period_start.timestamp(),
-                    codex_root=Path.home() / ".codex" / "sessions",
-                )
-                buckets = usage_stats.daily_buckets(
-                    totals.records,
-                    days=graph_days,
-                )
-                label_stride = max(1, graph_days // 7)
-                shared["day_bars"] = [
-                    {
-                        "label": (
-                            day[5:].replace("-", "/")
-                            if index % label_stride == 0
-                            else ""
-                        ),
-                        "claude_cost": bucket["claude_cost"],
-                        "codex_tokens": bucket["codex_tokens"],
-                    }
-                    for index, (day, bucket) in enumerate(buckets.items())
-                ]
-                shared["hourly"] = usage_stats.hourly_session_counts(
-                    totals.records
-                )
-                if self.settings.usage_display_mode != "percent":
-                    shared["usage_graph"] = usage_stats.usage_graph_model(
-                        totals.records,
-                        days=graph_days,
-                        metric=self.settings.usage_display_mode,
-                        provider_ids=self.settings.usage_graph_providers,
-                    )
-            except Exception:
-                if not getattr(self, "_runtime_termination_started", False):
-                    shared_error = "local_activity_unavailable"
-                    log_status_bar("usage scan error: local_activity_unavailable")
-        if self.settings.usage_display_mode == "percent":
-            try:
-                shared["usage_graph"] = (
-                    usage_percent_history.shared_percent_graph_model(
-                        days=self.settings.usage_graph_days,
-                        period_label=usage_stats.usage_period_label(
-                            self.settings.usage_graph_days
-                        ),
-                    )
-                )
-            except Exception:
-                if not getattr(self, "_runtime_termination_started", False):
-                    log_status_bar("usage percent history error")
-
-        for source_key, generation in requests.items():
-            if getattr(self, "_runtime_termination_started", False):
-                break
-            if (
-                type(source_key) is not SourceKey
-                or source_key.capability_id != "transcript_usage"
-            ):
-                continue
-            result = self._local_usage_result(
-                source_key.provider_id,
-                totals,
-                period_label=usage_stats.usage_period_label(
-                    self.settings.usage_graph_days
-                ),
-            )
-            failure = (
-                None
-                if result is not None
-                else RefreshFailureKind.SOURCE_UNAVAILABLE
-            )
-            self.performSelectorOnMainThread_withObject_waitUntilDone_(
-                "applyUsageSummary:",
-                {
-                    "requests": {source_key: generation},
-                    "results": (
-                        {source_key: result} if result is not None else {}
-                    ),
-                    "failures": (
-                        {source_key: failure} if failure is not None else {}
-                    ),
-                    "shared": dict(shared),
-                    "shared_error": shared_error,
-                },
-                False,
-            )
-        for worker in workers:
-            join = getattr(worker, "join", None)
-            if callable(join):
-                join()
-
-    def _local_usage_result(
-        self,
-        provider_id: str,
-        totals,
-        *,
-        period_label: str = "Today",
-    ) -> dict | None:
-        """Project one provider's local aggregate without quota authority."""
-        if totals is None:
-            return None
-        coverage = totals.source_coverage.get(provider_id)
-        partial = bool(
-            coverage is not None
-            and coverage.status is usage_stats.UsageSourceStatus.PARTIAL
-        )
-        if provider_id == "codex":
-            summary = None
-            if totals.codex_sessions:
-                count = len(totals.codex_sessions)
-                session_word = "session" if count == 1 else "sessions"
-                # No provider name: every view that renders this already owns
-                # a provider title. See `usage_summary_line`.
-                summary = (
-                    f"{period_label}: {count} {session_word} \u00b7 "
-                    f"{usage_stats.compact_token_count(totals.codex_tokens)} "
-                    "processed tokens"
-                )
-            return {
-                "provider_id": "codex",
-                "title": "Codex",
-                "summary_text": summary,
-                "detail_text": None,
-                "partial": partial,
-                "source_text": source_text_for_coverage(coverage),
-            }
-        if provider_id == "claude":
-            return {
-                "provider_id": "claude",
-                "title": "Claude",
-                "summary_text": usage_stats.usage_summary_line(
-                    totals,
-                    self.settings.usage_display_mode,
-                    period_label=period_label,
-                ),
-                "detail_text": (
-                    f"{totals.input_tokens:,} in \u00b7 "
-                    f"{totals.cached_input_tokens:,} cached \u00b7 "
-                    f"{totals.output_tokens:,} out"
-                    if totals.sessions
-                    else None
-                ),
-                "partial": partial,
-                "source_text": source_text_for_coverage(coverage),
-            }
-        return None
-
-    def _capacity_source_generation(self, provider_id: str) -> int:
-        """Return the current lifetime generation for one capacity source.
-
-        It advances only when the account behind the source may have changed
-        -- today, when the user toggles the source off and on. Advancing it on
-        every poll would break reset continuity; never advancing it would let
-        one account's reset boundary vouch for another's.
-        """
-        generations = getattr(self, "_capacity_source_generations", None)
-        if generations is None:
-            generations = {}
-            self._capacity_source_generations = generations
-        return int(generations.get(provider_id, 0))
-
-    def _contract_capacity_observations(
-        self,
-        source_key: SourceKey,
-        windows,
-        evidence_from_windows,
-        *,
-        account_discriminator=None,
-    ) -> tuple[QuotaLaneObservation, ...]:
-        """Turn one provider's fetched windows into contract-stamped lanes.
-
-        Never constructed ad hoc: the descriptor owns each lane's semantic
-        name, horizon and identity, so a window this build did not declare
-        raises rather than arriving under a borrowed lane's name. Every
-        capacity producer goes through here -- a provider without one has no
-        way onto the card at all, which is the point.
-        """
-        descriptor = CAPACITY_DESCRIPTORS_BY_SOURCE.get(source_key)
-        if descriptor is None or not windows:
-            return ()
-        observed_at = time.time()
-        evidence_kwargs = {"observed_at": observed_at}
-        if source_key == claude_quota.CLAUDE_QUOTA_SOURCE:
-            evidence_kwargs["account_discriminator"] = account_discriminator
-        evidence = evidence_from_windows(descriptor, windows, **evidence_kwargs)
-        if not evidence.lanes:
-            return ()
-        normalized = normalize_supported_quota_evidence(
-            descriptor,
-            evidence,
-            observed_at=observed_at,
-        )
-        return normalized.snapshot.lanes
-
-    def _claude_capacity_observations(
-        self,
-        source_key: SourceKey,
-        windows,
-    ) -> tuple[QuotaLaneObservation, ...]:
-        """Map fetched Claude windows onto the lanes its policy declared."""
-        return self._contract_capacity_observations(
-            source_key,
-            windows,
-            claude_quota.capacity_evidence_from_windows,
-            account_discriminator=self._capacity_refresh_keys_by_provider[
-                "claude"
-            ].account_discriminator,
-        )
-
-    def _codex_capacity_observations(
-        self,
-        source_key: SourceKey,
-        windows,
-    ) -> tuple[QuotaLaneObservation, ...]:
-        """Map local Codex rate-limit windows onto its declared lanes.
-
-        Codex is the provider that actually works today, and until this
-        existed its numbers went from the rollout file to the card without
-        ever passing the authority layer: `adapt_legacy_usage_windows` minted
-        keys outside the contract (pool "unspecified", opaque_scope "legacy:N")
-        and rendered `windows[0]` as the ceiling, whatever that happened to be.
-        """
-        return self._contract_capacity_observations(
-            source_key,
-            windows,
-            usage_stats.codex_capacity_evidence_from_windows,
-        )
-
-    def _usage_refresh_source_worker(
-        self,
-        source_key: SourceKey,
-        generation: int,
-        totals,
-        shared: dict,
-        shared_error: str | None,
-    ) -> None:
-        """Run one source adapter and publish one exact generation."""
-        if getattr(self, "_runtime_termination_started", False):
-            return
-        provider_id = source_key.provider_id
-        result = None
-        failure = None
-        if provider_id == "codex":
-            observations = ()
-            requested = bool(self.settings.codex_percent_enabled)
-            if requested:
-                try:
-                    limits = (
-                        usage_stats.codex_rate_limits(totals)
-                        if totals is not None
-                        else usage_stats.cached_codex_rate_limits(
-                            default_state_dir() / "usage-scan-cache.json"
-                        )
-                    )
-                    windows = usage_stats.codex_windows_from_limits(limits)
-                    if not windows:
-                        raise ValueError("local capacity evidence unavailable")
-                    observations = self._codex_capacity_observations(
-                        source_key,
-                        windows,
-                    )
-                except Exception:
-                    if getattr(self, "_runtime_termination_started", False):
-                        return
-                    log_status_bar("codex usage unavailable: source_unavailable")
-                    failure = RefreshFailureKind.SOURCE_UNAVAILABLE
-            result = {
-                "provider_id": "codex",
-                "title": "Codex",
-                # No "windows" key, for the same reason Claude has none: the
-                # fetched list lives only long enough to be mapped onto
-                # declared lanes. Shipping it to the main thread as well gave
-                # the display something raw to fall back to.
-                "capacity_observations": observations,
-                "capacity_requested": requested,
-                "source_generation": self._capacity_source_generation("codex"),
-            }
-
-        elif provider_id == "claude":
-            observations = ()
-            requested = bool(self.settings.claude_plan_limits_enabled)
-            if requested:
-                try:
-                    token = self.claude_access_token()
-                    if token is None and getattr(self, "_claude_needs_sign_in", False):
-                        raise claude_quota.ClaudeQuotaUnavailableError(
-                            claude_quota.CLAUDE_REMOTE_QUOTA_NEEDS_SIGN_IN
-                        )
-                    windows = claude_quota.fetch_windows(access_token=token)
-                    observations = self._claude_capacity_observations(
-                        source_key,
-                        windows,
-                    )
-                except claude_quota.ClaudeQuotaUnavailableError as error:
-                    if getattr(self, "_runtime_termination_started", False):
-                        return
-                    # Say each reason code ONCE.
-                    if str(error) != getattr(self, "_last_claude_quota_log", None):
-                        self._last_claude_quota_log = str(error)
-                        log_status_bar(f"claude quota unavailable: {error}")
-                    failure = RefreshFailureKind.SOURCE_UNAVAILABLE
-                except Exception:
-                    if getattr(self, "_runtime_termination_started", False):
-                        return
-                    if getattr(self, "_last_claude_quota_log", None) != "source_unavailable":
-                        self._last_claude_quota_log = "source_unavailable"
-                        log_status_bar("claude usage unavailable: source_unavailable")
-                    failure = RefreshFailureKind.SOURCE_UNAVAILABLE
-            result = {
-                "provider_id": "claude",
-                "title": "Claude",
-                # No "windows" key on purpose. The fetched list exists only
-                # long enough to be mapped onto declared lanes; shipping it to
-                # the main thread as well gave the display something raw to
-                # fall back to the moment the authority pass kept nothing.
-                "capacity_observations": observations,
-                # Whether capacity was asked for at all. "Nothing authorised"
-                # and "the owner turned this off" both produce zero lanes and
-                # mean opposite things, and only the producer can tell them
-                # apart.
-                "capacity_requested": requested,
-                # Deliberately the SOURCE generation, not the refresh
-                # generation: reset continuity scopes a reset boundary to one
-                # uninterrupted run of this source, so a value that changed on
-                # every poll would leave every boundary permanently
-                # unconfirmed and no countdown would ever be shown.
-                "source_generation": self._capacity_source_generation("claude"),
-            }
-        else:
-            failure = RefreshFailureKind.SOURCE_UNAVAILABLE
-
-        if getattr(self, "_runtime_termination_started", False):
-            return
-        self.performSelectorOnMainThread_withObject_waitUntilDone_(
-            "applyUsageSummary:",
-            {
-                "requests": {source_key: generation},
-                "results": ({source_key: result} if result is not None else {}),
-                "failures": ({source_key: failure} if failure is not None else {}),
-                "shared": shared,
-                "shared_error": shared_error,
-            },
-            False,
-        )
-
-    def applyUsageSummary_(self, payload):
-        if (
-            getattr(self, "_runtime_termination_started", False)
-            or not isinstance(payload, dict)
-        ):
-            return
-        now = time.monotonic()
-        reset_now = time.time()
-        requests = payload.get("requests") or {}
-        results = payload.get("results") or {}
-        failures = payload.get("failures") or {}
-        models = getattr(self, "_usage_provider_models", {})
-        accepted = False
-        for source_key, generation in requests.items():
-            if type(source_key) is not SourceKey:
-                continue
-            provider_id = source_key.provider_id
-            result = results.get(source_key)
-            failure = failures.get(source_key)
-            if failure is not None and type(failure) is not RefreshFailureKind:
-                failure = RefreshFailureKind.FAILED
-            if not isinstance(result, dict) and failure is None:
-                failure = RefreshFailureKind.SOURCE_UNAVAILABLE
-            if source_key.capability_id == "transcript_usage":
-                transcript_states = getattr(self, "_usage_transcript_states", {})
-                state = transcript_states.get(source_key)
-                if not (
-                    state is not None
-                    and type(generation) is int
-                    and generation == state.generation
-                    and state.in_flight
-                ):
-                    continue
-                if failure is None:
-                    state = mark_refresh_succeeded(state, now=now)
-                else:
-                    state = mark_refresh_failed(
-                        state,
-                        now=now,
-                        error_text="Local activity unavailable",
-                    )
-                transcript_states[source_key] = state
-                self._usage_transcript_states = transcript_states
-                old_model = models.get(provider_id)
-                if failure is None:
-                    activity = LocalActivitySection(
-                        summary_text=result.get("summary_text"),
-                        detail_text=result.get("detail_text"),
-                        partial=bool(result.get("partial", False)),
-                        source_text=result.get("source_text"),
-                    )
-                    if old_model is None:
-                        models[provider_id] = build_provider_usage_view(
-                            provider_id,
-                            str(result.get("title") or provider_id.title()),
-                            (),
-                            last_success_at=state.last_success_at,
-                            now=now,
-                            reset_now=reset_now,
-                            local_activity=activity,
-                        )
-                    else:
-                        last_success_at = (
-                            old_model.last_success_at
-                            if old_model.windows
-                            else state.last_success_at
-                        )
-                        models[provider_id] = dataclass_replace(
-                            old_model,
-                            last_success_at=last_success_at,
-                            stale=(old_model.stale if old_model.windows else False),
-                            missing=False,
-                            refreshing=False,
-                            local_activity=activity,
-                        )
-                elif old_model is None:
-                    models[provider_id] = build_provider_usage_view(
-                        provider_id,
-                        provider_id.title(),
-                        (),
-                        last_success_at=state.last_success_at,
-                        now=now,
-                        reset_now=reset_now,
-                        error_text="Local activity unavailable",
-                    )
-                else:
-                    models[provider_id] = dataclass_replace(
-                        old_model,
-                        refreshing=False,
-                    )
-                accepted = True
-                continue
-            refresh_key = self._capacity_refresh_keys_by_provider.get(provider_id)
-            if refresh_key is None or refresh_key.source != source_key:
-                continue
-            authorised = None
-            snapshot = None
-            if failure is None:
-                observations = result.get("capacity_observations")
-                # Two refusals, not one. A result that carries no observations
-                # KEY never went through a producer, and a result that still
-                # carries a raw window list has a second, unauthorised way onto
-                # the card. Both are refused here rather than rendered, so the
-                # only route to a number is the contract.
-                if (
-                    "windows" in result
-                    or type(observations) is not tuple
-                    or not all(
-                        type(observation) is QuotaLaneObservation
-                        for observation in observations
-                    )
-                ):
-                    failure = RefreshFailureKind.FAILED
-                else:
-                    health = CapacitySourceHealth(
-                        source=source_key,
-                        kind=SourceHealthKind.HEALTHY,
-                        observed_at=reset_now,
-                        last_attempt_at=reset_now,
-                        retry_at=None,
-                        reason_code=None,
-                        has_last_known_good=False,
-                    )
-                    snapshot = CapacitySnapshot(
-                        observed_at=reset_now,
-                        lanes=observations,
-                        source_health=(health,),
-                    )
-                    # The whole snapshot is retained; only the lanes this
-                    # execution context can speak for are published. Display
-                    # is downstream of authority, never straight off the wire.
-                    authorised = authorised_capacity_lanes(snapshot, now=reset_now)
-                    try:
-                        commit = self._capacity_refresh_coordinator.register_success(
-                            refresh_key,
-                            generation,
-                            snapshot,
-                            now,
-                        )
-                    except ValueError:
-                        failure = RefreshFailureKind.FAILED
-            if failure is not None:
-                retry_at = payload.get("retry_at")
-                try:
-                    commit = self._capacity_refresh_coordinator.register_failure(
-                        refresh_key,
-                        generation,
-                        failure,
-                        now,
-                        retry_at,
-                    )
-                except ValueError:
-                    continue
-            if commit.kind in {
-                RefreshCommitKind.STALE_GENERATION,
-                RefreshCommitKind.NOT_DUE,
-            }:
-                continue
-            if commit.kind is RefreshCommitKind.TIMED_OUT:
-                failure = RefreshFailureKind.TIMED_OUT
-            accepted = True
-            self._finish_capacity_refresh_timer(refresh_key)
-            row = self._project_capacity_refresh_state(refresh_key, now=now)
-            state = self._usage_provider_states[provider_id]
-            old_model = models.get(provider_id)
-            if failure is not None:
-                error_text = CAPACITY_REFRESH_FAILURE_COPY[failure]
-                if old_model is not None:
-                    # The typed model is preserved and marked stale, which
-                    # keeps the last-known-good numbers on screen without
-                    # round-tripping them back through a raw window list --
-                    # that round trip re-minted `legacy:N` keys outside the
-                    # contract for readings that had once been authorised.
-                    models[provider_id] = dataclass_replace(
-                        old_model,
-                        stale=True,
-                        refreshing=False,
-                        error_text=error_text,
-                    )
-                else:
-                    models[provider_id] = build_provider_usage_view(
-                        provider_id,
-                        provider_id.title(),
-                        (),
-                        last_success_at=state.last_success_at,
-                        now=now,
-                        reset_now=reset_now,
-                        error_text=error_text,
-                    )
-            elif isinstance(result, dict):
-                notice = None
-                last_success_at = row.last_success_at
-                # The authorised projection is the ONLY source of numbers
-                # here. There is no raw-window branch left for ANY provider:
-                # codex had a live producer and a negotiated descriptor and
-                # still published straight off the wire, so "the legacy path
-                # survives for sources with no producer yet" was describing a
-                # route that was actually carrying the daily-use provider.
-                capacity_observations = (
-                    authorised.lanes if authorised is not None else ()
-                )
-                withheld = authorised.withheld if authorised is not None else ()
-                if withheld:
-                    log_status_bar(
-                        "capacity lanes withheld: "
-                        + ", ".join(f"{name}={reason}" for name, reason in withheld)
-                    )
-                # A reading the authority layer forgave as old-but-real is
-                # shown, and has to LOOK old. `freshness` is the only thing
-                # that knows: the refresh itself succeeded, so every
-                # clock-derived staleness test says the card is current.
-                stale_evidence = authorised is not None and authorised.stale
-                # A ceiling crossed while the owner was away leaves no trace
-                # on any other surface: the LED burst is long finished and
-                # the card only ever shows the CURRENT number. Recorded from
-                # the authorised projection, so a drifted payload cannot mint
-                # a crossing (see the method).
-                self.record_activity_entries(
-                    self.record_capacity_threshold_crossings(
-                        authorised,
-                        occurred_at=reset_now,
-                    )
-                )
-                # An owner who switched capacity off is not looking at a
-                # fault, and an opt-out authorises exactly as many lanes as a
-                # dead source does: none. Only the producer can tell them
-                # apart, so it says which it was rather than letting the card
-                # cry wolf over a switch the owner threw deliberately.
-                requested = result.get("capacity_requested", True)
-                if not capacity_observations and requested:
-                    # Either every window fell outside the declared lanes or
-                    # the authority layer kept none of them. To the owner both
-                    # mean the same thing, and saying it is the only honest
-                    # option left.
-                    notice = CAPACITY_UNAUTHORISED_COPY
-                    # A refresh that authorised nothing is not a success the
-                    # card may lean on, or it would read "No usage yet" over a
-                    # fresh timestamp.
-                    last_success_at = None
-                elif capacity_observations and withheld:
-                    notice = (
-                        f"{len(withheld)} window"
-                        f"{'' if len(withheld) == 1 else 's'} unavailable"
-                    )
-                reset_decisions = {}
-                source_generation = result.get("source_generation")
-                for observation in capacity_observations:
-                    previous_continuity = self._capacity_reset_continuity.get(
-                        observation.key
-                    )
-                    decision = evaluate_reset_continuity(
-                        previous_continuity,
-                        observation,
-                        source_generation=source_generation,
-                    )
-                    self._capacity_reset_continuity[observation.key] = decision.state
-                    reset_decisions[observation.key] = decision
-                # History and the Why panel are the two consumers of what
-                # the authority layer decided, as opposed to what it let
-                # through. Both hang off THIS refresh because it is the only
-                # place that holds the snapshot and its projection together.
-                self.record_capacity_history(
-                    authorised,
-                    reset_decisions,
-                    now=reset_now,
-                )
-                if (
-                    snapshot is not None
-                    and authorised is not None
-                    and authorised.projection is not None
-                ):
-                    self._capacity_detail_inputs[provider_id] = (
-                        snapshot,
-                        authorised.projection,
-                    )
-                models[provider_id] = build_provider_usage_view(
-                    provider_id,
-                    str(result.get("title") or provider_id.title()),
-                    (),
-                    last_success_at=last_success_at,
-                    now=now,
-                    reset_now=reset_now,
-                    # A batch we could not fully authorise is not a fully
-                    # fresh batch, and `build_provider_usage_view` marks any
-                    # model carrying error copy stale. That is the intended
-                    # trade: no countdown beats a countdown on a reading whose
-                    # neighbours were refused.
-                    error_text=notice,
-                    stale_evidence=stale_evidence,
-                    summary_text=(
-                        result.get("summary_text")
-                        if result.get("summary_text") is not None
-                        else getattr(old_model, "summary_text", None)
-                    ),
-                    detail_text=(
-                        result.get("detail_text")
-                        if result.get("detail_text") is not None
-                        else getattr(old_model, "detail_text", None)
-                    ),
-                    partial=(
-                        bool(result.get("partial"))
-                        if "partial" in result
-                        else bool(getattr(old_model, "partial", False))
-                    ),
-                    source_text=(
-                        result.get("source_text")
-                        if result.get("source_text") is not None
-                        else getattr(old_model, "source_text", None)
-                    ),
-                    capacity_observations=capacity_observations,
-                    reset_decisions=reset_decisions,
-                )
-        if not accepted:
-            return
-        self._usage_provider_models = models
-        shared = payload.get("shared") or {}
-        current_graph = getattr(self, "usage_graph_model", None)
-        activity_owned = isinstance(current_graph, dict) and "summary" in current_graph
-        if "usage_graph" in shared or payload.get("shared_error") is not None:
-            self._usage_local_scan_complete = True
-        if "day_bars" in shared:
-            self.usage_day_bars = shared.get("day_bars") or []
-        if "hourly" in shared:
-            self.usage_hourly = shared.get("hourly") or []
-        if "usage_graph" in shared and not activity_owned:
-            self.usage_graph_model = shared["usage_graph"]
-        self.schedule_capacity_timers(epoch_now=reset_now)
 
     def trim_oversized_state_logs(self) -> int:
         """Bound every state log at launch, not just the ones being written.
@@ -4494,10 +2771,6 @@ class StatusBarController(NSObject):
             led_count=led_count,
         )
 
-    def why_panel_body(self, *, why_context=None) -> str:
-        return why_panel_module.panel_body(self, why_context=why_context)
-
-
     def _record_persistence_receipt(self, receipt: PersistenceReceipt) -> None:
         if (
             type(receipt) is PersistenceReceipt
@@ -4562,30 +2835,16 @@ class StatusBarController(NSObject):
         self._reminders_permission_generation += 1
         self._reminders_permission_request_token = None
         self._runtime_timer_registry.invalidate_all()
-        self._usage_refresh_workers.close_all(timeout_seconds=1.0)
         self._runtime_worker_registry.close_all(timeout_seconds=1.0)
         for name in (
             "timer",
             "liveness_timer",
             "failure_signal_timer",
-            "_capacity_reset_timer",
         ):
             active_timer = getattr(self, name, None)
             if active_timer is not None:
                 active_timer.invalidate()
-        self._capacity_reset_timer = None
-        for name in (
-            "_capacity_refresh_deadline_timers",
-            "_capacity_refresh_retry_timers",
-        ):
-            timers = getattr(self, name, {})
-            for active_timer in tuple(timers.values()):
-                active_timer.invalidate()
-            timers.clear()
-        self._capacity_reset_plan = ResetBoundaryPlan(None, (), ())
-        self._capacity_reset_retry_deadline = None
-        self._attempted_capacity_boundary_keys = ()
-        # Same reasoning for the peer-facing ledger: the live path is
+        # The peer-facing ledger: the live path is
         # debounced on change plus a heartbeat, so the last word this desk
         # said to the other Mac has to be written before it goes away.
         # An empty ledger IS the news -- "nothing is running here".
@@ -4603,31 +2862,8 @@ class StatusBarController(NSObject):
         self.stop_resident_hook_deduplicators()
         self.closed_lid_awake.release()
         self.keep_awake.release()
-        with self._capacity_history_lock:
-            capacity_store = self._capacity_history_store
-            capacity_generation = self._capacity_history_generation
-        if (
-            capacity_store is not None
-            and self._persistence_writer.snapshot().accepting
-        ):
-            disposition = self._persistence_writer.submit(
-                "capacity-history",
-                lambda: self._flush_capacity_history_store(
-                    capacity_store,
-                    generation=capacity_generation,
-                    now=time.time(),
-                    force=True,
-                ),
-                replace_pending=True,
-                use_reserved_drain_tail=True,
-            )
-            if disposition in {
-                PersistenceDisposition.REFUSED_FULL,
-                PersistenceDisposition.REFUSED_CLOSED,
-            }:
-                log_status_bar("capacity history shutdown write not queued")
         # The queue can be 64 writes deep on a busy quit; one second was
-        # observed to strand the tail (settings, capacity history) while
+        # observed to strand the tail (settings, history) while
         # the process was dying anyway. Three seconds is still bounded.
         if not self._persistence_writer.close(timeout_seconds=3.0):
             log_status_bar("persistence drain timed out")
@@ -4928,132 +3164,6 @@ class StatusBarController(NSObject):
             except (ActivityValidationError, OSError, OverflowError, ValueError):
                 continue
         return tuple(entries)
-
-    def record_capacity_threshold_crossings(
-        self,
-        authorised,
-        *,
-        occurred_at: float,
-    ) -> tuple[ActivityEntry, ...]:
-        """Record ceilings the owner crossed while he was away.
-
-        The caller supplies `AuthorisedCapacity`. Fresh, applicable lanes
-        record crossings. A last-known-good reading cannot start a crossing.
-
-        This is a fact, not an alert. It lights nothing, sounds nothing, and
-        posts nothing; `quota_alerts_enabled` still gates every outbound
-        effect and stays untouched.
-        """
-        if authorised is None:
-            return ()
-        forgiven = {
-            name
-            for name, state in getattr(authorised, "freshness", ())
-            if state in FALLBACK_OBSERVATION_STATES
-        }
-        current: dict[str, float] = {}
-        labels: dict[str, tuple[str, str, str]] = {}
-        for lane in getattr(authorised, "lanes", ()):
-            remaining = lane.value.remaining
-            if remaining is None or lane.semantic_name in forgiven:
-                continue
-            provider = lane.key.source.provider_id
-            source_instance = lane.key.source.source_instance_id
-            instance = "default" if source_instance == "global" else source_instance
-            key = (f"{provider}:{lane.semantic_name}" if instance == "default"
-                   else f"{provider}:{instance}:{lane.semantic_name}")
-            current[key] = max(0.0, min(100.0, 100.0 - float(remaining)))
-            labels[key] = (provider, lane.semantic_name, instance)
-        if not current:
-            return ()
-        previous = getattr(self, "_activity_quota_percents", {})
-        thresholds = signals_module.normalize_quota_thresholds(
-            getattr(self.settings, "quota_alert_thresholds", None)
-        )
-        crossings = signals_module.quota_crossings(previous, current, thresholds)
-        previous.update(current)
-        self._activity_quota_percents = previous
-        entries: list[ActivityEntry] = []
-        for key, threshold in crossings:
-            provider, semantic_name, instance = labels[key]
-            from .provider_event_identity import controller_event_identity, instance_event_label
-            visual, privacy = controller_event_identity(self)
-            label = safe_activity_text(
-                f"{provider_label(provider)} {semantic_name}",
-                MAX_ACTIVITY_LABEL_LENGTH,
-            )
-            if not label:
-                continue
-            try:
-                entries.append(
-                    ActivityEntry(
-                        ActivityKind.THRESHOLD_CROSSED,
-                        max(0.0, float(occurred_at)),
-                        label,
-                        safe_activity_text(provider, 32) or "unknown",
-                        None,
-                        f"{threshold:g}%",
-                        source_instance_id=instance,
-                        instance_label=instance_event_label(visual, provider, instance, privacy_mode=privacy),
-                    )
-                )
-            except (ActivityValidationError, ValueError):
-                continue
-        return tuple(entries)
-
-    def record_capacity_history(self, authorised, reset_decisions, *, now: float) -> int:
-        return record_capacity_history_runtime(
-            self,
-            authorised,
-            reset_decisions,
-            now=now,
-            log=log_status_bar,
-        )
-
-    def _flush_capacity_history_store(
-        self,
-        store: CapacityHistoryStore,
-        *,
-        generation: int,
-        now: float,
-        force: bool,
-    ) -> bool:
-        return flush_capacity_history_store_runtime(
-            self,
-            store,
-            generation=generation,
-            now=now,
-            force=force,
-        )
-
-    def capacity_history_presentation(self, *, now: float) -> CapacityHistoryPresentation:
-        return build_capacity_history_presentation(
-            self,
-            now=now,
-            log=log_status_bar,
-        )
-
-    def capacity_detail_models(self, *, now: float) -> tuple:
-        """One detail projection per provider that has an authorised refresh.
-
-        Per provider, not merged: each refresh produces its own snapshot,
-        and `build_capacity_detail` validates that the projection it is
-        given describes exactly the snapshot it is given. Splicing two
-        providers' snapshots together to get one card would break that
-        check for a cosmetic gain.
-        """
-        history = self.capacity_history_presentation(now=now)
-        models = []
-        for _provider_id, (snapshot, projection) in sorted(
-            getattr(self, "_capacity_detail_inputs", {}).items()
-        ):
-            try:
-                models.append(
-                    build_capacity_detail(snapshot, projection, history, now)
-                )
-            except (TypeError, ValueError) as exc:
-                log_status_bar(f"capacity detail refused: {exc}")
-        return tuple(models)
 
     def track_completions(
         self, statuses, *, operator_events=(), now: datetime | None = None,
@@ -6053,7 +4163,6 @@ class StatusBarController(NSObject):
         self._status_emphasis_accessibility_generation = (
             self._accessibility_generation
         )
-        self._apply_status_accessibility_text(glance, finite_cues)
         if finite_cues.next_deadline != previous_deadline:
             self._reconcile_current_presentation_inputs()
         return finite_cues
@@ -6091,32 +4200,7 @@ class StatusBarController(NSObject):
         self._status_emphasis_accessibility_generation = (
             self._accessibility_generation
         )
-        self.note_glance_decision(glance)
         return True
-
-    def note_glance_decision(self, glance: ResolvedGlance) -> bool:
-        """Stamp WHEN the light's decision changed, not when it repainted.
-
-        Refresh runs every 15 seconds and rewrites the same program; a
-        panel that reported those as changes would answer "just now"
-        forever and never help anyone.
-        """
-        if type(glance) is not ResolvedGlance:
-            return False
-        key = (glance.semantic.value, glance.override_reason.value)
-        if key == self._glance_decision_key:
-            return False
-        self._glance_decision_key = key
-        self._glance_changed_at_epoch = time.time()
-        self._glance_changed_at_monotonic = time.monotonic()
-        return True
-
-    def displayed_status_state(self) -> StatusBarState:
-        """current_state, with Idle told apart from its two impostors."""
-        return displayed_state(
-            self.current_state,
-            getattr(self, "current_intake_report", None),
-        )
 
     def refresh_intake_report(self, *, force: bool = False) -> IntakeReport | None:
         """Re-judge what JR-Bar can hear, at most every 30 seconds.
@@ -6151,69 +4235,7 @@ class StatusBarController(NSObject):
         self.current_intake_report = report
         return report
 
-    def current_why_light_context(
-        self,
-        *,
-        source_age_seconds: float | None = None,
-        renderer_sample_count: int = 0,
-        renderer_latest_ms: float = 0.0,
-        renderer_p50_ms: float = 0.0,
-        renderer_p95_ms: float = 0.0,
-    ):
-        return project_current_why_light_context(
-            self,
-            screen_bar_feature_enabled=SCREEN_BAR_FEATURE_ENABLED,
-            source_age=source_age_seconds,
-            renderer_sample_count=renderer_sample_count,
-            renderer_latest_ms=renderer_latest_ms,
-            renderer_p50_ms=renderer_p50_ms,
-            renderer_p95_ms=renderer_p95_ms,
-        )
-
-    def current_decision_trace(self):
-        """The whole answer to "why is it doing that", as typed facts."""
-        glance = self._current_resolved_glance
-        colors = getattr(getattr(self, "settings", None), "colors", None)
-        color = None
-        light_state = "unknown"
-        if type(glance) is ResolvedGlance:
-            light_state = display_state_for_resolved_glance(glance).value
-            if type(colors) is ColorSettings:
-                color = color_for_resolved_glance(colors, glance)
-        age = None
-        if self._glance_changed_at_monotonic is not None:
-            age = max(0.0, time.monotonic() - self._glance_changed_at_monotonic)
-        return build_decision_trace(
-            glance,
-            light_state=light_state,
-            color=color,
-            driver=self.light_driver_description(),
-            changed_at_epoch=self._glance_changed_at_epoch,
-            changed_age_seconds=age,
-            intake=getattr(self, "current_intake_report", None),
-        )
-
-    def light_driver_description(self) -> str | None:
-        """Which agent the light is about, by the name already on screen."""
-        projection = getattr(self, "current_attention_projection", None)
-        if type(projection) is not AttentionProjection:
-            return None
-        if projection.actionable_attention:
-            row = projection.actionable_attention[0]
-            return f"{row.display_name} — waiting on you"
-        rows = tuple(
-            row
-            for row in projection.visible_rows
-            if not row.is_subagent and row.lifecycle_mode is LifecycleMode.ACTIVE
-        )
-        if not rows:
-            return None
-        if len(rows) == 1:
-            return f"{rows[0].display_name} — working"
-        return f"{rows[0].display_name} — working, and {len(rows) - 1} more"
-
     def _discard_status_emphasis_plan(self) -> None:
-        glance = self._current_resolved_glance
         finite_cues = self.status_cue_coordinator.observe(
             self._status_cue_candidates,
             now=self._presentation_monotonic(),
@@ -6224,57 +4246,7 @@ class StatusBarController(NSObject):
         self._status_cue_candidates = ()
         self._current_resolved_glance = None
         self._status_emphasis_accessibility_generation = None
-        if type(glance) is ResolvedGlance:
-            self._apply_status_accessibility_text(glance, finite_cues)
         self._reconcile_current_presentation_inputs()
-
-    def _apply_status_accessibility_text(
-        self,
-        glance: ResolvedGlance,
-        finite_cues: FiniteCueState,
-    ) -> None:
-        state = self.current_operator_state
-        if type(state) is not CanonicalOperatorState or self.status_item is None:
-            return
-        button = self.status_item.button()
-        if button is None:
-            return
-        text = status_item_accessibility(
-            state,
-            glance,
-            finite_cues=finite_cues,
-        )
-        # "No agents need attention" is true of a Mac with no hooks
-        # installed and of a Mac whose hooks all fail -- and it is the
-        # last thing either of them should be told. When the display
-        # state disagrees with Idle, the disagreement wins here too;
-        # otherwise this call would repaint the reassuring version over
-        # the honest one set by set_status().
-        shown = self.displayed_status_state()
-        value = shown.label if shown is not self.current_state else text.value
-        # Title: the short ledger. Value: the full spoken sentence. These
-        # were one string, and the menu bar showed the sentence.
-        operator_state = self.current_operator_state
-        headline = (
-            status_item_title(operator_state, glance)
-            if shown is self.current_state
-            and type(operator_state) is CanonicalOperatorState
-            else ""
-        )
-        button.setTitle_(f" {headline or shown.label}")
-        for selector, item in (
-            ("setAccessibilityLabel_", text.label),
-            ("setAccessibilityValue_", value),
-            ("setAccessibilityHelp_", text.help),
-        ):
-            setter = getattr(button, selector, None)
-            if callable(setter):
-                setter(item)
-        button.setToolTip_(
-            text.help
-            if shown is self.current_state
-            else f"{PRODUCT_DISPLAY_NAME} Agent Monitor: {shown.label}"
-        )
 
     def set_status(
         self, state: StatusBarState, *, ask_count: int = 0, done_badge: bool = False
@@ -6308,54 +4280,6 @@ class StatusBarController(NSObject):
                 now=self._presentation_monotonic(),
                 sleeping=sleeping,
             )
-        if self.status_item is None:
-            return
-        button = self.status_item.button()
-        if button is None:
-            return
-        # Idle is the only state with no evidence of its own, so it is the
-        # only one that can be a lie. shown replaces it -- and only it --
-        # when JR-Bar knows it is unconnected or hearing nothing.
-        shown = self.displayed_status_state()
-        # The badge: with several sessions waiting at once, the count is
-        # the difference between "check sometime" and "two are stuck".
-        if getattr(self.settings, "menu_bar_label_enabled", False):
-            title = (
-                f" {shown.label} ({ask_count})" if ask_count >= 2 else f" {shown.label}"
-            )
-        elif shown is not state:
-            # Icon-only is a preference about a working monitor. "I cannot
-            # hear your agents" is not status, it is a broken product, and
-            # it gets words whether or not the label is switched on.
-            title = f" {shown.label}"
-        else:
-            # Icon-only, like native menu extras -- the symbol carries the
-            # state; text appears only when it MEANS something (a count).
-            title = f" ({ask_count})" if ask_count >= 2 else ""
-        if done_badge and ask_count == 0:
-            # "Something finished since you last looked" -- cleared the
-            # moment the menu opens (the T3 lastVisitedAt read model).
-            title = f"{title} \u2713" if title else " \u2713"
-        operator_state = self.current_operator_state
-        if (
-            type(glance) is ResolvedGlance
-            and type(operator_state) is CanonicalOperatorState
-            and shown is state
-        ):
-            title = f" {status_item_title(operator_state, glance) or title.strip()}"
-        button.setTitle_(title)
-        button.setImage_(
-            image_for_symbol(shown.symbol, shown.label)
-            or image_for_symbol(state.symbol, state.label)
-        )
-        button.setToolTip_(f"{PRODUCT_DISPLAY_NAME} Agent Monitor: {shown.label}")
-        if type(glance) is ResolvedGlance:
-            self._apply_status_accessibility_text(
-                glance,
-                self._status_finite_cues,
-            )
-        if previous != state:
-            log_status_bar(f"state={state.label}")
 
     def build_monitor(self) -> LiveAgentMonitor:
         socket_path = default_event_socket_path()
@@ -7071,43 +4995,6 @@ class StatusBarController(NSObject):
         else:
             self.mailbox_preferences_dirty = False
 
-    def schedule_mailbox_boundary(self, deadline_epoch) -> None:
-        if deadline_epoch is None:
-            timer = self.mailbox_boundary_timer
-            if timer is not None:
-                timer.invalidate()
-            self.mailbox_boundary_timer = None
-            self.mailbox_boundary_schedule.clear()
-            return
-        if self.mailbox_boundary_schedule.deadline_epoch == deadline_epoch:
-            return
-        timer = self.mailbox_boundary_timer
-        if timer is not None:
-            timer.invalidate()
-        token = self.mailbox_boundary_schedule.replace(deadline_epoch)
-        timer = NSTimer.timerWithTimeInterval_target_selector_userInfo_repeats_(
-            max(0.05, deadline_epoch - time.time()),
-            self,
-            "mailboxBoundary:",
-            token,
-            False,
-        )
-        NSRunLoop.currentRunLoop().addTimer_forMode_(timer, NSRunLoopCommonModes)
-        self.mailbox_boundary_timer = timer
-
-    def mailboxBoundary_(self, timer) -> None:
-        token = timer.userInfo()
-        if not self.mailbox_boundary_schedule.callback_due(
-            token,
-            now_epoch=time.time(),
-        ):
-            return
-        self.mailbox_boundary_timer = None
-        snapshot = getattr(self, "last_snapshot", None)
-        if snapshot is None:
-            return
-        _canonical_agent_browser_projection(snapshot, self)
-
     def load_operator_local_state(self) -> None:
         state_dir = default_state_dir()
         document = load_mailbox_preference_document(
@@ -7637,8 +5524,6 @@ class StatusBarController(NSObject):
     def reset_led_controllers_for_display_change(self) -> None:
         for controller in self.agent_led_controllers_by_device.values():
             controller.reset()
-        for controller in self.battery_led_controllers_by_device.values():
-            controller.reset()
         self.last_led_display_kind_by_device.clear()
         self.last_led_error = None
 
@@ -7646,17 +5531,13 @@ class StatusBarController(NSObject):
         agent_controller = self.agent_led_controllers_by_device.get(device_id)
         if agent_controller is not None:
             agent_controller.reset()
-        battery_controller = self.battery_led_controllers_by_device.get(device_id)
-        if battery_controller is not None:
-            battery_controller.reset()
         self.last_led_display_kind_by_device.pop(device_id, None)
         self.device_errors.pop(device_id, None)
         self.last_led_error = None
 
     def rekey_led_controllers_for_device(self, old_id: str, new_id: str) -> None:
         for entries in (
-            self.agent_led_controllers_by_device, self.battery_led_controllers_by_device,
-            self.last_led_display_kind_by_device, self.device_errors,
+            self.agent_led_controllers_by_device, self.last_led_display_kind_by_device, self.device_errors,
         ):
             if old_id in entries:
                 entries[new_id] = entries.pop(old_id)
@@ -7666,17 +5547,6 @@ class StatusBarController(NSObject):
         if controller is None:
             controller = AgentLedController(device_path=device.target)
             self.agent_led_controllers_by_device[device.device_id] = controller
-        controller.device_path = device.target
-        controller.brightness = self.effective_brightness_for_device(device)
-        controller.channel_gains = device.channel_gains
-        controller.resting_glow = device.resting_glow
-        return controller
-
-    def battery_controller_for_device(self, device: StatusBarDevice) -> BatteryLedController:
-        controller = self.battery_led_controllers_by_device.get(device.device_id)
-        if controller is None:
-            controller = BatteryLedController(device_path=device.target)
-            self.battery_led_controllers_by_device[device.device_id] = controller
         controller.device_path = device.target
         controller.brightness = self.effective_brightness_for_device(device)
         controller.channel_gains = device.channel_gains
@@ -8415,10 +6285,6 @@ class StatusBarController(NSObject):
         _vt0 = time.monotonic()
         dnd_projection = self.current_dnd_projection()
         self._consume_restricted_finite_cues(dnd_projection)
-        display_all = self.dnd_display_admits(
-            DisplayAdmission.ALL,
-            projection=dnd_projection,
-        )
         display_asks = self.dnd_display_admits(
             DisplayAdmission.ASKS,
             projection=dnd_projection,
@@ -8435,7 +6301,6 @@ class StatusBarController(NSObject):
         self.virtual_status_device.set_geometry_overrides(
             self.settings.screen_bar_gap_width, self.settings.screen_bar_wing_length
         )
-        self.virtual_status_device.set_bracket_style(self.settings.screen_bar_bracket_style)
         self.virtual_status_device.set_follow_alcove(
             self.settings.screen_bar_follow_alcove
         )
@@ -8444,28 +6309,6 @@ class StatusBarController(NSObject):
         )
         if callable(set_fullscreen):
             set_fullscreen(self.settings.screen_bar_show_in_full_screen)
-        # Left tip: the quota ember, brightening as the tightest visible
-        # lane sinks below its provider's threshold (the usage-aware
-        # subclass answers; this base has no usage and answers 0.0).
-        # Right tip: the independent unseen-completion gauge.
-        if self.settings.screen_bar_gauges_enabled and display_all:
-            snapshot = getattr(self, "last_snapshot", None)
-            right_on = (
-                bool(
-                    unseen_completions(
-                        snapshot,
-                        self,
-                        within_seconds=GAUGE_UNSEEN_COMPLETION_SECONDS,
-                    )
-                )
-                if snapshot is not None
-                else False
-            )
-            self.virtual_status_device.set_standing_gauges(
-                self.screen_bar_quota_ember_level(), right_on
-            )
-        else:
-            self.virtual_status_device.set_standing_gauges(0.0, False)
         # Click-to-answer: while an ask is live, the glowing bar itself
         # is the fastest route to the asking session -- click it and the
         # oldest unanswered ask's terminal comes forward. With no ask,
@@ -9571,15 +7414,13 @@ class StatusBarController(NSObject):
             device_display_kind == LED_DISPLAY_BATTERY
             and request.battery_snapshot is not None
         ):
-            battery_write = self.battery_controller_for_device(device).sync_snapshot(
-                request.battery_snapshot
-            )
-            write = LedStatusWrite(
-                state=LedDisplayState.WORKING,
-                target=battery_write.target,
-                program=battery_write.program,
-                changed=battery_write.changed,
-                error=battery_write.error,
+            controller = self.agent_controller_for_device(device)
+            write = controller.sync_program(
+                program_for_battery(
+                    request.battery_snapshot, led_count=device_led_count, brightness=controller.brightness
+                ),
+                LedDisplayState.WORKING,
+                hold_visible=False,
             )
             label = (
                 f"{device.name} Battery {request.battery_snapshot.percent}% "
@@ -9971,7 +7812,6 @@ class StatusBarController(NSObject):
             )
             self._status_finite_cues = finite_cues
             self._status_cue_deadline = finite_cues.next_deadline
-            self._apply_status_accessibility_text(glance, finite_cues)
         if not self._runtime_started or inputs.display_asleep or inputs.app_terminating:
             return None
         deadlines = [
@@ -10476,7 +8316,6 @@ class StatusBarController(NSObject):
             finite_cues = self.status_cue_coordinator.advance(now=now)
             self._status_finite_cues = finite_cues
             self._status_cue_deadline = finite_cues.next_deadline
-            self._apply_status_accessibility_text(glance, finite_cues)
         self._reconcile_current_presentation_inputs()
         if changed:
             self._production_force_refresh = True
@@ -10495,13 +8334,6 @@ class StatusBarController(NSObject):
     def peek_program(self, brightness: float, led_count: int = 8) -> str:
         """Withhold legacy capacity: nothing peeks onto the strip today."""
         return "off"
-
-    def screen_bar_quota_ember_level(self) -> float:
-        """How brightly the Screen Bar's left tip burns, 0..1 -- how far
-        the tightest visible lane has sunk below its provider's
-        threshold. This base collects no usage; the provider-usage
-        subclass overrides with the real reading."""
-        return 0.0
 
     def screen_bar_click_status(self):
         """The session a Screen Bar click should open: the OLDEST
@@ -10799,10 +8631,7 @@ class StatusBarController(NSObject):
     def current_led_targets(self) -> list[Path]:
         targets: list[Path] = []
         seen: set[str] = set()
-        for controller in (
-            *self.battery_led_controllers_by_device.values(),
-            *self.agent_led_controllers_by_device.values(),
-        ):
+        for controller in self.agent_led_controllers_by_device.values():
             target = controller.last_target or controller.device_path
             if target is None:
                 continue
@@ -10882,24 +8711,23 @@ class StatusBarController(NSObject):
     def sync_keep_awake(self, mode: AgentMode) -> None:
         quota_holds = getattr(self, "_quota_power_holds", None)
         snapshot = getattr(self, "last_snapshot", None)
+        if mode not in WORK_MODES and any(
+            not status.stale and status.mode in WORK_MODES
+            for status in getattr(snapshot, "statuses", ())
+        ):
+            # An ask or a failure leads the display, but another agent is
+            # still working, and the Mac must not sleep under it.
+            mode = AgentMode.WORKING
         if isinstance(quota_holds, QuotaPowerHoldCoordinator) and snapshot is not None:
-            capacity_by_provider = {
-                provider_id: capacity_snapshot
-                for provider_id, (capacity_snapshot, _projection) in getattr(
-                    self, "_capacity_detail_inputs", {}
-                ).items()
-            }
+            now = time.time()
+            usage = getattr(self, "provider_usage_state", None)
             mode = quota_adjusted_work_mode(
                 mode,
                 statuses=snapshot.statuses,
-                bindings_by_work=getattr(
-                    self, "_power_hold_account_bindings_by_work", {}
-                ),
-                capacity_by_provider=capacity_by_provider,
-                evidence_class_by_source=CAPACITY_EVIDENCE_CLASSES_BY_SOURCE,
-                context=capacity_execution_context(),
+                bindings_by_work={},
                 coordinator=quota_holds,
-                now=time.time(),
+                now=now,
+                **quota_hold_evidence(getattr(usage, "snapshots", ()), now=now),
             )
         was_running = self.keep_awake.process_running()
         apply_power_hold_settings(self.keep_awake, self.closed_lid_awake, self.settings)
@@ -10948,7 +8776,7 @@ class StatusBarController(NSObject):
         # a busy or slow card froze the whole UI ("clicked Devices, took
         # five seconds to register a scroll"). Worker thread, in-flight
         # guarded; the card can be as slow as it likes now.
-        if getattr(self, "_keepalive_poke_in_flight", False):
+        if getattr(self, "_keepalive_poke_in_flight", False) or device_sleep.asleep():
             return
         targets = self.status_keepalive_targets()
         controllers = tuple(
@@ -11111,123 +8939,6 @@ class StatusBarController(NSObject):
 # re-adapt them as legacy windows. Nothing needs it now -- a failed refresh
 # keeps the typed model and marks it stale -- and keeping it would leave a
 # ready-made way to turn authorised lanes back into raw ones.
-
-
-def mailbox_projection_rows(
-    projection: AttentionProjection,
-    target,
-) -> tuple:
-    """Return only the authoritative projected rows eligible for the mailbox.
-
-    ``all_rows``, because the mailbox is the one surface entitled to
-    sub-agents: it rolls a family's workers up UNDER their parent and
-    folds a worker's ask into the parent's row. It still publishes one
-    row per family -- 30 workers under two mains is two rows.
-    """
-    state = getattr(target, "clear_agents_state", None)
-    acknowledged = (
-        state.acknowledged_keys if type(state) is ClearAgentsState else frozenset()
-    )
-    if not acknowledged:
-        return projection.all_rows
-    return tuple(
-        row
-        for row in projection.all_rows
-        if not (
-            row.lifecycle_mode == LifecycleMode.COMPLETED_RECENTLY
-            and (
-                key := completion_presentation_key(row.source_status)
-            ) is not None
-            and key in acknowledged
-        )
-    )
-
-
-def project_mailbox_for_target(
-    projection: AttentionProjection,
-    target,
-) -> AgentMailboxProjection:
-    mailbox_projection = dataclass_replace(
-        projection,
-        # worker_rows is cleared, not carried: the replacement rows are
-        # already the whole family, and AttentionProjection re-splits
-        # them. Leaving the old tuple in place would double every worker.
-        visible_rows=mailbox_projection_rows(projection, target),
-        worker_rows=(),
-    )
-    return project_mailbox(
-        mailbox_projection,
-        previous_order=getattr(target, "mailbox_retained_order", None),
-        seen_completion_ids=getattr(target, "mailbox_seen_completion_ids", set()),
-    )
-
-
-def _canonical_agent_browser_projection(
-    snapshot,
-    target,
-    *,
-    text: str = "",
-    shelf: MailboxSectionKind | None = None,
-    family_key=None,
-    selected_work_key=None,
-):
-    state = getattr(snapshot, "operator_state", None)
-    if state is None:
-        state = getattr(target, "current_operator_state", None)
-    if state is None:
-        return None
-    target.current_operator_state = state
-    # Opening the dropdown ran this entire pipeline -- canonical mailbox
-    # projection + preference application + agent-browser document build,
-    # over the WHOLE operator state -- three to four times per click, and
-    # the extra passes only overwrote each other's results. Memoize per
-    # (state, query): the state object is held strongly so its identity
-    # cannot be recycled underneath the cache, and every call still has
-    # its side effects applied by the pass that actually computed.
-    # The minute bucket keeps age-derived facts honest: keyed on the
-    # state object alone, a session that died QUIETLY never crossed the
-    # browser's one-hour stale boundary until some unrelated event
-    # produced a new state -- the shelf only aged when something else
-    # happened to move.
-    memo_key = (text, shelf, family_key, selected_work_key, int(time.time() // 60.0))
-    memo = getattr(target, "_mailbox_projection_memo", None)
-    if memo is not None and memo[0] is state and memo[1] == memo_key:
-        return memo[2]
-    previous_order = {
-        key: order
-        for key, order in getattr(target, "mailbox_retained_order", {}).items()
-        if type(key) is not str and type(order) is int and order >= 0
-    }
-    mailbox = project_canonical_mailbox(
-        state,
-        previous_order=previous_order,
-    )
-    preferences = apply_mailbox_preferences(
-        mailbox,
-        getattr(target, "mailbox_preferences", ()),
-        now=time.time(),
-    )
-    if type(preferences) is not MailboxPreferenceProjection:
-        return None
-    target.current_mailbox_projection = preferences.projection
-    target.mailbox_retained_order = dict(preferences.projection.retained_order)
-    scheduler = getattr(target, "schedule_mailbox_boundary", None)
-    if callable(scheduler):
-        scheduler(preferences.next_wake_epoch)
-    documents = build_agent_browser_documents(
-        state,
-        preferences.projection,
-        preferences,
-        getattr(target, "local_triage_state", LocalTriageState(())),
-    )
-    projected = project_agent_browser(
-        documents,
-        AgentBrowserQuery(text, shelf=shelf, family_key=family_key),
-        generation=state.generation,
-        selected_work_key=selected_work_key or family_key,
-    )
-    target._mailbox_projection_memo = (state, memo_key, projected)
-    return projected
 
 
 def _request_for_work(state, work_key):
@@ -11598,21 +9309,15 @@ def duplicate_device_suffix(device: StatusBarDevice) -> str:
 def unseen_completions(
     snapshot,
     target,
-    *,
-    within_seconds: float = COMPLETED_VISIBLE_SECONDS,
 ) -> list[AgentStatus]:
-    """Main-session completions the user has NOT seen: finished inside
-    ``within_seconds``, not acknowledged by any surface and not answered at
-    the terminal moments ago.
-
-    ``within_seconds`` narrows the window for surfaces with less
-    patience than the default (the Screen Bar's green tip)."""
+    """Main-session completions the user has NOT seen: finished recently, not
+    acknowledged by any surface and not answered at the terminal moments ago."""
     return list(
         select_unseen_completions(
             snapshot.statuses,
             getattr(snapshot, "stale_statuses", ()),
             collected_at=snapshot.collected_at,
-            within_seconds=within_seconds,
+            within_seconds=COMPLETED_VISIBLE_SECONDS,
             acknowledged_keys=clear_agents_state_for_target(target).acknowledged_keys,
             attended_prompt_epoch=getattr(
                 target, "_attended_prompt_epoch", {}
@@ -11624,7 +9329,7 @@ def unseen_completions(
 
 def recent_statuses(snapshot) -> list[AgentStatus]:
     """Main sessions only -- sub-agents render indented under their
-    parent (via the mailbox worker rollup), not as top-level rows."""
+    parent, not as top-level rows."""
     statuses = [status for status in snapshot.statuses if not status.is_subagent]
     # Freshly finished sessions stay visible (with their "new" tag)
     # even while other sessions keep working -- the collector demotes
@@ -11679,13 +9384,6 @@ def ask_statuses(projection, settings=None, *, include_quieted=False) -> list[Ag
                     if row.source_status.ask_quieted
                     and (not row.is_subagent or row.unlinked_worker or settings.subagent_asks_alert))
     return rows
-
-
-_symbol_image_cache: dict[tuple[str, str], object] = {}
-
-
-def image_for_symbol(symbol: str, description: str):
-    return None
 
 
 def log_status_bar_debug(message: str) -> None:

@@ -646,10 +646,6 @@ class UsageHistoryService:
                 and entry.document is not None and entry.document.get("reading_files", 0) > 0
             )
 
-    def last_scan_at(self) -> float:
-        """When the newest successful scan finished, or 0.0 before the first."""
-        with self._state_lock:
-            return max((entry.scanned_at or 0.0 for entry in self._entries.values() if entry.error is None), default=0.0)
 
     def is_scanning(self) -> bool:
         with self._state_lock:

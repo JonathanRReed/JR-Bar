@@ -246,16 +246,16 @@ def test_an_editors_half_written_save_is_waited_for_not_moved_out_from_under_it(
 
     _tick(controller)
     # The editor is still writing: the file changes between the looks.
-    daemon.path.write_text('{"alert_burst": 9, "tips_enabled": fal', encoding="utf-8")
+    daemon.path.write_text('{"alert_burst": 9, "completion_sweep_enabled": fal', encoding="utf-8")
     _tick(controller)
     assert daemon.kept() == [] and daemon.path.exists()
     assert controller._core_settings_conflict is not None
 
     # The editor finishes. Its file is adopted whole; nothing was set aside.
-    daemon.path.write_text(json.dumps({"alert_burst": 9, "tips_enabled": False}), encoding="utf-8")
+    daemon.path.write_text(json.dumps({"alert_burst": 9, "completion_sweep_enabled": False}), encoding="utf-8")
     _tick(controller)
 
-    assert controller.settings.alert_burst == 9 and controller.settings.tips_enabled is False
+    assert controller.settings.alert_burst == 9 and controller.settings.completion_sweep_enabled is False
     assert daemon.kept() == []
     assert json.loads(daemon.replaced.read_text(encoding="utf-8"))["alert_burst"] == 6
     assert controller._core_settings_conflict is None and controller._core_settings_unsettled is None

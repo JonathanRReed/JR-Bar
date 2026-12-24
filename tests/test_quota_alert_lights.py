@@ -1,4 +1,4 @@
-"""A lapsed window stops driving the Screen Bar ember and the runway LED.
+"""When a low quota reaches the lights: a live warning does, a lapsed or spent window does not.
 
 These sit apart from ``tests/test_jrbar.py`` on purpose: they need only a
 stand-in controller, a fixed clock, and the pure selection code.
@@ -21,7 +21,6 @@ from jrbar.provider_usage_platform import (
     ProviderUsageSnapshot,
     UsageLane,
 )
-from jrbar.provider_usage_status_projection import screen_bar_quota_ember_level
 from tests.usage_burn import burned
 
 NOW = 1_787_000_000.0
@@ -79,14 +78,14 @@ def _controller(snapshot: ProviderUsageSnapshot, *, threshold: float = 20.0):
     )
 
 
-@pytest.mark.parametrize(("state", "bindable", "lapsed", "quiet", "pulses", "ember"), [
-    (ProviderSourceState.READY, True, False, False, True, 0.75),
-    (ProviderSourceState.READY, True, False, True, False, 0.75),
-    (ProviderSourceState.READY, False, False, False, False, 0.0),
-    (ProviderSourceState.STALE, True, False, False, False, 0.75),
-    (ProviderSourceState.STALE, True, True, False, False, 0.0),
+@pytest.mark.parametrize(("state", "bindable", "lapsed", "quiet", "pulses"), [
+    (ProviderSourceState.READY, True, False, False, True),
+    (ProviderSourceState.READY, True, False, True, False),
+    (ProviderSourceState.READY, False, False, False, False),
+    (ProviderSourceState.STALE, True, False, False, False),
+    (ProviderSourceState.STALE, True, True, False, False),
 ])
-def test_capacity_authority_at_the_wire_and_light_outputs(state, bindable, lapsed, quiet, pulses, ember):
+def test_capacity_authority_at_the_wire_and_light_outputs(state, bindable, lapsed, quiet, pulses):
     from jrbar.provider_usage_feedback import alert_new_critical_pace
 
     reset = NOW - 60 if lapsed else NOW + 2.5 * 3600
@@ -106,13 +105,6 @@ def test_capacity_authority_at_the_wire_and_light_outputs(state, bindable, lapse
     assert published == (["quota_pace"] if pulses else [])
     active = getattr(controller, "quota_blink_until", 0) > 0
     assert beacon_program(DotBeaconFacts(capacity_active=active))[1] == ("capacity" if pulses else "idle")
-    assert screen_bar_quota_ember_level(controller, wall_clock=lambda: NOW) == pytest.approx(ember)
-
-
-def test_a_lapsed_low_lane_leaves_the_ember_dark() -> None:
-    controller = _controller(_snapshot(5.0, reset_at=NOW - 3_600.0))
-
-    assert screen_bar_quota_ember_level(controller, wall_clock=lambda: NOW) == 0.0
 
 
 def test_the_runway_led_program_reads_its_state_once_and_survives_a_lapse() -> None:
@@ -141,13 +133,6 @@ def test_the_runway_led_program_reads_its_state_once_and_survives_a_lapse() -> N
     assert len(calls) == 1
 
 
-def test_a_reported_limit_silences_the_gauge_even_when_cached_quota_still_has_headroom():
-    snapshot = _snapshot(5.0, reset_at=NOW + 3600)
-    controller = _controller(snapshot)
-    controller._capacity_limit_seen = {snapshot.identity: NOW + 1}
-    assert screen_bar_quota_ember_level(controller, wall_clock=lambda: NOW + 2) == 0
-
-
 @pytest.mark.parametrize("state", [ProviderSourceState.READY, ProviderSourceState.STALE])
 def test_spent_weekly_lane_stays_quiet_beside_healthy_short_and_model_lanes(state):
     weekly = _snapshot(0, reset_at=NOW + 158_572, state=state)
@@ -174,6 +159,5 @@ def test_spent_weekly_lane_stays_quiet_beside_healthy_short_and_model_lanes(stat
         update_capacity_limit_alert(controller, projection, wall_now=NOW + offset,
                                     monotonic_now=20 + offset, signal_kind="quota")
         assert controller.quota_blink_until == 0 and notices == []
-        assert screen_bar_quota_ember_level(controller, wall_clock=lambda: NOW + offset) == 0
         active = 20 + offset < controller.quota_blink_until
         assert beacon_program(DotBeaconFacts(capacity_active=active)) == ("off", "idle", False)

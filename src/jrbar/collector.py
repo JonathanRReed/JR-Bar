@@ -31,6 +31,7 @@ from typing import Any, Protocol
 from .ask_lifetime import ask_dismissal_key
 from .boot_identity import boot_identifier_basis
 from .capacity_types import SourceKey
+from .codex_internal import is_internal_prompt
 from .completion_inbox import CompletionInbox
 from .completion_visibility import (
     COMPLETED_VISIBLE_SECONDS as _COMPLETED_VISIBLE_SECONDS,
@@ -60,6 +61,7 @@ from .models import (
 )
 from .operator_state import (
     ACTIVE_SILENCE_SECONDS,
+    ACTIVE_SILENCE_SECONDS_BY_PROVIDER,
     MAX_CANONICAL_REQUESTS,
     MAX_CANONICAL_WORKS,
     PRESENCE_HORIZON_SECONDS,
@@ -78,6 +80,7 @@ from .operator_state import (
     SemanticEventKey,
     TransitionKind,
     _clock_discontinuous,
+    active_silence_seconds_for,
     apply_acknowledgements,
     apply_ask_dismissals,
     empty_operator_state,
@@ -2954,7 +2957,7 @@ class LiveAgentMonitor(LiveSessionMemory):
             select=lambda *family: _CanonicalProjection().select(*family, horizon),
             project=self._canonical_projection.project,
             compute=compute,
-            windows=(horizon, WORKING_SILENCE_SECONDS, *windows.values()),
+            windows=(horizon, WORKING_SILENCE_SECONDS, *ACTIVE_SILENCE_SECONDS_BY_PROVIDER.values(), *windows.values()),
             session_is_live=lambda status: self.session_is_live(status),
         )
         return roster
@@ -5374,10 +5377,13 @@ def status_for_snapshot(
         AgentMode.LONG_TASK_PROGRESS,
     )
     if working_shaped and post_tool_working_visible_seconds >= 0:
-        if status.event_name in ("PostToolUse", "PostToolUseFailure"):
+        if (
+            status.event_name in ("PostToolUse", "PostToolUseFailure")
+            and status.provider not in ACTIVE_SILENCE_SECONDS_BY_PROVIDER
+        ):
             window = post_tool_working_visible_seconds
         else:
-            window = WORKING_SILENCE_SECONDS
+            window = active_silence_seconds_for(status.provider)
         if not is_recent(now, status.updated_at, window):
             if session_is_live is not None and session_is_live(status):
                 # Liveness beats silence: still working, just quiet.
@@ -5550,15 +5556,8 @@ def should_ignore_record(record: HookEvent, metadata: StatusMetadata) -> bool:
             _string_or_none(raw.get("last_assistant_message")),
         )
         if part
-    ).lower()
-    if not text:
-        return False
-
-    internal_prompts = (
-        "generate 0 to 3 hyperpersonalized suggestions",
-        "you are an expert at upholding safety and compliance standards",
     )
-    return any(prompt in text for prompt in internal_prompts)
+    return is_internal_prompt(text)
 
 
 def read_recent_lines(path: Path, max_lines: int, *, max_bytes: int = RECENT_LINES_MAX_BYTES) -> list[str]:

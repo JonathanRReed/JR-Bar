@@ -80,7 +80,7 @@ privileged. `jrbar outcomes` reads the same totals through the open
 | `~/.local/state/jrbar/last-alive`, `daemon-gaps.json` | daemon | an empty file touched once a minute while the daemon runs, and the times it was not running while agents worked |
 | `~/.local/state/jrbar/cloud-ingest.token` | daemon | bearer token for the loopback ingest listener |
 | `~/.local/state/jrbar/activity-ledger.json` | daemon | the activity ledger behind "Since you left" and History |
-| `~/Library/Application Support/JR-Bar/` | daemon | `operator-history.json` and `capacity-history.json` (each behind its own retention consent) |
+| `~/Library/Application Support/JR-Bar/` | daemon | `operator-history.json` (behind its own retention consent). An older version may have left a `capacity-history.json`; nothing reads it |
 | Keychain, service `com.jonathanreed.jrbar.provider.<id>` | daemon | provider secrets; nothing secret is written to a file |
 | `~/.local/share/jrbar/` | installer | where `scripts/install-agents.sh` keeps a source install's `bin/jrbar-hook`; the old SidePulse copy is carried here by `migration.py` |
 | `~/.claude/settings.json`, `~/.codex/config.toml`, `~/.gemini/config/hooks.json`, `~/.pi/agent/extensions/jrbar.ts`, … | providers | hook registrations JR-Bar writes and recognises (`install.py`) |

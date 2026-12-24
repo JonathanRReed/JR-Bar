@@ -1164,7 +1164,6 @@ def _apply_clear_agents_plan(self, plan) -> None:
     except (OSError, TypeError, ValueError) as error:
         raise CommandError("refused", f"could not save the clear receipts: {error}") from error
     self.clear_agents_state = plan.next_state
-    self.current_mailbox_projection = None
     self._core_publish_state()
 
 
@@ -1264,7 +1263,6 @@ def _cmd_dismiss_session(self, args):
     except (OSError, TypeError, ValueError) as error:
         raise CommandError("refused", f"could not save the dismissal: {error}") from error
     self.clear_agents_state = next_state
-    self.current_mailbox_projection = None
     self._core_publish_state()
     return {"session": agent_id, "dismissed": True}
 
@@ -1329,7 +1327,6 @@ def _cmd_dismiss_ask(self, args):
     monitor = getattr(self, "monitor", None)
     if monitor is not None:
         monitor.revision += 1
-    self.current_mailbox_projection = None
     self.refresh_(None)
     return {"session": agent_id, "dismissed": True, "opened_at": opened_at}
 
@@ -10261,10 +10258,7 @@ def build_headless_controller_class() -> type:
             (upstream's app, a shell ``echo``, a second JR-Bar) changed the
             device's program behind our back, found by a fresh read at the
             reassert cadence. Twice in ten minutes and JR-Bar stops
-            rewriting it, so the two never fight over the flash. The strip
-            and a Dot drawing its own display are checked; a linked Dot is
-            not (``AgentLedController._foreign_write_seen`` says why), so
-            its card never carries this receipt."""
+            rewriting it, so the two never fight over the flash."""
             receipts: dict[str, Any] = {}
             window = 600.0
             now = time.monotonic()

@@ -536,14 +536,15 @@ def test_provider_cache_path_matches_what_scan_usage_writes(tmp_path: Path) -> N
     assert usage_stats.provider_cache_path(None, keys["codex"]) is None
 
 
-def test_totals_from_records_windows_first_then_counts_each_key_once() -> None:
-    """The scan and the cache readers total through this one function."""
+def test_totals_take_the_window_first_then_count_each_key_once() -> None:
     old = ("claude", "s1", "opus", 100.0, 99, 0, 0, 99, "k-old")
     first = ("claude", "s1", "opus", 900.0, 10, 4, 0, 5, "k1")
     repeat = ("claude", "s1", "opus", 901.0, 10, 4, 0, 5, "k1")
     other = ("claude", "s2", "no-such-model-x", 902.0, 1, 0, 0, 2, "k2")
 
-    totals = usage_stats._totals_from_records([old, first, repeat, other], 500.0)
+    totals = usage_stats._totals_from_window(
+        usage_stats._canonical_window_records([old, first, repeat, other], 500.0)
+    )
 
     assert totals.records == [first, other]
     assert totals.sessions == {"s1", "s2"}

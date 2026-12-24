@@ -16,7 +16,6 @@ from jrbar.capacity_types import (
     CapacityValidationError,
     CapacityValue,
     ExecutionContext,
-    ForecastConfidence,
     LaneApplicability,
     ObservationState,
     QuotaEffect,
@@ -25,7 +24,6 @@ from jrbar.capacity_types import (
     QuotaLaneObservation,
     ResetFact,
     ResetState,
-    SampleDisposition,
     SourceHealthKind,
     SourceKey,
 )
@@ -169,8 +167,6 @@ def test_canonical_enums_keep_truth_and_authority_states_distinct__and_2_more() 
     assert ObservationState.STALE is not ObservationState.LAST_KNOWN_GOOD
     assert len(set(ResetState)) == 6
     assert LaneApplicability.AMBIGUOUS is not LaneApplicability.INAPPLICABLE
-    assert SampleDisposition.IDENTITY_AMBIGUOUS is not SampleDisposition.INVALID
-    assert ForecastConfidence.UNAVAILABLE is not ForecastConfidence.LOW_LINEAR
 
     # --- scenario: source_and_lane_keys_are_immutable_stable_value_identities
     """Mutable or object-identity keys would split the same lane across observations."""
@@ -466,4 +462,3 @@ def test_feature_lane_forbids_a_model_discriminator__and_1_more() -> None:
     )
     assert context.provider_ids == ("codex",)
     assert context.source_instances == ("source:local-01",)
-

@@ -253,7 +253,7 @@ final class UsageCenterStore {
     }
 
     enum NoticeAction: Equatable {
-        case range, metric, refresh, planLimits
+        case range, metric, refresh
         case providerEnabled(String), usageConsent(String), addInstance(String)
         case providerAction(String), resignIn(String)
         case revokeConsent(ConsentRevocation)
@@ -919,28 +919,6 @@ final class UsageCenterStore {
             .first(where: { $0.identifier?.rawValue == "settings" })?
             .delegate as? SettingsWindowController {
             controller.show(chapter: .usage)
-        }
-    }
-
-    /// `claude_plan_limits_enabled`, consent-stamped the same way the
-    /// Settings page writes it: the consent version lands first so a
-    /// consent-aware core sees it already in the document.
-    var claudePlanLimitsEnabled: Bool { document?.bool("claude_plan_limits_enabled") ?? false }
-
-    func enableClaudePlanLimits() {
-        Task { [weak self] in
-            guard let self else { return }
-            do {
-                _ = try await self.core.setSetting("claude_plan_limits_consent_version", value: .number(1))
-                let reply = try await self.core.setSetting("claude_plan_limits_enabled", value: .bool(true))
-                if !reply.ok {
-                    self.show(error: reply.error?.sentence ?? "Plan limits stayed off", action: .planLimits)
-                } else {
-                    self.actionSucceeded(.planLimits)
-                }
-            } catch {
-                self.show(error: "Plan limits not enabled: \(Self.describe(error))", action: .planLimits)
-            }
         }
     }
 
