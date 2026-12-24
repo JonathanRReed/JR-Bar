@@ -536,6 +536,7 @@ def _handover_steps(steps):
 
 def _cycle(agents, settings, count, warnings):
     from . import colors as c
+    from .light_frames import dot_radar
     from .motion_shapes import _number, _whole, shade
 
     max_step_lines = max(1, c.MAX_LED_LINES - 2)
@@ -557,6 +558,13 @@ def _cycle(agents, settings, count, warnings):
             sweep = max(1, (cycle - lead) // 2)
             body = [" ".join(shade(peak, level) for level in tail) + f" {lead}ms cosine",
                     f"roll-right {sweep}ms linear", f"roll-left {sweep}ms linear"]
+        elif settings.agent_animation(agent.provider) == "scanner" and count == 2 and len(agents) > 3:
+            # Four of the full drawing are longer than one Dot program.
+            peak = c._peak_for_state(agent.color, agent.state, settings)
+            params = settings.agent_animation_parameters(agent.provider)
+            body = dot_radar(
+                peak, shade(peak, _number(params, "background_glow", 0, 0, 100) / 100), glow=1.0, brief=True,
+                pass_ms=settings.agent_cycle_ms(agent.provider, c.provider_cycle_ms(agent.provider, settings)))
         else:
             body = _body(agent, settings, count, compact=True)
         animation, _ = read_program("\n".join(body))

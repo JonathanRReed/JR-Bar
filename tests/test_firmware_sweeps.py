@@ -120,7 +120,7 @@ def _head_runs(frames) -> list[list[int]]:
     return runs
 
 
-@pytest.mark.parametrize("motion", ("scanner", "kitt", "pendulum"))
+@pytest.mark.parametrize("motion", ("kitt", "pendulum"))
 def test_bouncing_motions_light_every_led_in_each_direction(motion: str) -> None:
     frames, _loop = _second_loop(_solo_program(motion))
     runs = _head_runs(frames)
@@ -130,14 +130,14 @@ def test_bouncing_motions_light_every_led_in_each_direction(motion: str) -> None
     assert any(run == list(range(7, -1, -1)) for run in inbound), runs
 
 
-@pytest.mark.parametrize("motion", ("scanner", "kitt", "pendulum"))
+@pytest.mark.parametrize("motion", ("kitt", "pendulum"))
 @pytest.mark.parametrize("seconds", (2.2,))
 def test_a_sweep_turns_lit_at_both_ends(motion: str, seconds: float) -> None:
     """A sweep that turns at a lit end never goes dark on the way round.
     The settle ease that opens other loops went back to the floor at the
     top of every loop, which is the LED 0 end of the swing: the Pendulum
-    went near-dark there for about 190 ms each time, Knight Rider and the
-    Scanner for 60-80 ms, while the LED 7 end turned lit."""
+    went near-dark there for about 190 ms each time and Knight Rider for
+    60-80 ms, while the LED 7 end turned lit."""
     frames, _loop = _second_loop(_solo_program(motion, cycle_seconds=seconds))
     crest = max(max(frame) for frame in frames)
     run = longest = 0
@@ -145,6 +145,34 @@ def test_a_sweep_turns_lit_at_both_ends(motion: str, seconds: float) -> None:
         run = run + 1 if max(frame) < 0.15 * crest else 0
         longest = max(longest, run)
     assert longest <= 3, (motion, seconds, longest * FRAME_MS)
+
+
+def test_the_scanner_runs_one_way_and_finds_something_new_each_pass() -> None:
+    """Radar, not a narrower Knight Rider: a dim line crosses the strip the
+    same way every pass, the LEDs it finds flare at full light and die away
+    slowly, the second pass finds others, and the strip is never dark."""
+    frames, loop = _second_loop(_solo_program("scanner"))
+    crest = max(max(frame) for frame in frames)
+    peak = [max(frame[led] for frame in frames) for led in range(8)]
+    finds = [led for led in range(8) if peak[led] > 0.9 * crest]
+    assert finds == [2, 5, 7], peak
+    assert all(0.05 * crest < peak[led] < 0.4 * crest for led in range(8) if led not in finds), peak
+    assert min(max(frame) for frame in frames) > 0
+    # Each find is seen once in two passes, and fades slower than it flared.
+    half = len(frames) // 2
+    top = {led: max(range(len(frames)), key=lambda index: frames[index][led]) for led in finds}
+    assert len({top[led] < half for led in finds}) == 2, top
+    for led in finds:
+        lit = [frames[(top[led] + index) % len(frames)][led] > 0.25 * crest for index in range(-half, half)]
+        before, after = sum(lit[:half]), sum(lit[half:])
+        assert after > 1.5 * before, (led, before, after)
+    # The line only ever moves on, or starts over from the first LED.
+    line = [led for led in range(8) if led not in finds]
+    passes = sorted((index, led) for led in line for index in range(1, len(frames) - 1)
+                    if frames[index][led] > 0.5 * peak[led]
+                    and frames[index - 1][led] < frames[index][led] >= frames[index + 1][led])
+    path = [led for _index, led in passes]
+    assert sum(after < before for before, after in pairwise(path)) <= 2, path
 
 
 def test_heartbeat_beats_twice_every_cycle() -> None:

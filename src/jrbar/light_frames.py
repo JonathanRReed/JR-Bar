@@ -293,7 +293,6 @@ def radar(peak: str, floor_color: str, *, led_count: int, step_ms: int, line_led
     half = (led_count + 1) // 2
     finds = RADAR_FINDS if led_count == 8 else (half, led_count + half - 1)
     dim = _mix(floor_color, peak, RADAR_LINE)
-    reach = max(1, round(step_ms * line_leds))
     lines = [f"{floor_color} 0ms; {finds[-1] % led_count}:{peak} 0ms"]
     before = finds[-1] - 2 * led_count
     for find in finds:
@@ -305,8 +304,11 @@ def radar(peak: str, floor_color: str, *, led_count: int, step_ms: int, line_led
         for place in range(before + 2, find):
             led = place % led_count
             if led != faded:
-                delay = (place - before - 1) * step_ms
-                segments.append(f"{led}:{dim} {format_time(2 * reach)} pulse {format_time(delay)}")
+                # A wide line narrows beside a find, so its width never
+                # makes the pass take longer.
+                passing = (place - before) * step_ms
+                reach = min(round(step_ms * line_leds), passing, span - passing)
+                segments.append(f"{led}:{dim} {format_time(2 * reach)} pulse {format_time(passing - reach)}")
         rise = min(step_ms, 160)
         segments.append(f"{find % led_count}:{peak} {format_time(rise)} {format_time(span - rise)}")
         lines.append("; ".join(segments))
@@ -314,23 +316,25 @@ def radar(peak: str, floor_color: str, *, led_count: int, step_ms: int, line_led
     return lines
 
 
-def dot_radar(peak: str, floor_color: str, *, pass_ms: int, glow: float) -> list[str]:
+def dot_radar(peak: str, floor_color: str, *, pass_ms: int, glow: float, brief: bool = False) -> list[str]:
     """Scanner on two LEDs: a find flares on one and dies away slowly, then
     another on the other, sooner than the eye expects. The old find goes out
-    as the new one flares, so the two are never lit alike."""
+    as the new one flares, so the two are never lit alike.
+
+    ``brief`` is for four agents taking turns: it fades in from the turn
+    before, and a find always takes until the next one to die away."""
     dim = _mix(floor_color, peak, RADAR_LINE)
     rise = 140
     lines = [f"{floor_color} 0ms; 0:{dim} 0ms"]
     for found, old, share in ((1, 0, 1.2), (0, 1, 0.8)):
         fade = round(pass_ms * share) - rise
-        dying = round(fade * (0.5 + 0.5 * glow))
+        dying = fade if brief else round(fade * (0.5 + 0.5 * glow))
+        # The LED that went out keeps the time, so the wait needs no line.
         lines += [
             f"{found}:{peak} {format_time(rise)}; {old}:{floor_color} {format_time(rise)}",
-            f"{found}:{dim} {format_time(dying)} ease-out",
+            f"{found}:{dim} {format_time(dying)} ease-out; {old}:{floor_color} {format_time(fade)}" + (" ease-out" if brief else ""),
         ]
-        if fade - dying >= 40:
-            lines.append(f"{found}:{dim} {format_time(fade - dying)}")
-    return lines
+    return lines[1:] if brief else lines
 
 
 def gleam(peak: str, spark: str, *, led_count: int, cycle_ms: int, bed: float) -> list[str]:
@@ -338,11 +342,12 @@ def gleam(peak: str, spark: str, *, led_count: int, cycle_ms: int, bed: float) -
     runs along it and is gone, the way light catches the rim of a glass."""
     held = _shade(peak, bed)
     step = max(60, round(cycle_ms * 0.32 / led_count))
+    flash = max(240, 2 * step)
     segments = [
-        f"{led}:{spark} {format_time(max(180, 2 * step))} pulse" + (f" {format_time(led * step)}" if led else "")
+        f"{led}:{spark} {format_time(flash)} pulse" + (f" {format_time(led * step)}" if led else "")
         for led in range(led_count)
     ]
-    crossing = (led_count - 1) * step + max(180, 2 * step)
+    crossing = (led_count - 1) * step + flash
     return [f"{held} {format_time(max(200, cycle_ms - crossing))} cosine", "; ".join(segments)]
 
 
