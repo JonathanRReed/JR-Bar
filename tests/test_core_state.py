@@ -96,3 +96,34 @@ def test_unchanged_input_revisions_skip_hashing_without_changing_admission(monke
     revisions[CoreDomain.AGENTS] += 1
     assert stamped.observe(facts, revisions=revisions) == reference.observe(facts)
     assert stamped.snapshot == reference.snapshot
+
+
+def test_compared_values_admit_exactly_what_hashing_admits():
+    """Frozen rows, changed, changed back, rebuilt equal, dropped and restored."""
+    import random
+    from dataclasses import dataclass
+
+    @dataclass(frozen=True)
+    class Row:
+        name: str
+        stamp: float
+        inner: tuple = ()
+
+    steps = random.Random(4)
+    compared, hashed = CoreStateStore(), CoreStateStore()
+    immutable = frozenset({CoreDomain.OPERATOR, CoreDomain.ATTENTION})
+    changes = 0
+    for _ in range(400):
+        # A few worlds, built again from nothing each time they return.
+        world = random.Random(steps.randrange(4))
+        facts = {
+            domain: tuple(Row(f"row {index}", float(world.randrange(2)), (Row("child", 0.0),))
+                          for index in range(world.randrange(3)))
+            for domain in (CoreDomain.OPERATOR, CoreDomain.ATTENTION, CoreDomain.BATTERY)
+            if world.random() < 0.8
+        }
+        urgent = frozenset({CoreDomain.ATTENTION}) if steps.random() < 0.5 else frozenset()
+        delta = compared.observe(facts, immutable=immutable, urgent_domains=urgent)
+        assert delta == hashed.observe(facts, urgent_domains=urgent)
+        changes += delta.changed
+    assert 100 < changes < 400

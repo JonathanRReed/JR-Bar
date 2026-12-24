@@ -772,6 +772,8 @@ else:
             return self._core_state_store().observe(
                 values,
                 revisions=revisions,
+                # Frozen dataclasses of tuples and plain values, all of them.
+                immutable=frozenset({CoreDomain.OPERATOR, CoreDomain.ATTENTION, CoreDomain.REMOTE}),
                 urgent_domains=(
                     frozenset({CoreDomain.ATTENTION}) if urgent else frozenset()
                 ),
