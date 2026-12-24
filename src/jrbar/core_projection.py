@@ -1725,6 +1725,22 @@ class StateProjectionMemo:
         self._names = {}, {}
         self._targets_key = None
         self._targets = {}
+        self.checks: Counter[str] = Counter()
+
+    def check(self, rows, fresh) -> None:
+        """Count what differs from ``fresh``, rows made without this memo, and
+        forget everything remembered about sessions."""
+        found = {row["id"]: row for row in rows}
+        differing = Counter(name for row in fresh for name in row.keys() | found[row["id"]].keys()
+                            if row.get(name) != found[row["id"]].get(name))
+        self.checks.update({**differing, "checks": 1, "checks_that_differed": int(bool(differing))})
+        self.sessions, self._names_key, self._targets_key = {}, None, None
+
+    def check_counts(self) -> dict[str, object]:
+        """For ``jrbar doctor``: field names and counts, never a row's content."""
+        counts = dict(self.checks)
+        return {"checks": counts.pop("checks", 0), "differed": counts.pop("checks_that_differed", 0),
+                "fields": counts}
 
     def devices(self, devices) -> list[dict[str, Any]]:
         facts = tuple(devices)
@@ -2021,6 +2037,7 @@ def build_state_document(
     quiet_worker_ids: frozenset[str] | None = None,
     ask_stale_after_seconds: float = ASK_MAY_BE_STALE_SECONDS,
     projection_memo: StateProjectionMemo | None = None,
+    check_memo: bool = False,
 ) -> dict[str, Any]:
     """The full ``state`` frame. ``snapshot`` is a MonitorSnapshot-shaped
     object; ``deck`` is ``core_deck.build_deck_document``'s ``state.deck``;
@@ -2032,11 +2049,14 @@ def build_state_document(
     ``sessions`` holds only what the panel should be looking at: live
     sessions, plus finished ones nobody has acknowledged yet. Everything
     older is in ``list_history``, and ``hidden_count`` says how many main
-    sessions that is (see ``completion_visibility``)."""
+    sessions that is (see ``completion_visibility``).
+
+    ``check_memo`` makes every row again without ``projection_memo``, counts
+    what differs, and uses the new rows."""
     unusable_hooks = dict(getattr(snapshot, "unusable_hooks", ()))
     group_resolution = _agent_group_resolution(snapshot, now=now)
-    projected, ask_ids = project_session_rows(
-        snapshot,
+    project = partial(
+        project_session_rows, snapshot,
         ask_statuses=ask_statuses,
         operator_state=operator_state,
         extras_by_id=extras_by_id,
@@ -2048,8 +2068,12 @@ def build_state_document(
         now=now,
         ask_stale_after_seconds=ask_stale_after_seconds,
         group_resolution=group_resolution,
-        memo=projection_memo,
     )
+    projected, ask_ids = project(memo=projection_memo)
+    if check_memo and projection_memo is not None:
+        fresh, _ = project()
+        projection_memo.check(projected, fresh)
+        projected = fresh
     extras_by_id = extras_by_id or {}
     # An ask is the loudest thing the panel can show, so visibility never
     # gets to evict the row that carries one: a session with a live ask

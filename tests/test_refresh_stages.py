@@ -199,6 +199,9 @@ def test_a_state_document_from_remembered_rows_is_the_one_built_afresh(monkeypat
             }
             before = seen["built"]
             document = build_state_document(**options, projection_memo=memo)
+            if seen["frames"] % 50 == 49:
+                assert document == build_state_document(**options, projection_memo=memo, check_memo=True)
+            seen["frames"] += 1
             seen["again"] += seen["built"] - before
             seen["rows"] += len(rows)
             seen["quiet"] += sum(bool(row.get("quiet")) for row in document["sessions"])
@@ -206,6 +209,25 @@ def test_a_state_document_from_remembered_rows_is_the_one_built_afresh(monkeypat
             assert document == build_state_document(**options)
     assert seen["again"] < seen["rows"] * 0.7, seen
     assert seen["quiet"] and seen["asks"], seen
+    assert memo.check_counts() == {"checks": 15, "differed": 0, "fields": {}}
+
+
+def test_a_check_counts_a_wrong_panel_row_and_puts_it_right(monkeypatch):
+    world = World(0, monkeypatch)
+    world.monitor.ingest_record(HookEvent("claude", world.stamp(world.now), "UserPromptSubmit", {
+        "hook_event_name": "UserPromptSubmit", "session_id": "one"}, session_id="one"))
+    memo, options = StateProjectionMemo(), {
+        "now": world.now, "generation": 1, "snapshot": world.monitor.snapshot(check=False), "ask_statuses": [],
+        "unseen_completion_ids": ()}
+    right = build_state_document(**options, projection_memo=memo)
+    (_, remembered), = memo.sessions.values()
+    remembered["cwd"] = "/synthetic/elsewhere"
+    assert build_state_document(**options, projection_memo=memo) != right
+    assert build_state_document(**options, projection_memo=memo, check_memo=True) == right
+    assert memo.check_counts() == {"checks": 1, "differed": 1, "fields": {"cwd": 1}}
+    assert build_state_document(**options, projection_memo=memo) == right
+    build_state_document(**options, projection_memo=memo, check_memo=True)
+    assert memo.check_counts() == {"checks": 2, "differed": 1, "fields": {"cwd": 1}}
 
 
 def test_each_fact_a_name_or_an_open_target_is_made_from_makes_it_afresh():
