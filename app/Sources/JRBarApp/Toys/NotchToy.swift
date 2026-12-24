@@ -372,6 +372,8 @@ final class NotchToy: Toy {
         cardModel.mediaEnabled = { [weak self] in self?.settings.mediaEnabled ?? false }
         cardModel.calendarEnabled = { [weak self] in self?.settings.calendar ?? true }
         cardModel.remindersEnabled = { [weak self] in self?.settings.reminders ?? true }
+        cardModel.calendar.onRowAppeared = { [weak self] in self?.cardRowAppeared() }
+        cardModel.reminders.onRowAppeared = { [weak self] in self?.cardRowAppeared() }
         // The shelf's own rows: one tray serves both card surfaces, so
         // the settings ride the tray itself.
         cardModel.tray.newestFirst = { [weak self] in self?.settings.shelfNewestFirst ?? false }
@@ -1651,6 +1653,15 @@ final class NotchToy: Toy {
             expandedHeightHold = (cardModel.page, width, height)
         }
         return height
+    }
+
+    /// The calendar and the reminders load after the card's first open began,
+    /// so that open grows once to hold them. Without this the rows below
+    /// were pushed past the card's edge.
+    private func cardRowAppeared() {
+        guard islandExpanded else { return }
+        expandedHeightHold = nil
+        reframe(.expanded, animated: island?.isVisible == true && !reduceMotion())
     }
 
     /// The island's frame for a face: centred on the notch slot, top

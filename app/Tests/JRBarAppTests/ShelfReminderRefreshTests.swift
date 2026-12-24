@@ -21,6 +21,24 @@ struct ShelfReminderRefreshTests {
         return model
     }
 
+    @Test("only the reading that first draws the row says it appeared")
+    func rowAppearsOnce() {
+        let store = SyntheticShelfEventStore()
+        let model = model(store)
+        var appeared = 0
+        model.onRowAppeared = { appeared += 1 }
+        model.sync(enabled: true)
+        store.answer(1, with: nil)
+        #expect(appeared == 0, "a failed first read draws nothing")
+        model.refreshNow()
+        store.answer(2, with: [entry("a")])
+        #expect(appeared == 1)
+        model.refreshNow()
+        store.answer(3, with: [entry("a"), entry("b")])
+        #expect(appeared == 1, "a changing list scrolls inside the open card")
+        model.stop()
+    }
+
     @Test("refreshes coalesce and the superseded reply cannot draw or schedule")
     func olderReplyWhileNewerPending() {
         let store = SyntheticShelfEventStore()

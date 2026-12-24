@@ -20,6 +20,8 @@ final class ShelfCalendarModel {
         case needsPermission
         case idle              // authorized, nothing upcoming
         case events([Event])   // the next events, soonest first
+
+        var drawsRow: Bool { self != .hidden && self != .needsPermission }
     }
 
     /// Events the glance shows — the first carries Join.
@@ -83,6 +85,8 @@ final class ShelfCalendarModel {
     }
 
     private(set) var state: State = .needsPermission
+    /// A row that was not drawn now is: the open card was measured without it.
+    @ObservationIgnored var onRowAppeared: (() -> Void)?
     private var refreshTimer: Timer?
     private var readWork: DispatchWorkItem?
     @ObservationIgnored var scheduleRefreshOverride: (() -> Void)?
@@ -169,7 +173,9 @@ final class ShelfCalendarModel {
                     }
                     let next = ShelfCalendarModel.upcoming(events, now: self.clock(),
                                                            limit: ShelfCalendarModel.eventLimit)
+                    let undrawn = !self.state.drawsRow
                     self.state = next.isEmpty ? .idle : .events(next)
+                    if undrawn { self.onRowAppeared?() }
                     self.scheduleRefresh()
                 }
             }

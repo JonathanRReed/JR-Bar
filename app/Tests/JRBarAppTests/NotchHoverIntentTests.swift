@@ -113,6 +113,20 @@ struct NotchHoverIntentTests {
         #expect(toy.expandedContentHeight(width: 321, measure: measure) == 180)
     }
 
+    @Test("an open card is measured again when the calendar or reminders first appear", arguments: [true, false])
+    func lateRowGrowsTheOpenCard(calendar: Bool) {
+        let (toy, store, _) = makeToy()
+        defer { withExtendedLifetime(store) {} }
+        let appear = { calendar ? toy.cardModel.calendar.onRowAppeared?() : toy.cardModel.reminders.onRowAppeared?() }
+        toy.expand(held: false)
+        #expect(toy.expandedContentHeight(width: 321) { 180 } == 180)
+        _ = appear()
+        #expect(toy.expandedContentHeight(width: 321) { 290 } == 290)
+        toy.collapseIsland()
+        _ = appear()
+        #expect(!toy.islandExpanded)
+    }
+
     @Test("hover-to-open has one shape transition instead of a preliminary size bump")
     func dwellKeepsRestingShape() throws {
         let (toy, store, timers) = makeToy()

@@ -18,6 +18,8 @@ final class ShelfRemindersModel {
         case needsPermission
         case idle            // authorized, nothing due
         case items([Entry])
+
+        var drawsRow: Bool { self != .hidden && self != .needsPermission }
     }
 
     struct Entry: Equatable, Identifiable, Sendable {
@@ -31,6 +33,8 @@ final class ShelfRemindersModel {
     }
 
     private(set) var state: State = .needsPermission
+    /// A row that was not drawn now is: the open card was measured without it.
+    @ObservationIgnored var onRowAppeared: (() -> Void)?
     /// Why the last write to Reminders did not happen, in words, until the
     /// next one that does. A reminder that silently never saved is worse
     /// than one that says so.
@@ -142,7 +146,9 @@ final class ShelfRemindersModel {
                 case (nil, nil): return lhs.title < rhs.title
                 }
             }
+            let undrawn = !self.state.drawsRow
             self.state = Self.state(after: items, previous: self.state)
+            if undrawn, self.state.drawsRow { self.onRowAppeared?() }
             self.scheduleRefresh()
         }
     }
