@@ -109,4 +109,4 @@ def update_capacity_limit_alert(controller, projection, *, wall_now: float, mono
             "quota_crossed", provider=provider, detail="limit reached",
             label="Usage limit reached. Open Usage for the latest reading.",
         )
-    controller.schedule_event_refresh()
+    controller.schedule_event_refresh(urgent=True)

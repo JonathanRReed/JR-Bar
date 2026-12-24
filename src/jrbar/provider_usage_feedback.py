@@ -119,7 +119,7 @@ def deliver_reset_channels(
             monotonic_now + RESET_CELEBRATION_SECONDS,
         )
         try:
-            controller.schedule_event_refresh()
+            controller.schedule_event_refresh(urgent=True)
         except Exception:
             pass
     receipts = []
@@ -252,7 +252,7 @@ def alert_connection_loss(
             time.monotonic() + 4.0,
         )
         try:
-            controller.schedule_event_refresh()
+            controller.schedule_event_refresh(urgent=True)
         except Exception:
             pass
     except Exception as exc:
@@ -520,7 +520,7 @@ def celebrate_quota_resets(controller, events, *, log, signal_kind) -> None:
             time.monotonic() + RESET_CELEBRATION_SECONDS,
         )
         try:
-            controller.schedule_event_refresh()
+            controller.schedule_event_refresh(urgent=True)
         except Exception:
             pass
         try:

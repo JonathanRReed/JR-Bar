@@ -329,6 +329,7 @@ from .persistence_writer import (
     SerialPersistenceWriter,
 )
 from .presentation_policy import (
+    CALM_MIXES,
     CapacityGlance,
     FiniteCue,
     FiniteCueState,
@@ -365,6 +366,7 @@ from .providers import (
     negotiated_provider_sources,
     parse_log_line,
 )
+from .refresh_admission import repaint
 from .remote_peer_model import (
     LedgerRow,
     MergedLedger,
@@ -918,7 +920,7 @@ DEVICE_INVENTORY_STABLE_POLLS_BEFORE_BACKOFF = 15
 # reserved for when the lid state drives the caffeinate hold.
 LID_OBSERVATION_ANIMATION_SECONDS = 4.0
 # Event-driven refreshes run at most this often; bursts coalesce into
-# one trailing refresh. Direct refresh_(None) calls stay synchronous.
+# one trailing refresh. A direct ``repaint`` stays synchronous.
 EVENT_REFRESH_FLOOR_SECONDS = 0.25
 # Ledger edges that double as opt-in webhook moments. ``COMPLETED`` is
 # absent on purpose: ``track_completions`` owns the completion edge (its
@@ -1655,7 +1657,7 @@ class StatusBarController(NSObject):
             and not getattr(self, "_runtime_termination_started", False)
             and not getattr(self, "_dnd_refresh_in_progress", False)
         ):
-            self.refresh_(None)
+            repaint(self)
 
     def _refresh_dnd_environment(self, entrypoint: str) -> DndProjection:
         controller = getattr(self, "dnd_controller", None)
@@ -1752,7 +1754,7 @@ class StatusBarController(NSObject):
         # one is painted again, once, as soon as its drive answers.
         for controller in (self.agent_led_controllers_by_device or {}).values():
             controller.pending_reboot_repaint = True
-        self.refresh_(None)
+        repaint(self)
 
     def dndWorkspaceWillSleep_(self, _notification) -> None:
         device_sleep.note_sleep()
@@ -1911,8 +1913,7 @@ class StatusBarController(NSObject):
         # A fresh snapshot is not required to restore the underlying
         # projection. This explicit timer invalidation repaints at the
         # exact end of the second visible pulse.
-        self._production_force_refresh = True
-        self.refresh_(None)
+        repaint(self)
 
     def update_attention_projection(
         self,
@@ -2450,8 +2451,7 @@ class StatusBarController(NSObject):
         self._t3_ask_follow_up = False
         # T3's answer is outside everything a refresh compares, so an
         # ordinary one would be skipped as "nothing changed".
-        self._production_force_refresh = True
-        self.refresh_(None)
+        repaint(self)
 
     def merged_ledger_for(self, snapshot) -> MergedLedger:
         """This desk's rows and every peer's, in one ordered ledger.
@@ -2507,7 +2507,7 @@ class StatusBarController(NSObject):
             # or a peer's last rows sit in the ledger forever, ageing.
             if self._remote_refresh.ledgers or self._remote_refresh.health:
                 self._remote_refresh = PeerRefreshResult()
-                self.refresh_(None)
+                repaint(self)
             return
         if self._remote_peers_refresh_running:
             return
@@ -2540,7 +2540,7 @@ class StatusBarController(NSObject):
             had_peers = bool(self._remote_refresh.ledgers or self._remote_refresh.health)
             self._remote_refresh = PeerRefreshResult()
             if had_peers:
-                self.refresh_(None)
+                repaint(self)
             return
         if result.request_settings is not None and result.request_settings != active:
             return
@@ -2578,7 +2578,7 @@ class StatusBarController(NSObject):
         # A refresh per minute that changes nothing is a rebuild of the
         # whole dropdown for no reason; only a real change re-renders.
         if changed:
-            self.refresh_(None)
+            repaint(self)
 
     def refreshRemotePeers_(self, _sender):
         if not self.settings.remote_peers.enabled:
@@ -3827,7 +3827,7 @@ class StatusBarController(NSObject):
                 self.fire_escalation_webhook(raw_stage)
 
         if changed and allow_refresh:
-            self.refresh_(None)
+            repaint(self)
 
     def escalation_takeover_program(self, brightness: float, led_count: int = 8) -> str:
         """Fast full-bar strobe in the ask color -- the opt-in "don't
@@ -3902,8 +3902,8 @@ class StatusBarController(NSObject):
         )
 
     def water_on_show(self) -> bool:
-        """Whether one agent is working alone and its motion is Water: the
-        only time a push of the lid can be seen."""
+        """Whether one agent is working alone, its motion is Water and some
+        light plays it: the only time a push of the lid can be seen."""
         projection = getattr(self, "current_attention_projection", None)
         engaged = [
             row
@@ -3916,7 +3916,18 @@ class StatusBarController(NSObject):
             and engaged[0].lifecycle_mode is LifecycleMode.ACTIVE
             and self.settings.colors.agent_animation(engaged[0].provider) == colors_module.MOTION_WATER
             and not getattr(preferences, "reduce_motion", False)
+            and any(mix not in CALM_MIXES for mix in self._mixes_in_use())
         )
+
+    def _mixes_in_use(self) -> set[str]:
+        """The mix each light draws with: its own, or the shared one."""
+        shared = self.settings.colors.mix_mode
+        own = {
+            device.blend_mode or shared
+            for device in self.settings.devices
+            if device.enabled and device.device_id != VIRTUAL_DEVICE_ID
+        }
+        return own | {self.screen_bar_blend_override() or shared}
 
     @staticmethod
     def webhook_interrupt_kind(payload_dict: object) -> str | None:
@@ -4753,6 +4764,9 @@ class StatusBarController(NSObject):
                          for work in self.monitor.operator_state.works)
 
     def schedule_event_refresh(self, *, urgent: bool = False) -> None:
+        """Refresh soon. ``urgent`` is for a caller that knows the picture has
+        to change (an ask, a cue that starts or ends): sooner, and never
+        skipped as "nothing changed"."""
         if urgent:
             self._event_refresh_urgent = True
         if self.event_refresh_pending:
@@ -4818,7 +4832,7 @@ class StatusBarController(NSObject):
         self.performSelector_withObject_afterDelay_("toolTintWake:", None, float(delay))
 
     def toolTintWake_(self, _sender) -> None:
-        self.schedule_event_refresh()
+        self.schedule_event_refresh(urgent=True)
 
     def schedule_water_calm(self) -> None:
         """Comes back when a slosh has settled, to put calm water back."""
@@ -4826,7 +4840,7 @@ class StatusBarController(NSObject):
         self.performSelector_withObject_afterDelay_("waterCalm:", None, light_physics.SLOSH_SECONDS + 0.05)
 
     def waterCalm_(self, _sender) -> None:
-        self.schedule_event_refresh()
+        self.schedule_event_refresh(urgent=True)
 
     def replay_debug_logs(self) -> None:
         replayed = replay_recent_debug_logs(self.monitor)
@@ -5284,7 +5298,7 @@ class StatusBarController(NSObject):
         self.reset_led_controllers_for_device(str(device_id))
         self.set_settings_message(describe(device.name if device else str(device_id)))
         if resync == "refresh":
-            self.refresh_(None)
+            repaint(self)
             return
         if self.last_snapshot is not None:
             self.sync_leds(
@@ -5355,7 +5369,7 @@ class StatusBarController(NSObject):
             f"Closed-lid awake: {CLOSED_LID_AWAKE_LABELS[self.settings.closed_lid_awake_policy]}."
         )
         self.sync_closed_lid_awake()
-        self.refresh_(None)
+        repaint(self)
 
     def _answering_invocations(self) -> tuple[object, ...]:
         """Every distinct ANSWERING invocation the negotiated contracts declare.
@@ -7212,7 +7226,7 @@ class StatusBarController(NSObject):
             self.reminders_glow_until = 0.0
             self._reconcile_current_presentation_inputs()
             if was_active:
-                self.refresh_(None)
+                repaint(self)
             return
         horizon = now - REMINDERS_WATCH_SECONDS * 8.0
         retained = {
@@ -7244,7 +7258,7 @@ class StatusBarController(NSObject):
             return
         self.reminders_glow_until = now + hold
         self._reconcile_current_presentation_inputs()
-        self.refresh_(None)
+        repaint(self)
 
     def _reconcile_current_presentation_inputs(self) -> None:
         inputs = self._presentation_scheduler_inputs
@@ -7270,7 +7284,7 @@ class StatusBarController(NSObject):
             self._reconcile_current_presentation_inputs()
         cleared_previous = previous_deadline > 0.0 and self.calendar_glow_until == 0.0
         if cleared_previous or was_active != (now < self.calendar_glow_until):
-            self.refresh_(None)
+            repaint(self)
 
     def _apply_display_environment_result(
         self,
@@ -7337,7 +7351,7 @@ class StatusBarController(NSObject):
             ) or needs_refresh
 
         if needs_refresh:
-            self.refresh_(None)
+            repaint(self)
 
     def _apply_device_inventory_result(self, result: DeviceInventoryResult) -> None:
         if result.error is not None:
@@ -7393,7 +7407,7 @@ class StatusBarController(NSObject):
                 LedAnimationSetting(first_light_program(), FIRST_LIGHT_SECONDS),
             )
         if self.last_snapshot is not None:
-            self.refresh_(None)
+            repaint(self)
 
     @staticmethod
     def _hardware_worker_key(device: StatusBarDevice) -> str:
@@ -8383,8 +8397,7 @@ class StatusBarController(NSObject):
             self._status_cue_deadline = finite_cues.next_deadline
         self._reconcile_current_presentation_inputs()
         if changed:
-            self._production_force_refresh = True
-            self.refresh_(None)
+            repaint(self)
 
     def _escalation_deadline_fired(self) -> None:
         self._scheduled_escalation_deadline = None
@@ -9257,7 +9270,7 @@ def restore_led_display(target, token_value) -> None:
             target.active_led_display_kind(target.last_battery_snapshot),
         )
     else:
-        target.refresh_(None)
+        repaint(target)
 
 
 def device_id_for_root(root: Path) -> str:

@@ -302,7 +302,7 @@ def _compose_presentation_program(
         GlanceSemantic.FRESH_COMPLETION: "done",
         GlanceSemantic.REST: "idle",
     }
-    if calm_mode in {"classic", "color_blend"} and resolved.semantic in calm_states:
+    if calm_mode in CALM_MIXES and resolved.semantic in calm_states:
         if calm_mode == "classic":
             normalized_color = color_settings.mode_color(calm_states[resolved.semantic])
         return _static_program(resolved, dsl=normalized_color)
@@ -502,6 +502,9 @@ def _compose_presentation_program(
 
 #: Room kept for the ``brightness N`` line the caller puts in front.
 _BRIGHTNESS_LINE_RESERVE = 16
+
+#: The mixes that hold one agent's light still, whatever its motion.
+CALM_MIXES = frozenset({"classic", "color_blend"})
 
 
 def _chosen_motion(motion_style: object) -> bool:

@@ -84,6 +84,7 @@ from .hook_pending import (
     pending_line_count,
 )
 from .login_shell_path import default_login_shell_probe
+from .refresh_admission import repaint
 from .state_paths import default_state_dir
 
 CORE_VERSION: Final = __version__
@@ -970,7 +971,7 @@ def _cmd_answer_ask(self, args):
                     error={"code": "internal", "message": error.__class__.__name__})
             )
             raise
-    on_main(lambda: self.refresh_(None))
+    on_main(lambda: repaint(self))
     result = {
         "session": status.agent_id,
         "decision": "reply" if reply_text is not None else decision,
@@ -1033,7 +1034,7 @@ def _cmd_snooze(self, args):
             _set_run_snooze(self, status, seconds)
         except (OSError, ValueError) as exc:
             raise CommandError("send_failed", f"could not save the snooze: {exc}") from None
-        self.refresh_(None)
+        repaint(self)
         # What quiets the row now: its own deadline, or the family snooze
         # already in force that a run's never replaces.
         return {
@@ -1077,7 +1078,7 @@ def _cmd_snooze(self, args):
                 applied.append(status.agent_id)
         except Exception as exc:
             self._core_log(f"snooze failed for {self._core_label(status)}: {exc}")
-    self.refresh_(None)
+    repaint(self)
     return {"sessions": applied, "until": (time.time() + seconds) if seconds > 0 else None, "scope": "family"}
 
 
@@ -1327,7 +1328,7 @@ def _cmd_dismiss_ask(self, args):
     monitor = getattr(self, "monitor", None)
     if monitor is not None:
         monitor.revision += 1
-    self.refresh_(None)
+    repaint(self)
     return {"session": agent_id, "dismissed": True, "opened_at": opened_at}
 
 
@@ -1855,7 +1856,7 @@ def _cmd_apply_effect(self, args):
             core_effects.save_assignment_parameters(table)
         except OSError as error:
             self._core_log(f"core: assignment parameters not saved: {error}")
-    self.refresh_(None)
+    repaint(self)
     result = _assignments_document(self)
     if removing:
         result.update({"effect": None, "scope": scope, "target": target, "removed": removed})
@@ -2035,6 +2036,8 @@ def _assignment_scope(value: object):
 
 
 def _save_assignments(self, document) -> None:
+    """Keep the assignments. The caller repaints once everything that goes
+    with them (the motion, its parameters) is saved too."""
     from .effect_assignment_store import (
         EffectAssignmentStoreError,
         default_effect_assignment_path,
@@ -2047,7 +2050,6 @@ def _save_assignments(self, document) -> None:
     except (EffectAssignmentStoreError, OSError) as error:
         raise CommandError("refused", f"could not save assignments: {error}") from error
     cache.replace(document)
-    self.refresh_(None)
 
 
 # Semantic-scope targets the event-driven router can actually deliver:
@@ -2148,6 +2150,7 @@ def _cmd_set_assignment(self, args):
         except OSError as error:
             raise CommandError("save_failed", "Mix effect could not be saved") from error
         self._core_publish_settings()
+        repaint(self)
         return {**_assignments_document(self), "mix_effect": descriptor}
     scope = _assignment_scope(args.get("scope"))
     target = args.get("target_id")
@@ -2185,6 +2188,7 @@ def _cmd_set_assignment(self, args):
     motion_error = _apply_provider_motion_assignment(
         self, effect, plan.scope, plan.target_id, parameters
     )
+    repaint(self)
     result = _assignments_document(self)
     result["assignment"] = {
         "effect_id": plan.effect_id,
@@ -2287,7 +2291,7 @@ def _cmd_lid_moved(self, args):
     moved = self.water_on_show() and self.water_light.nudge(push, time.monotonic())
     if moved:
         self.schedule_water_calm()
-        self.schedule_event_refresh()
+        self.schedule_event_refresh(urgent=True)
     return {"sloshed": moved}
 
 
@@ -2314,6 +2318,7 @@ def _cmd_clear_assignment(self, args):
                 core_effects.save_assignment_parameters(table)
             except OSError:
                 pass
+        repaint(self)
     result = _assignments_document(self)
     result["removed"] = removed
     return result
@@ -2354,7 +2359,7 @@ def _cmd_import_effect_pack(self, args):
         self._core_pack_paths = {}
     self._core_pack_paths[receipt.pack_id] = str(path)
     _reload_effect_registry(self)
-    self.refresh_(None)
+    repaint(self)
     catalog = _effect_catalog(self)
     pack = next((entry for entry in catalog["packs"] if entry["id"] == receipt.pack_id), None)
     catalog["imported"] = {
@@ -2383,7 +2388,7 @@ def _cmd_remove_effect_pack(self, args):
     if type(paths) is dict:
         paths.pop(receipt.pack_id, None)
     _reload_effect_registry(self)
-    self.refresh_(None)
+    repaint(self)
     catalog = _effect_catalog(self)
     catalog["removed"] = {"id": receipt.pack_id}
     return catalog
@@ -5850,7 +5855,7 @@ def build_headless_controller_class() -> type:
             _outcomes(self)
             self._core_start_server()
             self._core_sync_serve_server()
-            self.refresh_(None)
+            repaint(self)
             self.timer = _schedule_timer(legacy.STATUS_BAR_REFRESH_SECONDS, self, "refresh:", True)
             self._core_reconcile_liveness_deadline()
             self.start_remote_peer_timer()
@@ -6377,7 +6382,7 @@ def build_headless_controller_class() -> type:
                 expired.append("finite-cue")
             try:
                 if expired:
-                    self.refresh_(None)
+                    repaint(self)
                     self._core_publish_lights()
             finally:
                 self._core_arm_visual_expiry()
@@ -6535,7 +6540,7 @@ def build_headless_controller_class() -> type:
                 return
             self.refresh_intake_report(force=True)
             self.reload_monitor()
-            self.refresh_(None)
+            repaint(self)
 
         # -- emission seams ----------------------------------------------------
 
@@ -7084,7 +7089,7 @@ def build_headless_controller_class() -> type:
             if not dropped:
                 return False
             if refresh:
-                self.refresh_(None)
+                repaint(self)
             self._core_publish_lights()
             return True
 

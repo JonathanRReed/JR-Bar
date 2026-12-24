@@ -33,6 +33,17 @@ class RefreshAdmission:
             raise ValueError("invalid refresh admission")
 
 
+def repaint(controller) -> None:
+    """Refresh now, whatever the comparison would say.
+
+    For a caller that knows what it just changed: a command, an ended cue, a
+    wake, a schedule. Only the hook and timer paths, which fire all day and
+    mostly for nothing, ask with a plain ``refresh_`` and may be refused.
+    """
+    controller._production_force_refresh = True
+    controller.refresh_(None)
+
+
 def admit_refresh(
     delta: StateDelta,
     *,
