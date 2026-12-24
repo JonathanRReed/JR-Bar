@@ -8,6 +8,8 @@ struct UsageOverviewTable: View {
     @Bindable var store: UsageCenterStore
     let showCost: Bool
     let select: (String) -> Void
+    /// The room the table has. It starts at the window's first size.
+    @ViewState private var width: CGFloat = 851
     private var windows: [String] {
         Self.windowNames(providers: store.providers, now: store.now.timeIntervalSince1970, connected: store.isLive)
     }
@@ -18,27 +20,29 @@ struct UsageOverviewTable: View {
 
     var body: some View {
         _ = store.tableBoundary
-        let columnWidth = UsageOverviewHeader.columnWidth(for: windows)
+        let everyWindow = self.windows
+        let layout = Self.layout(windows: everyWindow, width: width, showCost: showCost)
+        let windows = layout.windows
+        let columnWidth = layout.columnWidth
         let quotaWidth = UsageGaugeRow.compactWidth(windowCount: windows.count, columnWidth: columnWidth)
         return VStack(alignment: .leading, spacing: JRBarTokens.Space.xl) {
             Text(SurfaceWords.summary).font(JRBarTokens.TypeStyle.title1.font)
-            if let tightest = tightestLine { Text(tightest).font(JRBarTokens.TypeStyle.callout.font) }
             if let totals = quotaTotalsLine { Text(totals).font(JRBarTokens.TypeStyle.callout.font).foregroundStyle(JRBarTokens.Ink.secondary) }
             ScrollView(.horizontal) {
                 Grid(alignment: .leading, horizontalSpacing: JRBarTokens.Space.lg, verticalSpacing: JRBarTokens.Space.lg) {
                     GridRow {
                         HStack {
                             Text("Provider")
-                            UsageOverviewHeader(windowNames: windows)
+                            UsageOverviewHeader(windowNames: windows, columnWidth: columnWidth)
                         }.frame(width: quotaWidth)
                         HStack(spacing: JRBarTokens.Space.xs) {
                             Text("Tokens today")
                             TokenCacheInfo()
-                        }
-                        if showCost { Text("Estimated cost") }
+                        }.frame(width: Self.numberWidth, alignment: .leading)
+                        if showCost { Text("Estimated cost").frame(width: Self.numberWidth, alignment: .leading) }
                     }.font(JRBarTokens.TypeStyle.section.font).foregroundStyle(JRBarTokens.Ink.secondary)
                     Divider().gridCellUnsizedAxes(.horizontal)
-                    ForEach(store.providers, id: \.identity) { provider in
+                    ForEach(tightestFirst, id: \.identity) { provider in
                         GridRow {
                             let today = today(for: provider)
                             ClockedReadout(clock: store.readoutClock) { now in
@@ -56,6 +60,12 @@ struct UsageOverviewTable: View {
                     }
                 }
             }.fixedSize(horizontal: false, vertical: true)
+                .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+            if windows.count < everyWindow.count {
+                let hidden = everyWindow.filter { !windows.contains($0) }.map { UsageOverviewHeader.title(for: $0) }
+                Text("Widen the window to see \(hidden.formatted(.list(type: .and))).")
+                    .font(JRBarTokens.TypeStyle.caption.font).foregroundStyle(JRBarTokens.Ink.secondary)
+            }
             if store.providers.isEmpty { Text("No provider readings yet").foregroundStyle(JRBarTokens.Ink.secondary) }
             Divider()
             HStack(spacing: JRBarTokens.Space.xs) {
@@ -75,19 +85,42 @@ struct UsageOverviewTable: View {
             } else if let error = store.overviewGraphError {
                 StatusBanner("Token history unavailable", detail: error) { Button("Retry") { store.loadOverviewGraph() } }
             } else {
-                Text("Reading local token history…").foregroundStyle(JRBarTokens.Ink.secondary)
+                Text(store.tokenHistoryWaitLine).foregroundStyle(JRBarTokens.Ink.secondary)
             }
         }
     }
 
-    var tightestLine: String? {
-        let candidates = store.providers.filter { $0.quotaSource && !$0.usageIsOff && !$0.isSignedOut }.flatMap { provider in
-            provider.windows.filter { $0.bindable && !$0.detail && $0.usedPct != nil && !$0.elapsed && ($0.resetsAt ?? .infinity) > store.now.timeIntervalSince1970 }
-                .map { (provider, $0) }
+    /// The provider closest to a limit first. One with no current number
+    /// keeps its usual place after the ones that have one.
+    var tightestFirst: [CoreProviderUsage] {
+        let now = store.now.timeIntervalSince1970
+        func used(_ provider: CoreProviderUsage) -> Double {
+            guard provider.quotaSource, provider.state != "disabled", !provider.usageIsOff, !provider.isSignedOut else { return -1 }
+            return provider.windows.filter { $0.bindable && !$0.detail && !$0.elapsed && ($0.resetsAt ?? .infinity) > now }
+                .compactMap(\.usedPct).filter(\.isFinite).max() ?? -1
         }
-        guard let (provider, window) = candidates.max(by: { ($0.1.usedPct ?? 0) < ($1.1.usedPct ?? 0) }) else { return nil }
-        let stale = !store.isLive || provider.isStale ? " · last reading" : ""
-        return "Tightest: \(store.providerTitle(provider)) \(window.longName) \(window.percentText)\(stale)"
+        let ranked = store.providers.enumerated().map { (index: $0.offset, provider: $0.element, used: used($0.element)) }
+        return ranked.sorted { ($0.used, -$0.index) > ($1.used, -$1.index) }.map(\.provider)
+    }
+
+    static let numberWidth: CGFloat = 104
+
+    /// The windows that fit beside the token and cost columns, and their
+    /// width. The bars give way first, then the last window goes. The 5-hour
+    /// and 7-day windows always stay.
+    static func layout(windows: [String], width: CGFloat, showCost: Bool) -> (windows: [String], columnWidth: CGFloat) {
+        let numbers = (numberWidth + JRBarTokens.Space.lg) * (showCost ? 2 : 1)
+        var shown = windows
+        while true {
+            let full = UsageOverviewHeader.columnWidth(for: shown)
+            let spare = width - numbers - UsageGaugeRow.compactWidth(windowCount: shown.count, columnWidth: 0)
+            let room = (spare / CGFloat(max(1, shown.count))).rounded(.down)
+            let readable = min(full, UsageGaugeRow.compactColumnWidth(bar: 24))
+            guard room < readable, shown.count > 1, let last = shown.last, !["5h", "7d"].contains(last) else {
+                return (shown, min(full, max(room, UsageGaugeRow.compactColumnWidth(bar: 14))))
+            }
+            shown.removeLast()
+        }
     }
 
     var quotaTotalsLine: String? {
@@ -162,26 +195,24 @@ struct UsageOverviewProviderRow: View {
 
 struct UsageOverviewHeader: View {
     let windowNames: [String]
+    let columnWidth: CGFloat
 
-    static func titleLines(for name: String) -> [String] {
-        [name == "5h" ? "5-hour" : name == "7d" ? "7-day" : UsageWindowLabel.column(name)]
+    static func title(for name: String) -> String {
+        name == "5h" ? "5-hour" : name == "7d" ? "7-day" : UsageWindowLabel.column(name)
     }
 
-    private static func width(of lines: [String]) -> CGFloat {
-        let font = NSFont.systemFont(ofSize: JRBarTokens.TypeStyle.caption.size)
-        return lines.map { ($0 as NSString).size(withAttributes: [.font: font]).width }.max() ?? 0
-    }
-
+    /// Room for a 72 point bar beside its number, or for the longest name.
     static func columnWidth(for names: [String]) -> CGFloat {
-        max(UsageGaugeRow.columnWidth + JRBarTokens.Space.xxxl, ceil(names.map { width(of: titleLines(for: $0)) }.max() ?? 0))
+        let font = NSFont.systemFont(ofSize: JRBarTokens.TypeStyle.caption.size)
+        let titles = names.map { (title(for: $0) as NSString).size(withAttributes: [.font: font]).width }
+        return max(UsageGaugeRow.compactColumnWidth(bar: 72), ceil(titles.max() ?? 0))
     }
 
     var body: some View {
-        let columnWidth = Self.columnWidth(for: windowNames)
-        return HStack(spacing: 10) {
+        HStack(spacing: 10) {
             Spacer(minLength: 0)
             ForEach(windowNames, id: \.self) { name in
-                Text(Self.titleLines(for: name).joined(separator: "\n")).font(JRBarTokens.TypeStyle.caption.font)
+                Text(Self.title(for: name)).font(JRBarTokens.TypeStyle.caption.font)
                     .foregroundStyle(JRBarTokens.Ink.secondary)
                     .multilineTextAlignment(.trailing)
                     .lineLimit(1)

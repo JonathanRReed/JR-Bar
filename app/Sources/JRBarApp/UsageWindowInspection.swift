@@ -69,15 +69,6 @@ struct UsageWindowInspection {
         return displayForecast.headline(now: now)
     }
 
-    var summaryText: String {
-        let sentence = explanation.hasSuffix(".") ? explanation : explanation + "."
-        let reset = resetText
-        let isNotice = reset.hasPrefix("Reset") || reset == provider.staleFix
-        let message = isNotice ? reset : "Resets \(reset)"
-        let ending = message.hasSuffix(".") ? message : message + "."
-        return "\(sentence) \(ending)"
-    }
-
     var spokenReadingAge: String {
         guard let date = readingDate else { return "Reading time unavailable" }
         return "Read \(UsageTime.spokenAge(now.timeIntervalSince(date))) ago"
@@ -88,6 +79,11 @@ struct UsageWindowInspection {
               let projected = displayForecast.projectedAtReset(now: now.timeIntervalSince1970),
               projected.isFinite else { return nil }
         return "At this pace \(String(format: "%.0f", projected.rounded()))% by the reset"
+    }
+
+    var roomText: String? {
+        guard readingNotice == nil else { return nil }
+        return SessionAwarePace.roomText(displayForecast, now: now.timeIntervalSince1970)
     }
 
     var budget: UsageResetBudget? {
@@ -167,6 +163,13 @@ struct UsageWindowInspectionView: View {
             Text(inspection.explanation)
                 .font(JRBarTokens.TypeStyle.callout.font)
                 .fixedSize(horizontal: false, vertical: true)
+            if let projected = inspection.projectedText {
+                Text(projected).font(JRBarTokens.TypeStyle.caption.font).foregroundStyle(JRBarTokens.Ink.secondary)
+            }
+            if let room = inspection.roomText {
+                Text(room).font(JRBarTokens.TypeStyle.caption.font).foregroundStyle(JRBarTokens.Ink.secondary)
+            }
+            if let budget = inspection.budget { UsageResetBudgetView(budget: budget) }
             if let evidence = inspection.forecastEvidence {
                 Text(evidence).font(JRBarTokens.TypeStyle.caption.font).foregroundStyle(JRBarTokens.Ink.secondary)
             }

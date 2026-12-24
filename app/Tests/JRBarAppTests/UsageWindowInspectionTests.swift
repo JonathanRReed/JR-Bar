@@ -77,12 +77,13 @@ struct UsageWindowInspectionTests {
         #expect(result.readingAge == "Read 1m ago")
     }
 
-    @Test("reset summaries keep recovery instructions as sentences", arguments: [-60.0, 0.3])
+    @Test("a passed reset keeps its recovery step", arguments: [-60.0, 0.3])
     func expiredSummary(_ offset: Double) {
         let window = CoreUsageWindow(name: "5h", usedPct: 42, resetsAt: now.timeIntervalSince1970 + offset)
         let provider = CoreProviderUsage(id: "claude", windows: [window], state: "stale", action: "Retry")
         let result = inspect(window, provider: provider)
-        #expect(result.summaryText == "Forecasts resume with a fresh quota reading. Retry.")
+        #expect(result.explanation == "Forecasts resume with a fresh quota reading.")
+        #expect(result.resetText == "Retry")
     }
 
     @Test("stale and disabled readings cannot present active forecast evidence")

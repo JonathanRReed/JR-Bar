@@ -898,6 +898,11 @@ final class UsageCenterStore {
                           actionTitle: restartService == nil ? nil : notice.actionTitle)
     }
 
+    /// What stands in for a chart or table that has not arrived.
+    var tokenHistoryWaitLine: String {
+        isLive ? "Reading local token history…" : "Token history needs the background service."
+    }
+
     /// The one offline notice, with what this window still shows.
     var offlineNotice: MonitorWords.OfflineNotice {
         core.offlineNotice(kept: providers.isEmpty ? nil : MonitorWords.keptLine("readings"))

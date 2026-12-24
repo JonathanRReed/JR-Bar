@@ -37,7 +37,7 @@ struct UsageProjectsPage: View {
                 if let report, reportRange == store.range {
                     UsageProjectsTable(report: report, showCost: showCost)
                 } else if failure == nil {
-                    Text("Reading local token history…").foregroundStyle(JRBarTokens.Ink.secondary)
+                    Text(store.tokenHistoryWaitLine).foregroundStyle(JRBarTokens.Ink.secondary)
                 }
             }
         }

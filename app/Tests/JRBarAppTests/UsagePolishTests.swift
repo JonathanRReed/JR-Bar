@@ -90,15 +90,14 @@ struct UsagePolishTests {
         #expect(labels.contains { $0.contains("7-day. 18 percent used") })
     }
 
-    @Test func unknownPaceHasOneSummaryAndNoBadge() {
+    @Test func unknownPaceHasNoBadgeAndNoForecastLine() {
         let core = WindowsRenderProofTests.liveCore(CoreState(usage: CoreUsage(providers: [Self.provider])))
         let store = UsageCenterStore(core: core)
         store.now = Date(timeIntervalSince1970: Self.now)
         let detail = UsageProviderDetail(provider: Self.provider, store: store, showCost: false)
         let inspection = detail.inspection(for: Self.provider.windows[0])
         #expect(!inspection.showsVerdict)
-        #expect(inspection.summaryText.contains("42% used"))
-        #expect(inspection.summaryText.contains("Resets "))
+        #expect(detail.quotaRow.reading(for: Self.provider.windows[0]).forecastForms.isEmpty)
     }
 
     @Test func readingAgesAndRunLengthsHoldWholeMinutes() {
