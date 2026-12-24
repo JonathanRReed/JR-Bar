@@ -100,6 +100,26 @@ struct NotchReconcileGateTests {
         #expect(toy.idleSummary.working == 2)
     }
 
+    @Test("a failure leaves the resting face when its seconds are over, with no new document")
+    func failureLeavesTheRestingFace() {
+        let (toy, store, core) = makeToy()
+        defer { withExtendedLifetime(store) {} }
+        var now = 1_000.0
+        var armed: [(TimeInterval, DispatchWorkItem)] = []
+        toy.capsuleClock = { Date(timeIntervalSince1970: now) }
+        toy.capsuleTimer = { armed.append(($0, $1)) }
+        let broken = CoreSession(id: "pi:1", provider: "pi", label: "broken", mode: "failed", updatedAt: 1_000)
+        core.apply(.state(doc(tick: 0, extra: [broken])))
+        toy.watchesRoster = true
+        #expect(toy.idleSummary.failed == 1)
+        #expect(armed.map(\.0) == [5])
+
+        now = 1_005
+        armed[0].1.perform()
+        #expect(toy.idleSummary.failed == 0)
+        #expect(armed.count == 1, "nothing left to wait for")
+    }
+
     @Test("a helper that starts on its own, or a group that forms, reaches the resting face")
     func rosterWatchCoversHelpersAndGroups() {
         let (toy, store, core) = makeToy()

@@ -578,6 +578,24 @@ final class NotchToy: Toy {
     private func keepRestingSummary() {
         let next = watchesRoster ? islandSummary(includeRows: false) : nil
         if restingSummary != next { restingSummary = next }
+        dropFailuresWhenTheyEnd()
+    }
+
+    /// A failure is only counted for its few seconds, and nothing else may
+    /// change when they are over: count again then.
+    @ObservationIgnored private var failureWork: DispatchWorkItem?
+    private func dropFailuresWhenTheyEnd() {
+        failureWork?.cancel()
+        failureWork = nil
+        guard (restingSummary?.failed ?? 0) > 0 else { return }
+        let now = capsuleClock().timeIntervalSince1970
+        let ends = core.sessions.compactMap(\.failureSignalWindow).filter { $0.contains(now) }.map(\.upperBound)
+        guard let next = ends.min() else { return }
+        let work = DispatchWorkItem { [weak self] in
+            MainActor.assumeIsolated { self?.keepRestingSummary() }
+        }
+        failureWork = work
+        capsuleTimer(next - now, work)
     }
 
     private func islandSummary(includeRows: Bool) -> NotchIslandSummary {
@@ -585,7 +603,8 @@ final class NotchToy: Toy {
         let allSessions = core.allSessions
         let workers = CoreState.askingWorkers(in: allSessions, asks: asks)
         return NotchIsland.summarize(core.sessions + workers, asks: asks,
-                                     groups: core.agentGroups, allSessions: allSessions, includeRows: includeRows)
+                                     groups: core.agentGroups, allSessions: allSessions, includeRows: includeRows,
+                                     now: capsuleClock().timeIntervalSince1970)
     }
 
     /// The island's on-screen frame — part of the band's shared hover
