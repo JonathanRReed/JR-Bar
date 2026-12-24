@@ -10,6 +10,8 @@ All notable changes to JR-Bar are documented here.
 - When the bar is tight, the usage meters get slimmer. The icon no longer changes to the old mark.
 - The battery and other system items are never pushed off the bar by the divider.
 - New option, off by default: hide apps with macOS's own switches in System Settings > Menu Bar. JR-Bar shows the list of apps first, and switches them back on when you quit or uninstall.
+- A hidden icon that shows because it changed, or because a rule asked, stays in sight for the seconds you chose. A short time used to pass before the icon appeared.
+- After you unplug a display, JR-Bar's icon returns sooner and keeps hidden icons off the bar straight away.
 - A sub-agent launch, or an approval that the agent's own mode, a reviewer or T3 Code settles, no longer opens the notch or plays a sound. If a person has to answer, the ask alerts as before.
 - A failed agent's red mark leaves the notch after its five seconds.
 
