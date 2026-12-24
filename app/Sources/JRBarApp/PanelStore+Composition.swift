@@ -242,7 +242,7 @@ extension PanelStore {
 extension SessionRow {
     /// What VoiceOver says for the row's dot. Stale, idle and ended rows
     /// share a grey dot, so the word tells them apart.
-    var dotLabel: String { stale ? "Stale" : activity.word }
+    var dotLabel: String { stale ? "Stale" : (quiet ? "Quiet" : activity.word) }
 
     /// The one quiet line under a row's title. A warning a stuck or muted
     /// row needs (stale, snoozed, its hook feed quiet, ended) comes first;

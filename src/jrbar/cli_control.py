@@ -308,7 +308,8 @@ def _session_line(session: dict[str, Any], asks: dict[str, dict[str, Any]]) -> s
     label = sanitize_terminal_text(
         session.get("label") or session.get("short_id") or session.get("id") or "?"
     ) or "?"
-    mode = sanitize_terminal_text(session.get("mode") or session.get("lifecycle") or "")
+    mode = "quiet" if session.get("quiet") else sanitize_terminal_text(
+        session.get("mode") or session.get("lifecycle") or "")
     ask = asks.get(str(session.get("id")))
     if ask is not None:
         summary = sanitize_terminal_text(ask.get("summary") or ask.get("kind") or "waiting") or "waiting"

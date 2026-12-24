@@ -109,8 +109,6 @@ Everything not in this list comes from a daemon document.
   daemon is away. That read is the one deliberate exception to "the app
   never reads the daemon's files": it is read-only, and only while the
   socket is down.
-- A local usage pace from its own `state` samples until the daemon's
-  forecast has enough spread to speak.
 - Login item, whether a crash reopens the app (`app.lock`), Screen Bar on/off, the hooks-installed stamp
   (`app-state.json`), the Sparkle channel and window conveniences
   (`UserDefaults`).

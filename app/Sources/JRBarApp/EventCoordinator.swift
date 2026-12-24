@@ -212,11 +212,10 @@ final class EventCoordinator {
         scheduleSilenceTimer(timer)
     }
 
-    /// One banner for each stretch a working session has been silent past
-    /// `SilentSession.threshold` with no tool open, while the person has
-    /// asked for it. Held by quiet modes like any courtesy banner; left
-    /// unsaid, to be said later, while the person's own terminal for that
-    /// session is in front or they have snoozed it.
+    /// One banner for each stretch the daemon calls a working session quiet,
+    /// while the person has asked for it. Held by quiet modes like any
+    /// courtesy banner; left unsaid, to be said later, while the person's own
+    /// terminal for that session is in front or they have snoozed it.
     func checkSilentSessions(now: Date = Date()) {
         guard let state = core.state else { return }
         guard silenceEnabled else {

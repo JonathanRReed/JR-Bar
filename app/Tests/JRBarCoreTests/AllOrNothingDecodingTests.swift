@@ -12,7 +12,6 @@ struct AllOrNothingDecodingTests {
         #expect(provider.isStale)
         #expect(provider.tokens?.input == 9)
         #expect(provider.windows.first?.usedPct == 30)
-        #expect(model.usageSamples.samples(provider: "claude", window: "Weekly").map(\.usedPct) == [30])
     }
 
 
@@ -41,14 +40,11 @@ struct AllOrNothingDecodingTests {
         core.apply(broken)
         #expect(core.usage.first?.isStale == true)
         #expect(core.usage.first?.windows.first?.usedPct == 30)
-        #expect(core.usageSamples.samples(provider: "claude", window: "Weekly").map(\.usedPct) == [30])
-        #expect(core.usageSamples.samples(provider: "codex", window: "Weekly").map(\.usedPct) == [40])
         core.apply(try CoreCodec.decode(line: """
         {"t":"state","v":1,"generation":3,"now":300,"usage":{"providers":[
           {"id":"claude","state":"ready","windows":[{"name":"Weekly","used_pct":50}]}]}}
         """))
         #expect(core.usage.first?.isStale == false)
-        #expect(core.usageSamples.samples(provider: "claude", window: "Weekly").map(\.usedPct) == [30, 50])
     }
     @Test("A float battery percent does not drop the entire CoreState frame")
     func malformedPowerSliceDoesNotDropState() throws {
