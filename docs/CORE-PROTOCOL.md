@@ -1752,8 +1752,8 @@ volatile fields: `lights` follows the same `doc_significant_equal` rule as
   `override` still names the glance override (`focus`, `provider_pin`, …)
   when one applies.
 - `lid_motion` (top level, additive, 2026-12-23) is `true` while one agent
-  works alone, its motion is Water and a surface shows it, and absent
-  otherwise. The app reads the Mac's lid angle sensor for the lights only
+  works alone, its motion is Water and a surface shows it moving (Smooth and
+  Classic mixes hold one agent's light still), and absent otherwise. The app reads the Mac's lid angle sensor for the lights only
   while it is true, and answers a moved lid with `lid_moved`.
 - `auto_dim` (top level, beside `linked`): the decision behind the
   `auto_dim` word, `{mode, source, factor, available, reading}`. `mode` is
