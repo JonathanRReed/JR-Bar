@@ -1154,8 +1154,17 @@ struct NotchCardView: View {
                     .padding(.leading, 15)
                     .help(refusal)
             } else if let summary {
-                NotchAskCopy.line(summary, preview: row.activity == .waiting ? ask?.previewLine : nil,
-                                  destructive: ask?.isDestructive == true, style: style, size: 10)
+                let waiting = row.activity == .waiting ? ask : nil
+                ViewThatFits(in: .horizontal) {
+                    NotchAskCopy.line(summary, preview: waiting?.previewLine,
+                                      destructive: ask?.isDestructive == true, style: style, size: 10)
+                    if let waiting, let command = waiting.previewLine, AskVerbs.approves(waiting) {
+                        NotchAskCopy.line(nil, preview: command, destructive: waiting.isDestructive,
+                                          style: style, size: 10)
+                            .truncationMode(.middle)
+                            .help(command)
+                    }
+                }
                     .font(.system(size: 10.5)) // jrbar-token-exception: preserve the 0.9.17.2 notch layout
                     .foregroundStyle(style.subColor)
                     .lineLimit(1)
@@ -3042,13 +3051,30 @@ struct NotchHoldSchedule: TimelineSchedule {
 /// `Text`, so the ask face's measured lines still hold it; a preview
 /// that does not fit is cut, never the question.
 enum NotchAskCopy {
-    static func line(_ summary: String, preview: String?, destructive: Bool,
+    /// What the ask face's lines hold. An ask that Approve would run shows
+    /// its command or file whole before anything else: when the sentence
+    /// and the command do not both fit, the sentence goes.
+    static func shown(_ summary: String, of ask: CoreAsk?, width: CGFloat,
+                      lines: Int) -> (summary: String?, preview: String?) {
+        guard let ask, let preview = ask.previewLine else { return (summary, nil) }
+        guard AskVerbs.approves(ask) else { return (summary, preview) }
+        let copy = NSMutableAttributedString(string: summary + " · ", attributes: [.font: NSFont.systemFont(ofSize: 11)])
+        copy.append(NSAttributedString(string: preview, attributes: [
+            .font: NSFont.monospacedSystemFont(ofSize: 10.5, weight: .regular)]))
+        let needed = copy.boundingRect(with: CGSize(width: width, height: .greatestFiniteMagnitude),
+                                       options: [.usesLineFragmentOrigin, .usesFontLeading]).height
+        let room = CGFloat(max(1, lines)) * NotchIslandLayout.askSummaryLine
+        return needed <= room + 1 ? (summary, preview) : (nil, preview)
+    }
+
+    static func line(_ summary: String?, preview: String?, destructive: Bool,
                      style: NotchCardStyle = .island, size: CGFloat = 10.5) -> Text {
-        guard let preview else { return Text(summary) }
-        let dot = Text(verbatim: " · ").foregroundStyle(style.faintColor)
+        guard let preview else { return Text(summary ?? "") }
         let run = Text(preview)
             .font(.system(size: size, design: .monospaced))
             .foregroundStyle(destructive ? AnyShapeStyle(Color.red.opacity(0.9)) : AnyShapeStyle(style.subColor))
+        guard let summary else { return run }
+        let dot = Text(verbatim: " · ").foregroundStyle(style.faintColor)
         return Text("\(Text(summary))\(dot)\(run)")
     }
 }

@@ -30,6 +30,26 @@ struct NotchAskFlowTests {
         #expect(toy.cardModel.openRefusals[Self.session] == nil)
     }
 
+    @Test("the command beside Approve is shown whole when it and the sentence do not both fit")
+    func commandBeforeSentence() {
+        let sentence = "Run the migration against the staging database?"
+        let command = "make migrate ENV=staging"
+        func ask(_ preview: String?, answerable: Bool = true) -> CoreAsk {
+            CoreAsk(session: Self.session, summary: sentence, answerable: answerable, request: "r1", preview: preview)
+        }
+        let width = NotchIslandLayout.askMinWidth - 2 * NotchIslandLayout.askSidePad
+        let tight = NotchAskCopy.shown(sentence, of: ask(command), width: width, lines: 1)
+        #expect(tight.summary == nil && tight.preview == command)
+        let path = "/Users/someone/project/app/Sources/Views/SettingsWindow.swift"
+        #expect(NotchAskCopy.shown(sentence, of: ask(path), width: width, lines: 1).preview == path)
+        let roomy = NotchAskCopy.shown(sentence, of: ask(command), width: width, lines: 3)
+        #expect(roomy.summary == sentence && roomy.preview == command)
+        // Nothing to approve here, or nothing to run: the sentence stays.
+        #expect(NotchAskCopy.shown(sentence, of: ask(command, answerable: false), width: width, lines: 1).summary == sentence)
+        #expect(NotchAskCopy.shown(sentence, of: ask(nil), width: width, lines: 1).summary == sentence)
+        #expect(NotchAskCopy.shown(sentence, of: nil, width: width, lines: 1).summary == sentence)
+    }
+
     /// What the staged daemon was asked: session, verdict, request pin.
     private final class Sent {
         var answers: [(String, AskVerdict, String?)] = []

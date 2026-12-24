@@ -584,6 +584,8 @@ struct NotchIslandView: View {
         let refusal = toy.cardModel.openRefusals[session] ?? deskNote.flatMap { $0.refused ? $0.text : nil }
         let local = verbs.answers
         let lines = toy.askSummaryLines
+        let copy = NotchAskCopy.shown(toy.askSummary(notice), of: live, width: toy.askCopyWidth(for: notice),
+                                      lines: lines)
         let plan = toy.askKeyVerbs(for: notice)
         let engaged = toy.askKeyboardEngaged
         let focus = engaged ? toy.askFocus.focused : nil
@@ -607,12 +609,13 @@ struct NotchIslandView: View {
                 }
             }
             .frame(height: NotchIslandLayout.askTitleLine)
-            NotchAskCopy.line(toy.askSummary(notice), preview: live?.previewLine,
+            NotchAskCopy.line(copy.summary, preview: copy.preview,
                               destructive: live?.isDestructive == true)
                 .font(.system(size: 11)) // jrbar-token-exception: preserve the 0.9.17.2 notch layout
                 .foregroundStyle(.white.opacity(0.7))
                 .lineLimit(lines)
-                .truncationMode(.tail)
+                .truncationMode(copy.summary == nil ? .middle : .tail)
+                .help(live?.previewLine ?? "")
                 .frame(maxWidth: .infinity,
                        minHeight: CGFloat(lines) * NotchIslandLayout.askSummaryLine,
                        maxHeight: CGFloat(lines) * NotchIslandLayout.askSummaryLine,
@@ -688,7 +691,7 @@ struct NotchIslandView: View {
         .onTapGesture { toy.islandTapped() }
         .accessibilityElement(children: .contain)
         .accessibilityLabel("\(notice.title) needs you")
-        .accessibilityValue(toy.askSummary(notice))
+        .accessibilityValue([toy.askSummary(notice), live?.previewLine].compactMap { $0 }.joined(separator: ". "))
         .accessibilityActions { askActions(plan, for: notice, request: request) }
     }
 

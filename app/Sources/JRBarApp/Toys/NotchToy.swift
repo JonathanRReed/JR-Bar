@@ -763,12 +763,21 @@ final class NotchToy: Toy {
     var askSummaryLines: Int {
         _ = displayVersion
         guard let capsule = activeCapsule, capsule.kind == .ask, capsule.takeover else { return 1 }
-        let slot = ScreenBarGeometry.preferredScreen().flatMap { ScreenBarGeometry.islandSlot(on: $0) }
-        let width = NotchIslandLayout.askWidth(slotWidth: slot?.width ?? 0, takeover: true)
+        let width = askWidth(takeover: true)
         let copy = [askSummary(capsule), liveAsk(for: capsule)?.previewLine]
             .compactMap { $0 }.joined(separator: " · ")
         return NotchIslandLayout.askSummaryLines(copy, width: width,
                                                  maxLines: NotchIslandLayout.askTakeoverLines)
+    }
+
+    private func askWidth(takeover: Bool) -> CGFloat {
+        let slot = ScreenBarGeometry.preferredScreen().flatMap { ScreenBarGeometry.islandSlot(on: $0) }
+        return NotchIslandLayout.askWidth(slotWidth: slot?.width ?? 0, takeover: takeover)
+    }
+
+    /// The width the ask face's words are drawn in, once the island is open.
+    func askCopyWidth(for notice: AlcoveNotice) -> CGFloat {
+        askWidth(takeover: notice.takeover) - 2 * NotchIslandLayout.askSidePad
     }
 
     /// The resting corner the Screen Bar's housing is measured with

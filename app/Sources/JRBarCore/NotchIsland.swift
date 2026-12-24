@@ -1013,6 +1013,8 @@ extension NotchIslandLayout {
     public static let askSummaryLine: CGFloat = 14
     public static let askVerbRow: CGFloat = 22
     public static let askPad: CGFloat = 8
+    /// Beside the ask face's words, on each side.
+    public static let askSidePad: CGFloat = 14
     public static let askGap: CGFloat = 6
     public static let askMinWidth: CGFloat = 300
     public static let askTakeoverLines = 3
