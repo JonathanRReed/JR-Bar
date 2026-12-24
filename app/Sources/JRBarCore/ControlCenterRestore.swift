@@ -18,7 +18,7 @@ extension UserDefaults: DefaultsStoring {}
 /// preferences for Battery, Wi-Fi, Bluetooth, Sound, Now Playing and
 /// Focus. It kept the originals in its own preferences
 /// (`jrbar.menubar.ccOriginals`). JR-Bar now has one status item and
-/// writes no Control Center preference, so this runs once at launch to
+/// hides none of Apple's, so this runs once at launch to
 /// undo what that build did, and never writes anything else:
 ///
 /// - With no saved record, nothing was hidden by JR-Bar: it does nothing.

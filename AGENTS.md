@@ -29,7 +29,7 @@ In a git worktree without its own `.venv`, use the main checkout's interpreter: 
 - Never run a mock daemon on the real `core.sock`. `app/scripts/mock-core.py` listens on `$TMPDIR/jrbar-mock.sock` by default; keep it there, because the installed app is probably running.
 - Never write to the LED devices (`/Volumes/SidePulse`, `/Volumes/PulseDot`) from a test or script. Reading `STATUS.TXT` is fine.
 - Never post synthetic input or move the pointer.
-- Never write the `com.apple.dock` or `com.apple.MenuBar` preferences.
+- Never write the `com.apple.dock` or `com.apple.MenuBar` preferences. One exception, approved by Jonathan on 2026-12-23: the app itself may flip `isAllowed` in macOS's list of menu bar switches (`trackedApplications`), only through `MenuBarSwitches`, after the person turned that option on and confirmed the apps. Never write that list from a test, a script or a development run; tests use `FakeSwitchStore`. The developer's trial (`--menu-bar-switch-trial`) runs only with Jonathan present.
 - Never run an install against the real `~/.claude`, `~/.codex` or another agent's config from a test. Tests take a temporary home.
 - Never push, tag, publish a release or edit the GitHub repository unless Jonathan asks. `scripts/release.sh --dry-run` (`make release-check`) is safe; the real run publishes.
 

@@ -423,6 +423,6 @@ margin. The saved positions update only while the divider is drawn.
 
 - Toy state → `AppState.toys`; utility state → `AppState.utilities`; the
   Aquarium's game → `aquarium-save.json`; setup progress → `setup.json`.
-- Apple's own state we change (Control Center item visibility, Dock
+- Apple's own state we change (apps' menu bar switches, Dock
   autohide) is always read first, saved, and restored on
   disable/quit/terminate.

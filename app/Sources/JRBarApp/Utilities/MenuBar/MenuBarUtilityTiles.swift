@@ -43,6 +43,8 @@ extension MenuBarUtility {
     /// drop the spacer so it shows — the always-hidden section's own
     /// reveal gesture.
     func revealItem(_ item: MenuBarItem) {
+        // A switched-off app cannot be drawn for a moment: open it instead.
+        if switchesStand { return trigger(item) }
         setSection(.hidden, for: item.id)
         hider.reveal([.hidden])
         reveal.rearm()

@@ -32,7 +32,7 @@ extension MenuBarUtility: MenuBarActionsDelegate {
 
     func menuBarActionsRevealHidden(_: MenuBarActions) {
         // Actions run from rules and scenes as well as keys: automatic.
-        hider.reveal([.hidden], by: .automatic)
+        if switchesStand { bar.open() } else { hider.reveal([.hidden], by: .automatic) }
         reveal.rearm()
     }
 
@@ -61,12 +61,12 @@ extension MenuBarUtility: MenuBarActionsDelegate {
     /// The dedicated always-hidden gesture: drop that run's covers on
     /// the rehide clock.
     func menuBarActionsRevealAlwaysHidden(_: MenuBarActions) {
-        hider.reveal([.alwaysHidden], by: .automatic)
+        if switchesStand { bar.open() } else { hider.reveal([.alwaysHidden], by: .automatic) }
         reveal.rearm()
     }
 
     func menuBarActions(_: MenuBarActions, revealFor seconds: Double) {
-        hider.reveal([.hidden], by: .automatic)
+        if switchesStand { bar.open() } else { hider.reveal([.hidden], by: .automatic) }
         reveal.rearm(for: seconds)
     }
 

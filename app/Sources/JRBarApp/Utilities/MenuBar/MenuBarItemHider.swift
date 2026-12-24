@@ -184,6 +184,12 @@ final class MenuBarItemHider {
     }
     var boundaryFolded: Bool { usesPositionCovers || effectiveRevealedSections.contains(.hidden) }
     var listItems: @MainActor () -> [MenuBarItem] = { MenuBarItemLister.list() }
+    /// An item macOS's own switch has taken off the bar (`MenuBarSwitches`).
+    /// Its app may still report a place for it, and nothing here may measure
+    /// or cover that place.
+    var isSwitchedOff: @MainActor (MenuBarItem) -> Bool = { _ in false }
+    /// Those items, as the last pass left them out.
+    private(set) var switchedOffItems: [MenuBarItem] = []
     /// Whether the listing loop keeps `listItems` fresh and reconciles
     /// after each scan — true under Accessibility, where the list is
     /// the AX scan's cache. The 1 Hz pass stands down then unless a
@@ -1012,7 +1018,9 @@ final class MenuBarItemHider {
             settleSeat(controls: controls, row: row, items: nil, missing: !onRow || !fits)
             return
         }
-        let items = listItems()
+        let listed = listItems()
+        switchedOffItems = listed.filter(isSwitchedOff)
+        let items = switchedOffItems.isEmpty ? listed : listed.filter { !isSwitchedOff($0) }
         // A listing taken after the last write: the seat it put in motion
         // has landed, and the plan's frames know where.
         // G4: only a frame that shows the written width (and, under
@@ -1055,7 +1063,7 @@ final class MenuBarItemHider {
             && pendingSeatSpan == nil && displayChangeWork == nil
             && controls.hidden.map { Self.spanLanded(frame: $0, startFrame: nil, width: length) } == true
         let coverShown = settings().hideShownWhileRevealing
-            && (open.contains(.hidden) || barCoveringShown)
+            && (revealed.contains(.hidden) || barCoveringShown)
         let otherRows = MenuBarItemLister.menuBarRows().filter { $0 != row }
         var plan = Self.plan(items: items,
                              sections: settings().sections, row: row,
