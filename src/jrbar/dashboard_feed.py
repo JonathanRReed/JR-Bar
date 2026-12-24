@@ -214,6 +214,7 @@ def build_bundle(privacy, state, energy, session_usage, usage, entries, history)
             "provider": provider,
             "id": _session_id(identifier),
             "t3_thread_id": _identifier(row.get("t3_thread_id")),
+            "quiet": row.get("quiet") is True,
             "model": _identifier(measured.get("model")) or _identifier((row.get("claude_activity") or {}).get("model")),
             "cpu_percent": cpu.get(identifier),
             "context_tokens": measured.get("context_tokens"),

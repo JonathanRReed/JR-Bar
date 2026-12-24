@@ -58,6 +58,8 @@ public enum SessionActivity: String, Equatable, Sendable, CaseIterable {
         let hasAsk = session.ask?.isQuieted == false
         let activity = reduce(lifecycle: session.lifecycle, mode: session.mode,
                               hasAsk: hasAsk, nextActor: session.nextActor)
+        // A quiet agent is still listed, and no surface counts it as working.
+        if activity == .working, session.quiet { return .idle }
         guard activity == .waiting, !hasAsk, session.isChildWorker else { return activity }
         return .working
     }

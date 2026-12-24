@@ -1619,6 +1619,7 @@ def test_the_aggregate_is_always_derivable_from_the_rows() -> None:
         assert aggregate["needs_you"] == len(document["asks"])
         assert aggregate["active"] == sum(
             1 for row in mains if row["mode"] in {"working", "tool_running", "long_task_progress"} and not row["stale"]
+            and not row.get("quiet")
         )
         assert aggregate["failed"] == sum(
             1 for row in mains if row["lifecycle"] == "failed" and not row["stale"]

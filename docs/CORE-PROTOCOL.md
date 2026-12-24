@@ -122,13 +122,13 @@ an actionable ask. An unlinked worker always shows its ask, even when
 sub-agent asks are off. That preference applies only to linked workers.
 Resolved child sessions have `kind: "worker"` and `parent` set to the root
 session ID, including children whose provider differs from their root.
-Quota pace counts every non-stale local session under its own provider, including
-workers in another provider's group. Optional `quota_working: false` marks a root
+Quota pace counts every local session that is neither stale nor quiet under its
+own provider, including workers in another provider's group. Optional `quota_working: false` marks a root
 whose working state only summarizes its workers. It does not spend its own
 provider's quota. When absent, quota readers use the session's activity and
 staleness. Group counts and light shares still count the root once.
 
-The root's `workers` counts its live workers, excluding stale members. Asks keep their own
+The root's `workers` counts its live workers, excluding stale and quiet members. Asks keep their own
 session IDs and remain individually answerable. The group root shows the
 most urgent member state and shows Working while any member works, even
 when the root itself is stale or finished. Dismissing the root still hides
@@ -179,6 +179,35 @@ session's mode. A quieted ask offers answers only while JR-Bar holds its
 permission hook. Terminal answers to a quieted ask return `stale_ask`.
 A fresh prompt for that request clears `quieted` and can emit `ask_opened`
 again. Replayed prompts leave it quiet.
+
+### Quiet agents
+
+Additive, 2026-12-23. `quiet: true` marks a main session or worker that is
+listed as working, has sent nothing for ten minutes and has no tool call
+open. Only the daemon decides it, and a client shows it without a rule of
+its own. `mode` stays the agent's last word and `updated_at` is its last
+signal. A quiet agent is still listed. It leaves `aggregate.active`, the
+root's `workers`, the light's `why_detail` and the forecast's `working`
+count. It causes no event, alert, sound or light.
+
+An agent inside a tool call is not quiet, however long the call takes, and
+neither is a Claude session whose turn ended with a background job running.
+A root is not quiet while one of its workers is heard from. A root whose
+only working members are quiet is quiet too. Stale rows, rows with an ask
+and another Mac's rows never carry the key.
+
+Where the daemon cannot be sure that no tool is open, it waits an hour:
+
+| Provider | Quiet after | Why |
+|---|---|---|
+| Claude, Codex | 10 minutes | Every tool call is named at its start and its finish. |
+| Claude, Codex with a call whose finish may be lost, or after a restart that lost the turn | 1 hour | The call may still be running. |
+| Devin, Grok | 1 hour | About a quarter and a third of finished calls had no recorded start. |
+| OpenClaw, Antigravity | 1 hour | Their hooks report no tool starts. |
+| Cursor, Hermes, OpenCode, Kiro, Pi | 1 hour | Too few long sessions recorded to trust less. |
+
+A Devin worker's tool calls arrive under its parent's name, so its last
+signal is the newer of its own and its parent's.
 
 ## Provider identities
 
@@ -634,9 +663,10 @@ Vocabulary:
 - `event` and `tool` are the newest hook event's name and tool, and
   `message` its message, each null when the source sent none.
   `failure_signal_until` is when a failed row's five-second signal ends,
-  or null ([Failure signals](#failure-signals)). Two keys appear only when
+  or null ([Failure signals](#failure-signals)). Three keys appear only when
   they hold: `quota_working` is `false` on a root whose working state only
-  summarises its workers ([Agent groups](#agent-groups)), and
+  summarises its workers ([Agent groups](#agent-groups)), `quiet` is `true`
+  on an agent that has gone silent ([Quiet agents](#quiet-agents)), and
   `source_integration` is `t3code` when the session's validated work
   identity names that adapter.
 - Additive, 2026-12-03. Each session has `started_at` (number or null),
@@ -2102,9 +2132,8 @@ today keeps working exactly as configured:
   Alerts profile (Quiet, Balanced, Loud) sets together. None is sealed
   and none sends anything off the Mac.
 - `silent_session_banner_enabled` (default off): the app posts one local
-  banner when a working session has sent nothing for ten minutes with no tool
-  call open. The app counts the silence from `sessions[].since` and `event`;
-  the daemon only stores the choice.
+  banner when a main session goes [quiet](#quiet-agents). The daemon says
+  which session is quiet and stores the choice; the banner is the app's.
 - `screen_bar_gauges_enabled`: the Screen Bar's wing-tip micro-gauges.
 - `screen_bar_bracket_style`: how the Alcove bracket colours itself
   (`auto`/`spatial`/`identity`/`bracket`).
@@ -2597,7 +2626,7 @@ An in-flight refresh leaves the previous document available.
               ready: integer, failed: integer, total: integer},
   sessions: [{id: string, provider: string, kind: string, lifecycle: string,
               next_actor: string, started_at: number|null,
-              last_activity_at: number|null, phase: string, ask_kind: string|null,
+              last_activity_at: number|null, phase: string, ask_kind: string|null, quiet: boolean,
               t3_thread_id: string|null, label?: string|null, project?: string|null,
               model: string|null, cpu_percent: number|null, context_tokens: integer|null,
               context_window: integer|null,

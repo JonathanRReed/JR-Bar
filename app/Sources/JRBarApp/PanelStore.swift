@@ -26,9 +26,9 @@ struct SessionRow: Identifiable, Equatable {
     let activity: SessionActivity
     let failureSignal: Range<Double>?
     let since: Date?
-    /// The session's last word began a tool call that has not finished
-    /// (`SilentSession.hasOpenToolCall`): a long build, not silence.
-    let openToolCall: Bool
+    /// Silent with no tool open (`CoreSession.quiet`): still listed, not
+    /// counted as working.
+    let quiet: Bool
     let workers: Int
     /// "10 workers", "1 worker"; nil with none.
     var workersText: String? {
@@ -97,7 +97,7 @@ struct SessionRow: Identifiable, Equatable {
         // would name this Mac's apps for another machine's session.
         originLabel = session.isRemote ? nil : Self.shortFact(session.origin?.label, limit: 32)
         since = session.since.map { Date(timeIntervalSince1970: $0) }
-        openToolCall = SilentSession.hasOpenToolCall(session)
+        quiet = session.quiet
         workers = session.workers
         workersWaiting = session.workersWaiting ?? 0
         ask = pinnedAsk ?? session.ask.map { ask in
@@ -140,7 +140,7 @@ struct SessionRow: Identifiable, Equatable {
         activity = stale ? .idle : .waiting
         failureSignal = nil
         since = ask.openedAt.map { Date(timeIntervalSince1970: $0) }
-        openToolCall = false
+        quiet = false
         workers = 0
         workersWaiting = 0
         self.ask = stale ? nil : ask
@@ -190,29 +190,20 @@ struct SessionRow: Identifiable, Equatable {
             parts.append("Went away without confirming it finished. The agent may have been closed or killed")
         }
         if stale { parts.append("No signal in a while. The session may have ended without a goodbye") }
-        if let quiet = quietText(now: now) {
-            parts.append("Listed as working and its process still vouches for it, with no tool running. But the last signal was \(quiet) ago")
+        if quiet, let age = PanelStore.elapsed(since: since, now: now) {
+            parts.append("Still running, with no tool open. But the last signal was \(age) ago")
         }
         return parts.isEmpty ? nil : parts.joined(separator: "\n")
     }
 
-    /// A working-shaped row whose last signal is older than
-    /// `SilentSession.threshold` with no tool call open: the daemon only
-    /// marks `stale` when no process vouches, so a live-but-silent run
-    /// needs its own cue or a stuck agent reads identically to a healthy
-    /// one. A tool that was started and has not finished is a long build,
-    /// not silence, and never counts.
-    func isQuiet(now: Date) -> Bool { quietText(now: now) != nil }
-
-    /// "quiet 12m" / "quiet 3h" when this is a quiet working row, else nil.
+    /// "Quiet 12m" / "Quiet 3h" on a row the daemon calls quiet, else nil.
     func quietText(now: Date) -> String? {
-        guard SilentSession.silence(activity: activity, stale: stale, openToolCall: openToolCall,
-                                    lastSignal: since, now: now) != nil else { return nil }
+        guard quiet else { return nil }
         return PanelStore.elapsed(since: since, now: now).map { "Quiet \($0)" }
     }
 
-    /// The elapsed column's text: the plain age, prefixed "quiet" once a
-    /// working row has been silent past the threshold.
+    /// The elapsed column's text: the plain age, prefixed "Quiet" on a
+    /// quiet row.
     func elapsedText(now: Date) -> String? {
         quietText(now: now) ?? PanelStore.elapsed(since: since, now: now)
     }
@@ -220,7 +211,7 @@ struct SessionRow: Identifiable, Equatable {
     /// A local run that is working now can be asked about ("tell me when this
     /// finishes"): a finished, failed, waiting or remote row has nothing to
     /// wait for or no banner this Mac could post.
-    var canWatchForDone: Bool { !isRemote && activity == .working }
+    var canWatchForDone: Bool { !isRemote && (activity == .working || quiet) }
 
     /// `dismiss_session` hides a row until it next speaks: offered for the
     /// live-but-going-nowhere rows — idle, working, ended, stale. A row

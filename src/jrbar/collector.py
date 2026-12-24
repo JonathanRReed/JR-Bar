@@ -143,6 +143,7 @@ from .providers import (
     negotiated_provider_sources,
     parse_log_line,
 )
+from .quiet_agents import ToolCalls
 from .settings import AgentMonitorSettings, load_settings
 from .transcript_runtime import TranscriptObservation, TranscriptRecordKey, TranscriptSessionKey
 from .transcript_sessions import (
@@ -1058,6 +1059,8 @@ class MonitorSnapshot:
     unusable_hooks: tuple[tuple[str, int], ...] = ()
     consume_activity_events: Callable[[], bool] | None = field(default=None, repr=False, compare=False)
     recovered_attention_events: tuple[CanonicalOperatorEvent, ...] = field(default=(), repr=False, compare=False)
+    # Seconds of silence that make each agent quiet; None inside a tool call.
+    quiet_after: Mapping[str, float | None] = field(default_factory=dict, repr=False, compare=False)
 
     @cached_property
     def agent_group_resolution(self):
@@ -2065,6 +2068,7 @@ class LiveAgentMonitor(LiveSessionMemory):
             str, ProviderWatermark
         ] = {}
         self._pending_permissions_by_key: dict[str, set[str]] = {}
+        self._tool_calls = ToolCalls()
         self.restore_health = RestoreHealth.NOT_ATTEMPTED
         self._latest_state_dirty = False
         # Set by a batch that moved a lifecycle or an ask; cleared by the
@@ -2185,6 +2189,10 @@ class LiveAgentMonitor(LiveSessionMemory):
                         return PermissionTranscript.digest(hint.prompts[0], call)
         return None
 
+    def _note_tool_call(self, batch: ProviderFactBatch, event: ProviderEventName, call: str | None, at: float) -> None:
+        for fact in batch.work_facts:
+            self._tool_calls.note(_canonical_agent_id(fact), event, call, at)
+
     def replay_startup_records(self, records: Iterable[HookEvent]) -> None:
         """Reduce the retained suffix before opening ingress and save it once."""
         with self.lock:
@@ -2228,7 +2236,11 @@ class LiveAgentMonitor(LiveSessionMemory):
         # A fresh process can reread thousands of rows that latest.json already
         # reduced. Filter them before the reducer rebuilds and hashes full state.
         with self.lock:
-            startup_replay = self._startup_events is not None and record.raw.get("record_kind") == "normalized"
+            normalized = record.raw.get("record_kind") == "normalized"
+            if normalized and batch is not None:
+                self._note_tool_call(batch, ProviderEventName(record.raw["event_name"]),
+                                     record.raw.get("tool_result_id"), record.raw["occurred_at_epoch"])
+            startup_replay = self._startup_events is not None and normalized
             transcript = record.raw.get("transcript_path")
             if isinstance(transcript, str) and Path(transcript).is_absolute() and record.session_id:
                 paths = getattr(self, "lineage_paths_by_session", {})
@@ -2521,6 +2533,10 @@ class LiveAgentMonitor(LiveSessionMemory):
                     self._unusable_hooks[provider] = min(self._unusable_hooks.get(provider, 0) + 1, 2**31 - 1)
                 continue
             if type(normalized) is NormalizedProviderRecord:
+                call = normalized.tool_result_id
+                with self.lock:
+                    self._note_tool_call(batch, normalized.event_name, call.value if call else None,
+                                         normalized.occurred_at_epoch)
                 if index >= permission_overlap and normalized.permission_transcript is not None:
                     historical = retained_watermark is not None and compare_watermarks(
                         batch.watermark, retained_watermark,
@@ -2752,6 +2768,7 @@ class LiveAgentMonitor(LiveSessionMemory):
                         live_events.append(event)
                 events += tuple(live_events)
             unusable_hooks = tuple(sorted(self._unusable_hooks.items()))
+            quiet_after = self._tool_calls.thresholds()
             health = self.restore_health
             supplemental, project_works = self._snapshot_inputs_locked(state, now)
         snapshot = _snapshot_from_operator_state(
@@ -2790,7 +2807,7 @@ class LiveAgentMonitor(LiveSessionMemory):
             return True
 
         return replace(
-            snapshot, unusable_hooks=unusable_hooks, consume_activity_events=consume if ready else None,
+            snapshot, unusable_hooks=unusable_hooks, quiet_after=quiet_after, consume_activity_events=consume if ready else None,
             recovered_attention_events=tuple(recovered_attention),
         )
 

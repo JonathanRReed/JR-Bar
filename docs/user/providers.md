@@ -87,6 +87,18 @@ alert for any session; an approval ask that carries a request id follows the
 Sub-agent asks setting, as OpenCode's do. A sub-agent that was already running
 when JR-Bar started shows as a session of its own until it ends.
 
+## An agent that has gone quiet
+
+An agent that has said nothing for ten minutes, with no tool running, reads
+**Quiet 12m** in the panel. It stays on the list and leaves every working
+count until it speaks again. Nothing lights or sounds for it. The one banner
+about it is the one the **Loud** alerts profile adds.
+
+An agent inside a long build is not quiet, however long the build takes.
+Claude and Codex name every tool they start and finish, so ten minutes is
+enough for them. The others can leave a tool out, so JR-Bar waits an hour
+before it calls them quiet.
+
 ## OpenCode
 
 OpenCode reports through a small plugin in `~/.config/opencode/plugins/`,

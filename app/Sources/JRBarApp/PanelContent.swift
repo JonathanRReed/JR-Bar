@@ -328,8 +328,8 @@ struct PanelAgentView: View {
                         ClockedReadout(clock: store.readoutClock) { now in
                             if let elapsed = agent.row.elapsedText(now: now) {
                                 Text(elapsed).font(JRBarTokens.TypeStyle.callout.font).monospacedDigit()
-                                    .foregroundStyle(agent.row.isQuiet(now: now) ? AnyShapeStyle(SessionRow.warningTint)
-                                                                                 : AnyShapeStyle(JRBarTokens.Ink.secondary))
+                                    .foregroundStyle(agent.row.quiet ? AnyShapeStyle(SessionRow.warningTint)
+                                                                     : AnyShapeStyle(JRBarTokens.Ink.secondary))
                             }
                         }
                         StateDot(agent.row.panelState, label: agent.row.dotLabel)

@@ -2005,7 +2005,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     /// peer's session gets "… · on studio-mac" so the tooltip never
     /// implies a local window exists for it.
     static func sessionTooltipLine(for row: SessionRow, now: Date) -> String {
-        var word = row.ask?.isQuieted == true ? "probably answered" : row.activity.word.lowercased()
+        var word = row.ask?.isQuieted == true ? "probably answered" : row.quiet ? "quiet" : row.activity.word.lowercased()
         // Whole minutes only: the line is refreshed once a minute, and a
         // count of seconds would be stale before anyone hovered to read it.
         if let since = row.since, now.timeIntervalSince(since) >= 60,
