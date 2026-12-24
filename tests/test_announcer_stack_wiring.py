@@ -931,7 +931,6 @@ def test_noop_screen_refresh_and_browser_share_one_request_attempt__and_1_more(c
     controller.virtual_status_device.terminate.side_effect = lambda: order.append(
         "virtual-device"
     )
-    controller._usage_refresh_workers = MagicMock()
     controller._runtime_worker_registry = MagicMock()
     controller._persistence_writer = MagicMock()
     controller._persistence_writer.snapshot.return_value = SimpleNamespace(
@@ -952,7 +951,6 @@ def test_shutdown_logs_when_answer_handler_outlives_close_budget(
 ) -> None:
     controller.answer_runtime.close = MagicMock(return_value=False)
     controller.virtual_status_device.terminate = MagicMock()
-    controller._usage_refresh_workers = MagicMock()
     controller._runtime_worker_registry = MagicMock()
     controller._persistence_writer = MagicMock()
     controller._persistence_writer.snapshot.return_value = SimpleNamespace(

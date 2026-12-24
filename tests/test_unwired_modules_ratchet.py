@@ -2,7 +2,7 @@
 
 Every serious bug found in this round was reachability, not logic: all six
 blend modes unreachable, two log janitors with zero callers, a 1,139-line
-capacity presentation layer nothing imports, and a threshold detector I
+presentation layer nothing imported, and a threshold detector I
 duplicated because I did not find the one that already existed.
 
 So the set of unwired modules is pinned. Adding to it requires editing this
@@ -11,13 +11,9 @@ from it -- by wiring a module up -- is always allowed.
 
 The list was emptied by deciding each entry rather than re-describing it.
 The disabled Claude CLI probe is retained by explicit release decision.
-`capacity_view` and `capacity_history_store` were
-wired -- the "Why Is It Doing That?" panel says which capacity window was
-refused and why, and remembers how the numbers moved. `provider_runtime`,
-`delivery_ledger_store` and `reply_classifier` were deleted: the first two
-were second implementations of jobs the shipped code already does
-(`capacity_refresh` plus the status bar's own workers, and the activity
-ledger's own store), and the third classified message replies for an inbox
+`provider_runtime`, `delivery_ledger_store` and `reply_classifier` were
+deleted: the first two were second implementations of jobs the shipped code
+already does, and the third classified message replies for an inbox
 this product does not have. The W21/W24/W25/W26 scaffolds (`acp_transport`,
 `coordinator_policy`, `opencode_bridge`, `utility_generation`) sat here
 waiting for adapters that were never built, and were deleted the same way;

@@ -394,13 +394,6 @@ def headless(request: pytest.FixtureRequest, tmp_path: Path):
     monkeypatch.setattr(status_bar, "default_activity_ledger_path", lambda: tmp_path / "activity-ledger.json")
     monkeypatch.setattr(status_bar, "discover_devices", lambda: [])
     monkeypatch.setattr(status_bar.focus_sync, "active_focus_mode_identifiers", lambda: [])
-    monkeypatch.setattr(
-        status_bar,
-        "runtime_render_environment",
-        lambda *, visible, display_asleep=False, process_info=None: SimpleNamespace(
-            visible=visible, display_asleep=display_asleep, process_info=process_info
-        ),
-    )
 
     def forbidden_status_bar():
         raise AssertionError("headless mode created a status item")

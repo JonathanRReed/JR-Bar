@@ -160,8 +160,6 @@ status_bar.default_latest_state_path = lambda: tmp / "latest.json"
 status_bar.default_activity_ledger_path = lambda: tmp / "activity-ledger.json"
 status_bar.discover_devices = lambda: []
 status_bar.focus_sync.active_focus_mode_identifiers = lambda: []
-status_bar.runtime_render_environment = lambda *, visible, display_asleep=False, process_info=None: SimpleNamespace(
-    visible=visible, display_asleep=display_asleep, process_info=process_info)
 
 
 class Timers:

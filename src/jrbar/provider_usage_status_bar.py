@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import time
-from collections.abc import Callable
 from pathlib import Path
 
 from .provider_usage_status_bar_probe import (
@@ -387,24 +386,6 @@ else:
 
         def _alert_new_critical_pace(self, previous_state, state) -> None:
             alert_new_critical_pace(self, previous_state, state, legacy=_legacy)
-
-        def request_jr_usage_refresh(
-            self,
-            providers: tuple[str | tuple[str, str], ...],
-            *,
-            force=False,
-            monotonic: Callable[[], float] = time.monotonic,
-        ):
-            now = float(monotonic())
-            last = getattr(self, "_jr_usage_refresh_at", 0.0)
-            if not force and now - last < 120.0:
-                return
-            self._jr_usage_refresh_at = now
-            self._request_provider_usage(force=force, providers=tuple(providers))
-
-        def jr_plane_owns_capacity(self, provider_id: str) -> bool:
-            """Claude usage polling is owned here, not by the legacy scheduler."""
-            return provider_id == "claude"
 
         def _report_reconnect_outcome(self, state) -> None:
             report_reconnect_outcome(self, state, legacy=_legacy)

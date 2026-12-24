@@ -94,7 +94,7 @@ FOCUSED_TESTS: Final = (
     "tests/test_provider_usage_runtime.py",
     "tests/test_provider_usage_store.py",
     "tests/test_provider_usage_sync.py",
-    "tests/test_provider_usage_menu.py",
+    "tests/test_critical_pace_alerts.py",
     "tests/test_usage_event_hooks.py",
     "tests/test_usage_graph_worker.py",
     "tests/test_local_health.py",

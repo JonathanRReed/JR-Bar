@@ -1,13 +1,10 @@
 from __future__ import annotations
 
 import ast
-import subprocess
-import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 MODULE = ROOT / "src" / "jrbar" / "provider_usage_status_bar.py"
-STATUS_PROJECTION_MODULE = ROOT / "src" / "jrbar" / "provider_usage_status_projection.py"
 FEEDBACK_ACTIONS_MODULE = ROOT / "src" / "jrbar" / "provider_usage_feedback_actions.py"
 
 
@@ -127,50 +124,3 @@ def test_session_opening_consults_exact_instance_policy_before_legacy_router() -
 
     assert "profile_session_action" in calls
     assert "open_session" in calls
-
-
-_STATUS_BAR_PROBE_PREAMBLE = """
-from jrbar.provider_usage_status_bar import JRProviderUsageStatusBarController
-
-class FakeController:
-    def __init__(self):
-        self.refreshes = []
-
-    def _request_provider_usage(self, **kwargs):
-        self.refreshes.append(kwargs)
-"""
-
-
-def _run_status_bar_probe(body: str) -> None:
-    """Exercise the production wrapper without leaking its import installers."""
-    completed = subprocess.run(
-        [sys.executable, "-c", _STATUS_BAR_PROBE_PREAMBLE + body],
-        cwd=ROOT,
-        capture_output=True,
-        text=True,
-        timeout=10,
-        check=False,
-    )
-    assert completed.returncode == 0, completed.stderr
-
-
-def test_refresh_gate_is_fresh_before_two_minutes_and_due_at_two_minutes() -> None:
-    _run_status_bar_probe(
-        """
-controller = FakeController()
-clock = [1000.0]
-JRProviderUsageStatusBarController.request_jr_usage_refresh(
-    controller, ("claude",), monotonic=lambda: clock[0]
-)
-clock[0] = 1119.999
-JRProviderUsageStatusBarController.request_jr_usage_refresh(
-    controller, ("claude",), monotonic=lambda: clock[0]
-)
-assert len(controller.refreshes) == 1
-clock[0] = 1120.0
-JRProviderUsageStatusBarController.request_jr_usage_refresh(
-    controller, ("claude",), monotonic=lambda: clock[0]
-)
-assert len(controller.refreshes) == 2
-"""
-    )

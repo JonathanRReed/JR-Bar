@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import ast
-from contextlib import nullcontext
 from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
@@ -39,15 +38,6 @@ def controller(monkeypatch: pytest.MonkeyPatch, tmp_path):
         "active_focus_mode_identifiers",
         lambda: [],
     )
-    monkeypatch.setattr(
-        status_bar,
-        "runtime_render_environment",
-        lambda *, visible, display_asleep=False, process_info=None: SimpleNamespace(
-            visible=visible,
-            display_asleep=display_asleep,
-            process_info=process_info,
-        ),
-    )
     yield status_bar.StatusBarController.alloc().init(), status_bar
 
 
@@ -65,19 +55,10 @@ def _prepare_terminate_controller(controller, monkeypatch):
     controller._runtime_worker_registry = SimpleNamespace(
         close_all=MagicMock(name="close_all")
     )
-    controller._usage_refresh_workers = SimpleNamespace(
-        close_all=MagicMock(
-            name="close_all_usage_refresh_workers",
-            return_value=True,
-        ),
-    )
     controller._persistence_writer = SimpleNamespace(
         snapshot=lambda: SimpleNamespace(accepting=False),
         close=MagicMock(name="close", return_value=True),
     )
-    controller._capacity_history_lock = nullcontext()
-    controller._capacity_history_store = None
-    controller._capacity_history_generation = 0
     controller._installed_agent_inventory_generation = 0
     controller.monitor = None
     controller.virtual_status_device = SimpleNamespace(
@@ -144,9 +125,6 @@ def test_application_will_terminate_only_closes_once_when_called_twice(
     target._set_reminders_observation_active.assert_called_once_with(False)
     target._runtime_timer_registry.invalidate_all.assert_called_once_with()
     target._runtime_worker_registry.close_all.assert_called_once_with(
-        timeout_seconds=1.0
-    )
-    target._usage_refresh_workers.close_all.assert_called_once_with(
         timeout_seconds=1.0
     )
     target.stop_remote_peer_timer.assert_called_once_with()

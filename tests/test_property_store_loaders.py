@@ -6,7 +6,6 @@ import random
 import pytest
 
 from jrbar.activity_ledger_store import load_activity_ledger
-from jrbar.capacity_history_store import load_capacity_history
 from jrbar.clear_agents_store import load_clear_agents_state
 from jrbar.collector import LiveAgentMonitor
 from jrbar.effect_assignment_store import load_effect_assignments
@@ -31,7 +30,6 @@ def reset_delivery(path):
 
 STORES = (
     (load_activity_ledger, dict(version=1, entries=[], last_seen_epoch=0)),
-    (load_capacity_history, dict(version=1, activity_samples=[], capacity_samples=[])),
     (load_clear_agents_state, dict(version=1, generation=0, latest_batch=None, receipts=[])),
     (load_effect_history, dict(version=1, events=[], last_seen_epoch=0)),
     (load_operator_history, dict(version=1, days=[])),

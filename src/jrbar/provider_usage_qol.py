@@ -6,7 +6,6 @@ import hashlib
 import math
 from dataclasses import dataclass
 
-from .duration_words import duration
 from .provider_usage_platform import (
     ProviderSourceState,
     ProviderUsageSnapshot,
@@ -653,28 +652,6 @@ def threshold_crossings(
     return tuple(crossings)
 
 
-def format_reset_countdown(reset_at: float | None, *, now: float) -> str:
-    if (
-        reset_at is None
-        or isinstance(reset_at, bool)
-        or not isinstance(reset_at, (int, float))
-        or not math.isfinite(float(reset_at))
-    ):
-        return "reset unknown"
-    seconds = max(0, int(math.ceil(float(reset_at) - float(now))))
-    if seconds <= 0:
-        # A reset moment more than a couple of minutes in the past is
-        # not "resetting now" -- it means the READING predates the
-        # reset. Three stale lanes all chanting "resetting now" forever
-        # (live, 2026-08-26) told the user the provider was stuck when
-        # it was the number that was old.
-        if float(now) - float(reset_at) > 120.0:
-            return "reset passed — reading is older"
-        return "resetting now"
-    minutes = max(1, seconds // 60)
-    return f"resets in {duration(minutes * 60)}"
-
-
 def usage_totals(
     snapshots: tuple[ProviderUsageSnapshot, ...],
 ) -> UsageTotals:
@@ -726,7 +703,6 @@ __all__ = [
     "UsageTotals",
     "confirm_reset_events",
     "detect_reset_events",
-    "format_reset_countdown",
     "reset_confirm_deadline",
     "threshold_crossings",
     "usage_totals",
