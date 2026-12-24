@@ -1,6 +1,8 @@
 import Foundation
+import Observation
+import Synchronization
 import Testing
-import JRBarCore
+@testable import JRBarCore
 @testable import JRBarApp
 
 /// The toy's reconcile runs only when a doc moved something the notch
@@ -56,6 +58,68 @@ struct NotchReconcileGateTests {
             toy.noteInputsChanged()
         }
         #expect(toy.reconcileCount == first, "30 docs of clock churn, no reconcile")
+    }
+
+    @Test("the resting face is redrawn when a count moves, not on every tool call")
+    func restingFaceRedraws() {
+        let (toy, store, core) = makeToy()
+        defer { withExtendedLifetime(store) {} }
+        core.apply(.state(doc(tick: 0)))
+        toy.watchesRoster = true
+        let redraws = Mutex(0)
+        func watch() {
+            withObservationTracking { _ = toy.idleSummary } onChange: { redraws.withLock { $0 += 1 } }
+        }
+        watch()
+        for tick in 1...30 {
+            core.apply(.state(doc(tick: tick)))
+            toy.noteInputsChanged()
+        }
+        #expect(redraws.withLock { $0 } == 0, "30 tool calls, the same face")
+
+        let arriving = CoreSession(id: "pi:1", provider: "pi", label: "long-think", mode: "working")
+        core.apply(.state(doc(tick: 31, extra: [arriving])))
+        toy.noteInputsChanged()
+        #expect(redraws.withLock { $0 } == 1)
+        #expect(toy.idleSummary.working == 3)
+
+        watch()
+        let ask = CoreAsk(session: "claude:1", openedAt: 1_010, summary: "Run the migration?",
+                          answerable: true, request: "r1")
+        var asking = doc(tick: 32, asks: [ask], extra: [arriving])
+        asking.sessions[0].mode = "waiting"
+        asking.sessions[0].ask = ask
+        core.apply(.state(asking))
+        toy.noteInputsChanged()
+        #expect(redraws.withLock { $0 } == 2, "an ask shows with the document that carries it")
+        #expect(toy.idleSummary.waiting == 1)
+
+        // Nothing watches: the face answers from the roster itself.
+        toy.watchesRoster = false
+        core.apply(.state(doc(tick: 33)))
+        #expect(toy.idleSummary.working == 2)
+    }
+
+    @Test("a helper that starts on its own, or a group that forms, reaches the resting face")
+    func rosterWatchCoversHelpersAndGroups() {
+        let (toy, store, core) = makeToy()
+        defer { withExtendedLifetime(store) {} }
+        core.apply(.state(doc(tick: 0)))
+        let changes = Mutex(0)
+        func watch() {
+            withObservationTracking { toy.touchRoster() } onChange: { changes.withLock { $0 += 1 } }
+        }
+        watch()
+        let helper = CoreSession(id: "w", provider: "claude", kind: "worker", parent: "claude:1",
+                                 label: "Synthetic worker", mode: "working")
+        core.apply(.state(doc(tick: 0, extra: [helper])))
+        #expect(changes.withLock { $0 } == 1)
+        watch()
+        var grouped = doc(tick: 0, extra: [helper])
+        grouped.agentGroups = [CoreAgentGroup(id: "g", rootWorkKey: "claude:1", rootProvider: "claude",
+                                              members: ["claude:1", "w"], lineageEvidence: [])]
+        core.apply(.state(grouped))
+        #expect(changes.withLock { $0 } == 2)
     }
 
     @Test("an ask opening, and the same ask answered, each reconcile on their doc")
@@ -145,6 +209,14 @@ struct NotchReconcileGateTests {
         var renamed = doc(tick: 8)
         renamed.sessions[0].label = "fix-more-tests"
         core.apply(.state(renamed))
-        #expect(toy.reconcileInputs != before, "a row's label is on the card")
+        #expect(toy.reconcileInputs == before, "the resting notch names nobody")
+        toy.expandFromBand()
+        #expect(toy.islandExpanded)
+        #expect(toy.cardModel.rows.contains { $0.label == "fix-more-tests" }, "the card opens on what is true now")
+        let open = toy.reconcileInputs
+        renamed.sessions[0].label = "fix-every-test"
+        renamed.generation = 9
+        core.apply(.state(renamed))
+        #expect(toy.reconcileInputs != open, "a row's label is on the open card")
     }
 }
