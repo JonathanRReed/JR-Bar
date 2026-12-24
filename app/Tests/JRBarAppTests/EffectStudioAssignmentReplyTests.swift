@@ -61,7 +61,7 @@ struct EffectStudioAssignmentReplyTests {
             #expect(store.assigning == !accepted)
             if accepted {
                 #expect(store.assignments?.assignments == [draft])
-                #expect(store.status?.contains("assigned") == true)
+                #expect(store.status?.contains("now plays for") == true)
             } else {
                 #expect(store.draft == draft)
                 #expect(!store.draftUsesParameters)

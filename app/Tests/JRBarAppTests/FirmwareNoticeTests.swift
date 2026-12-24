@@ -10,13 +10,13 @@ import Testing
 struct FirmwareNoticeTests {
     private let pro = CoreDevice(id: "SPP-000067", kind: "pro", connected: true, enabled: true)
 
-    private func withNotice(_ body: (FirmwareNotice, FakeFirmwareLink, LaunchNotices, () -> [String]) async throws -> Void) async throws {
+    private func withNotice(_ body: @MainActor (FirmwareNotice, FakeFirmwareLink, LaunchNotices, @MainActor @Sendable () -> [String]) async throws -> Void) async throws {
         let suite = ScratchDefaults.suiteName("jrbar.tests.firmware-notice")
         let defaults = try #require(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
         let link = FakeFirmwareLink()
         let notices = LaunchNotices()
-        final class Opened { var ids: [String] = [] }
+        @MainActor final class Opened { var ids: [String] = [] }
         let opened = Opened()
         notices.showToast = { $0.action() }
         let notice = FirmwareNotice(firmware: FirmwareStore { try await link.send($0, $1) }, notices: notices,

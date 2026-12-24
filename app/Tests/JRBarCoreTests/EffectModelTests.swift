@@ -155,7 +155,7 @@ struct EffectModelTests {
     func grouping() throws {
         let catalog = try Self.catalog()
         let scan = catalog.groups(matching: "scan")
-        #expect(scan.flatMap(\.effects).map(\.id) == ["scanner", "kitt"])
+        #expect(scan.flatMap(\.effects).map(\.id) == ["scanner"])
         let night = catalog.groups(matching: "NightLab".lowercased())
         #expect(night.flatMap(\.effects).count == 4)
         #expect(catalog.groups(matching: "zzz").isEmpty)

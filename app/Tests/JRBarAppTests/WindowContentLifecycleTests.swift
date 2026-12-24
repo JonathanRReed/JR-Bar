@@ -231,7 +231,7 @@ struct WindowContentLifecycleTests {
         #expect(store.search == "aurora")
     }
 
-    /// The tabs and the pack buttons live in the toolbar SwiftUI makes.
+    /// The import and refresh buttons live in the toolbar SwiftUI makes.
     @Test func effectStudioShowsItsTabsAndButtonsEachTimeItOpens() async {
         let controller = EffectStudioWindowController(store: EffectStudioStore(core: CoreModel()))
         let window = controller.makeWindow()
@@ -244,7 +244,7 @@ struct WindowContentLifecycleTests {
                 await drainMainQueue()
                 labels = window.toolbar?.items.map(\.label) ?? []
             }
-            #expect(labels.contains("Import…") && labels.contains("Refresh"))
+            #expect(labels.contains("Import and export") && labels.contains("Refresh"))
             controller.windowWillClose(Notification(name: NSWindow.willCloseNotification, object: window))
         }
     }
