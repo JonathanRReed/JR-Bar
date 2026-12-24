@@ -1,19 +1,18 @@
 import Foundation
 
-/// A short recovery spell after activity or incomplete inventory, then one
-/// safety scan every five minutes while there are hidden items.
+/// After activity, scans a beat apart until one finds the bar as the last
+/// one left it. Then nothing until the next activity, but for one safety
+/// scan every half hour while there are hidden items.
 struct MenuBarListingPace: Equatable, Sendable {
     nonisolated static let beat: TimeInterval = 2
-    nonisolated static let settledAfter = 2
-    private(set) var calmScans = 0
+    nonisolated static let safetyInterval: TimeInterval = 1_800
+    private(set) var settled = false
     private var incompleteScans = 0
-    var settled: Bool { calmScans >= Self.settledAfter }
-    // Allow the delayed launch probes their full thirty seconds, then
-    // back off if an owner keeps refusing to answer.
-    private var backedOff: Bool { settled || incompleteScans >= 16 }
-    var interval: TimeInterval { backedOff ? 300 : Self.beat }
+    // An owner that keeps refusing to answer is asked for half a minute,
+    // then every five.
+    var interval: TimeInterval { settled ? Self.safetyInterval : incompleteScans >= 16 ? 300 : Self.beat }
     mutating func scanned(sameAsBefore: Bool, complete: Bool = true) {
-        calmScans = complete && sameAsBefore ? min(calmScans + 1, Self.settledAfter) : 0
+        settled = complete && sameAsBefore
         incompleteScans = complete ? 0 : min(incompleteScans + 1, 16)
     }
     mutating func restart() { self = Self() }
@@ -97,7 +96,7 @@ struct MenuBarListingLoop {
 
     func run() async {
         var pace = MenuBarListingPace()
-        var previous: [MenuBarItem] = []
+        var previous: [MenuBarItem]?
         var seen = activity()
         while keepGoing() {
             if visible(), trusted() {
@@ -107,7 +106,8 @@ struct MenuBarListingLoop {
                     pace.restart()
                     continue
                 }
-                pace.scanned(sameAsBefore: MenuBarItemLister.sameListing(items, previous), complete: complete())
+                let same = previous.map { MenuBarItemLister.sameListing(items, $0) } ?? false
+                pace.scanned(sameAsBefore: same, complete: complete())
                 previous = items
                 afterScan()
             }

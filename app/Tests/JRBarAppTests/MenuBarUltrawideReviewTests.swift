@@ -287,10 +287,11 @@ struct MenuBarUltrawideReviewTests {
                 let generation = bar.generation
                 _ = await yieldUntil { attemptedGeneration == generation }
             },
+            complete: { !bar.hider.settleNeedsFreshListing },
             needsFallbackScan: { bar.hider.inventoryNeeded },
             keepGoing: { waits.count < 3 })
         await loop.run()
-        #expect(waits == [2, 2, 300])
+        #expect(waits == [2, 2, 2], "the quick pace holds until the covers are back")
         #expect(bar.hider.hasFreshControlListing)
         #expect(bar.hider.standingCovers == [4719...4753])
     }

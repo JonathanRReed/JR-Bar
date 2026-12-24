@@ -5,8 +5,8 @@ import Testing
 @Suite("Menu bar AX inventory publication")
 struct MenuBarAXInventoryTests {
     @MainActor
-    @Test("workspace churn invalidates the completed inventory before another scan can settle it")
-    func workspaceChurnInvalidatesCompleteness() {
+    @Test("only an app with an item makes the inventory out of date when it comes or goes")
+    func onlyOwnersInvalidateCompleteness() {
         let previous = MenuBarItemLister.AXPublication(items: MenuBarItemLister.axItems,
             owners: MenuBarItemLister.axOwnerPIDs, complete: MenuBarItemLister.axInventoryComplete)
         let pid = pid_t.max
@@ -15,8 +15,11 @@ struct MenuBarAXInventoryTests {
             MenuBarItemLister.publishAXInventory(previous)
         }
         MenuBarItemLister.publishAXInventory(.init(items: [], owners: [], complete: true))
-        MenuBarItemLister.noteLaunch(pids: [pid])
-        #expect(!MenuBarItemLister.axInventoryComplete)
+        MenuBarItemLister.noteLaunch([RunningApp(pid: pid, bundleID: nil, name: "Fixture", policy: .accessory)])
+        MenuBarItemLister.noteQuit(pids: [pid])
+        #expect(MenuBarItemLister.axInventoryComplete, "a helper came and went")
+        MenuBarItemLister.noteLaunchedOwners([pid])
+        #expect(!MenuBarItemLister.axInventoryComplete, "the launched app answered with an item")
         MenuBarItemLister.publishAXInventory(.init(items: [], owners: [pid], complete: true))
         MenuBarItemLister.noteQuit(pids: [pid])
         #expect(!MenuBarItemLister.axInventoryComplete)

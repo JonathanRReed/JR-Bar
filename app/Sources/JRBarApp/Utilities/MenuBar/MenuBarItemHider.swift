@@ -411,7 +411,9 @@ final class MenuBarItemHider {
 
     /// The AX listing's refresh cadence driver.
     private var listingTask: Task<Void, Never>?
+    private var launchTask: Task<Void, Never>?
     private let listingWait = MenuBarListingWait()
+    private let launchWait = MenuBarListingWait()
     private let inventoryObserver = MenuBarInventoryObserver()
     private var displayChangeWork: DispatchWorkItem?
     private var displayLayout: MenuBarDisplayLayout?
@@ -445,7 +447,9 @@ final class MenuBarItemHider {
         displayChangeWork = work
         scheduleDisplayChange(0.35, work)
     }
-    private var settleNeedsFreshListing = false
+    /// A listing newer than the last move is still wanted: the listing loop
+    /// keeps its quick pace until one lands.
+    private(set) var settleNeedsFreshListing = false
     var settleSleep: @MainActor (TimeInterval) async -> Void = { seconds in
         try? await Task.sleep(nanoseconds: UInt64(seconds * 1e9))
     }
@@ -540,23 +544,38 @@ final class MenuBarItemHider {
             })
         }
         AppMenuExtent.shared.start(.divider)
-        // A launch or a quit changes who owns items: the next scan asks
-        // the launched app, and a few later ones do too, for the extra
-        // that draws late; a quit app is nobody's owner. The running-app
-        // index hears helpers and agents the launch notification skips.
+        // A launch or a quit can change who owns items. The launched app
+        // alone is asked, a few times, for the extra that draws late; the
+        // running-app index hears helpers and agents the launch
+        // notification skips.
+        let launchWait = self.launchWait
         runningAppsListener = RunningApps.shared.addListener { change in
-            MenuBarItemLister.noteLaunch(pids: change.launched.map(\.pid))
+            MenuBarItemLister.noteLaunch(change.launched)
             MenuBarItemLister.noteQuit(pids: change.quit.map(\.pid))
+            if !change.launched.isEmpty { launchWait.signal() }
         }
+        launchTask = Task {
+            while !Task.isCancelled {
+                await MenuBarItemLister.askLaunched()
+                await launchWait.wait(MenuBarItemLister.nextLaunchLook())
+            }
+        }
+        // Menus that do not reach the items move none of them: the last
+        // listing stands, and only the room is worked out again.
+        observers.append(NotificationCenter.default.addObserver(
+            forName: MenuBarItemLister.menusMoved, object: nil, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated { self?.reconcile() }
+        })
         // The listing refreshes off-actor; each completed scan is a
         // reconcile. Skipped entirely without Accessibility — the
         // scan would only collect errors — and while nobody can see the
         // bar (displays asleep, screen locked): the answers would go to
         // an empty room, and a closed-lid Mac kept awake for its agents
         // would ask every menu extra's app twice a second all night.
-        // A bar that sits still is asked about less often
-        // (`MenuBarListingPace`); anything that can move it ends the
-        // wait (`MenuBarItemLister.barActivity`).
+        // A bar that sits still is not asked (`MenuBarListingPace`);
+        // anything that can move it ends the wait
+        // (`MenuBarItemLister.barActivity`).
         observers.append(listingWait.observeActivity(MenuBarItemLister.activityChanged))
         let listingWait = self.listingWait
         listingTask = Task { [weak self] in
@@ -567,7 +586,7 @@ final class MenuBarItemHider {
                 activity: { MenuBarItemLister.barActivity },
                 afterScan: { self?.inventoryDidRefresh() },
                 sleep: { seconds in await listingWait.wait(seconds) },
-                complete: { MenuBarItemLister.axInventoryComplete && MenuBarItemLister.launchProbes.due.isEmpty },
+                complete: { MenuBarItemLister.axInventoryComplete && self?.settleNeedsFreshListing != true },
                 needsFallbackScan: { self?.inventoryNeeded ?? false })
             await loop.run()
         }
@@ -653,10 +672,18 @@ final class MenuBarItemHider {
         passFromTimer = false
     }
 
+    /// For items that move without a word: some apps refuse the moved and
+    /// resized notices the listing watches.
+    nonisolated static let coverCheckInterval: TimeInterval = 5
+    private var coverCheckedAt: MenuBarElapsed?
+
     private func checkCoverGeometry() {
         let targets = lastPlan.coverTargets
         guard started, coverGeometryTask == nil, !targets.isEmpty,
               !standingCovers.isEmpty, !captureLeaseHeld() else { return }
+        let time = elapsedNow()
+        guard coverCheckedAt.map({ time - $0 >= Self.coverCheckInterval }) ?? true else { return }
+        coverCheckedAt = time
         let watches = MenuBarItemLister.inventoryWatches
         let items = lastPlan.hidden + lastPlan.alwaysHidden + lastPlan.shown
         let frames = items.compactMap { item -> MenuBarAX.CoveredFrame? in
@@ -665,10 +692,12 @@ final class MenuBarItemHider {
                   source.children.indices.contains(item.extrasIndex) else { return nil }
             return MenuBarAX.CoveredFrame(element: source.children[item.extrasIndex], bounds: item.bounds)
         }
-        guard !frames.isEmpty else { return }
+        // The bar packs from the right, so anything that changes under or
+        // beside a cover moves the leftmost one: that one read answers.
+        guard let first = frames.min(by: { $0.bounds.minX < $1.bounds.minX }) else { return }
         let generation = listingGeneration()
         coverGeometryTask = Task { [weak self] in
-            let changed = await Task.detached(priority: .utility) { MenuBarAX.coverGeometryChanged(frames) }.value
+            let changed = await Task.detached(priority: .utility) { MenuBarAX.coverGeometryChanged([first]) }.value
             guard let self, !Task.isCancelled else { return }
             self.coverGeometryTask = nil
             if changed, self.listingGeneration() == generation, self.lastPlan.coverTargets == targets {
@@ -719,6 +748,8 @@ final class MenuBarItemHider {
         coverGeometryTask?.cancel()
         coverGeometryTask = nil
         listingWait.signal()
+        launchTask?.cancel()
+        launchWait.signal()
         inventoryObserver.stop()
         if wasRunning { AppMenuExtent.shared.stop(.divider) }
         inventoryFrame = nil
@@ -757,6 +788,8 @@ final class MenuBarItemHider {
         listingTask?.cancel()
         coverGeometryTask?.cancel()
         listingWait.signal()
+        launchTask?.cancel()
+        launchWait.signal()
         inventoryObserver.stop()
         displayChangeWork?.cancel()
         settleTask?.cancel()

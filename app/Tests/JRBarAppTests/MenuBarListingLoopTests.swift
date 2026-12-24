@@ -11,8 +11,8 @@ import Testing
 /// the test turns by hand, one beat per sleep.
 @Suite("Menu Bar — the listing loop's pace")
 struct MenuBarListingLoopTests {
-    private func item(_ id: String, x: CGFloat, width: CGFloat = 30, pid: pid_t = 100) -> MenuBarItem {
-        MenuBarItem(id: id, ownerPID: pid, ownerName: id, bounds: CGRect(x: x, y: 0, width: width, height: 24),
+    private func item(_ id: String, x: CGFloat, y: CGFloat = 0, width: CGFloat = 30, pid: pid_t = 100) -> MenuBarItem {
+        MenuBarItem(id: id, ownerPID: pid, ownerName: id, bounds: CGRect(x: x, y: y, width: width, height: 24),
                     title: nil, windowID: 0)
     }
 
@@ -53,16 +53,14 @@ struct MenuBarListingLoopTests {
         await loop.run()
     }
 
-    @Test("two calm scans switch recovery polling to five minutes")
+    @Test("one scan that finds the bar as it was ends the polling, but for a half-hourly safety scan")
     func paceLadder() {
         var pace = MenuBarListingPace()
         #expect(pace.interval == 2)
-        pace.scanned(sameAsBefore: true)
+        pace.scanned(sameAsBefore: false)
         #expect(pace.interval == 2)
-        pace.scanned(sameAsBefore: true)
-        #expect(pace.interval == 300)
         for _ in 0..<100 { pace.scanned(sameAsBefore: true) }
-        #expect(pace.interval == 300)
+        #expect(pace.interval == 1_800)
         pace.restart()
         #expect(pace.interval == 2)
         pace.scanned(sameAsBefore: false)
@@ -158,15 +156,56 @@ struct MenuBarListingLoopTests {
         let task = Task { await loop.run() }
         await room.settled()
         await room.advance(to: 10)
-        #expect(room.scans == [0, 2, 4])
+        #expect(room.scans == [0, 2])
         MenuBarItemLister.noteBarActivity()
         await room.advance(to: 10.74)
-        #expect(room.scans == [0, 2, 4])
-        await room.advance(to: 10.75)
-        #expect(room.scans == [0, 2, 4, 10.75])
+        #expect(room.scans == [0, 2])
+        await room.advance(to: 60)
+        #expect(room.scans == [0, 2, 10.75], "one look, and the bar was as it had been")
         room.running = false
         room.wait.signal()
         await task.value
+    }
+
+    @MainActor
+    @Test("an hour of a still bar costs two safety scans, however many helpers start and quit")
+    func stillBarIsNotScanned() async {
+        let room = VirtualListing()
+        var activity: UInt64 = 0
+        let loop = MenuBarListingLoop(
+            visible: { true }, trusted: { true },
+            scan: { room.scans.append(room.time); return [self.item("fixture", x: 900)] },
+            activity: { activity }, afterScan: {},
+            sleep: { await room.wait.wait($0) }, keepGoing: { room.running })
+        let task = Task { await loop.run() }
+        await room.settled()
+        for minute in 1...62 {
+            await room.advance(to: Double(minute) * 60)
+            // Between two waits, so no other suite's activity gets in.
+            let before = MenuBarItemLister.barActivity
+            for helper in 0..<40 {
+                let pid = pid_t(900_000 + helper)
+                MenuBarItemLister.noteLaunch([RunningApp(pid: pid, bundleID: nil, name: "Helper", policy: .accessory)])
+                MenuBarItemLister.noteQuit(pids: [pid])
+            }
+            if MenuBarItemLister.barActivity != before {
+                activity += 1
+                room.wait.activityChanged()
+            }
+        }
+        #expect(room.scans == [0, 2, 1_802, 3_602])
+        room.running = false
+        room.wait.signal()
+        await task.value
+    }
+
+    @Test("an app's menus ask for a scan only when they reach the drawn items")
+    func menusThatReachTheItems() {
+        let row = CGRect(x: 0, y: 0, width: 1512, height: 33)
+        let items = [item("parked", x: 400, y: 970), item("icon", x: 910), item("clock", x: 1200)]
+        #expect(!MenuBarItemLister.menusTouch(items: items, rows: [row], reach: 640))
+        #expect(MenuBarItemLister.menusTouch(items: items, rows: [row], reach: 850))
+        #expect(MenuBarItemLister.menusTouch(items: [], rows: [row], reach: 100), "nothing listed yet: look")
     }
 
     @MainActor

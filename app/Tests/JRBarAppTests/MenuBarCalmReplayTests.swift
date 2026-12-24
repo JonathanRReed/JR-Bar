@@ -44,6 +44,8 @@ final class CalmBar {
     private var complete = true
     private var contents = ""
     private var changedAt: TimeInterval = 0
+    /// For a long replay of pills alone.
+    var onlyWritesLeaveWork = false
     private(set) var systemHidden: TimeInterval = 0
     var sections: [String: MenuBarItemSection] = [:]
 
@@ -167,7 +169,11 @@ final class CalmBar {
                 hider.inventoryDidRefresh()
             }
             if time.truncatingRemainder(dividingBy: 1) == 0 { hider.timerTick() }
-            for _ in 0..<4 { await Task.yield() }
+            // The hider's own tasks follow a write, a wake or a new display. A
+            // quiet bar has none, and each turn waits for every other suite.
+            if time - max(onlyWritesLeaveWork ? 0 : changedAt, writes.last?.at ?? 0) < 6 {
+                for _ in 0..<4 { await Task.yield() }
+            }
             guard !dark, onBar else { continue }
             if drawn {
                 missingRun = 0
@@ -238,6 +244,7 @@ struct MenuBarCalmReplayTests {
     func liveLogReplay() async {
         let bar = CalmBar()
         await bar.begin()
+        bar.onlyWritesLeaveWork = true
         var previous = 0
         for step in Self.liveLog {
             await bar.run(TimeInterval(step.second - previous))

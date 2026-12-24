@@ -306,10 +306,10 @@ enum MenuBarItemLister {
     }
 
     /// Bumped whenever something that can move the bar's items happened —
-    /// an app launched or quit, the screens changed, a reveal or a hide,
-    /// another app took the menu bar. The listing loops watch it: a
-    /// number that moved ends a long wait between scans and restarts the
-    /// quick pace.
+    /// an app with an item came or went, the screens changed, a reveal or
+    /// a hide, an app's menus reached the items. The listing loops watch
+    /// it: a number that moved ends a long wait between scans and restarts
+    /// the quick pace.
     @MainActor private(set) static var barActivity: UInt64 = 0
 
     @MainActor
@@ -319,6 +319,27 @@ enum MenuBarItemLister {
     static func noteBarActivity() {
         barActivity &+= 1
         NotificationCenter.default.post(name: activityChanged, object: nil)
+    }
+
+    static let menusMoved = Notification.Name("JRBarMenuBarMenusMoved")
+
+    /// The app's menus changed and now reach, or used to reach, `reach`.
+    /// Only menus that come up to the drawn items can move them; for any
+    /// other the last listing still stands.
+    @MainActor
+    static func noteMenus(reach: CGFloat) {
+        if menusTouch(items: axItems, rows: menuBarRows(), reach: reach) {
+            noteBarActivity()
+        } else {
+            NotificationCenter.default.post(name: menusMoved, object: nil)
+        }
+    }
+
+    /// Within the room a divider keeps from the menus and a little more.
+    nonisolated static func menusTouch(items: [MenuBarItem], rows: [CGRect], reach: CGFloat) -> Bool {
+        let drawn = items.filter { item in rows.contains { $0.intersects(item.bounds) } }
+        guard let first = drawn.map(\.bounds.minX).min() else { return true }
+        return reach + MenuBarItemHider.fitInset + 4 * MenuBarSeat.margin >= first
     }
 
     /// Whether anybody can see the bar: false while the displays sleep,
@@ -427,38 +448,62 @@ enum MenuBarItemLister {
     /// every running app — 140-odd Accessibility servers woken for a
     /// handful of items — so this only catches an app that adds its
     /// extra later (a toggled preference, a call starting) with no
-    /// launch to say so.
-    nonisolated static let fullScanInterval: TimeInterval = 600
-    /// After a launch, the launched app is asked again this long after
-    /// it: an app draws its extra anywhere from a beat to half a minute
-    /// after it starts.
+    /// launch to say so. Opening the list walks at once.
+    nonisolated static let fullScanInterval: TimeInterval = MenuBarListingPace.safetyInterval
+    /// When a launched app is asked for an item: an app draws its extra
+    /// anywhere from a beat to half a minute after it starts.
     nonisolated static let launchWalkDelays: [TimeInterval] = [2, 10, 30]
 
-    /// Apps launched: the next scan asks each of them, and so does the
-    /// first scan after each of `launchWalkDelays` — the launched apps
-    /// alone, not every running app, since only they can have brought a
-    /// new extra. The listing loop's own cadence runs them — no timer of
-    /// their own.
+    /// Apps launched. Helpers with no menu bar item come and go all day,
+    /// so a launch says nothing about the bar until the launched app
+    /// answers that it has one (`askLaunched`).
     @MainActor
-    static func noteLaunch(pids: [pid_t], at now: Date = Date()) {
-        for pid in pids { launchProbes.noteLaunch(pid, at: now) }
-        if !pids.isEmpty {
-            axInventoryComplete = false
-            environmentGeneration += 1
-            noteBarActivity()
-        }
+    static func noteLaunch(_ apps: [RunningApp], at now: Date = Date()) {
+        for app in apps { launchProbes.noteLaunch(app.pid, background: app.policy == .prohibited, at: now) }
     }
 
-    /// Apps quit: they are nobody's owner any more, and nothing is left
-    /// to ask them. Their items leave with the next scan.
+    /// How long until a launched app is due a look.
+    @MainActor
+    static func nextLaunchLook(now: Date = Date()) -> TimeInterval {
+        guard let next = launchProbes.next else { return .infinity }
+        return barIsVisible && axTrusted() ? max(1, next.timeIntervalSince(now)) : 60
+    }
+
+    /// Ask the launched apps that are due, and nobody else. One that has
+    /// an item becomes an owner, and the next scan lists it.
+    @MainActor
+    static func askLaunched(now: Date = Date()) async {
+        let due = launchProbes.pids(dueAt: now)
+        guard !due.isEmpty, barIsVisible, axTrusted() else { return }
+        launchProbes.spend(dueAt: now)
+        let targets = scanTargets(apps: RunningApps.shared.apps.filter { due.contains($0.pid) }, walkAll: false,
+                                  owners: [], launched: due, slow: [])
+        guard !targets.isEmpty else { return }
+        let rows = menuBarRows()
+        let answer = await Task.detached { MenuBarAX.scan(targets: targets, rows: rows) }.value
+        noteLaunchedOwners(Set(answer.items.map(\.ownerPID)))
+    }
+
+    @MainActor
+    static func noteLaunchedOwners(_ pids: Set<pid_t>) {
+        let new = pids.subtracting(axOwnerPIDs)
+        guard !new.isEmpty else { return }
+        axOwnerPIDs.formUnion(new)
+        axInventoryComplete = false
+        noteBarActivity()
+    }
+
+    /// Apps quit: nothing is left to ask them. The items of one that had
+    /// any leave with the next scan; any other changed nothing on the bar.
     @MainActor
     static func noteQuit(pids: [pid_t]) {
+        var owned = false
         for pid in pids {
-            axOwnerPIDs.remove(pid)
+            if axOwnerPIDs.remove(pid) != nil { owned = true }
             slowPIDs.remove(pid)
             launchProbes.noteQuit(pid)
         }
-        if !pids.isEmpty {
+        if owned {
             axInventoryComplete = false
             environmentGeneration += 1
             noteBarActivity()
@@ -633,14 +678,17 @@ enum MenuBarItemLister {
 
 }
 
-/// The launched apps the listing still has to ask, and when: at once,
-/// then after each of `MenuBarItemLister.launchWalkDelays`. Pure so a
-/// test drives it with a fixed clock.
+/// The launched apps still to be asked, and when: after each of
+/// `MenuBarItemLister.launchWalkDelays`. A background process gets the
+/// last look only: most are gone by then, and one that turned into an app
+/// is still found. Pure so a test drives it with a fixed clock.
 struct MenuBarLaunchProbes: Equatable {
     private(set) var due: [pid_t: [Date]] = [:]
 
-    mutating func noteLaunch(_ pid: pid_t, at now: Date) {
-        due[pid] = [now] + MenuBarItemLister.launchWalkDelays.map { now.addingTimeInterval($0) }
+    var next: Date? { due.values.compactMap { $0.min() }.min() }
+
+    mutating func noteLaunch(_ pid: pid_t, background: Bool = false, at now: Date) {
+        due[pid] = MenuBarItemLister.launchWalkDelays.suffix(background ? 1 : .max).map { now.addingTimeInterval($0) }
     }
 
     mutating func noteQuit(_ pid: pid_t) {

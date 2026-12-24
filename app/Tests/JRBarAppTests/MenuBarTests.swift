@@ -109,8 +109,7 @@ struct MenuBarTests {
         var probes = MenuBarLaunchProbes()
         let launch = t0.addingTimeInterval(5)
         probes.noteLaunch(4242, at: launch)
-        #expect(probes.pids(dueAt: launch) == [4242], "the next scan asks the launched app")
-        probes.spend(dueAt: launch)
+        #expect(probes.next == t0.addingTimeInterval(7))
         #expect(probes.pids(dueAt: t0.addingTimeInterval(6)).isEmpty)
         #expect(probes.pids(dueAt: t0.addingTimeInterval(7)) == [4242], "two seconds after the launch")
         probes.spend(dueAt: t0.addingTimeInterval(7))
@@ -119,10 +118,12 @@ struct MenuBarTests {
         probes.spend(dueAt: t0.addingTimeInterval(15))
         #expect(probes.pids(dueAt: t0.addingTimeInterval(35)) == [4242], "half a minute after it")
         probes.spend(dueAt: t0.addingTimeInterval(35))
-        #expect(probes.due.isEmpty, "four looks, then the launched app is an owner or nobody")
+        #expect(probes.due.isEmpty, "three looks, then the launched app is an owner or nobody")
         probes.noteLaunch(77, at: launch)
         probes.noteQuit(77)
         #expect(probes.due.isEmpty, "a quit app is not asked")
+        probes.noteLaunch(78, background: true, at: launch)
+        #expect(probes.next == t0.addingTimeInterval(35), "a background process gets one late look")
     }
 
     @Test("a scan's targets come from the index, filtered before any app is asked")
