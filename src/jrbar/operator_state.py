@@ -1823,7 +1823,7 @@ def reduce_operator_state(
     for work in checked_before:
         # A mark past its retention, already counted in the source's floor,
         # would be retired again below. Only a fact about that work reads it.
-        # The same holds for a request's.
+        # The same holds for a request's, which a new turn of its work also reads.
         if work.key not in work_marks and (
             work.key in named_works
             or clock.wall_epoch - work.observed_at_epoch <= ORDER_MARK_RETENTION_SECONDS
@@ -1831,9 +1831,20 @@ def reduce_operator_state(
         ):
             work_marks[work.key] = RetainedOrderMark(work.watermark, work.observation_authority, work.observed_at_epoch)
     named_requests = {fact.key for fact in batch.request_facts}
+    # Sequence numbers do not order against times, so where a source has one
+    # in play its floor can still move below a request it covers now.
+    sequenced = {
+        mark.watermark.source_key
+        for marks in (work_marks, request_marks, floors) for mark in marks.index.values()
+        if mark.watermark.basis is WatermarkBasis.PROVIDER_SEQUENCE
+    }
+    if batch.watermark.basis is WatermarkBasis.PROVIDER_SEQUENCE:
+        sequenced.add(batch.source_key)
     for request in previous.requests:
         if request.key not in request_marks and (
             request.key in named_requests
+            or request.key.work_key in named_works
+            or request.key.work_key.source_key in sequenced
             or clock.wall_epoch - request.observed_at_epoch <= ORDER_MARK_RETENTION_SECONDS
             or not _floor_covers(floors.get(request.key.work_key.source_key), request)
         ):

@@ -9,9 +9,15 @@ from dataclasses import replace
 import pytest
 from random_world import World
 
-from jrbar import collector, operator_state
+from jrbar import collector, ipc, operator_state
 from jrbar.capacity_types import SourceKey
-from jrbar.operator_state import BootIdentifier, ClockSample, empty_operator_state, reduce_operator_state
+from jrbar.operator_state import (
+    BootIdentifier,
+    CanonicalRequestTruth,
+    ClockSample,
+    empty_operator_state,
+    reduce_operator_state,
+)
 from jrbar.provider_facts import (
     EventToken,
     NextActor,
@@ -83,7 +89,7 @@ HEALTH = (SourceHealth.HEALTHY,) * 4 + (SourceHealth.PARTIAL, SourceHealth.UNAVA
 
 
 class Facts:
-    """Random fact batches: other sources, authorities, health, order and a clock that jumps."""
+    """Random fact batches: other sources, authorities, health, order, new turns, late events and a clock that jumps."""
 
     def __init__(self, seed):
         self.random = random.Random(seed)
@@ -115,7 +121,8 @@ class Facts:
             parent = WorkKey(source, WorkIdentifier(f"work:{self.random.randrange(40):02}"))
             works = (ProviderWorkFact(
                 key, lifecycle, mark, f"{source.provider_id.title()} {key.work_id.value}", parent if self.random.random() < 0.2 and parent != key else None,
-                {WorkLifecycle.ACTIVE: NextActor.PROVIDER}.get(lifecycle, NextActor.USER)),)
+                {WorkLifecycle.ACTIVE: NextActor.PROVIDER}.get(lifecycle, NextActor.USER),
+                starts_turn=lifecycle is WorkLifecycle.ACTIVE and self.random.random() < 0.5),)
         if self.random.random() < 0.2:
             asked = RequestKey(key, RequestIdentifier(f"request:{self.random.randrange(3)}"))
             state = pick([ProviderRequestState.LIVE, ProviderRequestState.LIVE, ProviderRequestState.RESOLVED])
@@ -125,7 +132,17 @@ class Facts:
             source_health=self.health[source],
             source_freshness=SourceFreshness.FRESH if self.random.random() < 0.97 else SourceFreshness.STALE,
             observed_at_epoch=self.wall, watermark=mark, work_facts=works, request_facts=requests, diagnostics=())
-        return batch, ClockSample(self.wall, self.monotonic, BootIdentifier("boot:01"))
+        late = {"_replay": ipc._ReplayAdmission(mark, self.wall, ipc._REPLAY_AUTHORITY)} if self.random.random() < 0.25 else {}
+        return batch, {"clock": ClockSample(self.wall, self.monotonic, BootIdentifier("boot:01")), **late}
+
+
+def putting_back_every_mark(previous, batch, **options):
+    """A pass that also restores the order mark of every question, retired or not."""
+    covers = operator_state._floor_covers
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(operator_state, "_floor_covers", lambda floor, row: (
+            not isinstance(row, CanonicalRequestTruth) and covers(floor, row)))
+        return reduce_operator_state(forget_resting(previous), batch, **options)
 
 
 @pytest.mark.parametrize("seed", range(6))
@@ -135,8 +152,12 @@ def test_short_and_whole_passes_agree_on_any_facts(monkeypatch, seed):
     passes = Counter()
     reduce, facts, state = both_ways(passes), Facts(seed), empty_operator_state()
     for _ in range(2500):
-        batch, clock = facts.step()
-        state = reduce(state, batch, clock=clock).state
+        batch, options = facts.step()
+        marked = putting_back_every_mark(state, batch, **options)
+        result = reduce(state, batch, **options)
+        for name in RESULT:
+            assert getattr(result, name) == getattr(marked, name), name
+        state = result.state
     assert passes["short"] > 500 and passes["whole"] > 100, passes
 
 
