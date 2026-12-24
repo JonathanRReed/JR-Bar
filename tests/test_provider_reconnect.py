@@ -214,6 +214,7 @@ def test_codex_app_server_probe_parses_replies():
         "version": "0.149.1",
         # No rateLimitResetCredits in the reply: no count, not zero.
         "reset_credits": None,
+        "paid_usage_open": None,
     }
     assert codex_app_server_probe(runner=lambda: None) is None
     assert codex_app_server_probe(runner=lambda: "not json") is None
@@ -360,6 +361,7 @@ def test_codex_app_server_probe_keeps_transport_open_until_rate_limits_arrive(
         "version": "0.149.1",
         # No rateLimitResetCredits in the reply: no count, not zero.
         "reset_credits": None,
+        "paid_usage_open": None,
     }
     assert '"method": "account/rateLimits/read"' in process.stdin.getvalue()
     assert process.terminated is True

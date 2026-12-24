@@ -7,6 +7,7 @@ provider's one account, after its agents went quiet, may let the Mac sleep.
 
 from __future__ import annotations
 
+import json
 from dataclasses import replace
 from datetime import datetime, timezone
 from types import SimpleNamespace
@@ -15,11 +16,15 @@ import pytest
 
 from jrbar import daemon_controller
 from jrbar.capacity_types import SourceKey
+from jrbar.claude_quota import windows_from_payload
 from jrbar.models import AgentMode, AgentStatus
 from jrbar.provider_facts import WorkIdentifier, WorkKey
+from jrbar.provider_reconnect import codex_app_server_probe
+from jrbar.provider_usage_codex_claude import collect_claude, collect_codex
 from jrbar.provider_usage_platform import ProviderSourceState, UsageLane, failure_snapshot
 from jrbar.quota_power_hold import QuotaPowerHoldCoordinator
 from jrbar.settings import AgentMonitorSettings
+from tests.test_provider_usage_codex_claude import FixtureCredentials, preference, write_claude_account
 
 T0 = 1_790_000_000.0
 SOURCES = {"claude": "claude-oauth", "codex": "codex-app-server"}
@@ -42,7 +47,7 @@ def usage(read_at, provider, *lanes, **changes):
         return blank
     ready = {
         "state": ProviderSourceState.READY, "reason_code": None, "action_label": None,
-        "account_discriminator": f"{provider}-account-fixture",
+        "account_discriminator": f"{provider}-account-fixture", "paid_usage_open": False,
     }
     return replace(blank, lanes=lanes, **(ready | changes))
 
@@ -155,3 +160,61 @@ def test_work_that_still_needs_the_mac_keeps_it_awake(monkeypatch, others) -> No
     assert daemon.after_two_readings(
         lambda at: (usage(at, "claude", lane("claude", 0.0)), usage(at, "grok", lane("grok", 0.0)))
     ) is HELD
+
+
+def _iso(at):
+    return datetime.fromtimestamp(at, timezone.utc).isoformat()
+
+
+@pytest.mark.parametrize(
+    ("paid", "expected"),
+    [
+        ({"extra_usage": {"is_enabled": False}}, RELEASED),
+        ({"extra_usage": {"is_enabled": True, "monthly_limit": 5000, "used_credits": 5000}}, RELEASED),
+        ({"extra_usage": {"is_enabled": True, "monthly_limit": 5000, "used_credits": 500}}, HELD),
+        ({"extra_usage": {"is_enabled": True, "monthly_limit": None, "used_credits": 500}}, HELD),
+        ({"extra_usage": {"is_enabled": False}, "spend": {"enabled": True}}, HELD),
+        ({}, HELD),
+    ],
+    ids=["off", "used up", "room left", "no limit", "on in one place", "not stated"],
+)
+def test_claude_paid_usage_keeps_the_mac_awake_past_an_empty_window(monkeypatch, tmp_path, paid, expected) -> None:
+    payload = {"five_hour": {"utilization": 100, "resets_at": _iso(T0 + 9000)}, **paid}
+
+    write_claude_account(tmp_path, "one@example.invalid")
+
+    def build(at):
+        return (collect_claude(
+            preference("claude"), home=tmp_path, observed_at=at,
+            credentials=FixtureCredentials({("claude", "oauth-token"): "fixture-claude-session"}),
+            quota_fetcher=lambda _token: windows_from_payload(payload),
+            local_scanner=lambda *_args: None, statusline_reader=lambda _at: None,
+        ),)
+
+    assert Daemon(monkeypatch, agent()).after_two_readings(build) is expected
+
+
+@pytest.mark.parametrize(
+    ("banked", "expected"),
+    [
+        ({"hasCredits": False, "unlimited": False, "balance": "0"}, RELEASED),
+        ({"hasCredits": True, "unlimited": False, "balance": "12.5"}, HELD),
+        ({"hasCredits": False, "unlimited": True, "balance": None}, HELD),
+        (None, HELD),
+    ],
+    ids=["none", "banked", "unlimited", "not stated"],
+)
+def test_codex_credits_keep_the_mac_awake_past_an_empty_window(monkeypatch, tmp_path, banked, expected) -> None:
+    limits = {"limitId": "codex", "credits": banked,
+              "primary": {"usedPercent": 100, "windowDurationMins": 300, "resetsAt": T0 + 9000}}
+    replies = [{"id": 1, "result": {}},
+               {"id": 2, "result": {"rateLimits": limits, "accountId": "account-fixture"}}]
+    answer = "\n".join(map(json.dumps, replies))
+
+    def build(at):
+        return (collect_codex(
+            preference("codex"), home=tmp_path, observed_at=at, local_scanner=lambda *_args: None,
+            live_probe=lambda: codex_app_server_probe(runner=lambda: answer),
+        ),)
+
+    assert Daemon(monkeypatch, agent("codex")).after_two_readings(build) is expected

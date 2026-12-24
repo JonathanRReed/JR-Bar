@@ -392,9 +392,27 @@ def _monthly_spend_window(payload: dict) -> dict | None:
     return {"utilization": utilization, "resets_at": extra.get("resets_at")}
 
 
+def _paid_usage_open(payload: dict) -> bool | None:
+    """Whether Claude keeps answering on paid usage past the plan's windows.
+
+    Usage that is on with no monthly limit counts as open, although it has no
+    window to show. None when the payload says neither on nor off.
+    """
+    spend, extra = payload.get("spend"), payload.get("extra_usage")
+    stated = (
+        spend.get("enabled") if isinstance(spend, dict) else None,
+        extra.get("is_enabled") if isinstance(extra, dict) else None,
+    )
+    if True in stated:
+        budget = _monthly_spend_window(payload)
+        return budget is None or budget["utilization"] < 100
+    return False if False in stated else None
+
+
 def windows_from_payload(payload: object) -> list[dict]:
     """Pure and fixture-testable, tolerant of the schema's growth: known
-    top-level windows plus the newer ``limits[]`` array."""
+    top-level windows plus the newer ``limits[]`` array. A last record with
+    no window says whether paid usage is open, when the payload does."""
     if not isinstance(payload, dict):
         return []
     windows: list[dict] = []
@@ -535,4 +553,7 @@ def windows_from_payload(payload: object) -> list[dict]:
                 entry = {key: value for key, value in entry.items() if key != "utilization"}
             if add(label, entry, 7 * 24 * 60):
                 existing.add(label.casefold())
+    paid = _paid_usage_open(payload)
+    if windows and paid is not None:
+        windows.append({"label": "Paid usage", "paid_usage_open": paid})
     return windows

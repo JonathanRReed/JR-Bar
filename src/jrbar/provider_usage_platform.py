@@ -417,6 +417,11 @@ class ProviderUsageSnapshot:
     #: only when an older reading is carried forward, and never invented.
     read_at: float | None = None
     token_history_state: str | None = None
+    #: Whether this account keeps working on paid usage once a plan window is
+    #: empty: True while that is on with room left, False when the provider
+    #: says it is off or used up, None when it said neither. Only a live
+    #: reading carries it; it is not saved or sent to another Mac.
+    paid_usage_open: bool | None = None
 
     def __post_init__(self) -> None:
         provider_descriptor(self.provider_id)

@@ -274,7 +274,8 @@ def quota_hold_evidence(snapshots, *, now: float) -> dict:
 
     Each provider gives one reading: its tightest window that is still
     running. A provider with a second account gives none, because nothing
-    says which account an agent uses.
+    says which account an agent uses. Neither does one that has not said its
+    paid usage is off or used up: an empty window does not stop its agents.
     """
     from .capacity_types import (
         CapacityEvidenceClass,
@@ -302,6 +303,8 @@ def quota_hold_evidence(snapshots, *, now: float) -> dict:
         if len(accounts) != 1 or accounts[0].state is not ProviderSourceState.READY:
             continue
         reading = accounts[0]
+        if reading.paid_usage_open is not False:
+            continue
         if not is_safe_opaque_account_discriminator(reading.account_discriminator):
             continue
         read_at = reading.effective_read_at

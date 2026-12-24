@@ -458,6 +458,8 @@ def collect_codex(
         if isinstance(credits, int) and not isinstance(credits, bool):
             # A count only: JR-Bar never redeems a reset credit.
             snapshot = replace(snapshot, reset_credits=credits)
+        if isinstance(live, dict):
+            snapshot = replace(snapshot, paid_usage_open=live.get("paid_usage_open"))
         snapshot = replace(snapshot, token_history_state=local_facts.get("history_state"),
                            account_discriminator=discriminator)
         if read_auth and not snapshot.lanes:
