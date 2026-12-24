@@ -151,7 +151,7 @@ def test_confirming_a_held_ask_keeps_its_original_episode(tmp_path):
     )
     after, transition = _new_request_truth(
         fact, previous=before, source_freshness=SourceFreshness.FRESH,
-        restored=False, acknowledged=False, clock=run.clock(),
+        restored=False, acknowledged=False,
         observation_authority=ObservationAuthority.DIRECT_PROVIDER_OBSERVATION,
     )
     assert after.phase is RequestPhase.LIVE_UNACKNOWLEDGED and after.restored_episode

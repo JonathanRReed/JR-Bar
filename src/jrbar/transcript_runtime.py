@@ -192,12 +192,13 @@ class TranscriptFallbackService:
         """Wait out the last scan's rest. A first or forced scan never waits,
         and the newest request takes the place of the one that waited."""
         while not self._closed:
-            if self._pending is not None:
-                self._in_flight, self._pending = self._pending, None
             request = self._in_flight
             left = self._rest_until - self._clock()
             if request is None or left <= 0 or request.force or request.known_signature is None:
                 return
+            if self._pending is not None:
+                self._in_flight, self._pending = self._pending, None
+                continue
             self._condition.wait(left)
 
     def _latest_records(self, records, cutoff: datetime | None) -> tuple[object, ...]:

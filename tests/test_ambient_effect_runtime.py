@@ -135,7 +135,6 @@ def _canonical_state(
                 AcknowledgementEligibility.ELIGIBLE,
                 semantic_key,
                 epoch,
-                0.0,
             ),
         )
         request_keys = (request_key,)
@@ -718,7 +717,6 @@ def _fresh_request(request_key, watermark, epoch):
         AcknowledgementEligibility.ELIGIBLE,
         SemanticEventKey(request_key, TransitionKind.REQUEST_OPENED, watermark),
         epoch,
-        0.0,
     )
 
 

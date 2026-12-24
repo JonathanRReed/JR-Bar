@@ -11439,7 +11439,6 @@ class ModernNotificationControllerTests(unittest.TestCase):
             AcknowledgementEligibility.ELIGIBLE,
             event_key,
             watermark.occurred_at_epoch,
-            500.0,
             ObservationAuthority.AUTHORITATIVE_PROVIDER,
         )
         self.controller.current_operator_state = dataclass_replace(
