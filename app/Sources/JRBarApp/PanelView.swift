@@ -48,7 +48,7 @@ struct PanelView: View {
             }
             ForEach(PanelComposition.sectionOrder, id: \.self) { section in
                 switch section {
-                case "Needs you":
+                case NeedsYou.word:
                     if !store.visibleAskRows.isEmpty || store.demoRow != nil {
                         panelSectionTitle(section, trailing: store.askKeyCue)
                         SnapshotScrollView {
@@ -777,7 +777,7 @@ struct AskRow: View {
                     .onSubmit { send(ask) }
                 ActionButton("Send", prominent: true) { send(ask) }
                     .disabled(replyText.wrappedValue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || store.isAnswerPending(ask))
-                    .help("Type this reply into \(row.terminalApp ?? "the session's terminal")")
+                    .help("Type this reply into \(row.terminalApp ?? "the agent's terminal")")
             } else if let ask = row.ask, ask.session != nil, !row.isRemote, AskVerbs.chooses(ask, at: now) {
                 // A held question: its options are the answer, sent
                 // through the agent's own hook — Deny declines it.
@@ -816,8 +816,8 @@ struct AskRow: View {
                 ActionButton(AskAnswerHost.buttonTitle(host: row.answerHost)) { store.open(row) }
 
                     .help(row.ask?.wantsTextReply == true
-                          ? "This ask wants a typed reply. Answer it in the session's window"
-                          : "The panel cannot answer this one. Answer it in the session's window")
+                          ? "This ask wants a typed reply. Answer it in the agent's window"
+                          : "The panel cannot answer this one. Answer it in the agent's window")
             } else {
                 // No session left to open or answer: just say so.
                 Text("answer it in its own window")
@@ -844,7 +844,7 @@ struct AskRow: View {
     /// The capsule's tooltip: the whole sentence with the ask's age.
     private var staleHelp: String {
         let sentence = row.ask?.staleLine(now: store.now) ?? "may be stale"
-        return sentence + ". Nothing has been heard from this session for a long while, "
+        return sentence + ". Nothing has been heard from this agent for a long while, "
             + "so the ask may already be settled. It stays here until you answer it, "
             + "it ends, or you dismiss it."
     }
@@ -892,12 +892,12 @@ struct AskRow: View {
     private var denyTitle: String { ownsDeny ? "Deny ⌘D" : "Deny" }
 
     private var accessibilityHint: String {
-        guard let ask = row.ask, !row.isRemote else { return "Answer it in the session's own window" }
+        guard let ask = row.ask, !row.isRemote else { return "Answer it in the agent's own window" }
         if let line = ask.decidedLine { return line }
         if AskVerbs.chooses(ask) {
             return AskKeyHints.choosing(ownsOption: store.chordOwner(.option(0)) == row.id, ownsDeny: ownsDeny)
         }
-        guard ask.canAnswer else { return "Answer it in the session's own window" }
+        guard ask.canAnswer else { return "Answer it in the agent's own window" }
         return AskKeyHints.verdict(ownsApprove: ownsApprove, ownsDeny: ownsDeny)
     }
 

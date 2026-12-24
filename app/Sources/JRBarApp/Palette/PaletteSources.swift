@@ -152,7 +152,7 @@ enum AgentPaletteRows {
         // anything: the tag says so (it stays in the Needs you section,
         // which is the panel's own count and is not changed here).
         let decided = !row.isRemote ? ask.decidedLine : nil
-        let first = decided == nil ? PaletteTag(text: "Needs you", tone: .attention) : PaletteTag(text: "Answered")
+        let first = decided == nil ? PaletteTag(text: NeedsYou.word, tone: .attention) : PaletteTag(text: "Answered")
         var tags = [first]
         if ask.isDestructive { tags.append(PaletteTag(text: "Destructive", tone: .alert)) }
         if let age = PanelStore.elapsed(since: ask.openedAt.map { Date(timeIntervalSince1970: $0) } ?? row.since,
@@ -165,7 +165,7 @@ enum AgentPaletteRows {
         } else if let decided {
             note = decided
         } else if !ask.canAnswer, !AskVerbs.chooses(ask) {
-            note = "Answer it in the session's own window"
+            note = "Answer it in the agent's own window"
         } else {
             note = ask.isDestructive ? AskRiskMark.help : nil
         }
@@ -298,7 +298,7 @@ enum AgentPaletteRows {
         return PaletteItem(
             id: "session.\(row.id)", title: row.label, subtitle: subtitle,
             keywords: [row.style.name] + (row.cwdTail.map { [$0] } ?? []),
-            icon: .provider(row.style.id), tags: tags, kind: "Session", section: .sessions,
+            icon: .provider(row.style.id), tags: tags, kind: "Agent", section: .sessions,
             actions: actions)
     }
 
@@ -381,7 +381,7 @@ enum AgentPaletteRows {
         var items: [PaletteItem] = []
         if state.completed > 0 {
             items.append(PaletteItem(
-                id: "agents.clearFinished", title: "Clear Finished Sessions",
+                id: "agents.clearFinished", title: "Clear Finished Agents",
                 subtitle: "\(state.completed) done, ended or stale",
                 keywords: ["acknowledge", "tidy", "completed"],
                 icon: .symbol("checkmark.circle.fill", .semantic(.done)), kind: "Command", section: .sessions,
@@ -393,8 +393,8 @@ enum AgentPaletteRows {
         if let undoable = state.undoable {
             items.append(PaletteItem(
                 id: "agents.undoClear", title: "Undo Clear",
-                subtitle: undoable == 1 ? "Puts back the session just cleared"
-                    : "Puts back the \(undoable) sessions just cleared",
+                subtitle: undoable == 1 ? "Puts back the agent just cleared"
+                    : "Puts back the \(undoable) agents just cleared",
                 keywords: ["restore", "uncleared"],
                 icon: .symbol("arrow.uturn.backward.circle.fill", .blue), kind: "Command", section: .sessions,
                 actions: [PaletteAction(id: "undo", title: "Undo Clear", symbol: "arrow.uturn.backward") {
@@ -892,7 +892,7 @@ enum AquariumPaletteRows {
         })
         items.append(PaletteItem(
             id: "aquarium.window", title: "Aquarium",
-            subtitle: "Every session is a fish",
+            subtitle: "Every agent is a fish",
             keywords: ["tank", "fish"],
             icon: .symbol("water.waves", .blue),
             tags: [PaletteTag(text: isOn ? "On" : "Off", tone: isOn ? .positive : .neutral)],
@@ -1030,9 +1030,9 @@ enum WindowPaletteRows {
                         }])
         }
         var items = [
-            window("panel", "JR-Bar Panel", "Sessions, asks and the lights at a glance",
+            window("panel", "JR-Bar Panel", "Agents, asks and the lights at a glance",
                    "menubar.dock.rectangle", .blue, keywords: ["dropdown", "menu"], run: verbs.panel),
-            window("overview", SurfaceWords.agents, "Every session, scoped and searchable",
+            window("overview", SurfaceWords.agents, "Every agent, scoped and searchable",
                    "square.grid.2x2.fill", .indigo, keywords: ["roster", "sessions", "overview"], chord: .command("o"),
                    run: verbs.overview),
             window("usage", SurfaceWords.usageCenter, "Quotas, pace and history for every provider",

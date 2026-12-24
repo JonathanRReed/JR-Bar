@@ -75,7 +75,7 @@ public struct AgentGroupRow<Members: View>: View {
 
     private var taskSubtitle: String? {
         if unlinked { return "No parent found · no share of the strip" }
-        let attention = askingCount > 0 ? (askingCount == 1 ? "1 needs you" : "\(askingCount) need you") : nil
+        let attention = askingCount > 0 ? NeedsYou.count(askingCount) : nil
         let parts = [subtitle, attention].compactMap { $0 }
         return parts.isEmpty ? nil : parts.joined(separator: " · ")
     }

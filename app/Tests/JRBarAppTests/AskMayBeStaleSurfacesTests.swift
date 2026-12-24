@@ -40,7 +40,7 @@ struct AskMayBeStaleSurfacesTests {
         let row = store.rows.first { $0.id == "claude:session:old" }
         let help = row?.help(now: Date(timeIntervalSince1970: Self.t)) ?? ""
         #expect(help.contains("may be stale · asked 9 hours ago"))
-        #expect(help.contains("answered, the session ends, or you dismiss it"))
+        #expect(help.contains("answered, the agent ends, or you dismiss it"))
     }
 
     @Test func aCurrentAsksTooltipAddsNoCaveat() {

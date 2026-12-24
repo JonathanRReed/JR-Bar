@@ -1,5 +1,14 @@
 import Foundation
 
+/// The one way every surface says that an agent waits for the person.
+public enum NeedsYou {
+    public static let word = "Needs you"
+    /// "Claude parser needs you".
+    public static func sentence(_ who: String) -> String { "\(who) needs you" }
+    /// "1 needs you", "2 need you".
+    public static func count(_ count: Int) -> String { count == 1 ? "1 needs you" : "\(count) need you" }
+}
+
 /// The words every surface uses for the monitor's connection. The client's
 /// own reasons ("core closed the socket", a strerror) belong in the log and
 /// Diagnostics; a person reads these instead.

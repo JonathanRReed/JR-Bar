@@ -120,8 +120,8 @@ struct AppCoreRefreshTests {
         let row = try #require(store.rows.first)
         let earlier = AppDelegate.sessionTooltipLine(for: row, now: Date(timeIntervalSince1970: 215))
         let later = AppDelegate.sessionTooltipLine(for: row, now: Date(timeIntervalSince1970: 220))
-        #expect(earlier.contains("waiting on you 1m"))
-        #expect(later.contains("waiting on you 2m"))
+        #expect(earlier.contains("needs you 1m"))
+        #expect(later.contains("needs you 2m"))
     }
 
     @Test("a pending Screen Bar write gets a wake at the end of its grace")

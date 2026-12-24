@@ -41,7 +41,7 @@ public enum AlertsProfile: String, CaseIterable, Sendable {
         case .quiet:
             return "Only asks reach you. No finish banner, no quota alerts, and an ignored ask stays on the light."
         case .balanced:
-            return "A banner when a session finishes and when a quota runs low. An ignored ask reaches the menu bar."
+            return "A banner when an agent finishes and when a quota runs low. An ignored ask reaches the menu bar."
         case .loud:
             return "Every banner, one for an agent that has gone silent, and an ignored ask chimes."
         }

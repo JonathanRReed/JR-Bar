@@ -53,7 +53,7 @@ public enum LightWhy: String, CaseIterable, Sendable {
         switch self {
         case .idle: "Idle"
         case .working: "Working"
-        case .waiting: "Waiting on you"
+        case .waiting: NeedsYou.word
         case .completed: "Completed"
         case .failed: "Failed"
         case .capacity: "Usage limit"
@@ -146,14 +146,14 @@ public enum LightExplainer {
             let more = others > 0 ? " and \(others) more" : ""
             return (derived, "\(who.name) is working\(more)", who.id)
         case .waiting:
-            guard let who = subject ?? context.openAsk.map({ context.who($0.0) }) else { return ("Amber pulse", "An agent is waiting on you", nil) }
+            guard let who = subject ?? context.openAsk.map({ context.who($0.0) }) else { return ("Amber pulse", NeedsYou.sentence("An agent"), nil) }
             var qualifiers: [String] = []
             let ask = context.openAsk?.1 ?? context.state?.session(withID: who.id ?? "")?.ask
             if let kind = ask?.kind, !kind.isEmpty { qualifiers.append(AskKindWords.title(kind).lowercased()) }
             let waited = ask?.openedAt.map { context.now.timeIntervalSince1970 - $0 } ?? context.detail?.secondsInState
             if let waited, let elapsed = elapsed(seconds: waited) { qualifiers.append(elapsed) }
             let suffix = qualifiers.isEmpty ? "" : " (\(qualifiers.joined(separator: ", ")))"
-            return ("Amber pulse", "\(who.name) is waiting on you\(suffix)", who.id)
+            return ("Amber pulse", NeedsYou.sentence(who.name) + suffix, who.id)
         case .completed:
             guard let who = subject ?? context.completedSession.map(context.who) else { return ("Green sweep", "An agent finished", nil) }
             let ago = context.agoText(for: who.id, fallback: context.detail?.secondsInState)
@@ -164,7 +164,7 @@ public enum LightExplainer {
             return ("Red flash", "\(who.name) failed\(ago.map { " \($0)" } ?? "")", who.id)
         case .idle:
             let count = context.state?.mainSessions.count ?? 0
-            let reason = count == 0 ? "Nothing is running" : (count == 1 ? "1 session, nothing to do" : "\(count) sessions, nothing to do")
+            let reason = count == 0 ? "Nothing is running" : (count == 1 ? "1 agent, nothing to do" : "\(count) agents, nothing to do")
             let colour = context.surface?.staticFallback.flatMap(dominantColourName)
             return (colour == nil || colour == "dim" ? "Idle breath" : derived, reason, nil)
         case .capacity:
@@ -579,12 +579,12 @@ extension LightExplainer.Context {
         }
     }
 
-    /// "is working" / "is waiting on you" / "finished" / "failed" / "is idle" for a session id.
+    /// "is working" / "needs you" / "finished" / "failed" / "is idle" for a session id.
     func activityWord(for id: String?) -> String {
         guard let id, let session = state?.session(withID: id) else { return "is on top" }
-        if hasAsk(session) { return "is waiting on you" }
+        if hasAsk(session) { return "needs you" }
         switch SessionActivity.reduce(session) {
-        case .waiting: return "is waiting on you"
+        case .waiting: return "needs you"
         case .failed: return "failed"
         case .done: return "finished"
         case .working: return "is working"

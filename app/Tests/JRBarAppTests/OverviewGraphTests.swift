@@ -244,10 +244,10 @@ import JRBarCore
 
     @Test("a hub's caption counts its sessions and names the loudest state among them")
     func hubCaptions() {
-        #expect(OverviewGraphCanvas.hubCaption([.working]) == "1 session · 1 working")
-        #expect(OverviewGraphCanvas.hubCaption([.working, .failed, .done]) == "3 sessions · 1 failed")
-        #expect(OverviewGraphCanvas.hubCaption([.working, .waiting, .waiting]) == "3 sessions · 2 waiting")
-        #expect(OverviewGraphCanvas.hubCaption([.done, .idle]) == "2 sessions")
+        #expect(OverviewGraphCanvas.hubCaption([.working]) == "1 agent · 1 working")
+        #expect(OverviewGraphCanvas.hubCaption([.working, .failed, .done]) == "3 agents · 1 failed")
+        #expect(OverviewGraphCanvas.hubCaption([.working, .waiting, .waiting]) == "3 agents · 2 waiting")
+        #expect(OverviewGraphCanvas.hubCaption([.done, .idle]) == "2 agents")
     }
 
     @Test("a narrow caption drops the token count, then the cost, before it cuts a number")

@@ -255,8 +255,8 @@ import Testing
         var said: [String] = []
         router.onRefused = { said.append($0) }
         #expect(await router.perform(.confetti()) != .done)
-        router.revealAsk = { "No agent is waiting on you." }
-        #expect(await router.perform(.revealAsk) == .refused("No agent is waiting on you."))
+        router.revealAsk = { "No agent needs you." }
+        #expect(await router.perform(.revealAsk) == .refused("No agent needs you."))
         var opened: [Bool] = []
         router.showPanel = { opened.append($0) }
         #expect(await router.perform(.panel(toggle: true)) == .done)

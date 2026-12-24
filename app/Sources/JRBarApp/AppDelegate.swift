@@ -2390,7 +2390,7 @@ extension AppDelegate {
         }
         router.revealAsk = { [weak self] in
             guard let core = self?.core, core.isLive else { return MonitorWords.sentence }
-            guard !core.asks.isEmpty else { return "No agent is waiting on you." }
+            guard !core.asks.isEmpty else { return "No agent needs you." }
             // The notch card or the panel, whichever the asks arrive on;
             // both list the longest-waiting ask first, with Approve and Deny.
             self?.presentAskSurface()

@@ -134,7 +134,7 @@ struct SessionActivityTests {
         }
     }
 
-    @Test("a worker with a published ask is waiting on you, as it is with sub-agent asks on")
+    @Test("a worker with a published ask needs you, as it is with sub-agent asks on")
     func askedWorkerIsWaiting() {
         #expect(SessionActivity.reduce(Self.worker(mode: "waiting_for_input", nextActor: "user", ask: Self.question)) == .waiting)
         // The ask is the reason, whatever mode the row carries.
@@ -236,7 +236,7 @@ struct AgentMonitorFeedTests {
     func agentsSummary() {
         let result = AgentMonitorFeed.reduce(Self.feed(#"{"agents":{"lifecycle_counts":{"active":2,"failed":1},"next_actor_counts":{"user":1}}}"#))
         #expect(result.state == .needsInput)
-        #expect(result.detail == "1 waiting on you · 1 failed · 2 working")
+        #expect(result.detail == "1 needs you · 1 failed · 2 working")
     }
 
     @Test("a failure is failed, and its tint is not the ask's")
@@ -309,13 +309,13 @@ struct AgentMonitorFeedTests {
     func waitingMainCountsOnce() {
         let both = AgentMonitorFeed.reduce(Self.works(Self.work("waiting", actor: "user", worker: false)))
         #expect(both.state == .needsInput)
-        #expect(both.detail == "1 waiting on you")
+        #expect(both.detail == "1 needs you")
         // Either signal alone is one waiting session, too.
         let lifecycleOnly = AgentMonitorFeed.reduce(Self.works(Self.work("waiting", actor: "provider", worker: false)))
-        #expect(lifecycleOnly.detail == "1 waiting on you")
+        #expect(lifecycleOnly.detail == "1 needs you")
         let actorOnly = AgentMonitorFeed.reduce(Self.works(Self.work("active", actor: "user", worker: false)))
         #expect(actorOnly.state == .needsInput)
-        #expect(actorOnly.detail == "1 waiting on you · 1 working")
+        #expect(actorOnly.detail == "1 needs you · 1 working")
     }
 
     @Test("two waiting mains are two, and a worker beside them adds nothing")
@@ -324,21 +324,21 @@ struct AgentMonitorFeedTests {
             Self.work("waiting", actor: "user", worker: false),
             Self.work("waiting", actor: "user", worker: false),
             Self.work("waiting", actor: "user", worker: true)))
-        #expect(result.detail == "2 waiting on you")
+        #expect(result.detail == "2 need you")
     }
 
     @Test("a work entry with no parent_key at all is a main session")
     func missingParentKeyIsMain() {
         let result = AgentMonitorFeed.reduce(Self.feed(#"{"works":[{"lifecycle":"waiting","next_actor":"user"}]}"#))
         #expect(result.state == .needsInput)
-        #expect(result.detail == "1 waiting on you")
+        #expect(result.detail == "1 needs you")
     }
 
     @Test("the published summary counts a waiting session once, too")
     func summaryCountsOnce() {
         let result = AgentMonitorFeed.reduce(Self.feed(#"{"agents":{"lifecycle_counts":{"waiting":1},"next_actor_counts":{"user":1}}}"#))
         #expect(result.state == .needsInput)
-        #expect(result.detail == "1 waiting on you")
+        #expect(result.detail == "1 needs you")
     }
 }
 

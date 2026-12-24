@@ -81,7 +81,7 @@ struct OverviewDecidedAskTests {
                 == OverviewStore.AskVerbPlan(approve: true, deny: true, disabledReason: reason))
         let peer = entry(CoreAsk(session: Fixture.session, summary: "Run", answerable: true), remote: true)
         #expect(store.askAction(for: peer) == .remote)
-        #expect(store.askDisabledReason(for: peer) == "A remote session. Answer it on the machine it runs on")
+        #expect(store.askDisabledReason(for: peer) == "A remote agent. Answer it on the machine it runs on")
         #expect(store.askVerbPlan(for: peer).disabledReason == store.askDisabledReason(for: peer))
         #expect(store.askAction(for: entry(CoreAsk(session: Fixture.session))) == .actionable)
     }
@@ -102,14 +102,14 @@ struct OverviewDecidedAskTests {
         #expect(AskVerbs.chooses(question), "the inspector and the menu route it to its options first")
         #expect(question.decidedLine == nil)
         #expect(store.askAction(for: row) == .notAnswerable, "as it was: only its options and Deny apply")
-        #expect(OverviewSessionInspector.askHeading(question) == "Waiting on you")
+        #expect(OverviewSessionInspector.askHeading(question) == "Needs you")
     }
 
     @Test("the inspector's heading is the decided line where the loud 'Waiting on you' was")
     func headingForADecidedAsk() {
         #expect(OverviewSessionInspector.askHeading(Fixture.decidedAsk()) == Fixture.words)
         #expect(OverviewSessionInspector.askHeading(Fixture.olderDaemonDecidedAsk()) == Fixture.words)
-        #expect(OverviewSessionInspector.askHeading(Fixture.openAsk()) == "Waiting on you")
+        #expect(OverviewSessionInspector.askHeading(Fixture.openAsk()) == "Needs you")
     }
 
     @Test("Approve on a decided ask sends nothing and the status line says it was answered")

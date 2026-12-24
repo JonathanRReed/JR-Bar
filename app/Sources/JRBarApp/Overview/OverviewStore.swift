@@ -904,7 +904,7 @@ final class OverviewStore {
     /// The daemon's receipt, or its refusal, lands on the status line.
     func startSessionHere(_ entry: CoreRosterEntry) async {
         guard canStartHere(entry), let cwd = entry.session.cwd else {
-            report("A new session needs a local row with a folder", isError: true)
+            report("A new agent needs a local row with a folder", isError: true)
             return
         }
         do {
@@ -913,7 +913,7 @@ final class OverviewStore {
             if reply.ok {
                 report(Self.startedText(reply.result, provider: entry.session.provider, cwd: cwd))
             } else {
-                report(reply.error?.message ?? "New session refused", isError: true)
+                report(reply.error?.message ?? "New agent refused", isError: true)
             }
         } catch {
             report(Self.describe(error), isError: true)
@@ -1014,8 +1014,8 @@ final class OverviewStore {
     func askDisabledReason(for entry: CoreRosterEntry) -> String? {
         switch askAction(for: entry) {
         case .actionable: return nil
-        case .noAsk: return "No open ask on this session"
-        case .remote: return "A remote session. Answer it on \(entry.session.origin?.label ?? "the machine it runs on")"
+        case .noAsk: return "No open ask on this agent"
+        case .remote: return "A remote agent. Answer it on \(entry.session.origin?.label ?? "the machine it runs on")"
         case .decided: return entry.session.ask?.decidedLine
         case .notAnswerable: return "The background service reports this ask cannot be answered from here"
         }
@@ -1100,7 +1100,7 @@ final class OverviewStore {
         do {
             let reply = try await core.dismissSession(entry.id)
             if reply.ok {
-                report("Marked reviewed: returns if the session speaks again")
+                report("Marked reviewed: returns if the agent speaks again")
                 await load()
             } else {
                 report(reply.error?.message ?? "Dismiss refused", isError: true)
@@ -1174,7 +1174,7 @@ final class OverviewStore {
             }
             if reply.ok {
                 let restored = reply.result?["restored"]?.arrayValue?.count ?? 0
-                report("Restored \(restored) sessions")
+                report("Restored \(restored) agents")
                 await load()
             } else {
                 report(reply.error?.message ?? "Undo refused", isError: true)
@@ -1321,8 +1321,8 @@ final class OverviewStore {
             parts.append(filter.preset.label)
         }
         if let parent = workerFilter {
-            let name = roster.first { $0.id == parent }.map { $0.session.displayLabel } ?? "Session"
-            parts.append("workers of \(name)")
+            let name = roster.first { $0.id == parent }.map { $0.session.displayLabel } ?? "Agent"
+            parts.append("sub-agents of \(name)")
         }
         if let day = dayFilter {
             parts.append("active \(HistoryDayParse.title(day.day))" + (day.provider.map { " · \(SessionLabel.providerName($0))" } ?? ""))

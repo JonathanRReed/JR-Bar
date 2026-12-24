@@ -18,7 +18,7 @@ extension SessionRow {
 /// The panel uses complete usage rows. Extra providers open in Usage Center.
 @MainActor
 struct PanelComposition {
-    static let sectionOrder = ["Needs you", SurfaceWords.agents, "Usage"]
+    static let sectionOrder = [NeedsYou.word, SurfaceWords.agents, "Usage"]
     static let width: CGFloat = 372
     static let rowHeight: CGFloat = 44
     static let memberHeight: CGFloat = 28
@@ -432,7 +432,7 @@ struct PanelAgentView: View {
     private func memberRole(_ member: SessionRow) -> String {
         if member.id == agent.id { return "Lead" }
         let caption = member.caption(now: store.now, feedQuiet: store.quietFeedText(for: member))
-        guard let caption, caption.text != member.distinctFolder else { return "Worker" }
+        guard let caption, caption.text != member.distinctFolder else { return "Sub-agent" }
         return caption.text
     }
 

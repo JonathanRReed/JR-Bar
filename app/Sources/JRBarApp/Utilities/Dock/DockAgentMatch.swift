@@ -355,11 +355,11 @@ struct DockAgentGuard {
 
     mutating func reset() { armedKey = nil }
 
-    /// The line the armed card shows: "Claude is waiting on you here —
+    /// The line the armed card shows: "Claude needs you here:
     /// ⌘W again to close".
     static func note(for mark: DockAgentMark, again: String) -> String {
-        let state = mark.isWaiting ? "waiting on you" : "working"
-        return "\(mark.providerName) is \(state) here: \(again)"
+        let state = mark.isWaiting ? NeedsYou.sentence(mark.providerName) : "\(mark.providerName) is working"
+        return "\(state) here: \(again)"
     }
 }
 

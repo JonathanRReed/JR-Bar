@@ -911,6 +911,6 @@ enum EventLogWords {
     }
 
     static func needYou(_ count: Int) -> String {
-        count == 1 ? "1 needs you now" : "\(count) need you now"
+        NeedsYou.count(count) + " now"
     }
 }

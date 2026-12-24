@@ -137,7 +137,7 @@ struct LegibilityRound2Tests {
         let content = DockPreviewSamples.terminal()
         let window = try #require(content.windows.first)
         let waiting = DockPreviewSamples.mark("claude:fixture", provider: "claude", name: "Claude",
-                                              label: "Fixture", activity: .waiting, fact: "Waiting on you")
+                                              label: "Fixture", activity: .waiting, fact: "Needs you")
         let card = DockPreviewCard(window: window, icon: nil, size: CGSize(width: 168, height: 70),
                                    showsTitle: false, captionLines: 1, agent: waiting,
                                    actions: DockPreviewActions(content: content))

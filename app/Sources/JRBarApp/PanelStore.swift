@@ -30,10 +30,6 @@ struct SessionRow: Identifiable, Equatable {
     /// counted as working.
     let quiet: Bool
     let workers: Int
-    /// "10 workers", "1 worker"; nil with none.
-    var workersText: String? {
-        workers <= 0 ? nil : (workers == 1 ? "1 worker" : "\(workers) workers")
-    }
     /// How many of those workers wait on a request that stays quiet
     /// (`workers_waiting`; sub-agent asks off). 0 when the daemon says none
     /// or says nothing.
@@ -42,7 +38,7 @@ struct SessionRow: Identifiable, Equatable {
     /// on the parent row: information only, with no tint, no card and no
     /// verb, because nothing here is an ask.
     var workersWaitingText: String? {
-        workersWaiting <= 0 ? nil : (workersWaiting == 1 ? "1 worker waiting" : "\(workersWaiting) workers waiting")
+        workersWaiting <= 0 ? nil : (workersWaiting == 1 ? "1 sub-agent waiting" : "\(workersWaiting) sub-agents waiting")
     }
     /// "1 waiting", "3 waiting": the same fact for the panel row's second
     /// line, which has room for the model name, the workers badge and one
@@ -160,12 +156,12 @@ struct SessionRow: Identifiable, Equatable {
         var parts: [String] = [label]
         if let observedFacts { parts.append(observedFacts) }
         if isRemote {
-            parts.append(remoteMachine.map { "Runs on \($0). A remote session; answer it there" }
-                         ?? "A remote session. Answer it on the machine it runs on")
+            parts.append(remoteMachine.map { "Runs on \($0). A remote agent; answer it there" }
+                         ?? "A remote agent. Answer it on the machine it runs on")
         }
         if let cwd, !cwd.isEmpty { parts.append(cwd) }
         if let line = ask?.staleLine(now: now) {
-            parts.append("Ask \(line). It stays until it is answered, the session ends, or you dismiss it")
+            parts.append("Ask \(line). It stays until it is answered, the agent ends, or you dismiss it")
         }
         if isSnoozed(now: now), let until = snoozedUntil {
             parts.append("Snoozed until \(PanelStore.clockTime(Date(timeIntervalSince1970: until)))")
@@ -189,7 +185,7 @@ struct SessionRow: Identifiable, Equatable {
         if activity == .ended {
             parts.append("Went away without confirming it finished. The agent may have been closed or killed")
         }
-        if stale { parts.append("No signal in a while. The session may have ended without a goodbye") }
+        if stale { parts.append("No signal in a while. The agent may have ended without a goodbye") }
         if quiet, let age = PanelStore.elapsed(since: since, now: now) {
             parts.append("Still running, with no tool open. But the last signal was \(age) ago")
         }
@@ -776,39 +772,19 @@ final class PanelStore {
         let aggregate = state.aggregate
         var parts: [String] = []
         if aggregate.active > 0 { parts.append("\(aggregate.active) working") }
-        if aggregate.needsYou > 0 { parts.append("\(aggregate.needsYou) asking") }
+        if aggregate.needsYou > 0 { parts.append(NeedsYou.count(aggregate.needsYou)) }
         if aggregate.ready > 0 { parts.append("\(aggregate.ready) done") }
         if aggregate.failed > 0 { parts.append("\(aggregate.failed) failed") }
         if parts.isEmpty {
             let total = state.mainSessions.count
             return total == 0 ? "No agents running" : (total == 1 ? "1 agent, idle" : "\(total) agents, idle")
         }
-        return Self.countLine(parts: parts, headerWord: SurfaceWords.agents, total: state.mainSessions.count)
+        return parts.joined(separator: " · ")
     }
 
     /// What the header and the status item's tooltip say while the background service's
     /// newest update could not be read.
     nonisolated static let stateRejectedDetail = "Can't read the background service's last update"
-
-    /// The count parts beside the header word, the word said once: a lone
-    /// "2 working" under "Working" reads "2 sessions" when those are all
-    /// the sessions listed, and "2 of 3 sessions" beside an idle or ended
-    /// one, since the word already says what they are doing. The number
-    /// never reads as the whole list when it is not.
-    nonisolated static func countLine(parts: [String], headerWord: String, total: Int) -> String {
-        guard parts.count == 1, let part = parts.first, let space = part.firstIndex(of: " "),
-              let count = Int(part[..<space]) else { return parts.joined(separator: " · ") }
-        // "2 need you" is the plural of the header's "Needs you".
-        func word(_ text: some StringProtocol) -> String {
-            text.lowercased().replacingOccurrences(of: "needs you", with: "need you")
-        }
-        guard word(part[part.index(after: space)...]) == word(headerWord) else { return part }
-        // More than the list holds (two asks on one session) is not a
-        // count of sessions: the daemon's own words stand.
-        if count > total { return part }
-        if count < total { return "\(count) of \(total) sessions" }
-        return count == 1 ? "1 session" : "\(count) sessions"
-    }
 
     // MARK: Derived: sessions
 
@@ -1055,7 +1031,7 @@ final class PanelStore {
             clickable = rows.first { $0.activity == .working && !$0.isRemote }
         }
         if let pick {
-            let word = pick.ask?.isQuieted == false ? "Needs you" : pick.activity.word
+            let word = pick.ask?.isQuieted == false ? NeedsYou.word : pick.activity.word
             return ScreenBarFocus(style: pick.style, label: pick.label, word: word,
                                   clickSession: clickable?.id, focusSession: pick.id,
                                   explanation: lightExplanation?.reason)
@@ -1128,7 +1104,7 @@ final class PanelStore {
                              finalSeconds: Double) -> ScreenBarWingSlot {
         let ask = pick.ask?.isQuieted == true ? nil : pick.ask
         let activity: SessionActivity = pick.ask?.isQuieted == true && pick.activity == .waiting ? .idle : pick.activity
-        var text = ask != nil ? "Needs you" : activity.word
+        var text = ask != nil ? NeedsYou.word : activity.word
         if ask != nil, askCount > 1 { text += " ·\(askCount)" }
         let opened = ask.flatMap { $0.openedAt ?? pick.since?.timeIntervalSince1970 }
         if let opened, let waited = askWaitWords(opened: opened, now: now) { text += " · \(waited)" }
@@ -2306,7 +2282,7 @@ final class PanelStore {
                 if reply.ok {
                     retainOfferOnFailure = false
                     let count = reply.result?["restored"]?.arrayValue?.count ?? offer.cleared
-                    self.show(toast: count == 1 ? "Restored 1 session" : "Restored \(count) sessions", kind: .confirmation)
+                    self.show(toast: count == 1 ? "Restored 1 agent" : "Restored \(count) agents", kind: .confirmation)
                 } else {
                     if let code = reply.error?.code, code == "expired" || code == "not_found" {
                         retainOfferOnFailure = false

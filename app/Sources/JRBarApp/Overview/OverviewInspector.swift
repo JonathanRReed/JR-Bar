@@ -249,7 +249,7 @@ struct OverviewSessionInspector: View {
                 OverviewFactRow(name: "Project", value: project, evidence: .derived)
             }
             if let tool = session.tool { OverviewFactRow(name: "Tool", value: tool, evidence: .reported) }
-            if session.workers > 0 { OverviewFactRow(name: "Workers", value: "\(session.workers)", evidence: .reported) }
+            if session.workers > 0 { OverviewFactRow(name: "Sub-agents", value: "\(session.workers)", evidence: .reported) }
             if session.stale { OverviewFactRow(name: "Stale", value: "yes", evidence: .reported) }
             usageFacts
         }
@@ -311,7 +311,7 @@ struct OverviewSessionInspector: View {
     /// for one JR-Bar already answered the decided line the panel and the
     /// notch say, so the loud heading never sits above a card with no verb.
     static func askHeading(_ ask: CoreAsk) -> String {
-        ask.decidedLine ?? "Waiting on you"
+        ask.decidedLine ?? NeedsYou.word
     }
 
     /// The "Waiting on you" section: the ask's summary and age, then the
@@ -337,7 +337,7 @@ struct OverviewSessionInspector: View {
                 Spacer(minLength: 4)
                 OverviewWaitingText(entry: entry, store: store)
             }
-            Text(ask.summary ?? "This session has an open question.")
+            Text(ask.summary ?? "This agent has an open question.")
                 .jrbarType(.callout).fontWeight(.medium)
                 .textSelection(.enabled)
                 .fixedSize(horizontal: false, vertical: true)
@@ -421,7 +421,7 @@ struct OverviewSessionInspector: View {
             .disabled(reason != nil || store.askDesk.isPending(entry.id))
             .help(reason ?? (ask.isHeldForDecision // jrbar-token-exception: askDisabledReason returns a sentence
                 ? "Answered through the agent's own permission hook. The background service's verdict is shown on the status line"
-                : "Send the answer to the session's terminal. The background service's verdict is shown on the status line"))
+                : "Send the answer to the agent's terminal. The background service's verdict is shown on the status line"))
             if let reason {
                 Label(reason, systemImage: "info.circle") // jrbar-token-exception: askDisabledReason returns a sentence
                     .foregroundStyle(JRBarTokens.Ink.secondary).jrbarType(.caption)
@@ -623,7 +623,7 @@ struct OverviewSessionInspector: View {
                 if store.canStartHere(entry) {
                     // A fresh run in the same folder, in your own
                     // terminal — the first prompt is yours.
-                    Button("New Session Here") { Task { await store.startSessionHere(entry) } }
+                    Button("New Agent Here") { Task { await store.startSessionHere(entry) } }
                         .buttonStyle(.bordered).controlSize(.small)
                         .help("Start \(style.name) in your terminal at \(entry.session.cwd ?? "this folder")")
                 }
@@ -721,7 +721,7 @@ struct OverviewConnectionInspector: View {
 /// the same window: derived, never reported, so it wears ≈ and hides
 /// entirely while the daemon gives no window tokens.
 enum OverviewWindowShare {
-    static let explanation = "Derived: this session's tokens since the provider's usage window opened, over every session of that provider JR-Bar has read in the window."
+    static let explanation = "Derived: this agent's tokens since the provider's usage window opened, over every agent of that provider JR-Bar has read in the window."
 
     /// The session's fraction of its provider's window, 0…1; nil while
     /// its window tokens are unknown or nothing was spent.

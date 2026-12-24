@@ -109,7 +109,7 @@ struct PanelCompositionTests {
         #expect(store.connectionTitle == MonitorWords.starting)
         #expect(store.connectionDescription == "Waiting for the first update.")
         #expect(store.headerWord == "Needs you")
-        #expect(store.headerCounts == "1 waiting on you · 2 working")
+        #expect(store.headerCounts == "1 needs you · 2 working")
         #expect(store.screenBarFocus.word == "Needs you")
 
         store.core.handle(.connected)
@@ -537,7 +537,7 @@ struct PanelCompositionTests {
     @Test func headerNamesEveryStateBesideTheAgentsTitle() {
         let store = Self.store()
         store.core.apply(.state(CoreState(generation: 2, aggregate: CoreAggregate(needsYou: 1, active: 2, ready: 1))))
-        #expect(store.headerCounts == "2 working · 1 asking · 1 done")
+        #expect(store.headerCounts == "2 working · 1 needs you · 1 done")
     }
 
     @Test func sectionOrderIsFixedForEveryEmptySectionCombination() {

@@ -179,18 +179,18 @@ enum OverviewLinkage {
             id: "node:local", group: .nodes,
             symbol: "desktopcomputer",
             title: s.localName,
-            subtitle: s.stateUsable ? (s.localSessions == 1 ? "1 session" : "\(s.localSessions) sessions") : "\(s.localSessions) sessions on record",
+            subtitle: s.stateUsable ? (s.localSessions == 1 ? "1 agent" : "\(s.localSessions) agents") : "\(s.localSessions) agents on record",
             tone: s.stateUsable ? .good : .idle,
             facts: [
                 .init("Role", "this Mac"),
-                .init("Sessions", "\(s.localSessions) on record"),
+                .init("Agents", "\(s.localSessions) on record"),
             ])
     }
 
     private static func peerLink(_ peer: CorePeer) -> OverviewLink {
         var facts: [OverviewLinkFact] = [
             .init("State", peer.reachable ? "reachable" : "unreachable"),
-            .init("Sessions", "\(peer.rows) on record"),
+            .init("Agents", "\(peer.rows) on record"),
         ]
         if let host = peer.host, !host.isEmpty { facts.append(.init("Host", host)) }
         if let failure = peer.failureMessage {
@@ -201,7 +201,7 @@ enum OverviewLinkage {
             symbol: "network",
             title: peer.machine,
             subtitle: peer.reachable
-                ? "\(peer.rows) session\(peer.rows == 1 ? "" : "s")"
+                ? "\(peer.rows) agent\(peer.rows == 1 ? "" : "s")"
                 : "unreachable",
             tone: peer.reachable ? .good : .down,
             facts: facts)

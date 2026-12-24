@@ -89,7 +89,7 @@ struct AskVerbsDecidedTests {
         let refused = AskVerbs.refusal(.approve, on: Fixture.heldQuestion())
         #expect(refused == "Pick one of its options", "an undecided ask keeps its own refusals")
         let sealed = CoreAsk(session: Fixture.session, summary: "Bash", answerable: false)
-        #expect(AskVerbs.refusal(.deny, on: sealed) == "Answer this one in the session's window")
+        #expect(AskVerbs.refusal(.deny, on: sealed) == "Answer this one in the agent's window")
     }
 
     @Test("the desk refuses every verdict for a decided ask and sends nothing")

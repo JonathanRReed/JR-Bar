@@ -38,11 +38,17 @@
   "app/Sources/JRBarApp/DotRoleControls.swift": {
     "radius: cornerRadius: 7": 2
   },
+  "app/Sources/JRBarApp/EffectStudioMoments.swift": {
+    "needs-you-words: \"A small light that waits for you, a finish or a notice you have not seen yet.\"": 1
+  },
   "app/Sources/JRBarApp/EffectStudioProgram.swift": {
     "font: .system(size: 13": 2
   },
   "app/Sources/JRBarApp/HistoryView.swift": {
     "radius: cornerRadius: 7": 1
+  },
+  "app/Sources/JRBarApp/Intents/JRBarShortcuts.swift": {
+    "needs-you-words: \"Who needs me in \\(.applicationName)\"": 1
   },
   "app/Sources/JRBarApp/KeepAwakeFooter.swift": {
     "font: .system(size: 11": 1
@@ -130,6 +136,9 @@
   "app/Sources/JRBarApp/SettingsProvidersPage.swift": {
     "reason-code-words: reason.replacingOccurrences(of: \"_\"": 1
   },
+  "app/Sources/JRBarApp/Setup/SetupStore.swift": {
+    "needs-you-words: \"What's set, and what's still waiting on you.\"": 1
+  },
   "app/Sources/JRBarApp/Setup/SetupView.swift": {
     "radius: cornerRadius: 8": 1
   },
@@ -137,6 +146,9 @@
     "font: .system(size: 11.5": 1,
     "radius: cornerRadius: 4.5": 2,
     "radius: cornerRadius: 7": 2
+  },
+  "app/Sources/JRBarApp/StudioLightingControls.swift": {
+    "needs-you-words: \"Waiting on you. A permission prompt or a question.\"": 1
   },
   "app/Sources/JRBarApp/Toys/Aquarium/AquariumAmbient.swift": {
     "font: .system(size: 14": 1,
@@ -552,6 +564,7 @@
   },
   "app/Sources/JRBarApp/Toys/NotchBuddyToy.swift": {
     "foreground-after-type: .foregroundStyle after .jrbarType": 3,
+    "needs-you-words: \"\\(d.waiting) waiting for you\"": 1,
     "radius: cornerRadius: 11": 1
   },
   "app/Sources/JRBarApp/Toys/NotchBuddyView.swift": {
@@ -656,6 +669,9 @@
     "font: .system(size: 12": 1,
     "font: .system(size: 12.5": 1
   },
+  "app/Sources/JRBarCore/BuddyPresence.swift": {
+    "needs-you-words: \"waiting on you\"": 1
+  },
   "app/Sources/JRBarCore/CoreClient.swift": {
     "error-words: String(describing: error)": 1
   },
@@ -681,7 +697,8 @@
     "elapsed-unit: \\(hours) h": 1,
     "elapsed-unit: \\(hours) h \\(rest) min": 1,
     "elapsed-unit: \\(rest) min": 1,
-    "error-words: .message ?? error?.code": 1
+    "error-words: .message ?? error?.code": 1,
+    "worker-words: \"Worker\"": 1
   },
   "app/Sources/JRBarCore/NotchMotion.swift": {
     "animation: response: 0.14": 1,

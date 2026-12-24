@@ -60,6 +60,12 @@ PATTERNS = {
     # A reason code is a key into the daemon's sentences, never words on
     # its own: "cli_session_unavailable" must not become "cli session unavailable".
     "reason-code-words": re.compile(r'\breason\??\.replacingOccurrences\(of: "_"'),
+    # An agent that waits for the person "needs you" (`NeedsYou`), and an
+    # agent's child is a "sub-agent".
+    "needs-you-words": re.compile(
+        r'"[^"\n]*(?:\b[Ww]ait(?:ing|s)? (?:on|for) you\b|\b[Nn]eeds me\b|\\\([^"\n]*\) asking\b)[^"\n]*"'
+    ),
+    "worker-words": re.compile(r'"(?:Workers?|[^"\n]*(?:\\\([^"\n]*\)|\b1) [Ww]orkers?\b[^"\n]*)"'),
     # The connection to the monitor is "the monitor", never "the socket".
     "socket-words": re.compile(r'"[^"\n]*\b(?:the|a) socket\b[^"\n]*"'),
     # The app never posts a key or a click and never moves the pointer: a
@@ -285,7 +291,7 @@ def offenders(source: str, path: str = "") -> Counter[str]:
             continue
         if kind == "quota-tone" and ("/Notch/" in path or path.endswith("JRBarUI/StatusBadge.swift")):
             continue
-        text_checks = {"quota-relative-time", "retired-page", "error-words", "reason-code-words", "raw-code-words", "block-meter", "spaced-percent", "elapsed-unit", "fixed-clock", "missing-clock-minutes", "currency-table", "monitor-wording", "ui-name", "usage-direction", "socket-words"}
+        text_checks = {"quota-relative-time", "retired-page", "error-words", "reason-code-words", "raw-code-words", "block-meter", "spaced-percent", "elapsed-unit", "fixed-clock", "missing-clock-minutes", "currency-table", "monitor-wording", "ui-name", "usage-direction", "socket-words", "needs-you-words", "worker-words"}
         for match in pattern.finditer(text if kind in text_checks else code):
             line = source.count("\n", 0, match.start())
             if line in exception_lines:

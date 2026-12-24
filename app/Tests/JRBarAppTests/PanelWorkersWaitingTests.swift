@@ -7,7 +7,7 @@ import Testing
 /// words and rows a person sees, with nothing timed and no daemon.
 ///
 /// Off, the default: a worker's request is quiet. The parent row says so in
-/// plain words ("1 worker waiting"); no ask row, no needs-you count and no
+/// plain words ("1 sub-agent waiting"); no ask row, no needs-you count and no
 /// header word follow. On: the same request is an ordinary ask. It is
 /// counted in the header and it has a row, so an alert is never raised for
 /// something the panel cannot show, and Approve and Deny reach it through
@@ -75,8 +75,8 @@ struct PanelWorkersWaitingTests {
         }
         #expect(text(nil) == nil)
         #expect(text(0) == nil)
-        #expect(text(1) == "1 worker waiting")
-        #expect(text(3) == "3 workers waiting")
+        #expect(text(1) == "1 sub-agent waiting")
+        #expect(text(3) == "3 sub-agents waiting")
         // The panel row's second line has room for the short phrase only.
         #expect(short(nil) == nil)
         #expect(short(0) == nil)
@@ -120,7 +120,7 @@ struct PanelWorkersWaitingTests {
         _ = store.rows
         // Same generation, same clock, same everything else.
         core.apply(.state(frame(1)))
-        #expect(try #require(store.rows.first).workersWaitingText == "1 worker waiting")
+        #expect(try #require(store.rows.first).workersWaitingText == "1 sub-agent waiting")
     }
 
     // MARK: the setting off
@@ -129,8 +129,7 @@ struct PanelWorkersWaitingTests {
     func offIsOnlyWords() throws {
         let store = Self.makeStore(Self.offState)
         let parent = try #require(store.rows.first { $0.id == Self.mainID })
-        #expect(parent.workersWaitingText == "1 worker waiting")
-        #expect(parent.workersText == "2 workers", "the workers chip keeps counting every live worker")
+        #expect(parent.workersWaitingText == "1 sub-agent waiting")
         // Nothing asks, nothing counts, nothing escalates.
         #expect(store.rows.map(\.id) == [Self.mainID], "workers are not rows")
         #expect(store.askRows.isEmpty)

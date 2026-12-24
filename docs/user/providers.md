@@ -111,8 +111,8 @@ when it refreshes hooks after an upgrade.
 
 OpenCode sub-agents group under their session, and their asks follow the
 Sub-agent asks setting. With it off, a sub-agent's approval raises no card,
-light, sound or banner. Its session keeps reading Working and says "1 worker
-waiting" beside its workers, so a stuck sub-agent is not passed off as a busy
+light, sound or banner. Its session keeps reading Working and says "1 sub-agent
+waiting" beside its sub-agents, so a stuck sub-agent is not passed off as a busy
 one; the agent still shows its own prompt. With it on, the approval is an
 ordinary ask: it counts in the header and gets a row of its own in the panel.
 When JR-Bar cannot deliver the answer, the row says

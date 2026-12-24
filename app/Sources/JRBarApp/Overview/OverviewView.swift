@@ -290,13 +290,13 @@ struct OverviewView: View {
                 // parent row's label or short id is the name a user
                 // actually recognises.
                 let parentName = store.roster.first { $0.id == parent }
-                    .map { $0.session.displayLabel } ?? "Session"
-                WindowNoticeRow(symbol: "person.2.fill", tint: .accentColor, text: "Workers of \(parentName)") {
+                    .map { $0.session.displayLabel } ?? "Agent"
+                WindowNoticeRow(symbol: "person.2.fill", tint: .accentColor, text: "Sub-agents of \(parentName)") {
                     Button { store.workerFilter = nil } label: {
                         Image(systemName: "xmark.circle.fill").jrbarType(.caption)
                     }
                     .buttonStyle(.plain).foregroundStyle(JRBarTokens.Ink.decorative)
-                    .accessibilityLabel("Show all sessions")
+                    .accessibilityLabel("Show all agents")
                 }
                 .padding(.horizontal, 10).padding(.bottom, 6)
             }
@@ -324,7 +324,7 @@ struct OverviewView: View {
                 // The default view with nothing to answer is good news,
                 // not a filter that failed.
                 let working = store.workingOverall
-                OverviewEmptyState(symbol: "checkmark", title: "Nobody's waiting on you",
+                OverviewEmptyState(symbol: "checkmark", title: "No agent needs you",
                                    text: "When an agent asks for you, it lands here.",
                                    tint: Tone.done.color,
                                    actionTitle: working > 0 ? "Show \(working) working" : nil,
@@ -354,7 +354,7 @@ struct OverviewView: View {
                 // The honest bound: the roster retained more than this
                 // scoped answer carried — say so rather than let the
                 // table read as the whole record.
-                Text("Showing \(store.counts.listed) of \(store.counts.total) sessions on record")
+                Text("Showing \(store.counts.listed) of \(store.counts.total) agents on record")
                     .foregroundStyle(JRBarTokens.Ink.tertiary).jrbarType(.caption)
                     .padding(.horizontal, 12).padding(.vertical, 4)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -391,7 +391,7 @@ struct OverviewView: View {
                                         .foregroundStyle(JRBarTokens.Ink.secondary).jrbarType(.caption)
                                 }
                                 .buttonStyle(.plain)
-                                .help("\(entry.session.workers) workers: show only this session's workers")
+                                .help("\(entry.session.workers) sub-agents: show only this agent's sub-agents")
                             }
                             if store.showsUnseenDot(entry) {
                                 // `state.unseen_completions`: finished
@@ -478,7 +478,7 @@ struct OverviewView: View {
                         .disabled(entry.map { !store.canOpen($0) } ?? true)
                         .help(entry.map { e in store.canOpen(e)
                             ? "Open the session's terminal"
-                            : "A remote session. Open it on \(e.session.origin?.label ?? "that Mac")" } ?? "")
+                            : "A remote agent. Open it on \(e.session.origin?.label ?? "that Mac")" } ?? "")
                     if let entry, !entry.session.remote, let ask = store.deskAsk(for: entry), AskVerbs.chooses(ask) {
                         // A held question: its options, through the hook.
                         Divider()
@@ -518,16 +518,16 @@ struct OverviewView: View {
                             .help(entry.session.ask != nil
                                 ? "A row pinned by an open ask cannot be dismissed. Answer it first"
                                 : (entry.session.remote
-                                    ? "A remote session is the peer's to manage"
-                                    : "Acknowledge until the session next speaks"))
+                                    ? "A remote agent is the peer's to manage"
+                                    : "Acknowledge until the agent next speaks"))
                         Button("Snooze 1h") { Task { await store.snooze(entry: entry) } }
                             .disabled(entry.session.remote)
                             .help(entry.session.remote
-                                ? "A remote session is the peer's to snooze"
-                                : "Mute this session's family mailbox for an hour")
+                                ? "A remote agent is the peer's to snooze"
+                                : "Mute this agent's family mailbox for an hour")
                         if store.canStartHere(entry) {
                             Divider()
-                            Button("New \(ProviderStyle.style(for: entry.session.provider).name) Session Here") {
+                            Button("New \(ProviderStyle.style(for: entry.session.provider).name) Agent Here") {
                                 Task { await store.startSessionHere(entry) }
                             }
                             .help("Start \(ProviderStyle.style(for: entry.session.provider).name) in your terminal at \(entry.session.cwd ?? "this folder")")
@@ -808,7 +808,7 @@ struct CompareRunsSheet: View {
 struct FirstAgentEmptyState: View {
     var body: some View {
         OverviewEmptyState(symbol: "tray", title: "No agents seen yet",
-                           text: "Install your provider's hooks in Settings, then start an agent session.")
+                           text: "Install your provider's hooks in Settings, then start an agent.")
     }
 }
 
@@ -992,7 +992,7 @@ struct ReplyPromptForm: View {
     static func failureText(for outcome: AskAnswerDesk.Outcome?) -> String? {
         guard let outcome, !outcome.ok else { return nil }
         if outcome.line == AskAnswerDesk.unconfirmedLine {
-            return "Not confirmed. Your reply may have landed. Check the session before answering again."
+            return "Not confirmed. Your reply may have landed. Check the agent before answering again."
         }
         return outcome.line
     }
