@@ -136,8 +136,8 @@ def test_the_head_takes_the_tint_and_the_tail_keeps_the_provider() -> None:
     gate = ToolTintGate()
     plain = _compose(_tinted("Edit", now=0.0, gate=ToolTintGate(), enabled=False))
     tinted = _compose(_tinted("Edit", now=0.0, gate=gate))
-    profile_plain = plain.dsl.splitlines()[1].split()
-    profile_tinted = tinted.dsl.splitlines()[1].split()
+    profile_plain = plain.dsl.splitlines()[0].split()
+    profile_tinted = tinted.dsl.splitlines()[0].split()
     ceiling = ColorSettings.defaults().fade_range(colors_module.MODE_WORKING)[1]
     assert profile_tinted[0] == shapes.shade(TOOL_TINT_COLORS["edit"], ceiling)
     assert profile_tinted[0] != profile_plain[0]

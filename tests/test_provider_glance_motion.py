@@ -63,7 +63,7 @@ def test_solo_agent_honors_the_provider_animation__and_2_more() -> None:
     # Breathe: unison swell, still CONTINUOUS, still repeat-bounded.
     assert breathe.dsl != chase.dsl
     assert breathe.motion is MotionClass.CONTINUOUS
-    assert "cosine" in breathe.dsl and "repeat" in breathe.dsl
+    assert "ease-in" in breathe.dsl and "repeat" in breathe.dsl
     # Blink: hard edges.
     assert "none" in blink.dsl and blink.dsl != chase.dsl
     assert steady.motion is MotionClass.STATIC

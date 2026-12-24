@@ -136,7 +136,8 @@ def test_every_library_mix_plays_or_reports_its_budget_fallback(effect, count, p
     plan = plan_agent_mix(_active_agents(rows, settings), settings, led_count=count)
     over_budget = count == 8 and (effect.identifier in {
         "aurora", "converge", "drift", "flicker", "kitt", "pendulum", "scanner", "stack", "twinkle",
-    } or (providers == 3 and effect.identifier in {"bloom", "ember", "ripple"}))
+        "blocks", "caterpillar",
+    } or (providers == 3 and effect.identifier in {"bloom", "ember", "ripple", "water", "cradle", "rain"}))
     assert plan.played == ("alternate" if over_budget else "effect"), plan.warnings
     if over_budget:
         assert any("512 bytes or 20 lines" in warning for warning in plan.warnings)

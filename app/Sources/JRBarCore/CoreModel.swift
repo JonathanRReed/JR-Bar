@@ -646,6 +646,11 @@ public final class CoreModel {
         if logTail.count > Self.logTailLimit { logTail.removeFirst(logTail.count - Self.logTailLimit) }
     }
 
+    /// The lid moved while Water is on show: -1 closing hard, 1 opening hard.
+    public func lidMoved(push: Double) {
+        post("lid_moved", args: ["push": .number(push)])
+    }
+
     public func setBrightness(device: String = "all", value: Double) {
         post("set_brightness", args: ["device": .string(device), "value": .number(min(1, max(0, value)))])
     }

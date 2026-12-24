@@ -1751,6 +1751,10 @@ volatile fields: `lights` follows the same `doc_significant_equal` rule as
   elapsed time.
   `override` still names the glance override (`focus`, `provider_pin`, …)
   when one applies.
+- `lid_motion` (top level, additive, 2026-12-23) is `true` while one agent
+  works alone, its motion is Water and a surface shows it, and absent
+  otherwise. The app reads the Mac's lid angle sensor for the lights only
+  while it is true, and answers a moved lid with `lid_moved`.
 - `auto_dim` (top level, beside `linked`): the decision behind the
   `auto_dim` word, `{mode, source, factor, available, reading}`. `mode` is
   the setting (`off`, `schedule`, `display`, `ambient`); `source` which
@@ -2478,6 +2482,7 @@ profile's session and other accounts. Forget does not delete browser data.
 | `set_assignment` | effect_id, scope, target_id?, parameters? | Validates through `effect_studio.plan_assignment` (global takes no target, `asking`/`failure` keep `alert`, scenes and semantic families are checked), saves the assignment document and the parameters sidecar, refreshes. Semantic targets outside the four the event router can deliver (`asking`, `failure`, `completion`, `notification`) are refused `unroutable_semantic` — `working`, `idle`, `recovery`, `environment`, `transition` and `quota` are persistent states, not deliverable effects. A `provider_animation`-catalog effect assigned at `provider` scope also writes `colors.provider_animation[target]`, the persistent motion the live renderers read, and the reply gains `motion_warning` when that settings write fails. Replies the assignment document plus `assignment`. |
 | `clear_assignment` | scope, target_id? | Removes that assignment (and its parameters sidecar entry, and -- when the removed row was a provider-scope motion -- that provider's `colors.provider_animation` and `colors.provider_animation_parameters` entries, so it plays what it plays when nobody chose: OpenCode's own Pendulum, anyone else Automatic); the document plus `removed`. |
 | `list_lid_presets` | | Effect Studio › Moments › Lid (2026-09-24): `{kinds[{kind, label, path, current, shipped, shipped_program, presets[{name, duration_seconds, shape, program, dot_program, setting}]}]}` for the four lid transitions (`open`, `closed`, `open_active`, `closed_active`). `program`/`dot_program` are the look drawn for the Pro's eight LEDs and the Dot's two, as thumbnails -- the Iris looks (`shape` `iris_open`, `iris_close`, `iris_open_active`, `iris_close_active`) are drawn per device, the active ones in the working agent's colour. A thumbnail starts dark, so the Iris close's `program`/`dot_program` open with a 200 ms ease up to cyan; `setting.program`, and what the strip plays, close on whatever was lit. `current` names the look the transition plays (null for a custom program; `shipped` says it is still the look it came with). To pick one, `set_setting` the transition's `path` to its `setting` object. |
+| `lid_moved` | push (-1…1) | The app saw the lid move while `lights.lid_motion` is true: rocks the Water effect once, harder for a faster move, positive for opening. `{sloshed}` is false when Water is not showing alone, the push is under 0.2, or the ration is spent: one slosh in 12 seconds and 30 in an hour, each two writes to the strip. |
 | `play_lid_preset` | kind, name | Plays that lid look on the connected strip and Dot exactly as a lid change would (`play_lid_animation`, each device drawn for its LED count), then hands the light back. `{kind, name, seconds}`; `invalid_args` for an unknown look. Hardware: the app asks for its preview consent first. |
 | `list_finish_looks` | | The done celebration's looks: `{current, enabled, looks[{style, label, program, dot_program}]}` -- `bloom` (the shipped twinkle-then-bloom), `land`, `ripple` -- drawn in the done colour. `current` is `colors.done_celebration_style`. |
 | `preview_provider_motion` | provider, led_count? (2…8) | Preview the provider's chosen motion at its own tempo, or the Relay for Automatic, independently of the global Mix. Calm holds the live display while these picker previews still animate. `{provider, led_count, motion, program}`. The Lighting page's provider swatches play it. |
@@ -3452,6 +3457,15 @@ fallback. Solo programs keep their original timing and shape.
 plays `pendulum` at 2.2 s (Effect Studio's Pendulum default) when it has no motion of its own; choosing
 Automatic for it is stored as `"auto"`, the one provider-animation value
 that is ever written as a word.
+
+It also takes `water`, `blocks`, `cradle`, `rain` and `caterpillar`
+(2026-12-23). Water's level is the whole minutes that provider's agent has
+worked without a stop, full at `fill_minutes` (5 to 120, 30 unless chosen),
+and it moves at most once a minute; a preview shows it after 12 minutes. An
+unwatched finish of a Water or Falling Blocks agent plays that motion's own
+ending in the done colour in place of the completion signal's style, on the
+same terms (`completion_sweep_enabled`, Quiet, Focus). Under Reduce Motion
+both keep the signal's style and nothing sloshes.
 
 ## Firmware updates
 

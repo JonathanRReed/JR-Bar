@@ -367,7 +367,7 @@ def test_a_reversed_strip_mirrors_every_position__and_2_more() -> None:
     from jrbar.colors import ColorSettings, provider_motion_lines
 
     settings = ColorSettings.defaults().with_agent_animation("claude", "comet")
-    body, _lead = provider_motion_lines("claude", COLOR, settings, led_count=8)
+    body = provider_motion_lines("claude", COLOR, settings, led_count=8)
     forward = "\n".join([*body, "repeat"])
     reverse = shapes.oriented_program(forward, led_count=8, direction="reversed")
 
@@ -404,7 +404,7 @@ def test_a_reversed_strip_mirrors_every_position__and_2_more() -> None:
     fading = program_for_snapshot(
         working, led_count=2, colors=base.for_device(dot_travel_style="crossfade")
     )[1]
-    assert "roll" not in wiping and "1:" in wiping
+    assert "roll-" not in wiping and wiping != fading
     assert "roll-right" in fading
 
 
@@ -446,7 +446,7 @@ def test_two_chosen_gradient_colours_roll_without_a_seam() -> None:
 
     gaps = [gap(ring[index], ring[(index + 1) % 8]) for index in range(8)]
     assert max(gaps) - min(gaps) <= 2, gaps
-    # The hue ramp with no chosen colours is drawn as it always was.
+    # The hue ramp goes there and back too.
     assert shapes.gradient_wave(COLOR, led_count=8, lap_ms=2200)[0].split()[0] != COLOR
 
 
@@ -474,7 +474,7 @@ def test_every_slider_end_changes_the_light() -> None:
     assert draw("marquee", crests=1, palette_rotation_degrees=90.0) != draw("marquee", crests=1)
     assert draw("marquee", crests=2) == draw("marquee")
 
-    shipped = shapes.travelling_wave(COLOR, led_count=8, lap_ms=4400, tail=shapes.TIDE_TAIL, laps=6)
+    shipped = shapes.travelling_wave(COLOR, led_count=8, lap_ms=4400, tail=shapes.TIDE_TAIL, laps=shapes.ROLL_LAPS)
     assert draw("tide") == shipped
     assert draw("tide", fill_range=0.8) != draw("tide")
     assert draw("tide", fill_floor=0.7) != draw("tide", fill_floor=0.8)

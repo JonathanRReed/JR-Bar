@@ -600,6 +600,7 @@ struct EffectParameterRow: View {
     private var unitSuffix: String {
         switch parameter.unit {
         case "seconds": return " s"
+        case "minutes": return " min" // jrbar-token-exception: a setting value keeps the SI space
         case "degrees": return "°"
         case nil: return ""
         case let unit?: return " " + unit

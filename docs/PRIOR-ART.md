@@ -1213,3 +1213,16 @@ Swift Build's [App Intents extractor spec](https://github.com/swiftlang/swift-bu
   background. JR-Bar uses the same floor (`history_warm_schedule`).
 
 The ideas were taken from the source; no code was copied.
+
+## Water, falling blocks and the smoother light engine, 2026-12-23
+
+- [SidePulse](https://github.com/inteliwear/sidepulse/tree/a9c2244ebd9699922e80a8572528452ca106f3ba),
+  branch `codex/sidepulse-voice-visualizer` at `a9c2244e` (MIT), shows live
+  sound by writing one eased line (`50ms linear`) about twenty times a second.
+  The lesson taken is that a write joins from whatever is lit, so an eased
+  first line hides the join. JR-Bar goes the other way on rate: it works a
+  whole slosh out ahead and writes it as one program
+  (`light_physics.water_slosh`), because each write adds one to the Pro's
+  lifetime save count.
+
+The idea was studied; no code was copied.

@@ -406,6 +406,9 @@ def _compose_presentation_program(
         elapsed = max(0.0, float(presentation_time) - resolved.relay_epoch)
         elapsed_ms = round(elapsed * 1000.0)
         anchor = float(presentation_time) - (elapsed_ms % cycle_ms) / 1000.0
+        if not _measured and getattr(color_settings, "render_push", 0.0):
+            # A slosh plays once, from the moment the lid moved.
+            anchor = color_settings.render_push_at
         # At least two full periods, and always the period plus the second
         # the safety pass needs: a loop shorter than a second (a fast chase,
         # a Dot's wipe) is still a loop, not a reason to fall back to still.
@@ -520,14 +523,8 @@ def _chosen_motion_lines(
     color_settings,
     led_count: int,
 ) -> list[str] | None:
-    """The loop one working agent plays for its chosen motion: a short ease
-    to the resting colour (for the motions that rest there), then the
-    motion exactly as its preview draws it.
-
-    The ease goes first so an interrupted loop settles instead of snapping,
-    and it is the first thing dropped when the firmware's 512 bytes are
-    tight -- refusing the write would freeze the strip on its old program.
-    """
+    """The loop one working agent plays for its chosen motion, exactly as
+    its preview draws it. None when it would not fit the firmware."""
     from .colors import (
         PROVIDER_ANIMATION_AUTO,
         ColorSettings,
@@ -544,19 +541,12 @@ def _chosen_motion_lines(
         rendered = None
     if rendered is None or motion_style == PROVIDER_ANIMATION_AUTO:
         return None
-    body, settle_text = rendered
-    # No settle for a motion that never rests at its floor (a held colour,
-    # a sweep that turns at a lit end): ``provider_motion_lines`` says so.
-    candidates = [[*body, "repeat"]]
-    if settle_text is not None:
-        candidates.insert(0, [settle_text, *body, "repeat"])
-    for candidate in candidates:
-        text = "\n".join(candidate)
-        if (
-            len(text.encode("utf-8")) + _BRIGHTNESS_LINE_RESERVE <= MAX_PROGRAM_BYTES
-            and len(candidate) + 1 <= MAX_PROGRAM_LINES
-        ):
-            return candidate
+    candidate = [*rendered, "repeat"]
+    if (
+        len("\n".join(candidate).encode("utf-8")) + _BRIGHTNESS_LINE_RESERVE <= MAX_PROGRAM_BYTES
+        and len(candidate) + 1 <= MAX_PROGRAM_LINES
+    ):
+        return candidate
     return None
 
 
@@ -760,30 +750,6 @@ def _scaled_color(color: str, intensity: float) -> str:
     from .led_status import scale_hex_brightness
 
     return scale_hex_brightness(color, max(0.0, min(1.0, intensity)))
-
-
-def _hue_shifted_color(color: str, degrees: float) -> str:
-    """The same color rotated around the hue wheel, lightness and
-    saturation untouched -- the ingredient gradient and duotone are made
-    of. Deterministic, so the write dedupe still holds."""
-    import colorsys
-
-    try:
-        red = int(color[1:3], 16) / 255.0
-        green = int(color[3:5], 16) / 255.0
-        blue = int(color[5:7], 16) / 255.0
-    except (ValueError, IndexError):
-        return color
-    hue, lightness, saturation = colorsys.rgb_to_hls(red, green, blue)
-    if saturation <= 0.001:
-        # A gray has no hue to rotate; shifting it invents a color the
-        # user never picked.
-        return color
-    hue = (hue + degrees / 360.0) % 1.0
-    shifted = colorsys.hls_to_rgb(hue, lightness, saturation)
-    return "#" + "".join(
-        f"{max(0, min(255, round(channel * 255.0))):02X}" for channel in shifted
-    )
 
 
 def _mean_intensity(intensities: tuple[float, ...]) -> float:
