@@ -55,24 +55,39 @@ def resolve_agent_groups(
     It blocks same-provider and Devin fallback. Missing/expired links never
     turn a known worker into an independent main agent.
 
-    One refresh asks this for the same rows many times over. ``AgentStatus``
-    never changes in place, so for the same objects only a link's age can
-    change the answer, and that is part of what is compared.
+    One refresh asks this for the same rows many times over, and an event
+    rarely changes the answer. ``_asked`` is what the answer depends on.
     """
     statuses, links = tuple(statuses), tuple(links)
     if not all(type(status) is AgentStatus for status in statuses):
         return _resolve_agent_groups(statuses, links, now, max_age_seconds)
     in_time = tuple(_in_time(link, now, max_age_seconds)
                     for link in (*links, *(link for status in statuses for link in status.parent_links)))
-    asked = tuple(map(id, statuses)), links, in_time
-    kept = _resolved.get(asked)
+    asked = _asked(statuses), links, in_time
+    kept = _resolved.pop(asked, None)
     if kept is None:
         # The rows are kept with their answer, so no other object can take their ids.
         kept = statuses, _resolve_agent_groups(statuses, links, now, max_age_seconds)
-        _resolved[asked] = kept
-        for oldest in list(_resolved)[:-_MAX_RESOLVED]:
-            _resolved.pop(oldest, None)
+    _resolved[asked] = kept
+    for oldest in list(_resolved)[:-_MAX_RESOLVED]:
+        _resolved.pop(oldest, None)
     return kept[1]
+
+
+def _asked(statuses: tuple[AgentStatus, ...]) -> tuple:
+    """A main agent without links is only its id, provider and work, in any
+    order. Of a worker, a linked row or a Devin row anything may matter, so
+    those are compared as the objects they are: a status never changes in place."""
+    rows = {status.agent_id: status for status in statuses}
+    if any(rows[status.agent_id] is not status for status in statuses):
+        return tuple(map(id, statuses))
+    plain, others = set(), []
+    for status in rows.values():
+        if status.provider == "devin" or status.is_subagent:
+            others.append(id(status))
+        else:
+            plain.add((status.agent_id, status.provider, status.work_key))
+    return frozenset(plain), tuple(others)
 
 
 _MAX_RESOLVED = 8
