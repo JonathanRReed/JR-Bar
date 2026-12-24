@@ -16,6 +16,7 @@ public extension SettingsWords {
 
 public extension SettingsWords {
     static let hideItemsInPlace = "Hide items where they are"
+    static let hideWithSwitches = "Hide apps with macOS’s own switches"
     static let hiddenItemBackground = "Hidden area background"
     static let reopenMenuBarApps = "Quit and reopen menu bar apps"
     static let hiddenItemsListPosition = "Open " + SurfaceWords.hiddenItemsList + " at"
