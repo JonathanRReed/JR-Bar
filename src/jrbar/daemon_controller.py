@@ -222,6 +222,7 @@ from .ipc import (
 )
 from .keep_awake import (
     KEEPALIVE_FILE_NAME,
+    WORK_MODES,
     KeepAwakeController,
     battery_yields_hold,
     fresh_battery_snapshot,
@@ -8704,6 +8705,13 @@ class StatusBarController(NSObject):
     def sync_keep_awake(self, mode: AgentMode) -> None:
         quota_holds = getattr(self, "_quota_power_holds", None)
         snapshot = getattr(self, "last_snapshot", None)
+        if mode not in WORK_MODES and any(
+            not status.stale and status.mode in WORK_MODES
+            for status in getattr(snapshot, "statuses", ())
+        ):
+            # An ask or a failure leads the display, but another agent is
+            # still working, and the Mac must not sleep under it.
+            mode = AgentMode.WORKING
         if isinstance(quota_holds, QuotaPowerHoldCoordinator) and snapshot is not None:
             # Nothing has handed this a quota reading since 2026-09-30, so an
             # empty quota does not release the hold. What still acts here is

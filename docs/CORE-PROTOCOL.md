@@ -889,8 +889,11 @@ Vocabulary:
   opening epoch. `dialog` is a form the agent draws that only the owner can
   fill -- Claude Code's MCP `Elicitation` hook (an MCP server asking for
   input, or for a link to be opened), keyed by its `elicitation_id` and
-  resolved by the matching `ElicitationResult` (or the turn ending). It
-  lights, escalates and holds a card like any ask, and is never
+  resolved by the matching `ElicitationResult` (or the turn ending). A
+  question Codex asks with `request_user_input` is one too, keyed by its
+  tool call and resolved by that call's result; one it asks with
+  `request_user_input_async` stays open until the next prompt or the end of
+  the turn, because that tool's result only says it was shown. It lights, escalates and holds a card like any ask, and is never
   `answerable` or `replyable`: the panel opens the session instead. Claude's
   `Notification` types `elicitation_dialog`, `elicitation_url_dialog` and
   `agent_needs_input` (a background agent or teammate blocked on the owner,
@@ -1307,8 +1310,8 @@ Vocabulary:
   across a sleep. A new oldest ask, a Resume Escalation and a daemon
   restart each start a new episode.
 - `power` says why the Mac is (or is not) held awake. `keep_awake` is true
-  while anybody wants it awake -- the agents (working, or in the grace
-  after) or the person's lease -- and nothing has made the holds yield.
+  while anybody wants it awake -- the agents (any of them working, also
+  beside another that waits or failed, or in the grace after) or the person's lease -- and nothing has made the holds yield.
   `hold` is the one keep-awake hold: `state` is `off`, `agents` (the
   agents hold it; `agents` counts the main sessions working) or `manual`
   (a lease is in force; `lease` is `{kind: duration|agents|indefinite|process,
