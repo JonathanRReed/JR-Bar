@@ -215,7 +215,7 @@ extension MenuBarUtility {
 
     var canShowHiddenItems: Bool {
         guard running, !bar.isOpen else { return false }
-        if switchesStand { return !lastPlan.hidden.isEmpty }
+        if switchesStand { return !(lastPlan.hidden + lastPlan.alwaysHidden).isEmpty }
         let revealed = hider.effectiveRevealedSections
         return (!revealed.contains(.hidden) && !lastPlan.hidden.isEmpty)
             || (!revealed.contains(.alwaysHidden) && !lastPlan.alwaysHidden.isEmpty)

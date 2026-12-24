@@ -33,12 +33,103 @@ import Testing
 
     @Test func theSpacerFoldsAndNothingElseIsHidden() {
         let utility = utility(Box())
-        #expect(utility.switchesStand)
+        #expect(utility.switchesAlone)
         #expect(utility.hider.forcedReveal() == [.hidden, .alwaysHidden], "the icon keeps its natural width")
         let left = item("net.example.clip", x: 100), chat = item("net.example.chat", x: 1200)
-        let raw = MenuBarHidePlan(shown: [chat], hidden: [left])
-        let plan = MenuBarUtility.arranged(raw, standing: true) { utility.switches?.hides($0) == true }
+        let plan = MenuBarUtility.arranged(MenuBarHidePlan(hidden: [left]), alone: true, off: [chat])
         #expect(plan.hidden == [chat] && plan.shown == [left], "a place left of the icon hides nothing now")
+    }
+
+    /// Reconciles the real hider against a made-up bar with the icon at
+    /// 1200 to 1224, long enough for the bar to count as still.
+    private func lengths(_ utility: MenuBarUtility, _ items: @escaping @MainActor () -> [MenuBarItem]) -> CGFloat? {
+        let row = CGRect(x: 0, y: 0, width: 1728, height: 33)
+        let hider = utility.hider
+        var time: TimeInterval = 0, length: CGFloat = 24
+        hider.shuttersSuppressed = true
+        hider.elapsedSource = { time }
+        hider.listItems = items
+        hider.pointerHolds = { false }
+        hider.listingIsComplete = { true }
+        hider.listingIsScanned = { false }
+        hider.rowRect = { row }
+        hider.allowsPositionCovers = { false }
+        hider.barShowing = { true }
+        hider.barIsVisible = { true }
+        hider.guessedFitEdge = { 900 }
+        hider.spacerCeiling = { 860 }
+        hider.controlFrames = {
+            MenuBarControlFrames(hidden: CGRect(x: 1224 - length, y: 0, width: length, height: 33),
+                                 hiddenGlyph: 24, minimumGlyph: 24, hasHost: true)
+        }
+        hider.setControlLength = { length = $1 }
+        for _ in 0..<12 {
+            hider.reconcile()
+            time += MenuBarSeat.settle
+        }
+        return hider.assignedLengths[.hidden]
+    }
+
+    @Test func withEveryHiddenAppSwitchedTheIconAsksForNoSpacerAndNothingIsCovered() {
+        let box = Box()
+        let utility = utility(box)
+        box.settings.hideShownWhileRevealing = true
+        box.settings.sections = ["net.example.clip": .alwaysHidden]
+        // The switched-off app still reports its old place, on the icon.
+        let items = [item("net.example.chat", x: 1204), item("net.example.clip", x: 1000)]
+        #expect(lengths(utility) { items } == 24)
+        let plan = utility.hider.lastPlan
+        #expect(plan.hiddenCovers.isEmpty && plan.shownCovers.isEmpty && plan.dividerDrawn)
+        #expect(utility.lastPlan.hidden.map(\.id) == ["net.example.chat"])
+        #expect(utility.lastPlan.shown.map(\.id) == ["net.example.clip"])
+    }
+
+    @Test func anAppWithoutASwitchKeepsTheSpacer() {
+        let utility = utility(Box())
+        let items = [item("net.example.chat", x: 1240), item("net.example.new", x: 1000)]
+        let length = lengths(utility) { items }
+        #expect((length ?? 0) > 200, "the spacer reaches for the item macOS cannot switch")
+        #expect(!utility.switchesAlone && utility.namesHiddenByPlace.count == 1)
+        #expect(Set(utility.lastPlan.hidden.map(\.id)) == ["net.example.chat", "net.example.new"])
+    }
+
+    @Test func onlyPlacesTheSwitchesCannotReachCount() {
+        let row = CGRect(x: 0, y: 0, width: 1728, height: 33)
+        var places = MenuBarPlacesLeft()
+        // The second display's bar starts under our own, so both touch an item.
+        let other = CGRect(x: -800, y: 20, width: 1000, height: 33)
+        func read(_ items: [MenuBarItem], _ sections: [String: MenuBarItemSection] = [:], icon: CGFloat? = 1200,
+                  listed: Bool = false, others: [CGRect] = []) -> Set<String> {
+            places.read(items: items, sections: sections, row: row, otherRows: others, icon: icon,
+                        hasSwitch: { $0.id == "chat" }, wasOnBar: { _ in listed })
+            return places.hidden
+        }
+        let pushed = item("new", x: -400)
+        #expect(read([item("chat", x: 100), item("new", x: 1300)]).isEmpty, "a switch, or right of the icon")
+        #expect(read([item("chat", x: 1300)], ["chat": .alwaysHidden]).isEmpty, "the switch outranks a cover")
+        #expect(read([item("new", x: 1300)], ["new": .alwaysHidden]) == ["new"], "a cover of the person's own")
+        #expect(read([pushed]) == ["new"], "still asked for while the spacer keeps it off")
+        #expect(read([item("new", x: 1300)]).isEmpty, "dragged right of the icon")
+        #expect(read([pushed]).isEmpty, "an item macOS never drew asks for nothing")
+        #expect(read([pushed], listed: true) == ["new"])
+        #expect(read([pushed], listed: true, others: [other]).isEmpty, "it stands on the other display")
+        #expect(read([item("new", x: 100)], others: [other]) == ["new"], "our own bar comes first")
+        #expect(read([item("new", x: 100)], icon: nil) == ["new"], "the icon is off the bar: no new answer")
+    }
+
+    @Test func theUninstallerPutsBackWhatACrashLeft() {
+        records.record.apps = ["net.example.chat": .off, "net.example.clip": .off]
+        store.set("net.example.chat", false)
+        // The person turned clip back on after the crash.
+        #expect(MenuBarSwitchHider.putBack(store: store, records: records))
+        #expect(store.allowed("net.example.chat") == true && store.allowed("net.example.clip") == true)
+        #expect(store.allowed("net.example.vpn") == false, "theirs stays off")
+        #expect(records.record.apps.isEmpty)
+        let reads = store.reads
+        #expect(MenuBarSwitchHider.putBack(store: store, records: records) && store.reads == reads, "no note, no look")
+        records.record.apps = ["net.example.chat": .off]
+        store.reading = .noAccess
+        #expect(!MenuBarSwitchHider.putBack(store: store, records: records))
     }
 
     @Test func picksGoToTheSwitches() {
@@ -56,7 +147,7 @@ import Testing
         let utility = utility(Box())
         store.reading = .noAccess
         utility.switches?.apply(active: true)
-        #expect(!utility.switchesStand && utility.hider.forcedReveal().isEmpty)
+        #expect(!utility.switchesStand && !utility.switchesAlone && utility.hider.forcedReveal().isEmpty)
     }
 
     @Test func turningTheUtilityOffAndQuittingRestore() {
@@ -74,9 +165,14 @@ import Testing
     @Test func theCardSaysHowManyAppsAreHidden() {
         var inputs = MenuBarHidingStatus.Inputs()
         inputs.switchedOff = 2
-        inputs.noRoom = true
         #expect(MenuBarHidingStatus.assess(inputs).headline == "Hiding 2 apps")
+        inputs.noRoom = true
+        #expect(MenuBarCardCopy.status(inputs) != "JR-Bar is hiding 2 apps.", "no room for the icon comes first")
+        inputs.noRoom = false
         #expect(MenuBarCardCopy.status(inputs) == "JR-Bar is hiding 2 apps.")
+        inputs.hiddenByPlace = ["Clip"]
+        #expect(MenuBarHidingStatus.assess(inputs).headline == "Hiding 3 apps")
+        #expect(MenuBarHidingStatus.assess(inputs).detail.contains("cannot hide Clip"))
     }
 
     @Test func anImportNeverTurnsTheSwitchesOn() {

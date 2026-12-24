@@ -44,6 +44,8 @@ final class MenuBarUtility: Toy {
     /// Hiding with macOS's own switches. Set by the app delegate; without
     /// it, as in a test or a preview, the option is not offered.
     @ObservationIgnored var switches: MenuBarSwitchHider? { didSet { wireSwitches() } }
+    /// The items the spacer and the covers still hide beside the switches.
+    @ObservationIgnored var placesLeft = MenuBarPlacesLeft()
     /// Hover / empty-space click / scroll.
     let reveal = MenuBarReveal()
     /// The glass bar of hidden-item tiles.
@@ -268,7 +270,8 @@ final class MenuBarUtility: Toy {
     init() {
         // The hider plans against the live map — the curated one with
         // Hide all / Show all laid over it — never the stored copy.
-        hider.settings = { [weak self] in self?.liveSettings() ?? MenuBarSettings() }
+        hider.settings = { [weak self] in self?.hiderSettings() ?? MenuBarSettings() }
+        hider.isSwitchedOff = { [weak self] in self?.isSwitchedOff($0) ?? false }
         hider.listingIsComplete = {
             !MenuBarItemLister.axTrusted() || MenuBarItemLister.axInventoryComplete
         }
@@ -285,7 +288,7 @@ final class MenuBarUtility: Toy {
         }
         hider.onPlan = { [weak self] raw in
             guard let self else { return }
-            let plan = Self.arranged(raw, standing: self.switchesStand) { self.switches?.hides($0) == true }
+            let plan = Self.arranged(raw, alone: self.switchesAlone, off: self.hider.switchedOffItems)
             self.lastPlan = plan
             self.refreshBoundary()
             self.publishEarAvoidance(plan)
@@ -297,7 +300,11 @@ final class MenuBarUtility: Toy {
             // `pollDisplayProfile`'s apply.
             Task { @MainActor [weak self] in
                 guard let self else { return }
-                if !self.switchesStand { self.notePositions(in: raw) }
+                if !self.switchesStand {
+                    self.notePositions(in: raw)
+                } else if !self.switchesAlone {
+                    self.feedDividerRoom(self.hider.dividerSeatNow())
+                }
                 self.noticeUpdates(in: self.lastPlan)
                 if plan.dividerDrawn, self.hider.dividerSeatNow() == .drawn,
                    !self.hider.wake.isOpen, self.hider.listingIsScanned() {
@@ -357,9 +364,12 @@ final class MenuBarUtility: Toy {
             self?.setControlLength(section, length: length)
         }
         // A standing "Show everything" folds the divider away: every item
-        // drawn is the way out that always works.
+        // drawn is the way out that always works. macOS's switches need no
+        // divider at all when they reach every hidden app.
         hider.forcedReveal = { [weak self] in
-            guard let self, self.switchesStand || self.activeOverlay == .showEverything else { return [] }
+            guard let self else { return [] }
+            self.readPlacesLeft()
+            guard self.switchesAlone || self.activeOverlay == .showEverything else { return [] }
             return [.hidden, .alwaysHidden]
         }
         reveal.settings = { [weak self] in self?.settings() ?? MenuBarSettings() }
@@ -585,8 +595,7 @@ final class MenuBarUtility: Toy {
     /// the cover lands where the item already sits — nothing is ever
     /// dragged anywhere.
     func setSection(_ section: MenuBarItemSection, for itemID: String) {
-        if switchesStand {
-            guard let app = listedItems.first(where: { $0.id == itemID })?.bundleID else { return }
+        if let item = listedItems.first(where: { $0.id == itemID }), hasSwitch(item), let app = item.bundleID {
             switches?.setHidden(section != .shown, app: app)
             return
         }
@@ -645,7 +654,7 @@ final class MenuBarUtility: Toy {
     /// not a pick and never shows in the pickers. Where an item sits left
     /// or right of the icon is position, and reads as shown here.
     func effectiveSection(for item: MenuBarItem) -> MenuBarItemSection {
-        if switchesStand { return switches?.hides(item.bundleID) == true ? .hidden : .shown }
+        if hasSwitch(item) { return switches?.hides(item.bundleID) == true ? .hidden : .shown }
         return curatedSettings().sections[item.id] ?? .shown
     }
 
@@ -1431,6 +1440,10 @@ final class MenuBarUtility: Toy {
         inputs.dividerHidden = dividerHiddenCount
         if switchesStand {
             inputs.switchedOff = switches?.outcome?.off.count ?? 0
+            inputs.hiddenByPlace = namesHiddenByPlace
+            guard !switchesAlone else { return inputs }
+            inputs.noRoom = dividerRoom.room == .noRoom
+            inputs.noRoomHelp = dividerRoomHelp
             return inputs
         }
         inputs.positionHidingUnavailable = lastPlan.positionHidingUnavailable
@@ -1466,7 +1479,8 @@ final class MenuBarUtility: Toy {
 
     /// The card's "Right now" line.
     var engineLine: String {
-        switchesStand ? "macOS’s own switches" : engineHealth.line()
+        guard switchesStand else { return engineHealth.line() }
+        return switchesAlone ? "macOS’s own switches" : "macOS’s own switches, and the JR-Bar icon for the rest"
     }
 
     /// Other menu-bar managers running while ours renders — their

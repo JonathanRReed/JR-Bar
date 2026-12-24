@@ -117,12 +117,12 @@ enum MenuBarSwitchContent: Equatable {
         let rows = Set(icons.keys).union(picked).map { app -> Row in
             var row = Row(id: app, name: name(app), hidden: picked.contains(app))
             guard let entry = list.entries[app] else {
-                row.note = "macOS has no switch for this app yet. It stays on the bar."
+                row.note = "macOS has no switch for this app yet. JR-Bar hides it only while it sits left of the JR-Bar icon."
                 row.enabled = row.hidden
                 return row
             }
             if !entry.changeable {
-                row.note = "Its switch also covers a JR-Bar or macOS icon, so JR-Bar leaves it alone."
+                row.note = "Its switch also covers a JR-Bar or macOS icon, so JR-Bar leaves the switch alone and hides the app only while it sits left of the JR-Bar icon."
                 row.enabled = row.hidden
             } else if obstacles[app] == .alreadyOff || (!entry.allowed && !row.hidden) {
                 row.note = "You turned this app off in System Settings. JR-Bar leaves it alone."

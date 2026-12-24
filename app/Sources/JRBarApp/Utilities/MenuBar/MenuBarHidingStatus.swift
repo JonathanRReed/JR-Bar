@@ -67,6 +67,8 @@ struct MenuBarHidingStatus: Equatable, Sendable {
         var dividerHidden = 0
         /// Apps off by macOS's switches; nil while the divider hides.
         var switchedOff: Int?
+        /// Beside the switches: apps they cannot reach, hidden by the icon.
+        var hiddenByPlace: [String] = []
         var positionHidingUnavailable = false
         var revealed = false
         var recovery: MenuBarWakeRecovery.Verdict = .idle
@@ -86,6 +88,12 @@ struct MenuBarHidingStatus: Equatable, Sendable {
             let names = visibleLiveActivityApps.formatted(.list(type: .and))
             return "macOS keeps live activities for \(names) visible."
         }
+    }
+
+    /// Some hidden apps have no switch JR-Bar may use, so the spacer stays.
+    private nonisolated static func byPlace(_ names: [String]) -> String {
+        let list = names.formatted(.list(type: .and))
+        return "macOS’s switches cannot hide \(list). The JR-Bar icon still does, along with everything left of it."
     }
 
     nonisolated static func assess(_ i: Inputs) -> MenuBarHidingStatus {
@@ -162,7 +170,8 @@ struct MenuBarHidingStatus: Equatable, Sendable {
                 tone: .warning, headline: "Live activities are still visible",
                 detail: note, fix: nil, fixTitle: nil, offersShowEverything: true)
         }
-        if let count = i.switchedOff {
+        if let off = i.switchedOff, !i.noRoom {
+            let count = off + i.hiddenByPlace.count
             guard count > 0 else {
                 return MenuBarHidingStatus(
                     tone: .note, headline: "No apps are hidden",
@@ -171,7 +180,8 @@ struct MenuBarHidingStatus: Equatable, Sendable {
             }
             return MenuBarHidingStatus(
                 tone: .ok, headline: "Hiding \(count) \(count == 1 ? "app" : "apps")",
-                detail: "Open them from the \(SurfaceWords.hiddenItemsList). The bar does not move.",
+                detail: i.hiddenByPlace.isEmpty
+                    ? "Open them from the \(SurfaceWords.hiddenItemsList). The bar does not move." : byPlace(i.hiddenByPlace),
                 fix: nil, fixTitle: nil, offersShowEverything: true)
         }
         // The divider (Ice's model): the icon is the boundary and position

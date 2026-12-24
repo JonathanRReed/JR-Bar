@@ -249,8 +249,11 @@ Off by default, in the Menu Bar card. System Settings > Menu Bar has a switch
 for every app that has shown an icon. With this option on, JR-Bar turns off
 the switches of the apps you pick. Other icons can come and go without moving
 the bar, the JR-Bar icon keeps its natural width, and the hidden apps open
-from the Hidden Items List, which never moves the bar. The spacer stands down
-while the switches work and takes over again when they cannot.
+from the Hidden Items List, which never moves the bar. When the switches
+reach every hidden app, the icon asks for no spacer and nothing is covered. An
+app they cannot reach keeps the spacer and covers for as long as it sits left
+of the icon or has a cover of its own, and the card names it. The spacer then
+also hides whatever else sits left of the icon.
 
 - **You see the list first.** Turning the option on drafts the list from the
   apps JR-Bar already hid. Nothing is switched until you press Hide These
@@ -261,13 +264,17 @@ while the switches work and takes over again when they cannot.
   the list back as it read it. If it does not recognise any part of the
   format, it writes nothing and the card says so.
 - **One switch can cover several icons.** They hide together, and the row
-  says so. An app macOS has not listed yet has no switch, so its icon stays.
+  says so. An app macOS has not listed yet has no switch, so only its place
+  can hide it.
 - **Putting them back.** Every switch JR-Bar turned off goes back on at quit
   (an update's relaunch included), on Show everything, and when the option or
   the utility is turned off. Before each write JR-Bar saves a note of what it
   is about to switch in `~/.local/state/jrbar/menubar-switches.json`. After a
   crash those apps stay hidden until JR-Bar opens again and works from that
-  note, or until you turn them on in System Settings.
+  note, or until you turn them on in System Settings. Uninstalling puts them
+  back too: if a crash or a kill left the note behind, the script opens JR-Bar
+  once more with `JRBAR_MENU_BAR_SWITCHES=restore`, which switches them on and
+  quits. If that fails, the script says where to turn them on.
 - **Your switch wins.** An app you turn back on in System Settings leaves
   JR-Bar's list. If macOS itself turns one back on, JR-Bar switches it off
   once more and then lets it be.
@@ -284,8 +291,9 @@ while the switches work and takes over again when they cannot.
 
 The code is in `Utilities/MenuBar/Switches/`: `MenuBarSwitchList` reads the
 format, `MenuBarSwitchPlan` decides, `MenuBarSwitches` writes and restores,
-`MenuBarSwitchFile` holds the permission, and `MenuBarSwitchHider` ties it to
-the utility. An imported settings file never turns the option on.
+`MenuBarSwitchFile` holds the permission, `MenuBarSwitchHider` ties it to the
+utility, and `MenuBarPlacesLeft` finds the items that still need the spacer.
+An imported settings file never turns the option on.
 
 ### ⌘-drag across the icon
 

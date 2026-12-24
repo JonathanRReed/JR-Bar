@@ -42,7 +42,7 @@ struct MenuBarUtilityControls: View {
         VStack(alignment: .leading, spacing: JRBarTokens.Space.lg) {
             SettingGroup("Your bar") {
                 hidingBanner
-                if !utility.switchesStand { yourBar }
+                if !utility.switchesAlone { yourBar }
                 switchOption
             }
             SettingGroup("Hidden items") {
