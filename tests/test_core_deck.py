@@ -465,23 +465,19 @@ def test_physical_inputs_become_events_and_state__and_1_more(headless) -> None: 
     # Input delivery runs on a worker now — the stub routes each selector
     # the way the real run loop would (inline), and the receipt's land
     # hop goes through runCoreCallable: rather than applyDeckInput:.
+    landed = threading.Event()
+
     def _perform(selector, payload, wait):
         if selector == "applyDeckInput:":
             controller.applyDeckInput_(payload)
         elif selector == "runCoreCallable:":
             payload.callable()
+            landed.set()
         else:
             raise AssertionError(f"unexpected selector {selector}")
     controller.performSelectorOnMainThread_withObject_waitUntilDone_ = _perform
     dispatch.receive_normalized((ControlInput(0, "press"),))
-    landed = threading.Event()
-    original_publish = getattr(controller, "_core_publish_state", None)
-    def _publish():
-        if callable(original_publish):
-            original_publish()
-        landed.set()
-    controller._core_publish_state = _publish
-    assert landed.wait(5.0) or delivered
+    assert landed.wait(5.0)
     assert delivered == [controller._core_build_state()["deck"]["slots"][0]["identity"]]
     assert controller._deck_action_receipt.code == "navigation_requested"
 
