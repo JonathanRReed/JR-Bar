@@ -75,6 +75,7 @@ returns an alias or a decision history. The wire contract is in
 | `~/.local/state/jrbar/outcomes.sqlite3` | daemon | Outcome tracking preferences, tasks, attempts and the person's decisions. Mode 0600. Created when the person first turns tracking on. Retention deletes whole tasks. A damaged copy is deleted after 30 days. |
 | `~/.local/state/jrbar/app-state.json` | app | hooks-installed stamp, login-item marker, Screen Bar flag, icon style, and the Toys and Utilities state |
 | `~/.local/state/jrbar/<provider>.jsonl`, `hook-ingress-rejections.jsonl`, `*.log` | daemon | the per-provider hook event ledgers, rejected hook frames, and logs |
+| `~/.local/state/jrbar/last-alive`, `daemon-gaps.json` | daemon | an empty file touched once a minute while the daemon runs, and the times it was not running while agents worked |
 | `~/.local/state/jrbar/cloud-ingest.token` | daemon | bearer token for the loopback ingest listener |
 | `~/.local/state/jrbar/activity-ledger.json` | daemon | the activity ledger behind "Since you left" and History |
 | `~/Library/Application Support/JR-Bar/` | daemon | `operator-history.json` and `capacity-history.json` (each behind its own retention consent) |
