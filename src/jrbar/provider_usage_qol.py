@@ -354,10 +354,19 @@ def detect_reset_events(
                 lane_before is None
                 or lane_before.source_id != lane_after.source_id
                 or lane_before.reset_at is None
-                or lane_after.reset_at is None
                 or lane_before.remaining_percent is None
                 or lane_after.remaining_percent is None
-                or lane_after.reset_at <= lane_before.reset_at
+            ):
+                continue
+            # Antigravity names no reset time until the new window is used.
+            # Full again after the old window's end is the reset itself.
+            ended_unused = (
+                lane_after.reset_at is None
+                and lane_before.reset_at <= after.observed_at
+                and lane_before.remaining_percent < RESET_UNUSED_REMAINING <= lane_after.remaining_percent
+            )
+            if not ended_unused and (
+                lane_after.reset_at is None or lane_after.reset_at <= lane_before.reset_at
             ):
                 continue
             gain = lane_after.remaining_percent - lane_before.remaining_percent
@@ -365,7 +374,7 @@ def detect_reset_events(
                 lane_after.remaining_percent >= RESET_UNUSED_REMAINING
                 and gain > 0.0
             )
-            crossed = (
+            crossed = ended_unused or (
                 (before.observed_at < lane_before.reset_at <= after.observed_at
                  or (lane_before.reset_at <= before.observed_at <= after.observed_at
                      <= lane_before.reset_at + RESET_PROVIDER_UPDATE_GRACE_S
