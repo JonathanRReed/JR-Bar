@@ -19,6 +19,7 @@ All notable changes to JR-Bar are documented here.
 
 - Agent events that arrive at the same moment are all kept. On a fresh install, or after JR-Bar's state folder was removed, some could be lost while their lock file was being created.
 - Quitting JR-Bar, or changing or turning off a menu bar rule, ends everything the rule's script started. A program the script was starting at just that moment could keep running before.
+- The same goes for a provider's command that takes too long, and for a usage hook that takes too long or is turned off. What they were starting at just that moment no longer keeps running.
 
 ## 0.16.1
 
