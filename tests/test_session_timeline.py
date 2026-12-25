@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 from types import SimpleNamespace
 
 from jrbar.session_timeline import (
@@ -81,6 +82,39 @@ def test_find_transcript_prefers_cwd_project_dir(tmp_path):
     _write(root / "-other" / f"{SID}.jsonl", _claude_rows())
     found = find_transcript("claude", SID, cwd="/tmp/work", home=tmp_path)
     assert found == slug_dir / f"{SID}.jsonl"
+
+
+def test_find_transcript_takes_the_newest_copy_from_any_project(tmp_path):
+    root = tmp_path / ".claude" / "projects"
+    for folder, written_at in (("-one", 100), ("-two", 300), ("-three", 200)):
+        _write(root / folder / f"{SID}.jsonl", _claude_rows())
+        os.utime(root / folder / f"{SID}.jsonl", (written_at, written_at))
+    (root / "-four" / f"{SID}.jsonl").mkdir(parents=True)
+    (root / "a-file").write_text("")
+    assert find_transcript("claude", SID, cwd="/gone", home=tmp_path) == root / "-two" / f"{SID}.jsonl"
+    assert find_transcript("claude", SID, home=tmp_path / "nobody") is None
+
+
+def test_a_claude_session_without_a_transcript_never_walks_the_sub_agent_folders(tmp_path, monkeypatch):
+    root = tmp_path / ".claude" / "projects"
+    for number in range(3):
+        worker = root / f"-p{number}" / f"0000000{number}{SID[8:]}" / "subagents" / f"agent-{number}.jsonl"
+        _write(worker, _claude_rows())
+    listed = []
+    for name in ("listdir", "scandir"):
+        real = getattr(os, name)
+        monkeypatch.setattr(os, name, lambda path=".", real=real: (listed.append(str(path)), real(path))[1])
+    assert find_transcript("claude", SID, home=tmp_path) is None
+    assert listed == [str(root)]
+
+
+def test_a_linked_project_folder_is_searched_and_a_sub_agents_file_is_not_its_session(tmp_path):
+    root = tmp_path / ".claude" / "projects"
+    _write(root / "-p" / SID / "subagents" / f"agent-{SID}.jsonl", _claude_rows())
+    assert find_transcript("claude", SID, home=tmp_path) is None
+    _write(tmp_path / "elsewhere" / f"{SID}.jsonl", _claude_rows())
+    (root / "-linked").symlink_to(tmp_path / "elsewhere", target_is_directory=True)
+    assert find_transcript("claude", SID, home=tmp_path) == root / "-linked" / f"{SID}.jsonl"
 
 
 def test_find_transcript_uuid_guard(tmp_path):
