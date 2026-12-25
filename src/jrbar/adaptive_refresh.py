@@ -46,7 +46,7 @@ _DEGRADED_STATES = frozenset(
 
 # A provider whose usage the person has not turned on has nothing to retry,
 # so it is not degraded.
-def _is_degraded(snapshot) -> bool:
+def is_degraded_snapshot(snapshot) -> bool:
     return (
         getattr(snapshot, "state", None) in _DEGRADED_STATES
         and getattr(snapshot, "reason_code", None) != USAGE_OFF_REASON
@@ -63,7 +63,7 @@ def degraded_signature(snapshots) -> frozenset[tuple[str, str, str]]:
             str(getattr(snapshot, "reason_code", None) or ""),
         )
         for snapshot in snapshots
-        if _is_degraded(snapshot)
+        if is_degraded_snapshot(snapshot)
     )
 
 
@@ -196,7 +196,7 @@ def plan_adaptive_refresh_cadence(
     degraded_source = False
     reset_watch = False
     for snapshot in snapshots:
-        degraded_source = degraded_source or _is_degraded(snapshot)
+        degraded_source = degraded_source or is_degraded_snapshot(snapshot)
         lane = most_constrained_lane(snapshot)
         if lane is None or lane.reset_at is None:
             continue
@@ -232,5 +232,6 @@ __all__ = [
     "AdaptiveRefreshReason",
     "degraded_interval_seconds",
     "degraded_signature",
+    "is_degraded_snapshot",
     "plan_adaptive_refresh_cadence",
 ]

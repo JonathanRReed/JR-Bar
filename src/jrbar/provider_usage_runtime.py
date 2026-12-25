@@ -14,7 +14,9 @@ from pathlib import Path
 
 from .adaptive_refresh import (
     AdaptiveRefreshPlan,
+    AdaptiveRefreshReason,
     degraded_signature,
+    is_degraded_snapshot,
     plan_adaptive_refresh_cadence,
 )
 from .provider_feature_settings import (
@@ -780,6 +782,10 @@ class ProviderUsageService:
         #: less often (adaptive_refresh.DEGRADED_BACKOFF_LADDER).
         self._degraded_signature: frozenset = frozenset()
         self._degraded_since: float | None = None
+        #: Per-instance scheduled refresh deadlines so a degraded provider's
+        #: faster retry cadence does not pull healthy providers forward.
+        self._provider_next_refresh_at: dict[tuple[str, str], float] = {}
+        self._reset_due: tuple[float, tuple[tuple[str, str], ...]] | None = None
         self._last_cadence_plan = plan_adaptive_refresh_cadence(
             (),
             observed_at=0.0,
@@ -984,6 +990,18 @@ class ProviderUsageService:
             self._menu_last_opened_at = observed_at
             self._replan_cached_cadence_locked(observed_at)
 
+    def _healthy_interval(
+        self, snapshots, plan: AdaptiveRefreshPlan, observed_at: float,
+    ) -> float:
+        if plan.reason is not AdaptiveRefreshReason.DEGRADED_SOURCE:
+            return plan.interval_seconds
+        return plan_adaptive_refresh_cadence(
+            tuple(s for s in snapshots if not is_degraded_snapshot(s)),
+            observed_at=observed_at, menu_last_opened_at=self._menu_last_opened_at,
+            constrained=plan.constrained, ambient_usage_visible=self._ambient_usage_visible,
+            active_work=self._active_work, reset_confirm_until=self._reset_confirm_until,
+        ).interval_seconds
+
     def _replan_cached_cadence_locked(self, observed_at: float) -> None:
         """Shorten an accepted schedule when a local attention signal changes."""
         plan = plan_adaptive_refresh_cadence(
@@ -996,6 +1014,13 @@ class ProviderUsageService:
             reset_confirm_until=self._reset_confirm_until,
             degraded_for_seconds=self._degraded_for(observed_at),
         )
+        if self._provider_next_refresh_at:
+            healthy = self._healthy_interval(self._state.snapshots, plan, observed_at)
+            degraded = {s.identity for s in self._state.snapshots if is_degraded_snapshot(s)}
+            self._provider_next_refresh_at = {
+                identity: min(due_at, observed_at + (plan.interval_seconds if identity in degraded else healthy))
+                for identity, due_at in self._provider_next_refresh_at.items()
+            }
         next_refresh_at = self._state.next_refresh_at
         if next_refresh_at is not None:
             next_refresh_at = min(
@@ -1075,6 +1100,7 @@ class ProviderUsageService:
             return
         deadline = self._state.next_refresh_at
         if deadline is None:
+            self._reset_due = None
             return
         now = float(self._clock())
         resets = [
@@ -1108,6 +1134,7 @@ class ProviderUsageService:
             if reset_deadline <= deadline:
                 deadline = reset_deadline
                 reset_providers = tuple(dict.fromkeys(identity for identity, at in resets if at == boundary))
+        self._reset_due = (deadline, reset_providers) if reset_providers else None
         self._state = replace(self._state, next_refresh_at=deadline)
         # While signed out, inspect only source attributes once a minute.
         # An unchanged source makes no provider request and keeps its cadence.
@@ -1205,13 +1232,31 @@ class ProviderUsageService:
             self._explicit_settings_revision = self._settings_revision
             self._cancel_due_locked()
 
+    def _collectible_identities(self, settings: ProviderCollectionSettings) -> tuple[tuple[str, str], ...]:
+        return tuple(
+            p.identity for p in settings.providers
+            if p.enabled and (c := self._collectors.get(p.provider_id)) is not None
+            and (p.usage_consented or not getattr(c, "requires_usage_consent", False))
+        )
+
     def _has_collection_demand(self, settings: ProviderCollectionSettings) -> bool:
-        for preference in settings.providers:
-            collector = self._collectors.get(preference.provider_id)
-            if (preference.enabled and collector is not None
-                    and (preference.usage_consented or not getattr(collector, "requires_usage_consent", False))):
-                return True
-        return False
+        return bool(self._collectible_identities(settings))
+
+    def _due_providers_locked(self, now: float) -> tuple[tuple[str, str], ...] | None:
+        if not self._provider_next_refresh_at:
+            return None
+        settings = self._settings_snapshot
+        collectible = (self._collectible_identities(project_collection_settings(settings))
+                       if settings is not None else tuple(self._provider_next_refresh_at))
+        if not collectible:
+            return None
+        due = [i for i, at in self._provider_next_refresh_at.items() if at <= now]
+        due.extend(i for i in collectible if i not in self._provider_next_refresh_at)
+        if self._reset_due is not None and self._reset_due[0] <= now:
+            due.extend(self._reset_due[1])
+        due.extend(self._changed_auth_providers_locked())
+        deduped = tuple(dict.fromkeys(due))
+        return None if not deduped or set(collectible).issubset(deduped) else deduped
 
     def _settings(self) -> ProviderUsageSettings:
         settings, _revision = self._settings_with_revision()
@@ -1476,7 +1521,9 @@ class ProviderUsageService:
                     previous_state,
                     observed_at=observed_at,
                     force=force,
-                    wanted=selected is None or bool({"claude", "codex"} & selected_provider_ids),
+                    wanted=selected is None or bool(
+                        {"claude", "codex"} & (selected_provider_ids | {p for p, _i in selected_instances})
+                    ),
                 )
             degraded_now = degraded_signature(ordered)
             if not degraded_now:
@@ -1544,6 +1591,23 @@ class ProviderUsageService:
                         degraded_for_seconds=self._degraded_for(observed_at),
                     )
                     state = replace(state, next_refresh_at=observed_at + cadence_plan.interval_seconds)
+                collectible = self._collectible_identities(collection_settings)
+                degraded = {s.identity for s in state.snapshots if is_degraded_snapshot(s)}
+                healthy = self._healthy_interval(state.snapshots, cadence_plan, observed_at) if collectible else 0.0
+                updated_due: dict[tuple[str, str], float] = {}
+                for identity in collectible:
+                    if selected is None or identity[0] in selected_provider_ids or identity in selected_instances:
+                        updated_due[identity] = observed_at + (
+                            cadence_plan.interval_seconds if identity in degraded else healthy
+                        )
+                    elif identity in self._provider_next_refresh_at:
+                        updated_due[identity] = self._provider_next_refresh_at[identity]
+                self._provider_next_refresh_at = updated_due
+                if collectible:
+                    next_due = min(updated_due.values()) if updated_due else observed_at + cadence_plan.interval_seconds
+                    if any(i not in updated_due and i[1].startswith("cliproxy") for i in degraded):
+                        next_due = min(next_due, observed_at + cadence_plan.interval_seconds)
+                    state = replace(state, next_refresh_at=next_due)
                 unread_usage = selected is not None and any(
                     snapshot.lanes
                     and snapshot.provider_id not in selected_provider_ids
@@ -2153,6 +2217,8 @@ class ProviderUsageService:
                     return self._state
                 # A renewed sign-in bypasses cadence only for its own source.
                 providers = changed
+            elif not force and providers is None:
+                providers = self._due_providers_locked(now)
             self._cancel_due_locked()
             active = any(worker.is_alive() for worker in self._workers)
             if active and not force:
