@@ -433,8 +433,14 @@ def test_child_inherits_the_lock_without_a_startup_gap(tmp_path, monkeypatch):
     roots = {"claude": (root,)}
     try:
         index.scan(roots, budget=usage.ScanBudget(2))
-        assert select.select([index.child.stdout], [], [], 30)[0]
-        assert os.read(index.child.stdout.fileno(), 6) == b"ready\n"
+        # The line can arrive in pieces, so read until its end is there.
+        ready = b""
+        while not ready.endswith(b"\n"):
+            assert select.select([index.child.stdout], [], [], 30)[0]
+            piece = os.read(index.child.stdout.fileno(), 1)
+            assert piece, "the child ended before it was ready"
+            ready += piece
+        assert ready == b"ready\n"
         # _start_child already closed the daemon's copy of the descriptor.
         competing = history._acquire_build_lock(index.path)
         if competing is not None:
