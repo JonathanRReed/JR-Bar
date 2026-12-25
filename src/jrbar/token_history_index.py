@@ -1136,6 +1136,15 @@ class TokenHistoryIndex:
                                     codex_state=entry.get("resume"),
                                 )
                             append = result is not None and result.read_ok
+                            if append and provider == "claude" and entry["device"] != info.st_dev:
+                                # A Claude session is named after its file, number
+                                # and all. Keep the name its first rows have.
+                                name = f"claude:{entry['device']}:{info.st_ino}"
+                                result = replace(
+                                    result,
+                                    records=[(row[0], name, *row[2:]) for row in result.records],
+                                    folders={name: folder for folder in result.folders.values()},
+                                )
                             if not append:
                                 if self.background_build is True and entry is not None:
                                     raise _RebuildRequired()
@@ -1166,7 +1175,7 @@ class TokenHistoryIndex:
                             metadata = {
                                 "size": result.parsed_size,
                                 "next_seq": self.next_seq.get(key, 0),
-                                "device": info.st_dev,
+                                "device": entry["device"] if append else info.st_dev,
                                 "inode": info.st_ino,
                                 "eof_newline": result.eof_newline,
                                 "mtime_ns": info.st_mtime_ns,

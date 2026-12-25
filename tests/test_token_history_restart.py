@@ -17,7 +17,7 @@ STAMP = "2026-10-25T01:00:00Z"
 
 
 def totals_of(totals):
-    return sorted((row[1], sum(row[4:8]), row.record_count) for row in totals.records)
+    return sorted((sum(row[4:8]), row.record_count) for row in totals.records)
 
 
 def saved(path):
@@ -33,6 +33,8 @@ def renumber(path, old, *, in_names, only=None):
             if only is not None and ident not in only:
                 continue
             head, _, inode = key.rpartition(":")
+            now = json.loads(metadata)["device"]
+            db.execute("UPDATE strings SET value=? WHERE value=?", (f"claude:{old}:{inode}", f"claude:{now}:{inode}"))
             key = f"{head}:{old}:{inode}" if in_names else key
             db.execute("UPDATE files SET key=?,metadata=? WHERE id=?",
                        (key, json.dumps({**json.loads(metadata), "device": old}), ident))
@@ -73,18 +75,27 @@ def test_a_renumbered_disk_is_not_read_again(indexed, full_reads, in_names):
     try:
         assert totals_of(index.scan({"claude": (root,)})) == before
         assert saved(path) == rows
-        # A transcript that grew over the restart is read from where it ended.
-        with (root / "one.jsonl").open("a") as stream:
-            stream.write(claude("later", "2026-10-25T02:00:00Z"))
-        renumber(path, device + 1, in_names=False)
-        index.close()
-        index = Index(path)
-        after = index.scan({"claude": (root,)})
-        assert sum(row.record_count for row in after.records) == 4
-        assert after.source_coverage["claude"].files_read == 1
-        assert full_reads == []
     finally:
         index.close()
+
+
+def test_a_transcript_that_grows_over_restarts_stays_one_session(indexed, full_reads):
+    path, root, _before, device = indexed
+    with sqlite3.connect(path) as db:
+        folders = db.execute("SELECT COUNT(*) FROM sessions").fetchone()
+    renumber(path, device + 1, in_names=True)
+    for number in (2, 3):
+        with (root / "one.jsonl").open("a") as stream:
+            stream.write(claude(f"later {number}", f"2026-10-25T0{number}:00:00Z"))
+        index = Index(path)
+        after = index.scan({"claude": (root,)})
+        index.close()
+        assert sum(row.record_count for row in after.records) == 2 + number
+        assert len({row[1] for row in after.records}) == 3, "its new messages went to a session of their own"
+        assert after.source_coverage["claude"].files_read == 1, "only what grew is read, and only its new part"
+        with sqlite3.connect(path) as db:
+            assert db.execute("SELECT COUNT(*) FROM sessions").fetchone() == folders
+    assert full_reads == []
 
 
 def test_a_transcript_replaced_over_the_restart_is_read_whole(indexed, full_reads):
