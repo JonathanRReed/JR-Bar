@@ -334,13 +334,15 @@ def test_a_request_over_its_budget_answers_reading_and_the_next_one_finishes(tmp
 
 
 def test_a_missing_transcript_is_looked_up_once_a_minute(tmp_path, monkeypatch):
+    now = [100.0]
+    monkeypatch.setattr(session_usage, "time", SimpleNamespace(monotonic=lambda: now[0]))
     for _ in range(3):
         reply = session_usage_document([("b", "claude", SID, "/nowhere")], home=tmp_path)
         assert reply["gaps"] == {"b": "transcript_not_found"}
 
     # Once the miss is older than its TTL the next request looks again,
     # and finds a transcript written since.
-    monkeypatch.setattr(session_usage, "_MISS_TTL_SECONDS", 0.0)
+    now[0] += session_usage._MISS_TTL_SECONDS
     _write(tmp_path / ".claude" / "projects" / "-nowhere" / f"{SID}.jsonl", [_assistant("msg_1")])
     reply = session_usage_document([("b", "claude", SID, "/nowhere")], home=tmp_path)
     assert reply["sessions"]["b"]["turns"] == 1
