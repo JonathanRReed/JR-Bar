@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import os
 import sqlite3
+import time
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from types import SimpleNamespace
@@ -468,3 +469,121 @@ def test_wrong_or_half_written_cache_file_rebuilds_cleanly(isolated_env, corrupt
     assert usage_graph_worker.cached_usage_graph_document(settings, **opts) is None
     rebuilt = usage_index_worker.graph_document(settings, **opts)
     assert rebuilt == good
+
+
+def test_a_move_between_zones_that_agree_today_still_rebuilds(isolated_env, monkeypatch):
+    """Denver and Phoenix share an offset in winter and not in July, so a late
+    July record belongs to another day after the move."""
+    home, _state, _config = isolated_env
+    _write_claude_transcript(home / ".claude" / "projects" / "synth" / "a.jsonl", "s1", "m1")
+    settings = _settings(("claude",))
+    opts = {"days": 365, "metric": "tokens", "provider_ids": ("claude",), "t3_policy": None}
+
+    class WinterDatetime(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return cls(2026, 1, 15, 12, tzinfo=timezone.utc).astimezone(tz)
+
+    monkeypatch.setattr(usage_graph_worker, "datetime", WinterDatetime)
+    monkeypatch.setattr(token_history_index, "worker_parent_pid", os.getppid())
+    try:
+        monkeypatch.setenv("TZ", "America/Denver")
+        time.tzset()
+        denver = usage_graph_worker._usage_doc_cache_meta(usage_graph_worker._settings_snapshot(settings), None)
+        assert usage_graph_worker.usage_graph_document(settings, **opts, indexed_only=True) is not None
+        assert usage_graph_worker.cached_usage_graph_document(settings, **opts) is not None
+        monkeypatch.setenv("TZ", "America/Phoenix")
+        time.tzset()
+        phoenix = usage_graph_worker._usage_doc_cache_meta(usage_graph_worker._settings_snapshot(settings), None)
+        assert denver["tz_offsets"][0] == phoenix["tz_offsets"][0] == [0, -7 * 3600]
+        assert denver["tz_offsets"] != phoenix["tz_offsets"]
+        # "MST" is the winter name of both zones: only the offsets tell them apart.
+        assert denver["tz"] == phoenix["tz"]
+        assert usage_graph_worker.cached_usage_graph_document(settings, **opts) is None
+    finally:
+        monkeypatch.undo()
+        time.tzset()
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root reads every folder")
+def test_a_folder_that_cannot_be_read_leaves_the_answer_to_the_worker(isolated_env):
+    """The daemon's own look must not raise the folder's path at the client."""
+    home, _state, _config = isolated_env
+    _write_claude_transcript(home / ".claude" / "projects" / "synth" / "a.jsonl", "s1", "m1")
+    locked = home / ".pi"
+    locked.mkdir()
+    settings = _settings(("claude",))
+    locked.chmod(0)
+    try:
+        assert usage_graph_worker.cached_usage_graph_document(settings, t3_policy=None) is None
+    finally:
+        locked.chmod(0o755)
+
+
+def test_a_same_size_edit_with_its_modified_time_put_back_is_noticed(isolated_env):
+    home, _state, _config = isolated_env
+    transcript = home / ".claude" / "projects" / "synth" / "a.jsonl"
+    now = datetime.now(timezone.utc)
+    _write_claude_transcript(transcript, "s1", "m1", tokens=100, stamp=now)
+    settings = _settings(("claude",))
+    opts = {"days": 30, "metric": "tokens", "provider_ids": ("claude",), "t3_policy": None}
+    assert _total_tokens(usage_index_worker.graph_document(settings, **opts), "claude") == 120
+    before = transcript.stat()
+
+    _write_claude_transcript(transcript, "s1", "m1", tokens=900, stamp=now)
+    os.utime(transcript, ns=(before.st_atime_ns, before.st_mtime_ns))
+    after = transcript.stat()
+    assert (after.st_size, after.st_mtime_ns, after.st_ino) == (before.st_size, before.st_mtime_ns, before.st_ino)
+
+    assert usage_graph_worker.cached_usage_graph_document(settings, **opts) is None
+    assert _total_tokens(usage_index_worker.graph_document(settings, **opts), "claude") == 920
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root reads every folder")
+@pytest.mark.parametrize("locked_home", ["first", "second"])
+def test_one_locked_folder_among_two_homes_stays_a_failure(isolated_env, tmp_path, monkeypatch, locked_home):
+    """A long history in one home and a locked folder in the other: the length
+    alone may be saved, the folder nobody could read may not."""
+    home, _state, config = isolated_env
+    monkeypatch.setattr(token_history_index, "worker_parent_pid", os.getppid())
+    real_provider_inventory = usage_stats._provider_inventory
+    monkeypatch.setattr(
+        usage_stats,
+        "_provider_inventory",
+        lambda provider_id, root, **kwargs: real_provider_inventory(provider_id, root, **{**kwargs, "max_files": 1}),
+    )
+    first, other = home / ".claude", tmp_path / "second"
+    for name in ("a", "b"):
+        _write_claude_transcript(first / "projects" / "synth" / f"{name}.jsonl", name, name)
+    for name in ("e", "f"):
+        _write_claude_transcript(other / "projects" / "open" / f"{name}.jsonl", name, name)
+    locked = (first if locked_home == "first" else other) / "projects" / "locked"
+    _write_claude_transcript(locked / "d.jsonl", "d", "d")
+    settings_file = config / "jrbar" / "settings.json"
+    settings_file.parent.mkdir(parents=True)
+    settings_file.write_text(json.dumps({"provider_extra_homes": {"claude": [str(other)]}}), encoding="utf-8")
+    settings = _settings(("claude",))
+    opts = {"days": 30, "metric": "tokens", "provider_ids": ("claude",), "t3_policy": None}
+    locked.chmod(0)
+    try:
+        usage_graph_worker.usage_graph_document(settings, **opts, indexed_only=True)
+        assert usage_graph_worker.cached_usage_graph_document(settings, **opts) is None
+    finally:
+        locked.chmod(0o755)
+    # With the folder open again, only the long history is left, and that is saved.
+    opened = usage_graph_worker.usage_graph_document(settings, **opts, indexed_only=True)
+    assert _total_tokens(opened, "claude") == 240  # the newest file of each home
+    assert usage_graph_worker.cached_usage_graph_document(settings, **opts) is not None
+
+
+@pytest.mark.parametrize("failed_first", [True, False])
+def test_merging_homes_keeps_a_failed_walk(failed_first):
+    def home(walk_failed):
+        state = usage_stats._CoverageState(
+            "claude", root_present=True, root_walked=True, walk_failed=walk_failed, truncated_files=1
+        )
+        return usage_stats.UsageTotals(source_coverage={"claude": state.finalize()})
+
+    merged = usage_stats._merge_usage_totals((home(failed_first), home(not failed_first))).source_coverage["claude"]
+    assert merged.walk_failed is True
+    assert usage_graph_worker._coverage_retry_required(merged) is True

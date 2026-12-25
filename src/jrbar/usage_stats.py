@@ -808,7 +808,6 @@ class _CoverageState:
                 and not coverage.malformed_lines
                 and not coverage.oversized_files
                 and not coverage.truncated_files
-                and not coverage.pending_files
             ),
             files_discovered=coverage.files_discovered,
             skipped_symlinks=coverage.skipped_symlinks,

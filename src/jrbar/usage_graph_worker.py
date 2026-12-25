@@ -42,8 +42,8 @@ from .usage_heatmap import build_usage_heatmap
 
 #: Persisted answer cache for the ``usage_graph`` socket command. The
 #: build itself is the expensive part (~30-65s cold over a large corpus);
-#: the fingerprint that guards a hit is a stat-only walk (~0.4s over
-#: 9.9k transcripts). The document is only served when every input --
+#: the fingerprint that guards a hit is a stat-only walk (under 0.1s over
+#: 10k transcripts). The document is only served when every input --
 #: transcript trees, ledger files, auxiliary databases, the selected
 #: metric/day-range, today, and the local timezone -- is provably
 #: unchanged, so a cached reply is identical to a fresh scan, not an
@@ -1237,6 +1237,20 @@ def _usage_doc_cache_path() -> Path:
     return default_state_dir() / _USAGE_DOC_CACHE_NAME
 
 
+def _local_offsets(local_now: datetime) -> list[list[int]]:
+    """Every UTC offset the past year's days were counted with: today's, then
+    each day (as days ago) where it differs. Two zones can agree today and
+    still put a July record on different days."""
+    changes: list[list[int]] = []
+    noon = local_now.replace(tzinfo=None, hour=12, minute=0, second=0, microsecond=0)
+    for days_ago in range(max(_VALID_DOCUMENT_DAYS) + 1):
+        offset = (noon - timedelta(days=days_ago)).astimezone().utcoffset()
+        seconds = int(offset.total_seconds()) if offset is not None else 0
+        if not changes or changes[-1][1] != seconds:
+            changes.append([days_ago, seconds])
+    return changes
+
+
 def _usage_doc_cache_meta(
     snapshot: _UsageGraphSettingsSnapshot,
     t3_policy: T3ReadOnlyPolicy | None,
@@ -1255,6 +1269,7 @@ def _usage_doc_cache_meta(
         "date": date.today().isoformat(),
         "tz": str(local_now.tzinfo),
         "tz_offset": int(offset.total_seconds()) if offset is not None else None,
+        "tz_offsets": _local_offsets(local_now),
     }
     if snapshot.usage_display_mode == "cost":
         from . import model_pricing
@@ -1335,7 +1350,14 @@ def cached_usage_graph_document(
     provider_ids=None,
     t3_policy: T3ReadOnlyPolicy | None = None,
 ) -> dict | None:
-    """Return the persisted graph document when every input is provably unchanged."""
+    """The saved graph document when every input is provably unchanged, else
+    ``None``, and the caller starts the worker.
+
+    A folder that cannot be read is also ``None``: the worker owns the wording
+    of that failure. The walk has no time limit of its own, so a folder that
+    never answers (a dead network share) holds the slow lane this request is
+    on, never the main loop.
+    """
     try:
         return usage_graph_document(
             settings,
@@ -1346,7 +1368,7 @@ def cached_usage_graph_document(
             indexed_only=True,
             _cache_only=True,
         )
-    except ValueError:
+    except (OSError, ValueError):
         return None
 
 
