@@ -2,6 +2,25 @@
 
 All notable changes to JR-Bar are documented here.
 
+## 0.16.2
+
+### Usage
+
+- Trends and the Overview keep your last complete chart when T3 Code's history can only be read in part. The chart is marked as the previous one and stays for up to an hour, or until a complete reading replaces it. Before, a chart without T3's tokens took its place.
+- On a slow or busy disk, the usage chart no longer shows 0 turns from T3 Code. The reading had half a second in all and often ran out before the first row came. It now has 1 second of processor time and at most 3 seconds in all.
+- Sessions in a moved Claude or Codex folder (`CLAUDE_CONFIG_DIR`, `CODEX_HOME`), or in an extra account folder, show their tokens, cost and timeline. Before, only the charts counted them. If searching your folders takes more than 3 seconds, a brand-new session's tokens can appear later than before: after a 6-second search, up to 2 minutes instead of 1.
+
+### T3 Code
+
+- JR-Bar reads less from T3 Code's database while agents work: it opens only the sub-agents that are new, still working or changed. On one 25 GB database with 339 listed threads, a reading asked for 10.9 MB instead of 51.8 MB. The first reading after a start costs the same as before.
+- The mark for a cut-off thread list goes away once everything fits again, and threads that were left out come back. JR-Bar lists up to 512 threads. Threads of deleted projects no longer take up places.
+
+### Agents and rules
+
+- Agent events that arrive at the same moment are all kept. On a fresh install, or after JR-Bar's state folder was removed, some could be lost while their lock file was being created.
+- Quitting JR-Bar, or changing or turning off a menu bar rule, ends everything the rule's script started. A program the script was starting at just that moment could keep running before.
+- The same goes for a provider's command that takes too long, and for a usage hook that takes too long or is turned off. What they were starting at just that moment no longer keeps running.
+
 ## 0.16.1
 
 ### Usage
