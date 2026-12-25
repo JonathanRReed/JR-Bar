@@ -1483,3 +1483,869 @@ def test_idle_thread_named_as_worker_keeps_parent_link_over_31_hours(tmp_path: P
             ), f"link lost at {30 * step / 60:.1f} h"
     finally:
         t3_compat._v2_read_cache.reset(token)
+
+
+# -- Cached sub-agent reading ------------------------------------------------
+
+_V2_SUBAGENTS_INDEXED_SCHEMA = _V2_SCHEMA + """
+CREATE TABLE orchestration_v2_projection_provider_threads (
+  provider_thread_id TEXT PRIMARY KEY, thread_id TEXT NOT NULL, driver TEXT NOT NULL,
+  provider_instance_id TEXT, status TEXT, payload_json TEXT NOT NULL
+);
+CREATE TABLE orchestration_v2_projection_subagents (
+  subagent_id TEXT PRIMARY KEY,
+  thread_id TEXT NOT NULL,
+  child_thread_id TEXT,
+  provider_thread_id TEXT,
+  provider_instance_id TEXT,
+  status TEXT NOT NULL,
+  completion_delivery_state TEXT,
+  run_id TEXT,
+  updated_at TEXT NOT NULL,
+  payload_json TEXT NOT NULL
+);
+CREATE INDEX orchestration_v2_projection_subagents_settled_idx
+  ON orchestration_v2_projection_subagents(thread_id, status, completion_delivery_state, run_id);
+CREATE INDEX orchestration_v2_projection_subagents_status_idx
+  ON orchestration_v2_projection_subagents(status);
+"""
+
+
+def _normalize_snapshot_for_cache_compare(snapshot: t3_compat.T3Snapshot) -> tuple:
+    """Compare every field except the intentional 1 h lineage_at hold stamp."""
+    from dataclasses import replace
+    from datetime import timezone
+
+    epoch = datetime.fromtimestamp(0, timezone.utc)
+    threads = tuple(
+        replace(
+            thread,
+            parent_links=tuple(replace(link, observed_at=0.0) for link in thread.parent_links),
+        )
+        for thread in snapshot.threads
+    )
+    workers = tuple(
+        replace(
+            worker,
+            updated_at=epoch,
+            parent_links=tuple(replace(link, observed_at=0.0) for link in worker.parent_links),
+        )
+        for worker in snapshot.native_workers
+    )
+    return (
+        snapshot.compatible,
+        snapshot.truncated,
+        snapshot.reason,
+        snapshot.database_path,
+        snapshot.schema_fingerprint,
+        snapshot.sqlite_user_version,
+        threads,
+        workers,
+    )
+
+
+@pytest.mark.parametrize("seed", [11, 29, 47])
+def test_cached_subagent_reader_matches_fresh_reader_across_random_steps(
+    tmp_path: Path, monkeypatch, seed: int
+) -> None:
+    import random
+    from datetime import timedelta
+
+    rng = random.Random(seed)
+    # Keep root count below T3_MAX_THREADS while exceeding T3_MAX_THREADS * 2 sub-agents
+    # so the sub-agent cap and tie-breaking are exercised on every seed.
+    monkeypatch.setattr(t3_compat, "T3_MAX_THREADS", 8)
+    database = _v2(tmp_path, schema=_V2_SUBAGENTS_INDEXED_SCHEMA)
+    base_time = datetime.fromisoformat(NOW)
+    clock = [base_time]
+
+    projects = ["project-1"]
+    roots: list[str] = []
+    # Track workers as (subagent_id, thread_id, child_thread_id, status, delivery, updated_at)
+    workers: list[dict[str, object]] = []
+    seq = [0]
+
+    def next_id(prefix: str) -> str:
+        seq[0] += 1
+        return f"{prefix}-{seed}-{seq[0]}"
+
+    def add_root(conn: sqlite3.Connection, stamp: str, project_id: str | None = None) -> str:
+        tid = next_id("root")
+        pid = project_id or rng.choice(projects)
+        bind = next_id("pbind")
+        payload = json.dumps({
+            "id": tid,
+            "title": f"Root {tid}",
+            "providerInstanceId": "claudeAgent",
+            "modelSelection": {"instanceId": "claudeAgent", "model": "synthetic-model"},
+            "branch": "main",
+        })
+        conn.execute(
+            "INSERT INTO orchestration_v2_projection_threads VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            (tid, pid, f"Root {tid}", "claudeAgent", "full-access", "default",
+             bind, EARLIER, stamp, None, None, payload, "claudeAgent"),
+        )
+        conn.execute(
+            "INSERT INTO orchestration_v2_projection_runs VALUES (?,?,?,?,?,?,?,?,?,?)",
+            (next_id("run"), tid, 1, "claudeAgent", bind, "completed", stamp, stamp, "{}", "claudeAgent"),
+        )
+        conn.execute(
+            "INSERT INTO orchestration_v2_projection_provider_threads VALUES (?,?,?,?,?,?)",
+            (bind, tid, "claudeAgent", "claudeAgent", "idle",
+             json.dumps({"nativeThreadRef": {"driver": "claudeAgent", "nativeId": f"native-{tid}"}})),
+        )
+        roots.append(tid)
+        return tid
+
+    def add_worker(conn: sqlite3.Connection, stamp: str, *, force_completed: bool = False) -> None:
+        if not roots:
+            return
+        parent = rng.choice(roots)
+        sub_id = next_id("sub")
+        status = "completed" if force_completed else rng.choice(["running", "pending", "completed", "failed", "cancelled", "interrupted"])
+        delivery = "delivered" if status != "running" and rng.random() < 0.7 else "pending"
+        # Occasionally insert two workers at the exact same timestamp to test tie-breaking.
+        w_stamp = stamp
+        recent_children = sum(
+            1 for w in workers
+            if w["child_thread_id"] is not None
+            and (
+                w["status"] in {"running", "pending"}
+                or (clock[0] - datetime.fromisoformat(str(w["updated_at"]))).total_seconds() <= t3_compat.T3_RECENT_WORKER_SECONDS
+            )
+        )
+        use_null_child = recent_children >= 6 or rng.random() < 0.45
+        child_tid = None
+        prov_tid = None
+        payload: dict[str, object] = {"title": f"Task {sub_id}"}
+        if status == "failed":
+            payload["result"] = rng.choice([
+                "Selected model is at capacity. Try later.",
+                "Transport error: connection closed",
+                "Task assertion failed in unit test",
+            ])
+        elif status == "completed":
+            payload["result"] = "Completed synthetic output " + ("x" * 200)
+        if use_null_child:
+            payload["nativeTaskRef"] = {"driver": "codex", "nativeId": f"native-{sub_id}"}
+        else:
+            child_tid = next_id("child")
+            c_bind = next_id("cbind")
+            c_proj = conn.execute(
+                "SELECT project_id FROM orchestration_v2_projection_threads WHERE thread_id=?", (parent,)
+            ).fetchone()[0]
+            c_payload = json.dumps({
+                "id": child_tid,
+                "title": f"Generic {child_tid}",
+                "providerInstanceId": "codex",
+                "lineage": {"parentThreadId": parent, "relationshipToParent": "subagent"},
+            })
+            conn.execute(
+                "INSERT INTO orchestration_v2_projection_threads VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                (child_tid, c_proj, f"Generic {child_tid}", "codex", "full-access", "default",
+                 c_bind, EARLIER, w_stamp, None, None, c_payload, "codex"),
+            )
+            run_status = "running" if status in {"running", "pending"} else status
+            conn.execute(
+                "INSERT INTO orchestration_v2_projection_runs VALUES (?,?,?,?,?,?,?,?,?,?)",
+                (next_id("crun"), child_tid, 1, "codex", c_bind, run_status,
+                 w_stamp, None if run_status == "running" else w_stamp, "{}", "codex"),
+            )
+            conn.execute(
+                "INSERT INTO orchestration_v2_projection_provider_threads VALUES (?,?,?,?,?,?)",
+                (c_bind, child_tid, "codex", "codex", "active" if run_status == "running" else "idle",
+                 json.dumps({"nativeThreadRef": {"driver": "codex", "nativeId": f"native-{child_tid}"}})),
+            )
+            prov_tid = c_bind if rng.random() < 0.4 else None
+        conn.execute(
+            "INSERT INTO orchestration_v2_projection_subagents VALUES (?,?,?,?,?,?,?,?,?,?)",
+            (sub_id, parent, child_tid, prov_tid, "codex", status, delivery,
+             "shared-run", w_stamp, json.dumps(payload)),
+        )
+        conn.execute(
+            "UPDATE orchestration_v2_projection_threads SET updated_at=? WHERE thread_id=?",
+            (stamp, parent),
+        )
+        workers.append({
+            "subagent_id": sub_id,
+            "thread_id": parent,
+            "child_thread_id": child_tid,
+            "status": status,
+            "delivery": delivery,
+            "updated_at": w_stamp,
+            "payload": payload,
+        })
+
+    # Seed initial state with 4 roots and 16 workers (some old > 24 h, some recent).
+    with sqlite3.connect(database) as conn:
+        for _ in range(4):
+            add_root(conn, base_time.isoformat())
+        for idx in range(16):
+            age_hours = 30 if idx < 5 else idx - 4
+            add_worker(conn, (base_time - timedelta(hours=age_hours)).isoformat())
+
+    cache = t3_compat._V2ReadCache()
+
+    def assert_equal_snapshots(step_label: str) -> None:
+        token = t3_compat._v2_read_cache.set(cache)
+        try:
+            cached = read_t3_snapshot(base_dir=tmp_path, environment_id="local", now=lambda: clock[0])
+        finally:
+            t3_compat._v2_read_cache.reset(token)
+        fresh = read_t3_snapshot(base_dir=tmp_path, environment_id="local", now=lambda: clock[0])
+        assert _normalize_snapshot_for_cache_compare(cached) == _normalize_snapshot_for_cache_compare(fresh), (
+            f"seed={seed} {step_label}"
+        )
+
+    assert_equal_snapshots("initial")
+
+    for step in range(60):
+        # Advance clock normally, or jump forward past 24 h occasionally.
+        if step in {15, 40}:
+            clock[0] = clock[0] + timedelta(hours=25)
+        else:
+            clock[0] = clock[0] + timedelta(seconds=rng.randint(2, 25))
+        stamp = clock[0].isoformat()
+        action = rng.choice([
+            "insert_worker",
+            "insert_worker",
+            "finish_worker",
+            "update_running_or_title",
+            "delivery_change",
+            "delete_worker",
+            "delete_tail_and_reuse",
+            "rename_or_rebind_thread",
+            "archive_or_add_root",
+            "project_rename_or_delete",
+            "replace_db",
+            "silent_edit_then_reconcile",
+            "noop",
+        ])
+
+        if action == "replace_db":
+            replacement = database.with_name("statev2.sqlite.replaced")
+            replacement.write_bytes(database.read_bytes())
+            os.replace(replacement, database)
+        elif action == "noop":
+            pass
+        else:
+            with sqlite3.connect(database) as conn:
+                if action == "insert_worker":
+                    if not roots:
+                        add_root(conn, stamp)
+                    add_worker(conn, stamp)
+                    if rng.random() < 0.25:
+                        # Second worker with the exact same timestamp tests tie-breaking.
+                        add_worker(conn, stamp)
+                elif action == "finish_worker" and workers:
+                    target = rng.choice(workers)
+                    new_status = rng.choice(["completed", "failed", "cancelled", "interrupted"])
+                    new_delivery = rng.choice(["pending", "delivered"])
+                    payload = dict(target["payload"])
+                    payload["title"] = f"Done {target['subagent_id']} s{step}"
+                    if new_status == "failed":
+                        payload["result"] = rng.choice([
+                            "model at capacity",
+                            "Task failed with exit code 1",
+                        ])
+                    else:
+                        payload["result"] = f"Finished result {step}"
+                    conn.execute(
+                        "UPDATE orchestration_v2_projection_subagents "
+                        "SET status=?, completion_delivery_state=?, updated_at=?, payload_json=? "
+                        "WHERE subagent_id=?",
+                        (new_status, new_delivery, stamp, json.dumps(payload), target["subagent_id"]),
+                    )
+                    if target["child_thread_id"]:
+                        conn.execute(
+                            "UPDATE orchestration_v2_projection_runs SET status=?, completed_at=? WHERE thread_id=?",
+                            (new_status, stamp, target["child_thread_id"]),
+                        )
+                        conn.execute(
+                            "UPDATE orchestration_v2_projection_threads SET updated_at=? WHERE thread_id=?",
+                            (stamp, target["child_thread_id"]),
+                        )
+                    target.update(status=new_status, delivery=new_delivery, updated_at=stamp, payload=payload)
+                elif action == "update_running_or_title" and (recent := [
+                    w for w in workers if clock[0] - datetime.fromisoformat(str(w["updated_at"])) < timedelta(hours=24)
+                ]):
+                    target = rng.choice(recent)
+                    payload = dict(target["payload"])
+                    payload["title"] = f"Renamed {target['subagent_id']} s{step}"
+                    conn.execute(
+                        "UPDATE orchestration_v2_projection_subagents SET updated_at=?, payload_json=? WHERE subagent_id=?",
+                        (stamp, json.dumps(payload), target["subagent_id"]),
+                    )
+                    # T3 marks the parent thread updated when a settled worker changes.
+                    conn.execute(
+                        "UPDATE orchestration_v2_projection_threads SET updated_at=? WHERE thread_id=?",
+                        (stamp, target["thread_id"]),
+                    )
+                    target.update(updated_at=stamp, payload=payload)
+                elif action == "delivery_change" and workers:
+                    target = rng.choice(workers)
+                    new_delivery = "delivered" if target["delivery"] != "delivered" else "pending"
+                    conn.execute(
+                        "UPDATE orchestration_v2_projection_subagents SET completion_delivery_state=? WHERE subagent_id=?",
+                        (new_delivery, target["subagent_id"]),
+                    )
+                    target["delivery"] = new_delivery
+                elif action == "delete_worker" and workers:
+                    target = workers.pop(rng.randrange(len(workers)))
+                    conn.execute(
+                        "DELETE FROM orchestration_v2_projection_subagents WHERE subagent_id=?",
+                        (target["subagent_id"],),
+                    )
+                elif action == "delete_tail_and_reuse" and workers:
+                    # Delete the highest-rowid row and immediately insert 1 or 2 new
+                    # completed rows so SQLite reuses the deleted rowid.
+                    row = conn.execute(
+                        "SELECT subagent_id FROM orchestration_v2_projection_subagents ORDER BY rowid DESC LIMIT 1"
+                    ).fetchone()
+                    if row is not None:
+                        conn.execute(
+                            "DELETE FROM orchestration_v2_projection_subagents WHERE subagent_id=?",
+                            (row[0],),
+                        )
+                        workers[:] = [w for w in workers if w["subagent_id"] != row[0]]
+                        for _ in range(rng.choice([1, 2])):
+                            add_worker(conn, stamp, force_completed=True)
+                elif action == "rename_or_rebind_thread":
+                    child_workers = [w for w in workers if w["child_thread_id"]]
+                    if child_workers and rng.random() < 0.5:
+                        target = rng.choice(child_workers)
+                        new_bind = next_id("rebind")
+                        conn.execute(
+                            "INSERT INTO orchestration_v2_projection_provider_threads VALUES (?,?,?,?,?,?)",
+                            (new_bind, target["child_thread_id"], "codex", "codex", "idle",
+                             json.dumps({"nativeThreadRef": {"driver": "codex", "nativeId": f"native-{new_bind}"}})),
+                        )
+                        conn.execute(
+                            "UPDATE orchestration_v2_projection_threads "
+                            "SET active_provider_thread_id=?, title=?, updated_at=? WHERE thread_id=?",
+                            (new_bind, f"Rebound {step}", stamp, target["child_thread_id"]),
+                        )
+                    elif roots:
+                        rtid = rng.choice(roots)
+                        conn.execute(
+                            "UPDATE orchestration_v2_projection_threads SET title=?, updated_at=? WHERE thread_id=?",
+                            (f"Renamed root {step}", stamp, rtid),
+                        )
+                elif action == "archive_or_add_root":
+                    if len(roots) > 2 and rng.random() < 0.5:
+                        rtid = roots.pop(rng.randrange(len(roots)))
+                        conn.execute(
+                            "UPDATE orchestration_v2_projection_threads SET archived_at=?, updated_at=? WHERE thread_id=?",
+                            (stamp, stamp, rtid),
+                        )
+                    elif len(roots) < 6:
+                        add_root(conn, stamp)
+                elif action == "project_rename_or_delete":
+                    if len(projects) < 2 and rng.random() < 0.5:
+                        pid = next_id("proj")
+                        conn.execute(
+                            "INSERT INTO projection_projects VALUES (?,?,?,?,?,NULL)",
+                            (pid, f"Repo {pid}", f"/repo/{pid}", stamp, stamp),
+                        )
+                        projects.append(pid)
+                        if len(roots) < 6:
+                            add_root(conn, stamp, project_id=pid)
+                    elif len(projects) > 1 and rng.random() < 0.4:
+                        pid = projects.pop()
+                        conn.execute(
+                            "UPDATE projection_projects SET deleted_at=?, updated_at=? WHERE project_id=?",
+                            (stamp, stamp, pid),
+                        )
+                        removed_roots = {
+                            r[0] for r in conn.execute(
+                                "SELECT thread_id FROM orchestration_v2_projection_threads WHERE project_id=?", (pid,)
+                            )
+                        }
+                        roots[:] = [r for r in roots if r not in removed_roots]
+                    else:
+                        pid = rng.choice(projects)
+                        conn.execute(
+                            "UPDATE projection_projects SET title=?, updated_at=? WHERE project_id=?",
+                            (f"Renamed {pid} {step}", stamp, pid),
+                        )
+                elif action == "silent_edit_then_reconcile" and workers:
+                    # Edit payload_json of a recent worker without bumping thread or index columns,
+                    # then advance to the reconcile interval and verify the cache catches up.
+                    target = rng.choice(workers)
+                    payload = dict(target["payload"])
+                    payload["title"] = f"Silent {target['subagent_id']} s{step}"
+                    conn.execute(
+                        "UPDATE orchestration_v2_projection_subagents SET payload_json=? WHERE subagent_id=?",
+                        (json.dumps(payload), target["subagent_id"]),
+                    )
+                    target["payload"] = payload
+                    clock[0] = clock[0] + timedelta(seconds=t3_compat.T3_RECONCILE_INTERVAL_SECONDS)
+
+        assert_equal_snapshots(f"step={step} action={action}")
+
+
+def test_warm_read_with_5000_old_workers_skips_old_rows(tmp_path: Path, monkeypatch) -> None:
+    from datetime import timedelta
+
+    database = _v2(tmp_path, schema=_V2_SUBAGENTS_INDEXED_SCHEMA)
+    base_time = datetime.fromisoformat(NOW)
+    old_stamp = (base_time - timedelta(days=5)).isoformat()
+    recent_stamp = (base_time - timedelta(hours=2)).isoformat()
+    padding = "z" * 2048
+
+    with sqlite3.connect(database) as conn:
+        for i in range(50):
+            tid = f"root-{i:03d}"
+            bind = f"pbind-{i:03d}"
+            conn.execute(
+                "INSERT INTO orchestration_v2_projection_threads VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                (tid, "project-1", f"Root {i}", "claudeAgent", "full-access", "default",
+                 bind, old_stamp, recent_stamp, None, None, json.dumps({"id": tid}), "claudeAgent"),
+            )
+            conn.execute(
+                "INSERT INTO orchestration_v2_projection_runs VALUES (?,?,?,?,?,?,?,?,?,?)",
+                (f"run-{i:03d}", tid, 1, "claudeAgent", bind, "completed", recent_stamp, recent_stamp, "{}", "claudeAgent"),
+            )
+            conn.execute(
+                "INSERT INTO orchestration_v2_projection_provider_threads VALUES (?,?,?,?,?,?)",
+                (bind, tid, "claudeAgent", "claudeAgent", "idle",
+                 json.dumps({"nativeThreadRef": {"driver": "claudeAgent", "nativeId": f"native-root-{i:03d}"}})),
+            )
+        old_rows = [
+            (
+                f"old-{w:05d}", f"root-{w % 50:03d}", None, None, "codex", "completed", "delivered",
+                f"run-{w % 50:03d}", old_stamp,
+                json.dumps({
+                    "title": f"Old worker {w}",
+                    "result": padding,
+                    "nativeTaskRef": {"driver": "codex", "nativeId": f"native-old-{w:05d}"},
+                }),
+            )
+            for w in range(5_000)
+        ]
+        recent_rows = [
+            (
+                f"recent-{w:02d}", f"root-{w:03d}", None, None, "codex", "completed", "delivered",
+                f"run-{w:03d}", recent_stamp,
+                json.dumps({
+                    "title": f"Recent worker {w}",
+                    "result": padding,
+                    "nativeTaskRef": {"driver": "codex", "nativeId": f"native-recent-{w:02d}"},
+                }),
+            )
+            for w in range(5)
+        ]
+        conn.executemany(
+            "INSERT INTO orchestration_v2_projection_subagents VALUES (?,?,?,?,?,?,?,?,?,?)",
+            old_rows + recent_rows,
+        )
+
+        # Verify the covering index query plan never touches the table rows.
+        eqp = conn.execute(
+            "EXPLAIN QUERY PLAN SELECT rowid, thread_id, status, completion_delivery_state, run_id "
+            "FROM orchestration_v2_projection_subagents WHERE thread_id IN ('root-000', 'root-001')"
+        ).fetchall()
+        assert any("USING COVERING INDEX orchestration_v2_projection_subagents_settled_idx" in str(row) for row in eqp)
+
+    statements: list[str] = []
+    steps = [0]
+    original_open = t3_compat._open_read_only
+
+    def traced_open(*args, **kwargs):
+        conn = original_open(*args, **kwargs)
+        conn.set_trace_callback(statements.append)
+        return conn
+
+    def counting_budget(conn: sqlite3.Connection) -> None:
+        def handler() -> int:
+            steps[0] += 10
+            return 0
+        conn.set_progress_handler(handler, 10)
+
+    monkeypatch.setattr(t3_compat, "_open_read_only", traced_open)
+    monkeypatch.setattr(t3_compat, "_bound_query_budget", counting_budget)
+
+    clock = [base_time]
+    cache = t3_compat._V2ReadCache()
+    token = t3_compat._v2_read_cache.set(cache)
+    try:
+        first = read_t3_snapshot(base_dir=tmp_path, now=lambda: clock[0])
+        assert len(first.native_workers) == 5
+        cold_steps = steps[0]
+
+        # Second reading with nothing changed: zero old rows or payloads read.
+        statements.clear()
+        steps[0] = 0
+        clock[0] = base_time + timedelta(seconds=4)
+        second = read_t3_snapshot(base_dir=tmp_path, now=lambda: clock[0])
+        warm_steps = steps[0]
+        assert _normalize_snapshot_for_cache_compare(second) == _normalize_snapshot_for_cache_compare(first)
+        assert not [sql for sql in statements if "orchestration_v2_projection_subagents" in sql and "payload_json" in sql]
+        assert warm_steps < cold_steps * 0.55
+
+        # One worker changes: only that worker (not the 5,000 old ones) is fetched by rowid.
+        statements.clear()
+        steps[0] = 0
+        clock[0] = base_time + timedelta(seconds=8)
+        with sqlite3.connect(database) as conn:
+            conn.execute(
+                "INSERT INTO orchestration_v2_projection_subagents VALUES (?,?,?,?,?,?,?,?,?,?)",
+                (
+                    "recent-new", "root-000", None, None, "codex", "completed", "delivered",
+                    "run-000-new", clock[0].isoformat(),
+                    json.dumps({
+                        "title": "Brand new worker",
+                        "result": padding,
+                        "nativeTaskRef": {"driver": "codex", "nativeId": "native-recent-new"},
+                    }),
+                ),
+            )
+        third = read_t3_snapshot(base_dir=tmp_path, now=lambda: clock[0])
+        assert len(third.native_workers) == 6
+        fetches = [sql for sql in statements if "json_each" in sql and "payload_json" in sql]
+        assert len(fetches) == 1
+        assert "json_each('[5006]')" in fetches[0]
+    finally:
+        t3_compat._v2_read_cache.reset(token)
+
+    # Confirm an uncached read still scans and extracts directly (and takes far more steps).
+    steps[0] = 0
+    uncached = read_t3_snapshot(base_dir=tmp_path, now=lambda: clock[0])
+    assert len(uncached.native_workers) == 6
+    assert warm_steps < steps[0] * 0.75
+
+
+def _add_finished_worker(database: Path, name: str, stamp: datetime, *, thread: str = "root") -> None:
+    with sqlite3.connect(database) as conn:
+        conn.execute(
+            "INSERT INTO orchestration_v2_projection_subagents VALUES (?,?,?,?,?,?,?,?,?,?)",
+            (name, thread, None, None, "codex", "completed", "delivered", "run-1", stamp.isoformat(),
+             json.dumps({"title": name, "nativeTaskRef": {"driver": "codex", "nativeId": f"native-{name}"}})),
+        )
+
+
+@pytest.mark.parametrize("case", ["clock back", "reused row", "gone stale", "all archived"])
+def test_a_remembered_subagent_never_hides_what_a_first_reading_shows(tmp_path: Path, case: str) -> None:
+    from datetime import timedelta
+
+    database = _v2(tmp_path, schema=_V2_SUBAGENTS_INDEXED_SCHEMA)
+    start = datetime.fromisoformat(NOW)
+    _thread(database, "root")
+    _add_finished_worker(database, "recent", start - timedelta(hours=1))
+    _add_finished_worker(database, "old", start - timedelta(hours=24) + timedelta(seconds=60))
+    clock = [start]
+
+    def titles() -> list[str]:
+        found = read_t3_snapshot(base_dir=tmp_path, now=lambda: clock[0]).native_workers
+        return sorted(worker.session_title for worker in found)
+
+    def write(*statements: tuple) -> None:
+        with sqlite3.connect(database) as conn:
+            for statement in statements:
+                conn.execute(*statement)
+
+    def move_thread() -> tuple:
+        return "UPDATE orchestration_v2_projection_threads SET updated_at=?", (clock[0].isoformat(),)
+
+    token = t3_compat._v2_read_cache.set(t3_compat._V2ReadCache())
+    try:
+        assert titles() == ["old", "recent"]
+        clock[0] = start + timedelta(seconds=200)
+        assert titles() == ["recent"]
+        if case == "clock back":
+            # Still after the first reading, so only the last one tells.
+            clock[0] = start + timedelta(seconds=30)
+            assert titles() == ["old", "recent"]
+            # The three-minute look must not wait for the clock to catch up either.
+            clock[0] = start - timedelta(minutes=30)
+            titles()
+            write(("UPDATE orchestration_v2_projection_subagents SET payload_json=replace(payload_json, '\"recent\"', '\"renamed\"')",))
+            clock[0] += timedelta(seconds=t3_compat.T3_RECONCILE_INTERVAL_SECONDS)
+            assert titles() == ["old", "renamed"]
+        elif case == "reused row":
+            clock[0] += timedelta(seconds=4)
+            write(("DELETE FROM orchestration_v2_projection_subagents WHERE subagent_id='old'",), move_thread())
+            _add_finished_worker(database, "new", clock[0])
+            assert titles() == ["new", "recent"]
+        elif case == "gone stale":
+            clock[0] += timedelta(seconds=4)
+            write(("UPDATE orchestration_v2_projection_subagents SET updated_at=? WHERE subagent_id='recent'",
+                   ((start - timedelta(days=3)).isoformat(),)), move_thread())
+            assert titles() == []
+        else:
+            archive = "UPDATE orchestration_v2_projection_threads SET archived_at=?, updated_at=?"
+            clock[0] += timedelta(seconds=4)
+            write((archive, (clock[0].isoformat(), clock[0].isoformat())))
+            assert titles() == []
+            clock[0] += timedelta(seconds=4)
+            write((archive, (None, clock[0].isoformat())),
+                  ("UPDATE orchestration_v2_projection_subagents SET updated_at=? WHERE subagent_id='old'",
+                   (clock[0].isoformat(),)))
+            assert titles() == ["old", "recent"]
+    finally:
+        t3_compat._v2_read_cache.reset(token)
+
+
+def test_a_working_subagent_is_read_every_time_and_a_finished_one_leaves_after_a_day(
+    tmp_path: Path, monkeypatch
+) -> None:
+    from datetime import timedelta
+
+    database = _v2(tmp_path, schema=_V2_SUBAGENTS_INDEXED_SCHEMA)
+    base_time = datetime.fromisoformat(NOW)
+    _thread(database, "root")
+
+    def payload(name: str) -> str:
+        return json.dumps({"title": name, "nativeTaskRef": {"driver": "codex", "nativeId": f"native-{name[0]}"}})
+
+    with sqlite3.connect(database) as conn:
+        for name, status, age in (("a working", "running", 60), ("b leaving", "completed", 86_400 - 30),
+                                  ("c finished", "completed", 7_200), ("d older", "completed", 9_000)):
+            conn.execute(
+                "INSERT INTO orchestration_v2_projection_subagents VALUES (?,?,?,?,?,?,?,?,?,?)",
+                (name, "root", None, None, "codex", status, "delivered", "run-1",
+                 (base_time - timedelta(seconds=age)).isoformat(), payload(name)),
+            )
+
+    clock = [base_time]
+
+    def titles() -> list[str]:
+        return [worker.session_title for worker in read_t3_snapshot(base_dir=tmp_path, now=lambda: clock[0]).native_workers]
+
+    token = t3_compat._v2_read_cache.set(t3_compat._V2ReadCache())
+    try:
+        assert sorted(titles()) == ["a working", "b leaving", "c finished", "d older"]
+        with sqlite3.connect(database) as conn:
+            conn.execute("UPDATE orchestration_v2_projection_subagents SET payload_json=? WHERE subagent_id='a working'",
+                         (payload("a renamed"),))
+        clock[0] = base_time + timedelta(seconds=31)
+        assert sorted(titles()) == ["a renamed", "c finished", "d older"]
+        # Over the limit the newest ones stay, as in a first reading.
+        monkeypatch.setattr(t3_compat, "T3_MAX_THREADS", 1)
+        assert sorted(titles()) == ["a renamed", "c finished"]
+    finally:
+        t3_compat._v2_read_cache.reset(token)
+
+
+def test_silent_settled_worker_edit_is_noticed_at_reconcile_without_reading_old_rows(
+    tmp_path: Path, monkeypatch
+) -> None:
+    from datetime import timedelta
+
+    database = _v2(tmp_path, schema=_V2_SUBAGENTS_INDEXED_SCHEMA)
+    base_time = datetime.fromisoformat(NOW)
+    old_stamp = (base_time - timedelta(days=3)).isoformat()
+    recent_stamp = (base_time - timedelta(hours=1)).isoformat()
+
+    with sqlite3.connect(database) as conn:
+        conn.execute(
+            "INSERT INTO orchestration_v2_projection_threads VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            ("root", "project-1", "Root", "claudeAgent", "full-access", "default",
+             "pbind", old_stamp, recent_stamp, None, None, json.dumps({"id": "root"}), "claudeAgent"),
+        )
+        conn.execute(
+            "INSERT INTO orchestration_v2_projection_runs VALUES (?,?,?,?,?,?,?,?,?,?)",
+            ("run-1", "root", 1, "claudeAgent", "pbind", "completed", recent_stamp, recent_stamp, "{}", "claudeAgent"),
+        )
+        conn.execute(
+            "INSERT INTO orchestration_v2_projection_provider_threads VALUES (?,?,?,?,?,?)",
+            ("pbind", "root", "claudeAgent", "claudeAgent", "idle",
+             json.dumps({"nativeThreadRef": {"driver": "claudeAgent", "nativeId": "native-root"}})),
+        )
+        for w in range(200):
+            conn.execute(
+                "INSERT INTO orchestration_v2_projection_subagents VALUES (?,?,?,?,?,?,?,?,?,?)",
+                (f"old-{w}", "root", None, None, "codex", "completed", "delivered", "run-1", old_stamp,
+                 json.dumps({"title": f"Old {w}", "nativeTaskRef": {"driver": "codex", "nativeId": f"n-old-{w}"}})),
+            )
+        conn.execute(
+            "INSERT INTO orchestration_v2_projection_subagents VALUES (?,?,?,?,?,?,?,?,?,?)",
+            ("recent-1", "root", None, None, "codex", "completed", "delivered", "run-1", recent_stamp,
+             json.dumps({"title": "Original title", "nativeTaskRef": {"driver": "codex", "nativeId": "n-recent-1"}})),
+        )
+
+    statements: list[str] = []
+    original_open = t3_compat._open_read_only
+
+    def traced_open(*args, **kwargs):
+        conn = original_open(*args, **kwargs)
+        conn.set_trace_callback(statements.append)
+        return conn
+
+    monkeypatch.setattr(t3_compat, "_open_read_only", traced_open)
+    clock = [base_time]
+    cache = t3_compat._V2ReadCache()
+    token = t3_compat._v2_read_cache.set(cache)
+    try:
+        first = read_t3_snapshot(base_dir=tmp_path, now=lambda: clock[0])
+        assert first.native_workers[0].session_title == "Original title"
+        # A first reading asks by thread: naming every row would use up its work limit sooner.
+        assert not any("json_each" in sql and "payload_json" in sql for sql in statements)
+        # The memory stays small: no answers, and only the index key of an old worker.
+        rows = [row for _, row in cache.workers.values()]
+        assert rows.count(None) == 200
+        assert [row["task_title"] for row in rows if row is not None] == ["Original title"]
+        assert not any(row is not None and "result" in row for row in rows)
+
+        # Edit payload_json silently without bumping thread updated_at or index columns.
+        with sqlite3.connect(database) as conn:
+            conn.execute(
+                "UPDATE orchestration_v2_projection_subagents SET payload_json=? WHERE subagent_id='recent-1'",
+                (json.dumps({"title": "Silently updated title", "nativeTaskRef": {"driver": "codex", "nativeId": "n-recent-1"}}),),
+            )
+
+        clock[0] = base_time + timedelta(seconds=4)
+        early = read_t3_snapshot(base_dir=tmp_path, now=lambda: clock[0])
+        assert early.native_workers[0].session_title == "Original title"
+
+        statements.clear()
+        clock[0] = base_time + timedelta(seconds=t3_compat.T3_RECONCILE_INTERVAL_SECONDS)
+        reconciled = read_t3_snapshot(base_dir=tmp_path, now=lambda: clock[0])
+        assert reconciled.native_workers[0].session_title == "Silently updated title"
+        # Only the one recent worker is read again, never the 200 old ones.
+        fetches = [sql for sql in statements if "json_each" in sql and "payload_json" in sql]
+        assert len(fetches) == 1
+        assert "json_each('[201]')" in fetches[0]
+
+        # An old one that T3 stamps again with the same status comes back within the hour.
+        stamp = clock[0].isoformat()
+        with sqlite3.connect(database) as conn:
+            conn.execute("UPDATE orchestration_v2_projection_subagents SET updated_at=? WHERE subagent_id='old-7'", (stamp,))
+            conn.execute("UPDATE orchestration_v2_projection_threads SET updated_at=? WHERE thread_id='root'", (stamp,))
+        clock[0] = base_time + timedelta(seconds=t3_compat.T3_WORKERS_HOLD_SECONDS)
+        hourly = read_t3_snapshot(base_dir=tmp_path, now=lambda: clock[0])
+        assert {worker.session_title for worker in hourly.native_workers} == {"Silently updated title", "Old 7"}
+    finally:
+        t3_compat._v2_read_cache.reset(token)
+
+
+@pytest.mark.parametrize("drop_cols", [
+    ("completion_delivery_state",),
+    ("status",),
+    ("updated_at",),
+    ("provider_instance_id",),
+    ("provider_thread_id",),
+    ("subagent_id",),
+    ("run_id",),
+    ("completion_delivery_state", "status", "updated_at", "provider_instance_id", "provider_thread_id", "subagent_id", "run_id"),
+])
+def test_subagent_cache_handles_older_schemas_without_optional_columns_or_index(
+    tmp_path: Path, drop_cols: tuple[str, ...]
+) -> None:
+    from datetime import timedelta
+
+    all_cols = [
+        ("subagent_id", "TEXT"),
+        ("thread_id", "TEXT NOT NULL"),
+        ("child_thread_id", "TEXT"),
+        ("provider_thread_id", "TEXT"),
+        ("provider_instance_id", "TEXT"),
+        ("status", "TEXT"),
+        ("completion_delivery_state", "TEXT"),
+        ("run_id", "TEXT"),
+        ("updated_at", "TEXT"),
+        ("payload_json", "TEXT NOT NULL"),
+    ]
+    kept = [(name, typ) for name, typ in all_cols if name not in drop_cols]
+    cols_sql = ", ".join(f"{name} {typ}" for name, typ in kept)
+    schema = (
+        _V2_SCHEMA
+        + "CREATE TABLE orchestration_v2_projection_provider_threads "
+        "(provider_thread_id TEXT PRIMARY KEY, thread_id TEXT NOT NULL, driver TEXT NOT NULL, "
+        "provider_instance_id TEXT, status TEXT, payload_json TEXT NOT NULL);\n"
+        f"CREATE TABLE orchestration_v2_projection_subagents ({cols_sql});\n"
+    )
+    database = _v2(tmp_path, schema=schema)
+    base_time = datetime.fromisoformat(NOW)
+    _thread(database, "root", updated_at=NOW, active_provider_thread_id="pbind")
+    _run(database, "root", 1, "completed", requested_at=NOW)
+    with sqlite3.connect(database) as conn:
+        conn.execute(
+            "INSERT INTO orchestration_v2_projection_provider_threads VALUES (?,?,?,?,?,?)",
+            ("pbind", "root", "claudeAgent", "claudeAgent", "idle",
+             json.dumps({"nativeThreadRef": {"driver": "claudeAgent", "nativeId": "native-root"}})),
+        )
+        values = {
+            "subagent_id": "sub-1",
+            "thread_id": "root",
+            "child_thread_id": None,
+            "provider_thread_id": None,
+            "provider_instance_id": "codex",
+            "status": "completed",
+            "completion_delivery_state": "delivered",
+            "run_id": "run-1",
+            "updated_at": NOW,
+            "payload_json": json.dumps({
+                "title": "Legacy schema worker",
+                "nativeTaskRef": {"driver": "codex", "nativeId": "native-legacy-1"},
+            }),
+        }
+        col_names = [name for name, _ in kept]
+        ph = ",".join("?" for _ in col_names)
+        conn.execute(
+            f"INSERT INTO orchestration_v2_projection_subagents ({','.join(col_names)}) VALUES ({ph})",
+            [values[name] for name in col_names],
+        )
+
+    clock = [base_time]
+    cache = t3_compat._V2ReadCache()
+    token = t3_compat._v2_read_cache.set(cache)
+    try:
+        first = read_t3_snapshot(base_dir=tmp_path, now=lambda: clock[0])
+        clock[0] = base_time + timedelta(seconds=4)
+        second = read_t3_snapshot(base_dir=tmp_path, now=lambda: clock[0])
+    finally:
+        t3_compat._v2_read_cache.reset(token)
+    fresh = read_t3_snapshot(base_dir=tmp_path, now=lambda: clock[0])
+    assert _normalize_snapshot_for_cache_compare(first) == _normalize_snapshot_for_cache_compare(fresh)
+    assert _normalize_snapshot_for_cache_compare(second) == _normalize_snapshot_for_cache_compare(fresh)
+
+
+def test_subagent_cache_leaves_cache_unharmed_on_mid_read_failure_and_handles_clock_rollback(
+    tmp_path: Path, monkeypatch
+) -> None:
+    from datetime import timedelta
+
+    database = _v2(tmp_path, schema=_V2_SUBAGENTS_INDEXED_SCHEMA)
+    base_time = datetime.fromisoformat(NOW)
+    borderline = (base_time - timedelta(hours=24, minutes=5)).isoformat()
+    _thread(database, "root", updated_at=NOW, active_provider_thread_id="pbind")
+    _run(database, "root", 1, "completed", requested_at=NOW)
+    with sqlite3.connect(database) as conn:
+        conn.execute(
+            "INSERT INTO orchestration_v2_projection_provider_threads VALUES (?,?,?,?,?,?)",
+            ("pbind", "root", "claudeAgent", "claudeAgent", "idle",
+             json.dumps({"nativeThreadRef": {"driver": "claudeAgent", "nativeId": "native-root"}})),
+        )
+        conn.execute(
+            "INSERT INTO orchestration_v2_projection_subagents VALUES (?,?,?,?,?,?,?,?,?,?)",
+            ("sub-border", "root", None, None, "codex", "completed", "delivered", "run-1", borderline,
+             json.dumps({"title": "Borderline worker", "nativeTaskRef": {"driver": "codex", "nativeId": "n-border"}})),
+        )
+
+    clock = [base_time]
+    cache = t3_compat._V2ReadCache()
+    token = t3_compat._v2_read_cache.set(cache)
+    try:
+        first = read_t3_snapshot(base_dir=tmp_path, now=lambda: clock[0])
+        assert first.native_workers == ()
+        saved = dict(cache.workers)
+        assert [row for _, row in saved.values()] == [None]
+
+        # A reading that fails half-way leaves what is known alone.
+        def failing_subagents(*args, **kwargs):
+            raise sqlite3.OperationalError("database is locked")
+
+        monkeypatch.setattr(t3_compat, "_v2_workers", failing_subagents)
+        with pytest.raises(sqlite3.OperationalError):
+            read_t3_snapshot(base_dir=tmp_path, now=lambda: clock[0])
+        assert cache.workers == saved
+        monkeypatch.undo()
+
+        # Clock rolls back 10 minutes: the 24h05m-old worker is now within 24 h and reappears.
+        clock[0] = base_time - timedelta(minutes=10)
+        rolled_back = read_t3_snapshot(base_dir=tmp_path, now=lambda: clock[0])
+        assert len(rolled_back.native_workers) == 1
+        assert rolled_back.native_workers[0].session_title == "Borderline worker"
+    finally:
+        t3_compat._v2_read_cache.reset(token)
