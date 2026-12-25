@@ -176,6 +176,41 @@ def test_a_deleted_fork_parent_still_counts_each_event_once(tmp_path):
         index.close()
 
 
+def test_a_build_saves_in_growing_steps(tmp_path, monkeypatch):
+    """Each save of a build rewrites nearly the whole file."""
+    monkeypatch.setattr(history, "SAVE_ROWS", 1)
+    root = tmp_path / "transcripts"
+    root.mkdir()
+    for number in range(40):
+        (root / f"{number}.jsonl").write_text(claude(str(number), STAMP))
+    saves, totals = {}, {}
+    for builder in (False, True):
+        index = Index(tmp_path / f"state-{builder}/history.sqlite3", builder=builder)
+        statements = []
+        index._connect().set_trace_callback(statements.append)
+        totals[builder] = by_model(index.scan({"claude": (root,)}))
+        index.close()
+        saves[builder] = statements.count("COMMIT")
+    assert totals[True] == totals[False] == {"claude-sonnet-4-5": 40 * 160}
+    assert saves[False] >= 40, "a scan in the running app keeps its small steps"
+    assert saves[True] <= 14
+
+
+def test_a_build_that_is_stopped_goes_on_from_its_last_save(old_index, read_one, monkeypatch):
+    path, roots = old_index
+    monkeypatch.setattr(history, "SAVE_ROWS", 1)
+    first = Index(path, builder=True, progress=lambda _report: first.stopping.set())
+    first.scan(roots)
+    first.close()
+    assert read_one.parsed and len(read_one.parsed) < 3
+    second = Index(path, builder=True)
+    try:
+        assert by_model(second.scan(roots)) == {"claude-opus-5-6": 480}
+        assert sorted(read_one.parsed) == ["one.jsonl", "three.jsonl", "two.jsonl"], "a saved transcript was read twice"
+    finally:
+        second.close()
+
+
 def projects(index):
     with sqlite3.connect(index.path) as db:
         return [project for (project,) in db.execute("SELECT project FROM sessions ORDER BY project")]

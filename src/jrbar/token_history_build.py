@@ -44,12 +44,12 @@ def _build(request, outgoing):
     from .token_history_index import TokenHistoryIndex
 
     qos = history_worker_qos()
-    committed = 0
+    read = 0
     def report(row):
-        nonlocal committed
+        nonlocal read
         if row.get("phase") == "reading":
-            committed += row["records"]
-            row["records_committed"] = committed
+            read += row["records"]
+            row["records_read"] = read
         print(json.dumps(row), file=outgoing, flush=True)
     index = TokenHistoryIndex(Path(request["path"]), background_build=False, progress=report, builder=True,
                               parent_pid=request.get("parent_pid", os.getppid()))

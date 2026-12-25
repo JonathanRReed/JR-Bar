@@ -46,6 +46,11 @@ _MAX_SQLITE_TOKEN_COUNT = (1 << 53) - 1
 BUILDER_CACHE_KIB = 65536
 TEMP_CACHE_KIB = 16384
 RECONCILE_KEYS = 4096
+#: Rows are filed by a hash, so every save of a build touches nearly the whole
+#: file. A build therefore saves again when it has read half as many rows as
+#: it already holds.
+SAVE_ROWS = 50_000
+SAVE_GROWTH = 0.5
 _CHILD_IDLE_TIMEOUT_SECONDS = 300.0
 
 
@@ -983,7 +988,8 @@ class TokenHistoryIndex:
                 secret = bytes.fromhex(db.execute("SELECT value FROM meta WHERE key='secret'").fetchone()[0])
                 coverage = {}
                 changed = False
-                rows_since_commit = 0
+                rows_since_report = 0
+                unsaved = 0
                 for provider, binding in (source_bindings or {}).items():
                     key = "source:" + provider
                     encoded = json.dumps(binding, sort_keys=True)
@@ -1140,12 +1146,16 @@ class TokenHistoryIndex:
                             state.pending_files += int(result.stopped_early)
                             changed = True
                             db.execute("INSERT OR REPLACE INTO meta VALUES (?,?)", ("complete:" + provider, "False"))
-                            rows_since_commit += len(result.records)
-                            if rows_since_commit >= 50000:
-                                db.commit()
+                            rows_since_report += len(result.records)
+                            if rows_since_report >= SAVE_ROWS:
+                                unsaved += rows_since_report
+                                held = sum(self.next_seq.values()) - unsaved if self.builder else 0
+                                if unsaved >= held * SAVE_GROWTH:
+                                    db.commit()
+                                    unsaved = 0
                                 if self.progress is not None:
-                                    self.progress({"phase": "reading", "records": rows_since_commit})
-                                rows_since_commit = 0
+                                    self.progress({"phase": "reading", "records": rows_since_report})
+                                rows_since_report = 0
                         if source.walk_complete:
                             for (key,) in db.execute("SELECT id FROM files WHERE root=? AND retained=0", (root_key,)).fetchall():
                                 if key not in present:
@@ -1171,9 +1181,9 @@ class TokenHistoryIndex:
                     self._carry_deleted(
                         db, provider, [f"{provider}:{os.path.realpath(root)}" for root in roots[provider]], cutoff
                     )
-                if self.progress is not None and rows_since_commit:
+                if self.progress is not None and (rows_since_report or unsaved):
                     db.commit()
-                    self.progress({"phase": "reading", "records": rows_since_commit})
+                    self.progress({"phase": "reading", "records": rows_since_report})
                 if not self.file_index_ready:
                     db.commit()
                     db.execute("CREATE INDEX raw_file ON raw(file,seq)")
