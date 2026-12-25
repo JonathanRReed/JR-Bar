@@ -384,3 +384,112 @@ def test_the_chart_notices_a_packed_or_archived_session(codex, monkeypatch):
     seen.append(worker._native_corpus_fingerprint(snapshot))
     assert all(found["codex"]["complete"] for found in seen)
     assert len({repr(found) for found in seen}) == 4
+
+
+def cut(path, at):
+    data = path.read_bytes()
+    path.write_bytes(data[: int(len(data) * at)])
+
+
+def test_damage_far_into_a_long_session_ends_the_reading(codex, monkeypatch, reads):
+    monkeypatch.setattr(token_history_index, "PARSE_CHECK_LIMIT", 2)
+    put(codex, 1)
+    cut(pack(put(codex, 2, events=6000)), at=0.9)
+    real = codex_rollouts.unpacked_size
+    looked = []
+
+    def look(path):
+        looked.append(path)
+        assert len(looked) < 20, "the same file is read for ever"
+        return real(path)
+
+    monkeypatch.setattr(codex_rollouts, "unpacked_size", look)
+    totals = scan(codex)
+    assert coverage(totals).unreadable_files == 1
+    assert coverage(totals).pending_files == 0
+    assert totals.codex_tokens >= 200
+    reads.clear()
+    assert scan(codex).codex_tokens == totals.codex_tokens
+    assert reads == []
+
+
+def test_damage_in_the_part_already_read_keeps_what_was_counted(codex, monkeypatch):
+    path = put(codex, 1, events=6000)
+    assert scan(codex).codex_tokens == 600_000
+    _write(path, session(1, events=6500))
+    cut(pack(path), at=0.4)
+    monkeypatch.setattr(token_history_index, "PARSE_CHECK_LIMIT", 2)
+    totals = scan(codex)
+    assert totals.codex_tokens == 600_000
+    assert coverage(totals).unreadable_files == 1
+
+
+def test_one_failed_read_does_not_mark_a_good_file_as_damaged(codex, monkeypatch):
+    put(codex, 1)
+    pack(put(codex, 2))
+    opened = codex_rollouts.RolloutReader.open
+    monkeypatch.setattr(codex_rollouts.RolloutReader, "open", lambda *_arguments: None)
+    assert coverage(scan(codex)).unreadable_files == 1
+    monkeypatch.setattr(codex_rollouts.RolloutReader, "open", opened)
+    totals = scan(codex)
+    assert totals.codex_tokens == 400
+    assert coverage(totals).status == usage.UsageSourceStatus.OK
+
+
+@pytest.mark.parametrize("bites", [1, 3])
+def test_a_rebuild_keeps_what_a_now_damaged_session_had_counted(codex, monkeypatch, bites):
+    from tests.test_token_history_rebuild import as_version_7
+
+    put(codex, 1)
+    path = put(codex, 2, events=6000)
+    assert scan(codex).codex_tokens == 600_200
+    codex.index.close()
+    as_version_7(codex.path)
+    if bites > 1:
+        monkeypatch.setattr(token_history_index, "PARSE_CHECK_LIMIT", 2)
+    cut(pack(path), at=0.9)
+    codex.index = TokenHistoryIndex(codex.path)
+    for _ in range(3):
+        totals = scan(codex)
+        assert totals.codex_tokens == 600_200
+        assert coverage(totals).unreadable_files == 1
+
+
+@pytest.mark.parametrize("change", ["pack", "archive", "both", "back"])
+def test_a_session_past_the_limit_keeps_its_count_when_codex_moves_it(codex, monkeypatch, change):
+    paths = [put(codex, n) for n in range(4)]
+    if change == "back":
+        paths[0] = archive(codex, paths[0])
+    for n, path in enumerate(paths):
+        os.utime(path, (1_797_000_000 + n, 1_797_000_000 + n))
+    # One limit for each folder, so the oldest is the one left out.
+    monkeypatch.setattr(token_history_index, "HISTORY_MAX_FILES", 4)
+    assert scan(codex).codex_tokens == 800
+    monkeypatch.setattr(token_history_index, "HISTORY_MAX_FILES", 2)
+    old = paths[0]
+    if change in {"pack", "both"}:
+        old = pack(old)
+    if change in {"archive", "both"}:
+        for n in (7, 8):
+            other = archive(codex, put(codex, n))
+            os.utime(other, (1_797_000_200, 1_797_000_200))
+        old.rename(codex.archived / old.name)
+    if change == "back":
+        old.rename(codex.sessions / "2026" / "12" / "01" / old.name)
+    assert scan(codex).codex_tokens == (1200 if change in {"archive", "both"} else 800)
+
+
+def test_two_old_rows_for_one_file_do_not_stop_the_scan(codex):
+    put(codex, 1)
+    scan(codex)
+    db = codex.index._connect()
+    key, root, ordering = db.execute("SELECT key,root,ordering FROM files").fetchone()
+    prefix = key[: key.index(":rollout-") + 1]
+    for number in (1, 2):
+        db.execute("INSERT INTO files(key,provider,root,ordering) VALUES (?,'codex',?,?)", (f"{prefix}{number}:77", root, ordering))
+    db.execute("DELETE FROM files WHERE key=?", (key,))
+    db.commit()
+    codex.index.close()
+    codex.index = TokenHistoryIndex(codex.path)
+    assert scan(codex).codex_tokens == 200
+    assert codex.index.error is None

@@ -52,7 +52,7 @@ from typing import BinaryIO, NamedTuple
 from .capacity_types import (
     SourceKey,
 )
-from .codex_rollouts import RolloutReader, UnpackedStat
+from .codex_rollouts import DamagedRollout, RolloutReader, UnpackedStat
 from .private_io import atomic_private_write, ensure_private_directory, read_private_text
 from .providers import NegotiatedProviderSource, negotiated_provider_sources
 from .usage_file_index import UsageFileIndex
@@ -715,6 +715,8 @@ class _ParseResult:
     resume_state: dict | None = None
     #: Session id -> the working folder it started in, where the file says.
     folders: dict[str, str] = field(default_factory=dict, repr=False)
+    #: True when a packed file could not be unpacked, so a retry cannot help.
+    damaged: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -1200,7 +1202,7 @@ class _VerifiedPrefix:
     """
 
     __slots__ = (
-        "_budget", "_handle", "_remaining", "parsed_size", "prefix_check",
+        "_budget", "_handle", "_remaining", "damaged", "parsed_size", "prefix_check",
         "read_ok", "stopped_early",
     )
 
@@ -1216,6 +1218,7 @@ class _VerifiedPrefix:
         self._budget = budget
         self.parsed_size = resume_offset
         self.read_ok = True
+        self.damaged = False
         self.stopped_early = False
         self.prefix_check: tuple[int, str] | None = None
 
@@ -1291,8 +1294,9 @@ class _VerifiedPrefix:
                         yield verdict
                     continue
                 yield raw.decode("utf-8", errors="replace")
-        except OSError:
+        except OSError as error:
             self.read_ok = False
+            self.damaged = isinstance(error, DamagedRollout)
         finally:
             if self.read_ok:
                 self.prefix_check = _prefix_check_of(handle, self.parsed_size)
@@ -1995,7 +1999,7 @@ def _parse_codex_file(
         folders=folders,
     )
     if not snapshot.read_ok:
-        return _ParseResult([], 0, False)
+        return _ParseResult([], 0, False, damaged=snapshot.damaged)
     return _ParseResult(
         records,
         malformed_lines,
@@ -2333,7 +2337,7 @@ def _parse_file_tail(
             )
         )
         if not snapshot.read_ok:
-            return _ParseResult([], 0, False)
+            return _ParseResult([], 0, False, damaged=snapshot.damaged)
         # A legacy cumulative-only tail cannot derive its first delta without
         # the cached cumulative endpoint. Refuse this optimization and let the
         # caller perform the existing full reparse instead of overcounting.

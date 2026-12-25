@@ -38,6 +38,10 @@ _MAX_WINDOW_LOG = 27
 _RECENT_BYTES = 256 * 1024 + 4096
 
 
+class DamagedRollout(OSError):
+    """What is inside a packed file is not what it says, now or on a retry."""
+
+
 def is_packed(path: Path) -> bool:
     return path.name.endswith(PACKED_SUFFIX)
 
@@ -58,6 +62,16 @@ def folders(root: Path) -> tuple[Path, ...]:
         if archive.is_relative_to(root.resolve()):
             return (root,)
     return (root, archive)
+
+
+def possible_paths(path: Path, root: Path) -> set[Path]:
+    """Where Codex may have put this session's file by now, in either form."""
+    session = session_name(path.name)
+    if session is None:
+        return {path}
+    sessions, *archive = folders(root)
+    places = {path.parent, sessions.joinpath(*session[8:18].split("-")), *archive}
+    return {place / (session + suffix) for place in places for suffix in (PLAIN_SUFFIX, PACKED_SUFFIX)}
 
 
 @dataclass(frozen=True, slots=True)
@@ -98,7 +112,7 @@ class _Unpacked(io.RawIOBase):
     """The inside of a packed file, a piece at a time.
 
     It hands out exactly the ``size`` bytes the header names. A file that is
-    damaged, cut short, or holds more than it says raises ``OSError``.
+    damaged, cut short, or holds more than it says raises ``DamagedRollout``.
     """
 
     def __init__(self, file: io.BufferedReader, size: int) -> None:
@@ -137,23 +151,23 @@ class _Unpacked(io.RawIOBase):
 
     def _unpack(self, limit: int) -> bytes:
         if self._zstd.eof:
-            raise OSError("packed file holds less than it says")
+            raise DamagedRollout("packed file holds less than it says")
         packed = b""
         if self._zstd.needs_input:
             packed = self._file.read(_PIECE_BYTES)
             if not packed:
-                raise OSError("packed file is cut short")
+                raise DamagedRollout("packed file is cut short")
         try:
             return self._zstd.decompress(packed, max_length=limit)
         except zstd.ZstdError as error:
-            raise OSError("packed file is damaged") from error
+            raise DamagedRollout("packed file is damaged") from error
 
     def _check_end(self) -> None:
         while not self._zstd.eof:
             if self._unpack(1):
-                raise OSError("packed file holds more than it says")
+                raise DamagedRollout("packed file holds more than it says")
         if self._zstd.unused_data or self._file.read(1):
-            raise OSError("packed file has something after its end")
+            raise DamagedRollout("packed file has something after its end")
 
     def read_before(self, count: int, offset: int) -> bytes | None:
         """The ``count`` bytes that end at ``offset``, if still held."""
@@ -191,7 +205,8 @@ class RolloutReader(io.BufferedReader):
 
     @classmethod
     def open(cls, path: Path, info: UnpackedStat, offset: int, buffer_size: int) -> RolloutReader | None:
-        """A reader at ``offset``, or None if this is no longer that file."""
+        """A reader at ``offset``, or None if this is no longer that file.
+        Raises ``DamagedRollout`` if the part before ``offset`` is damaged."""
         paused = cls._paused
         if paused is not None and paused[:-1] == (path, info, offset):
             RolloutReader._paused = None
@@ -210,6 +225,8 @@ class RolloutReader(io.BufferedReader):
                 skipped = len(reader.read(min(offset, buffer_size)))
                 offset -= skipped
             return reader
-        except OSError:
+        except OSError as error:
             file.close()
+            if isinstance(error, DamagedRollout):
+                raise
             return None

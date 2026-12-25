@@ -610,7 +610,9 @@ class TokenHistoryIndex:
                         OR (o.key>'retained:'||p.key||':' AND o.key<'retained:'||p.key||';'))
                 END key
             FROM previous_files p WHERE p.provider=? AND p.root IN ({marks})
-            AND NOT EXISTS (SELECT 1 FROM files f WHERE f.key=p.key AND f.metadata IS NOT NULL)""", (provider, *roots))
+            -- A packed file that turned out damaged was not read to its end.
+            AND NOT EXISTS (SELECT 1 FROM files f WHERE f.key=p.key AND f.metadata IS NOT NULL
+                AND json_extract(f.metadata,'$.damaged') IS NULL)""", (provider, *roots))
         db.execute("DELETE FROM gone WHERE key IN (SELECT key FROM files)")
         db.execute("""INSERT INTO files(key,provider,root,ordering,retained)
             SELECT key,provider,root,ordering,1 FROM gone""")
@@ -748,8 +750,8 @@ class TokenHistoryIndex:
                     AND substr(key,1,?3)=?2 AND substr(key,?3+1,8)!='rollout-' ORDER BY id DESC""",
                     (root_key, prefix, len(prefix))).fetchall():
                 session = rollouts.session_name(_saved_path(ordering).name) if ordering else None
-                if session is None:
-                    continue
+                if session is None or (table == "files" and key not in self.file_metadata):
+                    continue  # the second row of one file; the scan removes it
                 renamed = db.execute(f"UPDATE OR IGNORE {table} SET key=? WHERE id=?", (prefix + session, ident)).rowcount
                 if table == "files" and renamed:
                     self.file_metadata[prefix + session] = self.file_metadata.pop(key)
@@ -777,15 +779,18 @@ class TokenHistoryIndex:
                 self.inventories.pop((provider, str(root)), None)
             missing = [row for row in missing if row[1] not in back]
         if source.coverage.truncated_files or source.coverage.oversized_files:
-            missing = [row for row in missing if not self._still_current(row[2], cutoff)]
+            missing = [row for row in missing if not self._still_current(row[2], root, cutoff)]
         return [ident for ident, _, _ in missing]
 
     @staticmethod
-    def _still_current(ordering, cutoff):
-        try:
-            return bool(ordering) and _saved_path(ordering).lstat().st_mtime >= cutoff
-        except OSError:
+    def _still_current(ordering, root, cutoff):
+        if not ordering:
             return False
+        for path in rollouts.possible_paths(_saved_path(ordering), root):
+            with contextlib.suppress(OSError):
+                if path.lstat().st_mtime >= cutoff:
+                    return True
+        return False
 
     def _remove(self, db, key):
         self._delete_file_rows(db, key)
@@ -1309,16 +1314,19 @@ class TokenHistoryIndex:
                                 raise _RebuildRequired()
                             bite = _CancelableBudget(self, None if packed else parse_budget)
                             if offset is not None:
-                                result = usage._parse_file_tail(
-                                    candidate.path,
-                                    info,
-                                    offset,
-                                    provider,
-                                    secret,
-                                    budget=bite,
-                                    prefix_check=usage._saved_prefix_check(entry),
-                                    codex_state=entry.get("resume"),
-                                )
+                                try:
+                                    result = usage._parse_file_tail(
+                                        candidate.path,
+                                        info,
+                                        offset,
+                                        provider,
+                                        secret,
+                                        budget=bite,
+                                        prefix_check=usage._saved_prefix_check(entry),
+                                        codex_state=entry.get("resume"),
+                                    )
+                                except rollouts.DamagedRollout:
+                                    result = usage._ParseResult([], 0, False, damaged=True)
                             append = result is not None and result.read_ok
                             if append and provider == "claude" and entry["device"] != info.st_dev:
                                 # A Claude session is named after its file, number
@@ -1329,7 +1337,7 @@ class TokenHistoryIndex:
                                     records=[(row[0], name, *row[2:]) for row in result.records],
                                     folders={name: folder for folder in result.folders.values()},
                                 )
-                            if not append:
+                            if not append and not (result is not None and result.damaged):
                                 if self.background_build is True and entry is not None:
                                     raise _RebuildRequired()
                                 if provider in local.LOCAL_HISTORY_PROVIDERS:
@@ -1345,7 +1353,7 @@ class TokenHistoryIndex:
                                     result = parser(candidate.path, info, secret, bite)
                             if not result.read_ok:
                                 state.unreadable_files += 1
-                                if packed:
+                                if result.damaged:
                                     # Not unpacked again until the file changes.
                                     self._save_entry(db, file_key, {**(entry or {}), "damaged": stamp})
                                 continue
