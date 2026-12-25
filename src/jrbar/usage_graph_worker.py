@@ -17,6 +17,7 @@ import json
 import os
 import sqlite3
 import stat
+import struct
 import sys
 import threading
 import time
@@ -41,8 +42,8 @@ from .usage_heatmap import build_usage_heatmap
 
 #: Persisted answer cache for the ``usage_graph`` socket command. The
 #: build itself is the expensive part (~30-65s cold over a large corpus);
-#: the fingerprint that guards a hit is a stat-only walk (~0.4s over
-#: 9.9k transcripts). The document is only served when every input --
+#: the fingerprint that guards a hit is a stat-only walk (under 0.1s over
+#: 10k transcripts). The document is only served when every input --
 #: transcript trees, ledger files, auxiliary databases, the selected
 #: metric/day-range, today, and the local timezone -- is provably
 #: unchanged, so a cached reply is identical to a fresh scan, not an
@@ -927,7 +928,7 @@ def _build_payload(
         **model, "partial_provider_ids": partial_provider_ids, "reading_files": reading_files,
         "source_statistics": source_statistics,
         "_cache_retry_required": opencode_failed or t3_status in {"partial", "failed"} or any(
-            coverage.status in {usage_stats.UsageSourceStatus.PARTIAL, usage_stats.UsageSourceStatus.FAILED}
+            _coverage_retry_required(coverage)
             for provider, coverage in totals.source_coverage.items() if provider in provider_ids
         ),
         "series": tuple(
@@ -995,6 +996,26 @@ def _build_payload(
     return model, summary
 
 
+def _coverage_retry_required(coverage: usage_stats.UsageSourceCoverage) -> bool:
+    """Whether coverage reflects an unfinished or failed read.
+
+    Hitting ``USAGE_INVENTORY_MAX_FILES`` (``truncated_files``) alone yields the
+    same partial answer on an unchanged tree, so the saved document can be
+    reused while the person still sees PARTIAL.
+    """
+    if coverage.status == usage_stats.UsageSourceStatus.FAILED:
+        return True
+    if coverage.status != usage_stats.UsageSourceStatus.PARTIAL:
+        return False
+    if (
+        coverage.pending_files or coverage.unreadable_files or coverage.malformed_lines
+        or coverage.oversized_files or coverage.walk_failed
+        or (coverage.root_present and not coverage.root_walked)
+    ):
+        return True
+    return coverage.truncated_files == 0
+
+
 def _only_still_reading(coverage) -> bool:
     """Is unread work the only reason this source is not complete?"""
     return (
@@ -1050,17 +1071,16 @@ def _file_fingerprint(path: Path) -> dict:
     }
 
 
+_STAT_PACK = struct.Struct("<QQqqqI").pack
+_U64 = (1 << 64) - 1
+
+
 def _tree_fingerprint(root: Path, suffix: str | tuple[str, ...] = ".jsonl") -> dict:
     """Stat-only fingerprint of every ``suffix`` file under ``root``.
 
     Each regular, non-symlinked file contributes its path and stat identity,
     so a same-size edit to an older file cannot hide under another file's mtime.
     """
-    files = 0
-    total_bytes = 0
-    newest_ns = 0
-    inode_xor = 0
-    digest = hashlib.sha256()
     try:
         root_info = root.lstat()
     except FileNotFoundError:
@@ -1069,36 +1089,61 @@ def _tree_fingerprint(root: Path, suffix: str | tuple[str, ...] = ".jsonl") -> d
         return {"missing": True, "complete": False}
     if not stat.S_ISDIR(root_info.st_mode) or stat.S_ISLNK(root_info.st_mode):
         return {"missing": True, "complete": False}
-    errors = []
-    try:
-        walker = os.walk(root, followlinks=False, onerror=errors.append)
-        for directory, dirnames, filenames in walker:
-            dirnames.sort()
-            base = Path(directory)
-            for name in sorted(filenames):
-                if not name.endswith(suffix):
-                    continue
-                try:
-                    info = (base / name).lstat()
-                except OSError:
-                    errors.append("stat_failed")
-                    continue
-                if stat.S_ISLNK(info.st_mode) or not stat.S_ISREG(info.st_mode):
-                    continue
+    files = total_bytes = newest_ns = inode_xor = 0
+    errors = False
+    root_walked = False
+    digest = hashlib.blake2b(digest_size=32)
+    update, pack = digest.update, _STAT_PACK
+    is_reg, is_dir = stat.S_ISREG, stat.S_ISDIR
+    root_str = str(root)
+    stack: list[tuple[str, bytes]] = [(root_str, b"")]
+    while stack:
+        cur_dir, rel_prefix = stack.pop()
+        dirs: list[str] = []
+        ents: list[tuple[str, os.stat_result]] = []
+        try:
+            with os.scandir(cur_dir) as iterator:
+                root_walked = root_walked or cur_dir == root_str
+                for entry in iterator:
+                    name = entry.name
+                    try:
+                        if entry.is_dir(follow_symlinks=False):
+                            dirs.append(name)
+                            continue
+                        if not name.endswith(suffix):
+                            continue
+                        info = entry.stat(follow_symlinks=False)
+                    except OSError:
+                        errors = True
+                        continue
+                    if is_reg(info.st_mode):
+                        ents.append((name, info))
+        except OSError:
+            errors = True
+            continue
+        cur_prefix = "/" if cur_dir == "/" else cur_dir + "/"
+        for name in sorted(dirs, reverse=True):
+            stack.append((cur_prefix + name, rel_prefix + os.fsencode(name) + b"/"))
+        if ents:
+            chunk = bytearray()
+            for name, info in sorted(ents, key=lambda item: item[0]):
                 files += 1
                 total_bytes += info.st_size
-                newest_ns = max(newest_ns, info.st_mtime_ns)
+                if info.st_mtime_ns > newest_ns:
+                    newest_ns = info.st_mtime_ns
                 inode_xor ^= info.st_ino
-                identity = (
-                    str((base / name).relative_to(root)), info.st_ino, info.st_size,
-                    info.st_mtime_ns, info.st_ctime_ns, info.st_mode,
+                chunk += rel_prefix + os.fsencode(name) + b"\x00" + pack(
+                    info.st_dev & _U64, info.st_ino & _U64, info.st_size, info.st_mtime_ns, info.st_ctime_ns, info.st_mode
                 )
-                digest.update(json.dumps(identity, separators=(",", ":")).encode("utf-8"))
-                digest.update(b"\n")
+            update(chunk)
+    try:
+        current = root.lstat()
     except OSError:
+        current = None
+    if current is None or not is_dir(current.st_mode) or (current.st_dev, current.st_ino) != (root_info.st_dev, root_info.st_ino):
         return {"missing": True, "complete": False}
     return {"files": files, "bytes": total_bytes, "newest_ns": newest_ns,
-            "inos": inode_xor, "stat_digest": digest.hexdigest(), "complete": not errors,
+            "inos": inode_xor, "stat_digest": digest.hexdigest(), "complete": root_walked and not errors,
             "root_stat": [root_info.st_dev, root_info.st_ino, root_info.st_mode,
                           root_info.st_mtime_ns, root_info.st_ctime_ns]}
 
@@ -1193,22 +1238,49 @@ def _usage_doc_cache_path() -> Path:
     return default_state_dir() / _USAGE_DOC_CACHE_NAME
 
 
+def _local_offsets(local_now: datetime) -> list[list[int]]:
+    """Every UTC offset the past year's days were counted with: today's, then
+    each day (as days ago) where it differs. Two zones can agree today and
+    still put a July record on different days."""
+    changes: list[list[int]] = []
+    noon = local_now.replace(tzinfo=None, hour=12, minute=0, second=0, microsecond=0)
+    for days_ago in range(max(_VALID_DOCUMENT_DAYS) + 1):
+        offset = (noon - timedelta(days=days_ago)).astimezone().utcoffset()
+        seconds = int(offset.total_seconds()) if offset is not None else 0
+        if not changes or changes[-1][1] != seconds:
+            changes.append([days_ago, seconds])
+    return changes
+
+
 def _usage_doc_cache_meta(
     snapshot: _UsageGraphSettingsSnapshot,
     t3_policy: T3ReadOnlyPolicy | None,
 ) -> dict:
-    """The non-corpus key: what the request resolved to, plus the day and
-    timezone the day-buckets were cut in. A midnight rollover or a tz
-    change must rebuild even on an untouched corpus."""
-    return {
+    """The non-corpus key: what the request resolved to, plus the day,
+    timezone and pricing inputs. A midnight rollover, tz change or pricing
+    override change must rebuild even on an untouched corpus."""
+    local_now = datetime.now().astimezone()
+    offset = local_now.utcoffset()
+    meta: dict[str, object] = {
         "v": _USAGE_DOC_CACHE_VERSION,
         "days": snapshot.usage_graph_days,
         "metric": snapshot.usage_display_mode,
         "providers": sorted(snapshot.usage_graph_providers),
         "t3": [str(part) for part in _build_key(snapshot, t3_policy)[3]],
         "date": date.today().isoformat(),
-        "tz": str(datetime.now().astimezone().tzinfo),
+        "tz": str(local_now.tzinfo),
+        "tz_offset": int(offset.total_seconds()) if offset is not None else None,
+        "tz_offsets": _local_offsets(local_now),
     }
+    if snapshot.usage_display_mode == "cost":
+        from . import model_pricing
+
+        meta["pricing"] = {
+            "table": usage_stats.PRICING_TABLE_VERSION,
+            "as_of": usage_stats.PRICING_TABLE_AS_OF,
+            "overrides": [[key, prices] for key, prices in model_pricing.OVERRIDES.refresh_if_changed()],
+        }
+    return meta
 
 
 def _usage_doc_cache_read() -> dict:
@@ -1219,9 +1291,24 @@ def _usage_doc_cache_read() -> dict:
         document = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return {}
-    if not isinstance(document, dict) or not isinstance(document.get("entries"), dict):
+    if (
+        not isinstance(document, dict)
+        or document.get("v") != _USAGE_DOC_CACHE_VERSION
+        or not isinstance(document.get("entries"), dict)
+    ):
         return {}
     return document
+
+
+def _is_valid_cached_document(document: object) -> bool:
+    if not isinstance(document, dict):
+        return False
+    graph = document.get("graph")
+    return (
+        isinstance(graph, dict)
+        and isinstance(document.get("summary"), str)
+        and all(isinstance(graph.get(k), list) for k in ("labels", "series", "providers", "partial_provider_ids"))
+    )
 
 
 def _usage_doc_cache_write(entries: dict) -> None:
@@ -1256,6 +1343,34 @@ def _agent_histories_found() -> tuple[str, ...]:
     )
 
 
+def cached_usage_graph_document(
+    settings,
+    *,
+    days=None,
+    metric=None,
+    provider_ids=None,
+    t3_policy: T3ReadOnlyPolicy | None = None,
+) -> dict | None:
+    """The saved graph document when every input is provably unchanged, else
+    ``None``, and the caller starts the worker.
+
+    A folder that cannot be read is also ``None``: the worker owns the wording
+    of that failure. The walk has no time limit of its own; the caller sets one.
+    """
+    try:
+        return usage_graph_document(
+            settings,
+            days=days,
+            metric=metric,
+            provider_ids=provider_ids,
+            t3_policy=t3_policy,
+            indexed_only=True,
+            _cache_only=True,
+        )
+    except (OSError, ValueError):
+        return None
+
+
 def usage_graph_document(
     settings,
     *,
@@ -1265,7 +1380,8 @@ def usage_graph_document(
     t3_policy: T3ReadOnlyPolicy | None = None,
     native_reuse: NativeGraphReuse | None = None,
     indexed_only: bool = False,
-) -> dict:
+    _cache_only: bool = False,
+) -> dict | None:
     """The ``usage_graph`` command's reply: ``{"graph": model, "summary": "..."}``.
 
     days/metric/provider_ids are per-request overrides -- a pane asking
@@ -1334,6 +1450,10 @@ def usage_graph_document(
     )
     meta = _usage_doc_cache_meta(resolved_snapshot, t3_policy)
     meta_key = json.dumps(meta, sort_keys=True, separators=(",", ":"))
+    cache = _usage_doc_cache_read()
+    entry = (cache.get("entries") or {}).get(meta_key)
+    if _cache_only and (not isinstance(entry, dict) or not _is_valid_cached_document(entry.get("document"))):
+        return None
     fingerprint = _corpus_fingerprint(resolved_snapshot, t3_policy=t3_policy)
     complete_native_witness = all(
         value.get("complete") is True for key, value in fingerprint.items()
@@ -1344,16 +1464,17 @@ def usage_graph_document(
         native_reuse.observe(native)
         meta["native_admission"] = repr(native.sources)
         meta_key = json.dumps(meta, sort_keys=True, separators=(",", ":"))
-    cache = _usage_doc_cache_read()
-    entry = (cache.get("entries") or {}).get(meta_key)
+        entry = (cache.get("entries") or {}).get(meta_key)
     if (
         isinstance(entry, dict)
         and entry.get("fingerprint") == fingerprint
-        and isinstance(entry.get("document"), dict)
+        and _is_valid_cached_document(entry.get("document"))
         and complete_native_witness
         and (native is None or native.complete)
     ):
         return entry["document"]
+    if _cache_only:
+        return None
     options = {"native_reuse": native_reuse, "native_binding": native} if native_reuse is not None else {}
     model, summary = _build_payload(resolved_snapshot, t3_policy=t3_policy, **options)
     document = _project_graph_document(model, summary, resolved_providers)
@@ -1481,6 +1602,7 @@ def _build_key(
 
 
 __all__ = [
+    "cached_usage_graph_document",
     "scan_t3_activity_statistics",
     "usage_graph_document",
 ]

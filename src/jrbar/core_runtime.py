@@ -2732,7 +2732,8 @@ def _cmd_usage_graph(self, args):
     """The shared-axis usage chart -- the Overview's Usage pane.
 
     Days, metric and providers are per-request overrides. The requested
-    graph runs in a disposable user-initiated worker.
+    graph runs in a disposable user-initiated worker, unless nothing it
+    counts has changed: then the daemon answers with the saved chart.
     """
     from .t3_compat import T3ReadOnlyPolicy
     from .usage_index_worker import UsageIndexUnavailable, graph_document, in_process
