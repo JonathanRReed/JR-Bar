@@ -938,7 +938,8 @@ class _V2ReadCache:
     watermark: datetime | None = None
     reconciled_at: datetime | None = None
     rows: dict = field(default_factory=dict)
-    truncated: bool = False
+    #: The newest root and the newest worker that did not fit, as sort keys.
+    left_out: tuple = (None, None)
     views: dict = field(default_factory=dict)
     payloads: dict = field(default_factory=dict)
     final_views: dict = field(default_factory=dict)
@@ -965,6 +966,7 @@ WITH candidate_threads AS (
     CASE WHEN octet_length(payload_json) <= 65536 THEN payload_json ELSE '{{}}' END AS payload_json
   FROM orchestration_v2_projection_threads AS threads
   WHERE threads.deleted_at IS NULL AND threads.archived_at IS NULL
+    AND threads.project_id IN (SELECT project_id FROM projection_projects WHERE deleted_at IS NULL)
     AND {{lineage_filter}}
   ORDER BY julianday(threads.updated_at) DESC, threads.thread_id ASC
   LIMIT ?
@@ -1196,9 +1198,12 @@ def _read_v2_snapshot(
             f"(julianday(threads.updated_at) >= julianday(?) OR EXISTS (SELECT 1 FROM orchestration_v2_projection_runs runs "
             f"WHERE runs.thread_id = threads.thread_id AND runs.status IN {_V2_ACTIVE_RUN}))"
         )
-        rows_by_id = {key: row for key, row in cache.rows.items() if key not in selected}
         reconcile = (cache.reconciled_at is None
                      or not 0 <= (observed_at - cache.reconciled_at).total_seconds() < T3_RECONCILE_INTERVAL_SECONDS)
+        # What was left out is not in the cache, so a list that was cut off is
+        # read from the start at each of these checks.
+        cold = not cache.watermark or (reconcile and any(cache.left_out))
+        rows_by_id = {} if cold else {key: row for key, row in cache.rows.items() if key not in selected}
         if reconcile and rows_by_id:
             # Archival and deletion need not advance updated_at. Check only
             # identities here; idle threads still avoid the projection joins.
@@ -1208,14 +1213,15 @@ def _read_v2_snapshot(
                 "AND project_id IN (SELECT project_id FROM projection_projects WHERE deleted_at IS NULL)"
             )}
             rows_by_id = {key: row for key, row in rows_by_id.items() if key in retained}
-        truncated = cache.truncated
-        if not cache.watermark:
+        if cold:
             roots = connection.execute(query.replace("{lineage_filter}", f"NOT ({worker_filter})"), (T3_MAX_THREADS + 1,)).fetchall()
             workers = connection.execute(query.replace("{lineage_filter}", f"{recent_worker} AND ({worker_filter})"), (cutoff.isoformat(), T3_MAX_THREADS + 1,)).fetchall()
-            truncated = len(roots) > T3_MAX_THREADS or len(workers) > T3_MAX_THREADS
-            rows_by_id.update((row["thread_id"], row) for row in (*roots[:T3_MAX_THREADS], *workers[:T3_MAX_THREADS]))
-        # The initial windows must not displace a live child or its parent.
-        refresh = selected if cache.watermark else live - rows_by_id.keys()
+            rows_by_id.update((row["thread_id"], row) for row in (*roots, *workers))
+        # The windows must not displace a live child or its parent, nor a
+        # thread that waits for the person.
+        waiting = {key for key, row in cache.rows.items()
+                   if row["pending_approval_count"] > 0 or row["pending_user_input_count"] > 0}
+        refresh = (live | waiting) - rows_by_id.keys() if cold else selected
         if refresh:
             # Bound both SQLite's variable count and the retained projection.
             ordered = sorted(refresh)
@@ -1229,12 +1235,18 @@ def _read_v2_snapshot(
         thread_times = {key: _latest_time(row["thread_updated_at"]) for key, row in rows_by_id.items()}
         # On a cold read the two windows already contain the timestamps we
         # need. Avoid fetching and parsing the entire history a second time.
-        if not cache.watermark:
-            updated = thread_times
+        # A thread that has just left keeps its time here, or it would count
+        # as changed at every later reading.
+        if cold:
+            updated |= thread_times
+
+        def newest_first(row):
+            return -thread_times[row["thread_id"]].timestamp(), row["thread_id"]
+
         rows = sorted(rows_by_id.values(), key=lambda row: (
-            row["thread_id"] in live or row["active_run_id"] is not None or row["pending_approval_count"] > 0 or row["pending_user_input_count"] > 0,
-            thread_times[row["thread_id"]], row["thread_id"],
-        ), reverse=True)
+            not (row["thread_id"] in live or row["active_run_id"] is not None or row["pending_approval_count"] > 0 or row["pending_user_input_count"] > 0),
+            *newest_first(row),
+        ))
         worker_ids = cache.worker_ids & rows_by_id.keys()
         candidate_ids = sorted(rows_by_id.keys() - cache.rows.keys() | (selected & rows_by_id.keys()))
         if "child_thread_id" in subagent_columns:
@@ -1259,9 +1271,21 @@ def _read_v2_snapshot(
                     workers.append(row)
             else:
                 roots.append(row)
-        truncated |= len(roots) > T3_MAX_THREADS or len(workers) > T3_MAX_THREADS
-        rows = sorted((*roots[:T3_MAX_THREADS], *workers[:T3_MAX_THREADS]),
-                      key=lambda row: (-thread_times[row["thread_id"]].timestamp(), row["thread_id"]))
+        root_out, worker_out = (None, None) if cold else cache.left_out
+        if worker_out is not None and -worker_out[0] < cutoff.timestamp():
+            worker_out = None
+        for kept, out in ((roots, root_out), (workers, worker_out)):
+            if out is not None and (changed - rows_by_id.keys() or len(kept) < T3_MAX_THREADS
+                                    or newest_first(kept[T3_MAX_THREADS - 1]) > out):
+                # A thread that was left out is gone, or belongs in the list now.
+                cache.reconciled_at = None
+                return _read_v2_snapshot(database, environment_id=environment_id, connector=connector, now=now)
+        left_out = tuple(
+            min([*map(newest_first, kept[T3_MAX_THREADS:]), *([out] if out else [])], default=None)
+            for kept, out in ((roots, root_out), (workers, worker_out))
+        )
+        truncated = any(left_out)
+        rows = sorted((*roots[:T3_MAX_THREADS], *workers[:T3_MAX_THREADS]), key=newest_first)
         binding_columns = _table_columns(connection, "orchestration_v2_projection_provider_threads")
         has_driver_bindings = {"provider_thread_id", "driver"}.issubset(binding_columns)
         selected_provider_threads = {row["active_run_thread"] or row["active_provider_thread_id"] for row in rows}
@@ -1536,7 +1560,7 @@ def _read_v2_snapshot(
         cache.worker_ids = worker_ids & {row["thread_id"] for row in rows}
         cache.views = views
         cache.payloads = {row["thread_id"]: payloads[row["thread_id"]] for row in rows}
-        cache.truncated = truncated
+        cache.left_out = left_out
         cache.identity = identity
         cache.rows = {row["thread_id"]: row for row in rows}
         if updated:
