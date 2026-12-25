@@ -239,6 +239,48 @@ def test_a_deleted_fork_parent_still_counts_each_event_once(tmp_path):
         index.close()
 
 
+@pytest.mark.parametrize("how, saves", [
+    ("scan", list(range(1, 41))),  # a scan in the running app keeps its small steps
+    ("build", [1, 2, 3, 5, 8, 12, 18, 27, 40]),
+    ("slow build", list(range(1, 41))),
+])
+def test_a_build_saves_in_growing_steps_or_after_a_while(tmp_path, monkeypatch, how, saves):
+    """Each save of a build rewrites nearly the whole file. What another
+    connection can read is what a build that is killed there has kept."""
+    monkeypatch.setattr(history, "SAVE_ROWS", 1)
+    monkeypatch.setattr(history, "SAVE_SECONDS", 0.0 if how == "slow build" else 1e9)
+    root = tmp_path / "transcripts"
+    root.mkdir()
+    for number in range(40):
+        (root / f"{number}.jsonl").write_text(claude(str(number), STAMP))
+    path = tmp_path / "state/history.sqlite3"
+    kept = []
+
+    def report(_row):
+        with sqlite3.connect(path) as db:
+            kept.append(db.execute("SELECT COUNT(*) FROM raw").fetchone()[0])
+
+    index = Index(path, builder=how != "scan", progress=report)
+    assert by_model(index.scan({"claude": (root,)})) == {"claude-sonnet-4-5": 40 * 160}
+    index.close()
+    assert sorted(set(kept)) == saves
+
+
+def test_a_build_that_is_stopped_goes_on_from_its_last_save(old_index, read_one, monkeypatch):
+    path, roots = old_index
+    monkeypatch.setattr(history, "SAVE_ROWS", 1)
+    first = Index(path, builder=True, progress=lambda _report: first.stopping.set())
+    first.scan(roots)
+    first.close()
+    assert read_one.parsed and len(read_one.parsed) < 3
+    second = Index(path, builder=True)
+    try:
+        assert by_model(second.scan(roots)) == {"claude-opus-5-6": 480}
+        assert sorted(read_one.parsed) == ["one.jsonl", "three.jsonl", "two.jsonl"], "a saved transcript was read twice"
+    finally:
+        second.close()
+
+
 def projects(index):
     with sqlite3.connect(index.path) as db:
         return [project for (project,) in db.execute("SELECT project FROM sessions ORDER BY project")]
