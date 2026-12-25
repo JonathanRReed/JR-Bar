@@ -493,3 +493,74 @@ def test_two_old_rows_for_one_file_do_not_stop_the_scan(codex):
     codex.index = TokenHistoryIndex(codex.path)
     assert scan(codex).codex_tokens == 200
     assert codex.index.error is None
+
+
+def test_a_read_error_that_comes_back_ends_the_pass(codex, monkeypatch, reads):
+    monkeypatch.setattr(token_history_index, "PARSE_CHECK_LIMIT", 2)
+    put(codex, 1)
+    pack(put(codex, 2, events=6000))
+    real = codex_rollouts._Unpacked._unpack
+
+    def failing(self, limit):
+        assert len(reads) < 20, "the same file is read for ever"
+        if self._made > 900_000:
+            raise OSError("the disk did not answer")
+        return real(self, limit)
+
+    monkeypatch.setattr(codex_rollouts._Unpacked, "_unpack", failing)
+    assert coverage(scan(codex)).unreadable_files == 1
+    monkeypatch.setattr(codex_rollouts._Unpacked, "_unpack", real)
+    totals = scan(codex)
+    assert totals.codex_tokens == 600_200
+    assert coverage(totals).status == usage.UsageSourceStatus.OK
+
+
+def old_layout(codex):
+    from tests.test_token_history_rebuild import as_version_7
+
+    codex.index.close()
+    as_version_7(codex.path)
+    codex.index = TokenHistoryIndex(codex.path)
+
+
+def test_a_rebuild_that_was_cut_off_keeps_the_count_of_a_file_that_then_broke(codex, monkeypatch):
+    put(codex, 1)
+    path = put(codex, 2, events=6000)
+    assert scan(codex).codex_tokens == 600_200
+    old_layout(codex)
+    packed = pack(path)
+    monkeypatch.setattr(token_history_index, "PARSE_CHECK_LIMIT", 2)
+    monkeypatch.setattr(token_history_index, "SAVE_ROWS", 1)
+    look = codex_rollouts.unpacked_size
+    bites = []
+
+    def killed(place):
+        bites.append(place)
+        if len(bites) == 2:
+            raise KeyboardInterrupt
+        return look(place)
+
+    monkeypatch.setattr(codex_rollouts, "unpacked_size", killed)
+    with pytest.raises(KeyboardInterrupt):
+        scan(codex)
+    monkeypatch.setattr(codex_rollouts, "unpacked_size", look)
+    codex.index.close()
+    packed.write_bytes(b"")
+    codex.index = TokenHistoryIndex(codex.path)
+    for _ in range(3):
+        assert scan(codex).codex_tokens == 600_200
+
+
+def test_a_session_repaired_after_a_rebuild_can_still_be_deleted(codex):
+    put(codex, 1)
+    path = put(codex, 2, events=600)
+    assert scan(codex).codex_tokens == 60_200
+    old_layout(codex)
+    packed = pack(path)
+    good = packed.read_bytes()
+    cut(packed, at=0.9)
+    assert scan(codex).codex_tokens == 60_200
+    packed.write_bytes(good)
+    assert scan(codex).codex_tokens == 60_200
+    packed.unlink()
+    assert scan(codex).codex_tokens == 200

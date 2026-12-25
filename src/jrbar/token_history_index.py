@@ -611,7 +611,8 @@ class TokenHistoryIndex:
                 END key
             FROM previous_files p WHERE p.provider=? AND p.root IN ({marks})
             -- A packed file that turned out damaged was not read to its end.
-            AND NOT EXISTS (SELECT 1 FROM files f WHERE f.key=p.key AND f.metadata IS NOT NULL
+            AND NOT EXISTS (SELECT 1 FROM files f WHERE f.key=p.key
+                AND json_extract(f.metadata,'$.stat_size') IS NOT NULL
                 AND json_extract(f.metadata,'$.damaged') IS NULL)""", (provider, *roots))
         db.execute("DELETE FROM gone WHERE key IN (SELECT key FROM files)")
         db.execute("""INSERT INTO files(key,provider,root,ordering,retained)
@@ -755,6 +756,12 @@ class TokenHistoryIndex:
                 renamed = db.execute(f"UPDATE OR IGNORE {table} SET key=? WHERE id=?", (prefix + session, ident)).rowcount
                 if table == "files" and renamed:
                     self.file_metadata[prefix + session] = self.file_metadata.pop(key)
+
+    def _drop_retained(self, db, file_key):
+        """Forget what a rebuild kept of a session that has now been read."""
+        kept = "retained:" + file_key
+        for (ident,) in db.execute("SELECT id FROM files WHERE key=?1 OR (key>?1||':' AND key<?1||';')", (kept,)).fetchall():
+            self._remove(db, ident)
 
     def _save_entry(self, db, file_key, entry):
         _, ordering, ident = self.file_metadata[file_key]
@@ -1340,6 +1347,11 @@ class TokenHistoryIndex:
                             if not append and not (result is not None and result.damaged):
                                 if self.background_build is True and entry is not None:
                                     raise _RebuildRequired()
+                                if candidate is half_read:
+                                    # The disk failed between two bites. From
+                                    # the start it would only fail there again.
+                                    state.unreadable_files += 1
+                                    continue
                                 if provider in local.LOCAL_HISTORY_PROVIDERS:
                                     records = local._SCANNERS[provider](Path(root), 0, files=(candidate.path,))
                                     result = usage._ParseResult(
@@ -1397,6 +1409,8 @@ class TokenHistoryIndex:
                                 state.files_read += 1
                                 state.malformed_lines += metadata["malformed_lines"]
                                 state.pending_files += int(result.stopped_early)
+                                if key_is_session and not result.stopped_early:
+                                    self._drop_retained(db, file_key)
                             changed = True
                             db.execute("INSERT OR REPLACE INTO meta VALUES (?,?)", ("complete:" + provider, "False"))
                             rows_since_report += len(result.records)
