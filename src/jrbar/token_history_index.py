@@ -184,6 +184,25 @@ def _inventory(provider, root, *, checkpoint=None):
     )
 
 
+def _device_of(root):
+    try:
+        return root.stat().st_dev
+    except OSError:
+        return None
+
+
+def _file_key(provider, info, root_device):
+    """The name a transcript keeps for as long as it exists.
+
+    macOS can give the same disk another device number at a restart. The
+    number is therefore part of the name only for a file on another disk
+    than its history folder. With it in every name, one restart made every
+    transcript look new, and the whole history was read and written again.
+    """
+    device = "" if info.st_dev == root_device else f"{info.st_dev}:"
+    return f"{provider}:{device}{info.st_ino}"
+
+
 def _sidecar_stamp(path):
     if path.suffix != ".sqlite":
         return None
@@ -616,6 +635,31 @@ class TokenHistoryIndex:
         db.execute("DELETE FROM lineage WHERE dedupe IN (SELECT dedupe FROM deleted_keys) AND NOT EXISTS (SELECT 1 FROM raw r WHERE r.dedupe=lineage.dedupe)")
         db.execute("DROP TABLE deleted_keys")
 
+    def _rename_old_keys(self, db, root_key, provider, root_device, candidates):
+        """Give files saved with their disk's device number the name
+        ``_file_key`` gives them now, so none of them is read again."""
+        prefix = f"{root_key}:{provider}:"
+        elsewhere = {c.info.st_dev for c in candidates} - {root_device}
+        for table in ("files", "previous_files"):
+            if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", (table,)).fetchone() is None:
+                continue
+            saved = {}
+            for ident, name in db.execute(f"""SELECT id,substr(key,?2) FROM {table} WHERE root=?3
+                    AND substr(key,1,?2-1)=?1 AND instr(substr(key,?2),':')>0""", (prefix, len(prefix) + 1, root_key)):
+                device, _, inode = name.partition(":")
+                saved.setdefault(int(device), []).append((inode, ident))
+            # An older number the disk had is not one of a file here now. A scan
+            # stopped half-way left some files under two: the present one wins,
+            # and the scan removes the other, as it does every name it can't find.
+            for device in sorted(saved.keys() - elsewhere, key=lambda number: number != root_device):
+                db.executemany(f"UPDATE OR IGNORE {table} SET key=? WHERE id=?",
+                               [(prefix + inode, ident) for inode, ident in saved[device]])
+                if table == "files":
+                    for inode, _ in saved[device]:
+                        entry = self.file_metadata.pop(f"{prefix}{device}:{inode}", None)
+                        if entry is not None:
+                            self.file_metadata.setdefault(prefix + inode, entry)
+
     def _remove(self, db, key):
         self._delete_file_rows(db, key)
         db.execute("DELETE FROM files WHERE id=?", (key,))
@@ -1025,12 +1069,15 @@ class TokenHistoryIndex:
                         root_key = f"{provider}:{os.path.realpath(root)}"
                         present = set()
                         candidates = sorted(source.candidates, key=lambda c: -c.info.st_mtime_ns)
+                        root_device = _device_of(Path(root))
+                        if root_device is not None:
+                            self._rename_old_keys(db, root_key, provider, root_device, candidates)
                         for ordinal, candidate in enumerate(candidates):
                             if self.checkpoint is not None and ordinal % 128 == 0:
                                 self.checkpoint()
                             if candidate.info.st_mtime < cutoff:
                                 continue
-                            key = root_key + ":" + usage._cache_file_key(provider, candidate.info)
+                            key = root_key + ":" + _file_key(provider, candidate.info, root_device)
                             file_key = key
                             saved = self.file_metadata.get(key)
                             if saved:
@@ -1048,7 +1095,7 @@ class TokenHistoryIndex:
                             if saved and saved[1] != ordering:
                                 self._mark_file(db, key)
                                 db.execute("UPDATE files SET ordering=? WHERE id=?", (ordering, key))
-                                self.file_metadata[root_key + ":" + usage._cache_file_key(provider, info)] = (entry, ordering, key)
+                                self.file_metadata[file_key] = (entry, ordering, key)
                                 changed = True
                             if (
                                 entry
@@ -1069,8 +1116,10 @@ class TokenHistoryIndex:
                                 continue
                             result = None
                             offset = (
-                                usage._incremental_resume_offset(entry, info)
-                                if provider in {"claude", "codex"}
+                                # Found under its name, so it is the same file,
+                                # whatever number its disk has today.
+                                usage._incremental_resume_offset({**entry, "device": info.st_dev}, info)
+                                if entry and provider in {"claude", "codex"}
                                 else None
                             )
                             if self.background_build is True and ((entry is not None and offset is None) or (entry is None and info.st_size > 1024 * 1024)):
@@ -1134,7 +1183,7 @@ class TokenHistoryIndex:
                                 "UPDATE files SET provider=?,root=?,ordering=?,metadata=? WHERE id=?",
                                 (provider, root_key, ordering, json.dumps(metadata), key),
                             )
-                            self.file_metadata[root_key + ":" + usage._cache_file_key(provider, info)] = (metadata, ordering, key)
+                            self.file_metadata[file_key] = (metadata, ordering, key)
                             state.files_read += 1
                             state.malformed_lines += metadata["malformed_lines"]
                             state.pending_files += int(result.stopped_early)
