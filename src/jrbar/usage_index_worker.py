@@ -8,7 +8,9 @@ import selectors
 import signal
 import subprocess
 import sys
+import threading
 import time
+from contextvars import copy_context
 from dataclasses import asdict
 from datetime import date
 from pathlib import Path
@@ -18,6 +20,9 @@ from .env import env_value
 
 IN_PROCESS_ENV = "JRBAR_USAGE_INDEX_IN_PROCESS"
 WORKER_STALL_SECONDS = 30.0
+#: How long a chart request waits for the check of its saved answer. It takes
+#: about 0.1 s over 10,000 transcripts.
+SAVED_CHECK_SECONDS = 2.0
 WORKER_MAX_SECONDS = 300.0
 MAX_REQUEST_BYTES = 128 * 1024
 MAX_REPLY_BYTES = 4 * 1024 * 1024
@@ -145,17 +150,42 @@ def history_document(settings, provider, days, *, now=None, interactive=lambda: 
                 interactive=interactive)
 
 
-def graph_document(settings, *, days, metric, provider_ids, t3_policy, interactive=lambda: True) -> dict:
+_saved_check = threading.Lock()
+
+
+def _saved_graph_document(settings, **request) -> dict | None:
+    """The saved chart if nothing it counts has changed, else ``None``.
+
+    The check looks at every history file. A folder that never answers (a dead
+    network share) must not hold the lane this request is on, so the check has
+    its own thread and a time limit. While one check is stuck, no other starts.
+    """
     from .provider_homes import configured_extra_homes, scan_extra_homes
     from .usage_graph_worker import cached_usage_graph_document
 
-    token = scan_extra_homes.set(configured_extra_homes(settings))
+    if not _saved_check.acquire(blocking=False):
+        return None
+    found: list[dict | None] = []
+
+    def check() -> None:
+        try:
+            scan_extra_homes.set(configured_extra_homes(settings))
+            found.append(cached_usage_graph_document(settings, **request))
+        finally:
+            _saved_check.release()
+
+    thread = threading.Thread(target=copy_context().run, args=(check,), name="usage-saved-check", daemon=True)
     try:
-        cached = cached_usage_graph_document(
-            settings, days=days, metric=metric, provider_ids=provider_ids, t3_policy=t3_policy
-        )
-    finally:
-        scan_extra_homes.reset(token)
+        thread.start()
+    except RuntimeError:  # no thread to be had: the worker answers
+        _saved_check.release()
+        return None
+    thread.join(SAVED_CHECK_SECONDS)
+    return found[0] if found else None
+
+
+def graph_document(settings, *, days, metric, provider_ids, t3_policy, interactive=lambda: True) -> dict:
+    cached = _saved_graph_document(settings, days=days, metric=metric, provider_ids=provider_ids, t3_policy=t3_policy)
     if cached is not None:
         return cached
     defaults = {"usage_graph_days": 7, "usage_display_mode": "tokens", "usage_graph_providers": ()}

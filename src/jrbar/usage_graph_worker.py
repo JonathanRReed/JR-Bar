@@ -1071,7 +1071,8 @@ def _file_fingerprint(path: Path) -> dict:
     }
 
 
-_STAT_PACK = struct.Struct("<iQqqqI").pack
+_STAT_PACK = struct.Struct("<QQqqqI").pack
+_U64 = (1 << 64) - 1
 
 
 def _tree_fingerprint(root: Path, suffix: str | tuple[str, ...] = ".jsonl") -> dict:
@@ -1132,7 +1133,7 @@ def _tree_fingerprint(root: Path, suffix: str | tuple[str, ...] = ".jsonl") -> d
                     newest_ns = info.st_mtime_ns
                 inode_xor ^= info.st_ino
                 chunk += rel_prefix + os.fsencode(name) + b"\x00" + pack(
-                    info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns, info.st_mode
+                    info.st_dev & _U64, info.st_ino & _U64, info.st_size, info.st_mtime_ns, info.st_ctime_ns, info.st_mode
                 )
             update(chunk)
     try:
@@ -1354,9 +1355,7 @@ def cached_usage_graph_document(
     ``None``, and the caller starts the worker.
 
     A folder that cannot be read is also ``None``: the worker owns the wording
-    of that failure. The walk has no time limit of its own, so a folder that
-    never answers (a dead network share) holds the slow lane this request is
-    on, never the main loop.
+    of that failure. The walk has no time limit of its own; the caller sets one.
     """
     try:
         return usage_graph_document(

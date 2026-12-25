@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import sqlite3
+import threading
 import time
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
@@ -587,3 +589,49 @@ def test_merging_homes_keeps_a_failed_walk(failed_first):
     merged = usage_stats._merge_usage_totals((home(failed_first), home(not failed_first))).source_coverage["claude"]
     assert merged.walk_failed is True
     assert usage_graph_worker._coverage_retry_required(merged) is True
+
+
+def test_a_folder_that_never_answers_does_not_hold_the_request(isolated_env, monkeypatch):
+    settings = _settings()
+    opts = {"days": 7, "metric": "tokens", "provider_ids": ("claude",), "t3_policy": None}
+    answers, checks = threading.Event(), []
+
+    def stuck(_settings, **_request):
+        checks.append(threading.current_thread())
+        assert answers.wait(30)
+        return {"saved": True}
+
+    monkeypatch.setattr(usage_graph_worker, "cached_usage_graph_document", stuck)
+    monkeypatch.setattr(usage_index_worker, "SAVED_CHECK_SECONDS", 0.01)
+    monkeypatch.setattr(usage_index_worker, "_run", lambda job, *_args, **_kwargs: {"worker": job["days"]})
+    for _ in range(3):
+        assert usage_index_worker.graph_document(settings, **opts) == {"worker": 7}
+    assert len(checks) == 1, "one stuck check is enough"
+    # The folder answers again, and so does the saved chart.
+    answers.set()
+    checks[0].join(30)
+    with monkeypatch.context() as patch:
+        patch.setattr(threading.Thread, "start", lambda _self: (_ for _ in ()).throw(RuntimeError("can't start new thread")))
+        assert usage_index_worker.graph_document(settings, **opts) == {"worker": 7}
+    monkeypatch.setattr(usage_index_worker, "SAVED_CHECK_SECONDS", 30)
+    assert usage_index_worker.graph_document(settings, **opts) == {"saved": True}
+
+
+@pytest.mark.parametrize("device", [-2, 2**31, 2**40, 2**64 - 1])
+def test_any_device_number_can_be_part_of_the_check(tmp_path, monkeypatch, device):
+    (tmp_path / "a.jsonl").write_text("{}\n")
+
+    class Entry:
+        name = "a.jsonl"
+
+        def is_dir(self, **_kwargs):
+            return False
+
+        def stat(self, **_kwargs):
+            real = (tmp_path / self.name).stat()
+            fields = ("st_ino", "st_size", "st_mtime_ns", "st_ctime_ns", "st_mode")
+            return SimpleNamespace(st_dev=device, **{field: getattr(real, field) for field in fields})
+
+    monkeypatch.setattr(usage_graph_worker.os, "scandir", lambda _path: contextlib.nullcontext([Entry()]))
+    found = usage_graph_worker._tree_fingerprint(tmp_path)
+    assert (found["files"], found["complete"]) == (1, True)
