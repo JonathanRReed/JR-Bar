@@ -44,13 +44,10 @@ MIN_POSITIONAL_LEDS = 4
 #: reads as a flicker; slower than the ceiling reads as eight separate lamps.
 MIN_STEP_MS = 60
 MAX_STEP_MS = 320
-#: Ceiling for the lead-in that paints a roll profile. By default the
-#: lead-in lasts exactly one roll step, so the wave arrives at its own
-#: travelling speed instead of appearing all at once -- and on every lap
-#: after the first the repaint has nothing to change, because a full roll
-#: leaves the profile exactly where it started. A linked Dot also counts on
-#: that length: it uses the pause to come back to rest between sets.
-PROFILE_LEAD_MS = 320
+#: How long a rolling wave stands still each time its program loops, while
+#: the first line is painted again. The firmware can only loop from the first
+#: line, so this cannot be nothing, but one LED's worth of it was a hitch.
+ROLL_LEAD_MS = 20
 
 #: Head-and-tail profiles, brightest first. Each is a fraction of the peak
 #: colour; the roll carries them around the strip.
@@ -120,6 +117,10 @@ def step_ms_for(cycle_ms: int, led_count: int) -> int:
     return max(MIN_STEP_MS, min(MAX_STEP_MS, max(1, int(cycle_ms)) // span))
 
 
+def _lead_ms(lap_ms: int, led_count: int, laps: int) -> int:
+    return ROLL_LEAD_MS if laps > 1 else step_ms_for(lap_ms, led_count)
+
+
 def positional(led_count: int) -> bool:
     """Whether this strip is long enough for a shape to travel along it."""
     return int(led_count) >= MIN_POSITIONAL_LEDS
@@ -176,10 +177,10 @@ def travelling_wave(
     """A head-and-tail profile circulating the strip with no seam.
 
     ``roll`` crossfades between the shifted states, so the crest moves
-    continuously rather than hopping LED to LED; repeating the roll line
-    several times pays the profile repaint once per ``laps`` laps instead of
-    once per lap, which is the difference between a wave and a wave that
-    hesitates every time round.
+    continuously rather than hopping LED to LED. The profile is painted again
+    once per ``laps`` laps, and the wave stands still for that, so the repaint
+    is short. A single lap is one agent's turn among others, and there the
+    repaint is the fade from the last agent's colour.
 
     ``head`` paints the crest in another colour (the tool tint) while the
     tail keeps ``color``. ``tail=DOT_WIPE`` on two LEDs plays the Dot's
@@ -196,7 +197,7 @@ def travelling_wave(
         )
     direction = "roll-left" if reverse else "roll-right"
     duration = max(MIN_STEP_MS * max(1, int(led_count)), int(lap_ms))
-    lead = step_ms_for(duration, led_count) if lead_ms is None else int(lead_ms)
+    lead = _lead_ms(duration, led_count, laps) if lead_ms is None else int(lead_ms)
     return [
         _profile_line(
             color, tail, led_count=led_count, lead_ms=lead, floor=floor, head=head
@@ -244,7 +245,7 @@ def gradient_wave(
     else:
         shades = [gradient_shade(color, place, span_degrees) for place in there_and_back]
     duration = max(MIN_STEP_MS * count, int(lap_ms))
-    lead = step_ms_for(duration, count) if lead_ms is None else int(lead_ms)
+    lead = _lead_ms(duration, count, laps) if lead_ms is None else int(lead_ms)
     direction = "roll-left" if reverse else "roll-right"
     return [
         f"{' '.join(shades)} {_time(lead)} cosine",
@@ -1790,7 +1791,7 @@ __all__ = (
     "MAX_PROGRAM_LINES",
     "MIN_POSITIONAL_LEDS",
     "MIN_STEP_MS",
-    "PROFILE_LEAD_MS",
+    "ROLL_LEAD_MS",
     "TIDE_TAIL",
     "bloom",
     "bounce",

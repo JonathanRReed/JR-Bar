@@ -27,8 +27,9 @@ class Repository:
 
     def git(self, *args, folder=None):
         when = f"@{self.at} +0000"
+        # A commit otherwise starts background upkeep, which writes in .git later.
         done = subprocess.run(
-            ["git", "-c", "commit.gpgsign=false", *args], cwd=folder or self.folder, check=True, capture_output=True, text=True,
+            ["git", "-c", "commit.gpgsign=false", "-c", "maintenance.auto=false", *args], cwd=folder or self.folder, check=True, capture_output=True, text=True,
             env={"PATH": os.environ["PATH"], "HOME": str(self.folder), "GIT_CONFIG_NOSYSTEM": "1",
                  "GIT_AUTHOR_NAME": "Synthetic", "GIT_AUTHOR_EMAIL": "synthetic@example.invalid",
                  "GIT_COMMITTER_NAME": "Synthetic", "GIT_COMMITTER_EMAIL": "synthetic@example.invalid",

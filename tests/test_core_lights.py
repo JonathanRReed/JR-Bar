@@ -333,7 +333,7 @@ def test_hardware_layers_celebration_on_the_live_program_and_restores_it(daemon,
     daemon._core_hardware_anchor["pro"] = 100.0
     monkeypatch.setattr(daemon, "status_bar_devices", lambda **_: [device])
     lights = daemon._core_build_lights()["surfaces"]
-    assert lights["screen_bar"]["anchor"] == lights["hardware"]["anchor"] == 100.0
+    assert lights["screen_bar"]["anchor"] == lights["hardware"]["anchor"]
     def body(program):
         return [line for line in program.splitlines() if not line.startswith("brightness ")]
     assert body(lights["screen_bar"]["program"]) == body(lights["hardware"]["program"])

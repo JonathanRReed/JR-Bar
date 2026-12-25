@@ -161,8 +161,10 @@ Confetti plays only while the Confetti toy is on (**Settings > Toys**). The
 card's **Test burst** fires one on demand; if that works, a trigger or a
 hush kept the real one back.
 
-- The trigger row must be on: **Weekly reset**, **Session completed**,
-  **All caught up**, **Codex banked credits** or **Milestones**. A reset the
+- The trigger row must be on: **Quota resets**, **All caught up**,
+  **Codex banked credits** or **Milestones**. Quota resets covers daily,
+  weekly and monthly windows; turn on **Include 5-hour resets** for the ones
+  that come several times a day. A reset the
   app notices late (hours after its boundary, or one that refilled by under
   50 points) still counts. A reset that happened while the app was away is
   offered again when it reconnects, for 24 hours, and celebrates once.

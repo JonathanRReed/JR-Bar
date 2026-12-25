@@ -468,7 +468,6 @@ def test_request_on_a_completed_work_never_goes_live__and_2_more() -> None:
         batch,
         clock=_clock(wall=1_800_000_010.0, monotonic=110.0),
     )
-    assert progressed.state.requests[0].eligible_elapsed_seconds == 10.0
 
     acknowledged = reduce_operator_state(
         progressed.state,
@@ -477,7 +476,6 @@ def test_request_on_a_completed_work_never_goes_live__and_2_more() -> None:
         acknowledged_requests=frozenset({request_key}),
     )
     assert acknowledged.state.requests[0].phase is RequestPhase.LIVE_ACKNOWLEDGED
-    assert acknowledged.state.requests[0].eligible_elapsed_seconds == 10.0
     assert acknowledged.state.requests[0].acknowledgement_eligibility is (
         AcknowledgementEligibility.ALREADY_ACKNOWLEDGED
     )
@@ -490,7 +488,6 @@ def test_request_on_a_completed_work_never_goes_live__and_2_more() -> None:
         clock=_clock(wall=1_800_000_030.0, monotonic=130.0),
     )
     assert reversed_ack.state.requests[0].phase is RequestPhase.LIVE_UNACKNOWLEDGED
-    assert reversed_ack.state.requests[0].eligible_elapsed_seconds == 10.0
     assert reversed_ack.events == ()
 
 def test_duplicate_older_and_equal_losing_watermarks_do_not_change_truth_or_emit__and_2_more() -> None:
@@ -1006,7 +1003,6 @@ def test_unknown_request_is_retained_but_never_actionable_or_cued__and_2_more() 
     )
 
     assert stale.state.requests[0].phase is RequestPhase.STALE_HOLD
-    assert stale.state.requests[0].eligible_elapsed_seconds == 10.0
     assert stale.state.requests[0].acknowledgement_eligibility is (
         AcknowledgementEligibility.STALE_HOLD
     )
@@ -1080,7 +1076,6 @@ def test_clock_discontinuity_quarantines_truth_without_terminal_or_resolution_ed
 
     assert slept.state.clock_continuity.status is ClockContinuityStatus.STABLE
     assert slept.state.requests[0].phase is RequestPhase.LIVE_UNACKNOWLEDGED
-    assert slept.state.requests[0].eligible_elapsed_seconds == 3_600.0
 
     # --- scenario: future_dated_fact_is_quarantined_instead_of_becoming_newest
     """A future provider timestamp must not skip over the retained source watermark."""

@@ -1081,6 +1081,8 @@ public struct ConfettiTriggers: Codable, Equatable, Sendable {
     public var sessionCompleted: Bool
     /// Any provider's confirmed quota window refilled.
     public var quotaReset: Bool
+    /// Those include the windows that refill every few hours.
+    public var shortWindowReset: Bool = false
     /// Providers whose resets fire when the main quota-reset trigger is off.
     public var perProviderReset: Set<String>
     /// Codex's banked-credit balance (`credits_remaining`) grew.
@@ -1103,7 +1105,7 @@ public struct ConfettiTriggers: Codable, Equatable, Sendable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case sessionCompleted, quotaReset, perProviderReset, codexBankedReset, allClear
+        case sessionCompleted, quotaReset, shortWindowReset, perProviderReset, codexBankedReset, allClear
         case legacyWeeklyReset = "weeklyReset"
         case milestones
     }
@@ -1113,6 +1115,7 @@ public struct ConfettiTriggers: Codable, Equatable, Sendable {
         sessionCompleted = (try? c.decodeIfPresent(Bool.self, forKey: .sessionCompleted)) ?? false
         quotaReset = (try? c.decodeIfPresent(Bool.self, forKey: .quotaReset))
             ?? (try? c.decodeIfPresent(Bool.self, forKey: .legacyWeeklyReset)) ?? true
+        shortWindowReset = (try? c.decodeIfPresent(Bool.self, forKey: .shortWindowReset)) ?? false
         perProviderReset = Set(((try? c.decodeIfPresent(Set<String>.self, forKey: .perProviderReset)) ?? [])
             .map { $0.lowercased() })
         codexBankedReset = (try? c.decodeIfPresent(Bool.self, forKey: .codexBankedReset)) ?? false
@@ -1124,6 +1127,7 @@ public struct ConfettiTriggers: Codable, Equatable, Sendable {
         var c = encoder.container(keyedBy: CodingKeys.self)
         try c.encode(sessionCompleted, forKey: .sessionCompleted)
         try c.encode(quotaReset, forKey: .quotaReset)
+        try c.encode(shortWindowReset, forKey: .shortWindowReset)
         try c.encode(perProviderReset, forKey: .perProviderReset)
         try c.encode(codexBankedReset, forKey: .codexBankedReset)
         try c.encode(allClear, forKey: .allClear)

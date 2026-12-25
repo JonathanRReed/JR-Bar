@@ -113,6 +113,13 @@ public enum ConfettiTriggerPolicy {
     /// one older than this is history, and a restart never re-fires it.
     public static let eventFreshnessWindow: TimeInterval = 24 * 60 * 60
 
+    /// Whether this lane refills every few hours (`five-hour`, `standard-5h`,
+    /// `go-rolling`, a pool's `-session`). A day or longer is not short.
+    static func isShortWindow(_ lane: String) -> Bool {
+        let words = lane.lowercased().split { !$0.isLetter && !$0.isNumber }
+        return words.contains { ["hour", "hours", "5h", "session", "rolling"].contains($0) }
+    }
+
     /// The dedup key for an event. A `quota_reset` carries the daemon's
     /// stable `event_id`, which survives a daemon restart; the journal's
     /// `cursor` (`<stream>:<id>`) does not outlive its stream, so it keys
@@ -148,6 +155,11 @@ public enum ConfettiTriggerPolicy {
             }
             guard !settings.firedKeys.contains(key) else { return .dropped(.alreadyFired) }
             if settings.triggers.quotaReset {
+                // The providers picked under "Every reset from" count only
+                // while this switch is off, which is also when they show.
+                guard settings.triggers.shortWindowReset || !isShortWindow(lane) else {
+                    return .dropped(.triggerOff)
+                }
                 return .fire(ConfettiFire(reason: .quotaReset, key: key, provider: provider,
                                           eventID: event.eventId))
             }

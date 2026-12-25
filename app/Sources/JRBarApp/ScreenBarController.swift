@@ -461,6 +461,9 @@ final class ScreenBarController {
 
     /// How long a level-only change eases for.
     static let levelCrossfadeSeconds: CFTimeInterval = 0.6
+    /// How long any other new program takes to replace the last one. A strip
+    /// carries a moving light on to the nearest LED; this hides the rest.
+    static let programCrossfadeSeconds: CFTimeInterval = 0.25
 
     /// Whether `new` is `old` with only its `brightness` lines changed —
     /// the same steps, colours and timings at another level. Brightness
@@ -1726,6 +1729,8 @@ final class ScreenBarController {
             // else; the band eases to the new level instead of jumping.
             crossfadeUntil = nil
             view.crossfadeNextChange(over: Self.levelCrossfadeSeconds)
+        } else if !previousText.isEmpty {
+            view.crossfadeNextChange(over: Self.programCrossfadeSeconds)
         }
         installProgram(program, compiledText: compiledText, sourceCount: sourceCount,
                        anchorEpoch: anchorEpoch, transferChanged: transferChanged)

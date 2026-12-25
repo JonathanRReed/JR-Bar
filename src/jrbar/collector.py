@@ -183,10 +183,10 @@ TRANSCRIPT_RECORDS_CACHE_MAX_ENTRIES = (
     CODEX_TRANSCRIPT_MAX_FILES + CLAUDE_TRANSCRIPT_MAX_FILES
 ) * 4
 TRANSCRIPT_FILE_LIST_CACHE_MAX_ENTRIES = 16
-# An estimate that charges a shared string to every record: 500 plain rows
-# count as 1.5 MB. Room for sixteen busy sessions; at 8 MB five filled it and
-# every append parsed its whole transcript again.
-TRANSCRIPT_RECORDS_CACHE_MAX_BYTES = 24 * 1024 * 1024
+# Room for every transcript the monitor reads: 48 files of 500 plain rows
+# count as 40 MB. A file that does not fit is read again in full for each
+# line an agent adds, at twenty times the cost.
+TRANSCRIPT_RECORDS_CACHE_MAX_BYTES = 48 * 1024 * 1024
 TRANSCRIPT_REPLAY_ROW_LIMIT = 4096
 # latest.json is the restore snapshot and a slow feed: socket clients get
 # every change as it lands, but serve.py's /status.json, doctor and the
@@ -287,9 +287,7 @@ class StatusMetadata:
 
 
 def _transcript_retained_bytes(records: tuple[HookEvent, ...]) -> int:
-    # Shared keys and metadata still count at every reference. Calculate
-    # each object's contribution once within this estimate, not per use.
-    return _transcript_object_bytes(records, {})
+    return _transcript_cached_bytes(records, {})[0]
 
 
 def _transcript_metadata(record: HookEvent) -> HookEvent:
@@ -322,10 +320,20 @@ def _transcript_cached_bytes(
         identity = id(record)
         entry = previous.get(identity)
         if entry is None or entry[0] is not record:
-            entry = (record, _transcript_object_bytes(record, {}))
+            entry = (record, _transcript_record_bytes(record))
         sizes[identity] = entry
         total += entry[1]
     return total, sizes
+
+
+def _transcript_record_bytes(record: HookEvent) -> int:
+    # Every event of a file points at the same names, path and session. Charging
+    # each event for them filled the cache long before the memory was used.
+    # Metadata two events happen to share still counts for both.
+    raw = record.raw
+    shared = (*vars(record), *raw, record.provider, record.event_name, record.session_id,
+              *(raw.get(name) for name in ("hook_event_name", "session_id", "transcript_path", "source")))
+    return _transcript_object_bytes(record, {id(value): 0 for value in shared})
 
 
 def _transcript_context_bytes(value: object) -> int:
@@ -3482,7 +3490,8 @@ def _request_to_payload(request: CanonicalRequestTruth) -> dict[str, object]:
             request.semantic_event_key
         ),
         "opened_at_epoch": request.opened_at_epoch,
-        "eligible_elapsed_seconds": request.eligible_elapsed_seconds,
+        # Nothing reads this. Builds before 0.16 refuse a row without it.
+        "eligible_elapsed_seconds": 0.0,
         "observation_authority": int(request._observation_authority),
         **({"quieted": True} if request.quieted else {}),
         **({"host_settles": True} if request.host_settles else {}),
@@ -3731,7 +3740,6 @@ def _request_from_payload(
     watermark = _watermark_from_payload(payload["watermark"])
     event_key = semantic_event_key_from_payload(payload["semantic_event_key"])
     opened = payload["opened_at_epoch"]
-    elapsed = payload["eligible_elapsed_seconds"]
     if (
         key is None
         or watermark is None
@@ -3745,7 +3753,6 @@ def _request_from_payload(
         or type(payload["acknowledgement_eligibility"]) is not str
         or type(payload["observation_authority"]) is not int
         or (opened is not None and type(opened) not in {int, float})
-        or type(elapsed) not in {int, float}
     ):
         raise ValueError("invalid request restore row")
     persisted_phase = RequestPhase(payload["phase"])
@@ -3769,7 +3776,6 @@ def _request_from_payload(
         acknowledgement_eligibility=_restored_request_eligibility(phase),
         semantic_event_key=event_key,
         opened_at_epoch=opened,
-        eligible_elapsed_seconds=elapsed,
         _observation_authority=ObservationAuthority.RESTORED_LAST_KNOWN,
         observed_at_epoch=payload.get("observed_at_epoch"),
         restored_episode=persisted_phase in {RequestPhase.LIVE_UNACKNOWLEDGED, RequestPhase.LIVE_ACKNOWLEDGED},

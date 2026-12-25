@@ -376,7 +376,6 @@ class CanonicalRequestTruth:
     acknowledgement_eligibility: AcknowledgementEligibility
     semantic_event_key: SemanticEventKey
     opened_at_epoch: float | None
-    eligible_elapsed_seconds: float
     _observation_authority: ObservationAuthority = field(
         default=ObservationAuthority.RESTORED_LAST_KNOWN,
         repr=False,
@@ -411,7 +410,6 @@ class CanonicalRequestTruth:
             and type(self.semantic_event_key) is SemanticEventKey
             and self.semantic_event_key.subject_key == self.key
             and opened_valid
-            and _is_finite_nonnegative_number(self.eligible_elapsed_seconds)
             and type(self._observation_authority) is ObservationAuthority
             and (self.permission_transcript is None or type(self.permission_transcript) is PermissionTranscript)
             and type(self.quieted) is bool
@@ -420,11 +418,6 @@ class CanonicalRequestTruth:
             raise OperatorStateValidationError("invalid canonical request truth")
         if self.opened_at_epoch is not None:
             object.__setattr__(self, "opened_at_epoch", float(self.opened_at_epoch))
-        object.__setattr__(
-            self,
-            "eligible_elapsed_seconds",
-            float(self.eligible_elapsed_seconds),
-        )
 
 
 @dataclass(frozen=True, slots=True)
@@ -1432,12 +1425,13 @@ def _determine_continuity(
     )
 
 
-def _floor_covers(floor: RetainedOrderMark | None, work: CanonicalWorkTruth) -> bool:
+def _floor_covers(floor: RetainedOrderMark | None, truth: CanonicalWorkTruth | CanonicalRequestTruth) -> bool:
+    authority = truth.observation_authority if type(truth) is CanonicalWorkTruth else truth._observation_authority
     return (
         floor is not None
-        and floor.observed_at_epoch >= work.observed_at_epoch
-        and floor.authority >= work.observation_authority
-        and compare_watermarks(work.watermark, floor.watermark) is not WatermarkOrder.NEWER
+        and floor.observed_at_epoch >= truth.observed_at_epoch
+        and floor.authority >= authority
+        and compare_watermarks(truth.watermark, floor.watermark) is not WatermarkOrder.NEWER
     )
 
 
@@ -1564,7 +1558,6 @@ def _new_request_truth(
     restored: bool,
     acknowledged: bool,
     replay_observed_at: float | None = None,
-    clock: ClockSample,
     observation_authority: ObservationAuthority,
 ) -> tuple[CanonicalRequestTruth, TransitionKind | None]:
     transition: TransitionKind | None = None
@@ -1581,7 +1574,6 @@ def _new_request_truth(
             fact.watermark,
         )
         opened_at = previous.opened_at_epoch if previous is not None else None
-        eligible = previous.eligible_elapsed_seconds if previous is not None else 0.0
     elif fact.state is ProviderRequestState.UNKNOWN or not _request_actionable(fact):
         phase = RequestPhase.UNKNOWN_EXPIRED
         semantic_key = (
@@ -1594,7 +1586,6 @@ def _new_request_truth(
             )
         )
         opened_at = previous.opened_at_epoch if previous is not None else None
-        eligible = previous.eligible_elapsed_seconds if previous is not None else 0.0
     else:
         # STALE_HOLD is a held ask, not a dead one: a fresh fact about it
         # is the source proving the session is still out there, so the
@@ -1622,11 +1613,6 @@ def _new_request_truth(
                 fact.watermark,
             )
             opened_at = fact.watermark.occurred_at_epoch if replay_observed_at is None else replay_observed_at
-            eligible = (
-                max(0.0, clock.wall_epoch - opened_at)
-                if phase is RequestPhase.LIVE_UNACKNOWLEDGED
-                else 0.0
-            )
             if not restored and not fact.host_settles and phase in {
                 RequestPhase.LIVE_UNACKNOWLEDGED,
                 RequestPhase.LIVE_ACKNOWLEDGED,
@@ -1635,7 +1621,6 @@ def _new_request_truth(
         else:
             semantic_key = previous.semantic_event_key
             opened_at = previous.opened_at_epoch
-            eligible = previous.eligible_elapsed_seconds
 
     transcript = fact.permission_transcript
     if transcript and previous and _retained_request_is_live(previous) and previous.permission_transcript:
@@ -1655,7 +1640,6 @@ def _new_request_truth(
             ),
             semantic_event_key=semantic_key,
             opened_at_epoch=opened_at,
-            eligible_elapsed_seconds=eligible,
             _observation_authority=observation_authority,
             observed_at_epoch=replay_observed_at,
             restored_episode=(
@@ -1715,17 +1699,6 @@ def _event_sort_key(event: CanonicalOperatorEvent) -> tuple[object, ...]:
     return event.key._ordering_key()
 
 
-def _advance_elapsed(
-    previous: CanonicalOperatorState,
-    clock: ClockSample,
-) -> float:
-    if previous.last_clock is None:
-        return 0.0
-    if _clock_discontinuous(previous.last_clock, clock):
-        return 0.0
-    return max(0.0, clock.monotonic_seconds - previous.last_clock.monotonic_seconds)
-
-
 def _source_freshness_for_request(
     request: CanonicalRequestTruth,
     works: dict[WorkKey, CanonicalWorkTruth],
@@ -1767,10 +1740,7 @@ def _next_resting(
     marks: _OrderEdits[WorkKey], floors: _OrderEdits[SourceKey], clock: ClockSample,
 ) -> _RestingWorks:
     """Who rests after this reduction. Resting ends when a batch names or
-    edits the work. Only a work that was looked at can have come to rest,
-    unless a floor moved: then every work is held against it again."""
-    if floors.changed:
-        resting = None
+    edits the work. Only a work that was looked at can have come to rest."""
     keys = frozenset() if resting is None else resting.keys.difference(edited, awake)
     looked_at = works if resting is None else [key for key in awake | edited if key in works]
     now = keys.union(
@@ -1853,14 +1823,31 @@ def reduce_operator_state(
     for work in checked_before:
         # A mark past its retention, already counted in the source's floor,
         # would be retired again below. Only a fact about that work reads it.
+        # The same holds for a request's, which a new turn of its work also reads.
         if work.key not in work_marks and (
             work.key in named_works
             or clock.wall_epoch - work.observed_at_epoch <= ORDER_MARK_RETENTION_SECONDS
             or not _floor_covers(floors.get(work.key.source_key), work)
         ):
             work_marks[work.key] = RetainedOrderMark(work.watermark, work.observation_authority, work.observed_at_epoch)
+    named_requests = {fact.key for fact in batch.request_facts}
+    # Sequence numbers do not order against times, so where a source has one
+    # in play its floor can still move below a request it covers now.
+    sequenced = {
+        mark.watermark.source_key
+        for marks in (work_marks, request_marks, floors) for mark in marks.index.values()
+        if mark.watermark.basis is WatermarkBasis.PROVIDER_SEQUENCE
+    }
+    if batch.watermark.basis is WatermarkBasis.PROVIDER_SEQUENCE:
+        sequenced.add(batch.source_key)
     for request in previous.requests:
-        if request.key not in request_marks:
+        if request.key not in request_marks and (
+            request.key in named_requests
+            or request.key.work_key in named_works
+            or request.key.work_key.source_key in sequenced
+            or clock.wall_epoch - request.observed_at_epoch <= ORDER_MARK_RETENTION_SECONDS
+            or not _floor_covers(floors.get(request.key.work_key.source_key), request)
+        ):
             request_marks[request.key] = RetainedOrderMark(request.watermark, request._observation_authority, request.observed_at_epoch)
     retained_source_watermark = source_watermarks.get(batch.source_key)
 
@@ -2295,7 +2282,6 @@ def reduce_operator_state(
                 source_freshness=batch.source_freshness,
                 restored=restored_batch,
                 acknowledged=fact.key in acknowledged_requests,
-                clock=clock,
                 observation_authority=authority,
                 replay_observed_at=replay_observed,
             )
@@ -2355,7 +2341,6 @@ def reduce_operator_state(
                 timing_uncertain=uncertain,
             )
 
-    elapsed_delta = _advance_elapsed(previous, clock)
     source_timing = {item.source_key: item for item in decision.source_timing}
     new_requests_by_work: dict[WorkKey, ProviderWatermark] = {}
     for key, request in requests.items():
@@ -2467,22 +2452,12 @@ def reduce_operator_state(
         else:
             phase = request.phase
 
-        eligible = request.eligible_elapsed_seconds
-        old = previous_requests.get(key)
-        if (
-            old is not None
-            and old.phase is RequestPhase.LIVE_UNACKNOWLEDGED
-            and phase is RequestPhase.LIVE_UNACKNOWLEDGED
-            and source not in uncertain_sources
-        ):
-            eligible += elapsed_delta
         actionable = request.request_kind is not RequestKind.UNKNOWN and request.next_actor is NextActor.USER
         eligibility = _request_eligibility(phase, actionable=actionable)
         if (
             phase is not request.phase
             or freshness is not request.source_freshness
             or eligibility is not request.acknowledgement_eligibility
-            or eligible != request.eligible_elapsed_seconds
         ):
             if requests is previous_requests:
                 requests = previous_requests.copy()
@@ -2491,7 +2466,6 @@ def reduce_operator_state(
                 phase=phase,
                 source_freshness=freshness,
                 acknowledgement_eligibility=eligibility,
-                eligible_elapsed_seconds=eligible,
             )
 
     # Secondary resolutions and child retirement can update truth outside
@@ -2504,6 +2478,8 @@ def reduce_operator_state(
             work_marks[work.key] = RetainedOrderMark(work.watermark, work.observation_authority, work.observed_at_epoch)
     for request in requests.values():
         mark = request_marks.get(request.key)
+        if mark is None and request is previous_requests.get(request.key):
+            continue
         if mark is None or compare_watermarks(request.watermark, mark.watermark) is WatermarkOrder.NEWER:
             request_marks[request.key] = RetainedOrderMark(request.watermark, request._observation_authority, request.observed_at_epoch)
     # Parents come only from facts, so only a named work can close a loop.
@@ -2651,6 +2627,10 @@ def reduce_operator_state(
         )
         sorted_events = sorted_events[:MAX_EVENTS_PER_REDUCTION]
 
+    # A floor only rises, so it still covers whoever rested under it. Sequence
+    # numbers are the exception: they do not order against times, so a floor
+    # that was one even for a moment holds every work against it again.
+    recheck_resting = False
     for marks, limit, key_order in (
         (work_marks, MAX_CANONICAL_WORKS, _work_sort_key),
         (request_marks, MAX_CANONICAL_REQUESTS, _request_sort_key),
@@ -2701,6 +2681,8 @@ def reduce_operator_state(
                 or observed != floor.observed_at_epoch
             ):
                 floors[source] = RetainedOrderMark(watermark, authority, observed)
+                recheck_resting |= WatermarkBasis.PROVIDER_SEQUENCE in {
+                    watermark.basis, floor.watermark.basis if floor is not None else None}
             del marks[key]
     # Source coverage cannot be silently discarded. Refuse the reduction
     # rather than reopen admission if a malformed/unbounded source set arrives.
@@ -2719,7 +2701,7 @@ def reduce_operator_state(
         work_marks.freeze(_work_sort_key),
         request_marks.freeze(_request_sort_key),
         floors.freeze(_source_sort_key),
-        _next_resting(works, resting, awake, edited, work_marks, floors, clock),
+        _next_resting(works, None if recheck_resting else resting, awake, edited, work_marks, floors, clock),
     )
     state = CanonicalOperatorState(
         schema_version=_STATE_SCHEMA_VERSION,

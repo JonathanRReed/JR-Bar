@@ -50,6 +50,75 @@ def test_reassert_preserves_phase_across_repeated_device_writes(tmp_path, monkey
         previous = elapsed + 1600
 
 
+@pytest.mark.parametrize("motion", ["chase", "gradient", "kitt", "breathe"])
+@pytest.mark.parametrize("reverse", [False, True])
+def test_another_colour_goes_on_from_where_the_light_is(tmp_path, monkeypatch, motion, reverse):
+    """Three colour changes in a row, each at an odd moment. The strip must
+    show what it would have shown had it played the last colour all along."""
+    from jrbar.led_wasm import RawSdLedWasmController
+    from jrbar.motion_shapes import render_motion
+
+    def program(color):
+        params = {"direction": "reverse"} if reverse else {}
+        return "\n".join([*render_motion(motion, color, "#000000", led_count=8, cycle_ms=2000, params=params), "repeat"])
+
+    clock = [100.0]
+    monkeypatch.setattr("jrbar.led_status.time.monotonic", lambda: clock[0])
+    (tmp_path / "alone").mkdir()
+    controller = AgentLedController(device_path=tmp_path)
+    colors = ["#804020", "#204080", "#408020", "#802040"]
+    assert controller.sync_program(program(colors[0]), LedDisplayState.IDLE).changed
+    now = 0
+    for color in colors[1:]:
+        now += 3370
+        clock[0] = 100.0 + now / 1000
+        update = controller.sync_program(program(color), LedDisplayState.IDLE)
+        assert update.changed and update.error is None
+    straight, carried = RawSdLedWasmController(8), RawSdLedWasmController(8)
+    for engine in (straight, carried):
+        engine.reset(0)
+    alone = AgentLedController(device_path=tmp_path / "alone").sync_program(program(colors[-1]), LedDisplayState.IDLE)
+    assert straight.parse(alone.program, 0).ok
+    straight.step_batch(0, 10, now // 10)
+    assert carried.parse(update.program, now).ok
+    # Skip the first moments, while the strip still fades from the old colour.
+    ahead = straight.step_batch(now, 10, 1300)
+    shown = carried.step_batch(now, 10, 1000)
+
+    def far(offset):
+        return sum(abs(a - b) for left, right in zip(ahead[100 + offset:1000 + offset], shown[100:1000])
+                   for p, q in zip(left, right) for a, b in zip(p, q))
+
+    best = min(range(-100, 101), key=far)
+    # A wave turns by whole LEDs: 250 ms each here, so at most half of that.
+    assert abs(best) * 10 <= 130 + 60
+
+
+def test_a_different_light_starts_from_its_beginning(tmp_path, monkeypatch):
+    clock = [100.0]
+    monkeypatch.setattr("jrbar.led_status.time.monotonic", lambda: clock[0])
+    controller = AgentLedController(device_path=tmp_path)
+    controller.sync_program("#163A58 700ms linear\n#603A16 900ms cosine\nrepeat", LedDisplayState.IDLE)
+    clock[0] += 1.1
+    # Another motion, and a one-time cue: neither may start part-way.
+    for program in ("#163A58 700ms linear\n#603A16 500ms cosine\nrepeat", "#204060 700ms linear\noff 900ms cosine",
+                    "#406020 700ms linear\noff 900ms cosine"):
+        update = controller.sync_program(program, LedDisplayState.IDLE)
+        assert update.changed and update.timed is None and update.nominal_program == program
+        clock[0] += 0.3
+
+
+def test_an_ask_never_goes_on_from_the_working_light(tmp_path, monkeypatch):
+    clock = [100.0]
+    monkeypatch.setattr("jrbar.led_status.time.monotonic", lambda: clock[0])
+    controller = AgentLedController(device_path=tmp_path)
+    controller.sync_program("#163A58 700ms linear\n#603A16 900ms cosine\nrepeat", LedDisplayState.WORKING)
+    clock[0] += 1.1
+    ask = "#583A16 700ms linear\n#163A60 900ms cosine\nrepeat"
+    update = controller.sync_program(ask, LedDisplayState.ASK)
+    assert update.changed and update.timed is None and update.nominal_program == ask
+
+
 def test_full_budget_reassert_keeps_running_when_a_phase_cut_cannot_fit(tmp_path, monkeypatch):
     from jrbar.linked_sync import PhaseRotationUnavailable
 

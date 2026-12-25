@@ -48,7 +48,7 @@ ACCOUNT = "claude-account-reset-fixture"
 
 def lane(
     remaining: float,
-    reset_at: float,
+    reset_at: float | None,
     *,
     lane_id: str = "weekly",
     source_id: str = "claude-oauth",
@@ -456,6 +456,32 @@ def test_a_lapsed_window_that_barely_moves_or_comes_back_is_not_a_reset() -> Non
     assert len(first.candidates) == 1
     back = read(T0 + 400, lane(61.0, boundary))
     result = step(refilled, back, candidates=first.candidates)
+    assert result.events == () and result.candidates == ()
+
+
+@pytest.mark.parametrize("boundary", [T0 + 60, T0 - 3600])
+def test_a_full_window_without_a_reset_time_is_the_reset(boundary) -> None:
+    """2026-12-24: Antigravity's week went from 1.4% to 100% left, and named
+    no reset time until the new week was used. The reset was never seen."""
+    before = read(T0, lane(1.4, boundary))
+    unused = read(T0 + 480, lane(100.0, None))
+    first = step(before, unused)
+    assert [event.trigger for event in first.events] == [RESET_TRIGGER_TIMING]
+    assert first.events[0].reset_boundary == boundary
+
+    # The first use names the new week's end, and is no second reset.
+    used = read(T0 + 800, lane(99.0, T0 + 700 + WEEK))
+    second = step(unused, used, seen=frozenset({first.events[0].event_id}))
+    assert second.events == () and second.candidates == ()
+
+
+@pytest.mark.parametrize("before,after", [
+    (lane(1.4, T0 + 3600), lane(100.0, None)),  # The old week is still running.
+    (lane(100.0, T0 + 60), lane(100.0, None)),  # Nothing was used, so nothing refilled.
+    (lane(1.4, T0 + 60), lane(80.0, None)),  # Not a full window.
+])
+def test_a_missing_reset_time_alone_is_not_a_reset(before, after) -> None:
+    result = step(read(T0, before), read(T0 + 480, after))
     assert result.events == () and result.candidates == ()
 
 

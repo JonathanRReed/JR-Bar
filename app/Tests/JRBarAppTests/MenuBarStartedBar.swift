@@ -161,6 +161,7 @@ final class StartedBar {
         hider.scheduleDisplayChange = later
         hider.listingWait.schedule = later
         hider.listingWait.now = { bar.time }
+        hider.systemItemMoved = { mark in bar.place(of: mark.id) != mark.bounds }
         utility.sleep = clock.sleep
         utility.engineClock = { bar.time }
         utility.readAccessibilityTrust = { true }
@@ -238,7 +239,8 @@ final class StartedBar {
             let due = clock.move(to: bar.time)
             if bar.time.truncatingRemainder(dividingBy: 1) == 0 { ticker?.fire() }
             let since = bar.time - max(bar.changedAt, bar.writes.last?.at ?? 0)
-            if due || since < 6 { await settle() }
+            let watching = utility.lastPlan.spacerShortBy >= MenuBarItemHider.spacerShortSlack
+            if due || since < 6 || watching { await settle() }
             bar.tally()
             tally()
         }

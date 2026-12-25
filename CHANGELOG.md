@@ -11,6 +11,7 @@ All notable changes to JR-Bar are documented here.
 - The battery and other system items are never pushed off the bar by the divider.
 - New option, off by default: hide apps with macOS's own switches in System Settings > Menu Bar. JR-Bar shows the list of apps first, and switches them back on when you quit or uninstall.
 - A hidden icon that shows because it changed, or because a rule asked, stays in sight for the seconds you chose. A short time used to pass before the icon appeared.
+- When a notice such as a Live Activity leaves a full bar, macOS puts hidden icons back a little later without saying so. JR-Bar now covers them within seconds. They could stand between macOS's « and JR-Bar's icon for ten minutes.
 - After you unplug a display, JR-Bar's icon returns sooner and keeps hidden icons off the bar straight away.
 - A sub-agent launch, or an approval that the agent's own mode, a reviewer or T3 Code settles, no longer opens the notch or plays a sound. If a person has to answer, the ask alerts as before.
 - A failed agent's red mark leaves the notch after its five seconds.
@@ -44,6 +45,7 @@ All notable changes to JR-Bar are documented here.
 - December's Claude and GPT models have their published prices.
 - A Codex window that nobody has started no longer reads as 0% used.
 - Passing one of your Alert at percentages alerts again.
+- Confetti also celebrates a weekly quota that comes back full before you use it, as Antigravity's does. 5-hour resets no longer set it off unless you turn on Include 5-hour resets.
 - **If you use the CLIProxyAPI hub:** it now follows each provider's Read usage switch. Turn on Read usage for Claude or Codex in Settings > Agents to keep seeing those accounts.
 
 ### Lights
@@ -52,6 +54,7 @@ All notable changes to JR-Bar are documented here.
 - Five new effects: Water fills as an agent works and sloshes when you move the lid, Falling Blocks drops pieces until the row is full, and Newton's Cradle, Rain and Caterpillar join them.
 - Every effect now has its own look on the strip and on the Dot. Scanner is a radar sweep instead of a second Knight Rider, and Aurora, Drift, Gradient, Two Tones, Carousel, Flicker, Chase, Glint, Bloom and Ember are redrawn. A test keeps every pair apart.
 - The older effects fade evenly, keep their hue when dim and no longer blink at each repeat.
+- Moving lights no longer stop for a moment every few laps. When an agent switches tools, the light changes colour or a small notice tints it, a connected strip and the Screen Bar carry on from where the light is. They used to start again from the first LED, several times a minute on a busy Mac. Long programs such as Knight Rider can still start again.
 - Studio is easier to use. It opens on the light playing now and says why. Every effect is a card that moves in your agent's colour; click one to see it large, then use it. Undo puts the old one back.
 - Studio's sidebar shows every page, each says what it is for, and an agent's light and colour have one place to change them. Controls that did nothing are gone.
 - Effects are grouped Calm, Moving and Bright, and the ones that only play for finishes and notices are apart. Cues are named for what happened, with the same names in Studio, Settings and search.
@@ -66,6 +69,7 @@ All notable changes to JR-Bar are documented here.
 - Setup asks whether to keep JR-Bar running. If you say yes, it opens at login and comes back after a crash. Quit still quits.
 - The Mac stays awake while any agent works, and Keep Awake lets go when the working agents have no quota left.
 - JR-Bar does much less work while agents run. In our test with synthetic sessions, the background service used about 70% fewer instructions for each agent event, and the app used about two thirds fewer with the panel closed.
+- With 70 agents working, the background service uses less than half the processor work it did. It used to read a whole transcript again for each new line once more than sixteen were busy, and go through every open question on each agent event.
 - Removed about 19,000 lines of code that nothing used, and ten settings that did nothing. Your settings file still loads.
 
 ### Outcomes

@@ -1090,7 +1090,7 @@ def test_exact_nine_step_canonical_runtime_sequence(tmp_path: Path) -> None:
             (),
             healthy,
             (),
-            ("mailbox",),
+            (),
             False,
         ),
         _StepReceipt(
@@ -1101,7 +1101,7 @@ def test_exact_nine_step_canonical_runtime_sequence(tmp_path: Path) -> None:
             ("courtesy",),
             healthy,
             (),
-            ("completion", "delivery", "lifecycle", "mailbox"),
+            ("completion", "delivery", "lifecycle"),
             False,
             ("work:codex:work:codex|completed|7",),
         ),

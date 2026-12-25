@@ -16,11 +16,11 @@
   "peak_area": 0.0
  },
  {
-  "program": "#00E5FF #007785 #00373D #00171A #000708 #000000 #000000 #000000 250ms cosine\nroll-right 2s linear\nroll-right 2s linear\nroll-right 2s linear\nroll-right 2s linear\nroll-right 2s linear\nroll-right 2s linear\nrepeat",
+  "program": "#00E5FF #007785 #00373D #00171A #000708 #000000 #000000 #000000 20ms cosine\nroll-right 2s linear\nroll-right 2s linear\nroll-right 2s linear\nroll-right 2s linear\nroll-right 2s linear\nroll-right 2s linear\nrepeat",
   "led_count": 8,
   "hertz": 0.0,
   "flashes": 0,
-  "span_ms": 12260,
+  "span_ms": 12020,
   "peak_area": 0.0
  },
  {
@@ -128,11 +128,11 @@
   "peak_area": 1.0
  },
  {
-  "program": "#00E5FF #007785 #00373D #00171A #000708 #000000 #000000 #000000 250ms cosine\nroll-right 2s linear\nroll-right 2s linear\nroll-right 2s linear\nroll-right 2s linear\nroll-right 2s linear\nroll-right 2s linear\nrepeat",
+  "program": "#00E5FF #007785 #00373D #00171A #000708 #000000 #000000 #000000 20ms cosine\nroll-right 2s linear\nroll-right 2s linear\nroll-right 2s linear\nroll-right 2s linear\nroll-right 2s linear\nroll-right 2s linear\nrepeat",
   "led_count": 8,
   "hertz": 0.0,
   "flashes": 0,
-  "span_ms": 12260,
+  "span_ms": 12020,
   "peak_area": 0.0
  },
  {

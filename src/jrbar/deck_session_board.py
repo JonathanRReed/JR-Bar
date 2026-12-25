@@ -11,6 +11,7 @@ import re
 import threading
 from dataclasses import dataclass
 from datetime import datetime, timezone
+from functools import lru_cache
 from itertools import islice
 
 from .models import AgentMode, AgentStatus
@@ -27,7 +28,12 @@ def session_identity(status: AgentStatus) -> str | None:
     # but do not acquire a physical control capability from their display name.
     if type(status) is not AgentStatus or type(status.work_key) is not WorkKey:
         return None
-    raw = json.dumps(work_key_to_payload(status.work_key), sort_keys=True, separators=(",", ":"))
+    return _work_identity(status.work_key)
+
+
+@lru_cache(maxsize=4096)
+def _work_identity(key: WorkKey) -> str:
+    raw = json.dumps(work_key_to_payload(key), sort_keys=True, separators=(",", ":"))
     return hashlib.sha256(raw.encode("utf-8")).hexdigest()
 
 

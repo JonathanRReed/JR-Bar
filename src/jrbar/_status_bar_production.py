@@ -39,6 +39,11 @@ if TYPE_CHECKING:
 # and output state on the main thread far more often than the UI can usefully
 # display them.
 EVENT_COALESCE_SECONDS = _legacy.EVENT_REFRESH_FLOOR_SECONDS
+# Ordinary tool events may keep the main thread busy for this share of the
+# time at most. With many agents a refresh costs more, so they group for
+# longer, up to a second. An ask, a start or a stop never waits for this.
+EVENT_REFRESH_SHARE = 0.04
+EVENT_COALESCE_MAX_SECONDS = 1.0
 FULL_REFRESH_HEARTBEAT_SECONDS = _legacy.STATUS_BAR_REFRESH_SECONDS
 TRANSCRIPT_CHUNK_RECORDS = 32
 TRANSCRIPT_CHUNK_CPU_SECONDS = 0.005
@@ -196,7 +201,7 @@ else:
         def _transcript_service(self) -> TranscriptFallbackService:
             service = getattr(self, "_production_transcript_service", None)
             if service is None:
-                service = TranscriptFallbackService()
+                service = TranscriptFallbackService(rests=True)
                 self._production_transcript_service = service
             return service
 
@@ -826,7 +831,9 @@ else:
                     trailing.invalidate()
                     self._trailing_refresh_timer = None
             last = float(getattr(self, "_last_event_refresh_at", 0.0) or 0.0)
-            floor = 0.05 if urgent else EVENT_COALESCE_SECONDS
+            cost = getattr(self, "_event_refresh_cpu_seconds", 0.0)
+            floor = 0.05 if urgent else min(
+                EVENT_COALESCE_MAX_SECONDS, max(EVENT_COALESCE_SECONDS, cost / EVENT_REFRESH_SHARE))
             if now - last < floor:
                 if getattr(self, "_trailing_refresh_timer", None) is None:
                     self._trailing_refresh_timer = (
@@ -840,12 +847,19 @@ else:
                     )
                 return
             self._last_event_refresh_at = now
-            self.refresh_(None)
+            self._refresh_for_events()
 
         def trailingRefreshFire_(self, _timer):
             self._trailing_refresh_timer = None
             self._last_event_refresh_at = time.monotonic()
-            self.refresh_(None)
+            self._refresh_for_events()
+
+        def _refresh_for_events(self):
+            began = time.thread_time()
+            try:
+                self.refresh_(None)
+            finally:
+                self._event_refresh_cpu_seconds = time.thread_time() - began
 
         def _webhook_service(self) -> WebhookDeliveryService:
             service = getattr(self, "_production_webhook_service", None)

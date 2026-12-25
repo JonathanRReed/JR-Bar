@@ -38,12 +38,22 @@ struct ConfettiTriggerPolicyTests {
 
     // MARK: Events
 
-    @Test("every confirmed provider lane reset fires under defaults")
+    @Test("a reset fires under defaults, and one that comes every few hours only when asked for")
     func quotaReset() {
-        for (provider, lane) in [("claude", "weekly"), ("codex", "five-hour")] {
-            let event = CoreEvent(id: "reset", kind: "quota_reset", provider: provider, lane: lane)
-            let fire = ConfettiTriggerPolicy.eventFire(event, settings: Self.settings())
-            #expect(fire?.reason == .quotaReset && fire?.provider == provider)
+        func verdict(_ lane: String, _ settings: ConfettiSettings) -> ConfettiTriggerVerdict {
+            let event = CoreEvent(id: "reset", kind: "quota_reset", provider: "antigravity", lane: lane)
+            return ConfettiTriggerPolicy.eventVerdict(event, settings: settings)
+        }
+        let fired = ConfettiTriggerVerdict.fire(ConfettiFire(reason: .quotaReset, key: "event:reset", provider: "antigravity"))
+        let withShort = Self.settings { $0.triggers.shortWindowReset = true }
+        let hiddenPick = Self.settings { $0.triggers.perProviderReset = ["antigravity"] }
+        for lane in ["weekly", "gemini-weekly", "standard-7d", "daily", "monthly"] {
+            #expect(verdict(lane, Self.settings()) == fired, "\(lane)")
+        }
+        for lane in ["five-hour", "gemini-five-hour", "standard-5h", "go-rolling", "gemini-session"] {
+            #expect(verdict(lane, Self.settings()) == .dropped(.triggerOff), "\(lane)")
+            #expect(verdict(lane, withShort) == fired, "\(lane)")
+            #expect(verdict(lane, hiddenPick) == .dropped(.triggerOff), "a pick the page hides does not count: \(lane)")
         }
         for event in [CoreEvent(id: "missing-lane", kind: "quota_reset", provider: "codex"),
                       CoreEvent(id: "missing-provider", kind: "quota_reset", lane: "daily"),
@@ -62,6 +72,7 @@ struct ConfettiTriggerPolicyTests {
         let encoded = try JSONEncoder().encode(triggers)
         let object = try #require(JSONSerialization.jsonObject(with: encoded) as? [String: Any])
         #expect(object["quotaReset"] as? Bool == false)
+        #expect(!triggers.shortWindowReset)
         #expect(object["weeklyReset"] == nil)
         #expect(try JSONDecoder().decode(ConfettiTriggers.self, from: encoded) == triggers)
         let preferred = Data(#"{"quotaReset":true,"weeklyReset":false}"#.utf8)

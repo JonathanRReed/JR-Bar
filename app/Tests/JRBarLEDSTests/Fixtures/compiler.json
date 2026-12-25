@@ -16,12 +16,12 @@
   "output": "off 160ms cosine\n#020204 1900ms cosine\noff 2550ms cosine\noff 850ms none\nrepeat"
  },
  {
-  "program": "#00E5FF #007785 #00373D #00171A #000708 #000000 #000000 #000000 250ms cosine\nroll-right 2s linear\nroll-right 2s linear\nroll-right 2s linear\nroll-right 2s linear\nroll-right 2s linear\nroll-right 2s linear\nrepeat",
+  "program": "#00E5FF #007785 #00373D #00171A #000708 #000000 #000000 #000000 20ms cosine\nroll-right 2s linear\nroll-right 2s linear\nroll-right 2s linear\nroll-right 2s linear\nroll-right 2s linear\nroll-right 2s linear\nrepeat",
   "led_count": 8,
   "accepted": true,
   "transformed": false,
   "reasons": [],
-  "output": "#00E5FF #007785 #00373D #00171A #000708 #000000 #000000 #000000 250ms cosine\nroll-right 2s linear\nroll-right 2s linear\nroll-right 2s linear\nroll-right 2s linear\nroll-right 2s linear\nroll-right 2s linear\nrepeat"
+  "output": "#00E5FF #007785 #00373D #00171A #000708 #000000 #000000 #000000 20ms cosine\nroll-right 2s linear\nroll-right 2s linear\nroll-right 2s linear\nroll-right 2s linear\nroll-right 2s linear\nroll-right 2s linear\nrepeat"
  },
  {
   "program": "off 160ms cosine\n#FF3A00 1.6s pulse\nrepeat",
@@ -128,12 +128,12 @@
   "output": "off 160ms cosine\n#6E7278 1900ms cosine\noff 2550ms cosine"
  },
  {
-  "program": "#00E5FF #007785 #00373D #00171A #000708 #000000 #000000 #000000 250ms cosine\nroll-right 2s linear\nroll-right 2s linear\nroll-right 2s linear\nroll-right 2s linear\nroll-right 2s linear\nroll-right 2s linear\nrepeat",
+  "program": "#00E5FF #007785 #00373D #00171A #000708 #000000 #000000 #000000 20ms cosine\nroll-right 2s linear\nroll-right 2s linear\nroll-right 2s linear\nroll-right 2s linear\nroll-right 2s linear\nroll-right 2s linear\nrepeat",
   "led_count": 8,
   "accepted": true,
   "transformed": false,
   "reasons": [],
-  "output": "#00E5FF #007785 #00373D #00171A #000708 #000000 #000000 #000000 250ms cosine\nroll-right 2s linear\nroll-right 2s linear\nroll-right 2s linear\nroll-right 2s linear\nroll-right 2s linear\nroll-right 2s linear\nrepeat"
+  "output": "#00E5FF #007785 #00373D #00171A #000708 #000000 #000000 #000000 20ms cosine\nroll-right 2s linear\nroll-right 2s linear\nroll-right 2s linear\nroll-right 2s linear\nroll-right 2s linear\nroll-right 2s linear\nrepeat"
  },
  {
   "program": "brightness 140\n#FF3A00 1.6s none\noff 1.6s none\nrepeat",

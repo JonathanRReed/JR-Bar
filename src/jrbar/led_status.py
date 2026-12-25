@@ -1379,7 +1379,7 @@ def _travelling_signal(
         lap_ms=lap_ms,
         tail=tail,
         laps=1,
-        lead_ms=max(60, min(shapes.PROFILE_LEAD_MS, lap_ms // 8)),
+        lead_ms=shapes.ROLL_LEAD_MS,
     )
     return "\n".join([*lines, "repeat"])
 
@@ -1590,6 +1590,9 @@ class AgentLedController:
         self.last_target: Path | None = None
         self.last_attempt_monotonic = 0.0
         self.last_applied_monotonic: float | None = None
+        #: The looping program on the device as it was asked for, and when it
+        #: would have started had nothing carried its motion on.
+        self._motion: tuple[str, float] | None = None
         self.last_device_uptime_ms: float | None = None
         self.last_uptime_check_monotonic = 0.0
         self.pending_reboot_repaint = False
@@ -1615,6 +1618,7 @@ class AgentLedController:
         self.last_target = None
         self.last_attempt_monotonic = 0.0
         self.last_applied_monotonic = None
+        self._motion = None
 
     def _for_strip(self, program: str, state: LedDisplayState | None = None) -> str:
         """The strip's last step, in the one place every write goes through.
@@ -1779,10 +1783,6 @@ class AgentLedController:
         # written -- a gain change alone (with statuses/colors unchanged)
         # still produces a different string here and correctly triggers a
         # rewrite, with no separate "did gains change" tracking needed.
-        if ambient is not None and state not in {LedDisplayState.ASK, LedDisplayState.FAILED}:
-            return self.sync_program(program, state, ambient=ambient,
-                single_track=self._single_provider(statuses, colors))
-        self.ambient_layer_until = None
         nominal = program
         program = self._for_strip(program, state)
         # Dedupe on the INPUTS, never the rendered text. Relay bakes a
@@ -1802,10 +1802,15 @@ class AgentLedController:
             relay_elapsed_seconds,
             state,
         )
+        if ambient is not None and state not in {LedDisplayState.ASK, LedDisplayState.FAILED}:
+            return self.sync_program(nominal, state, ambient=ambient, starts_at_zero=identity == program,
+                single_track=self._single_provider(statuses, colors))
+        self.ambient_layer_until = None
         return self._write_deduped_program(
             state,
             program,
             dedupe_token=("snapshot", identity) if identity is not None else None,
+            starts_at_zero=identity == program,
             nominal=nominal,
             single_track=self._single_provider(statuses, colors),
             cadence_token=("program", nominal),
@@ -1835,10 +1840,6 @@ class AgentLedController:
             relay_elapsed_seconds=relay_elapsed_seconds,
             include_attention_arrival=arrival_fresh,
         )
-        if ambient is not None and state not in {LedDisplayState.ASK, LedDisplayState.FAILED}:
-            return self.sync_program(program, state, ambient=ambient,
-                single_track=self._single_provider(projection, colors))
-        self.ambient_layer_until = None
         nominal = program
         program = self._for_strip(program, state)
         identity = self._phase_free_identity(
@@ -1853,10 +1854,15 @@ class AgentLedController:
             relay_elapsed_seconds,
             state,
         )
+        if ambient is not None and state not in {LedDisplayState.ASK, LedDisplayState.FAILED}:
+            return self.sync_program(nominal, state, ambient=ambient, starts_at_zero=identity == program,
+                single_track=self._single_provider(projection, colors))
+        self.ambient_layer_until = None
         return self._write_deduped_program(
             state,
             program,
             dedupe_token=("projection", identity) if identity is not None else None,
+            starts_at_zero=identity == program,
             nominal=nominal,
             single_track=self._single_provider(projection, colors),
             cadence_token=("program", nominal),
@@ -1883,6 +1889,7 @@ class AgentLedController:
         timing: object | None = None,
         hold_visible: bool = True,
         ambient=None,
+        starts_at_zero: bool | None = None,
     ) -> LedStatusWrite:
         """Writes a pre-rendered program through the same gain/dedup/retry
         path sync_snapshot uses -- for displays that aren't derived from
@@ -1897,7 +1904,12 @@ class AgentLedController:
         program must restart with it whatever the deduper thinks),
         ``trim_on_reassert=False`` because its program is already derived
         from the strip's running one, and ``timing`` for the write boundary
-        to rotate and retime it (``linked_sync.DeviceTiming``)."""
+        to rotate and retime it (``linked_sync.DeviceTiming``).
+
+        ``starts_at_zero`` is false for a program that already starts part of
+        the way round. Left out, only one with no token of its own counts."""
+        if starts_at_zero is None:
+            starts_at_zero = dedupe_token is None
         self.ambient_layer_until = None
         cadence_token = ("program", program)
         if ambient is not None and state not in {LedDisplayState.ASK, LedDisplayState.FAILED}:
@@ -1923,6 +1935,7 @@ class AgentLedController:
             single_track=single_track,
             cadence_token=cadence_token,
             timing=timing,
+            starts_at_zero=starts_at_zero,
         )
 
     def sync_transferred_program(
@@ -1947,6 +1960,7 @@ class AgentLedController:
             program,
             dedupe_token=dedupe_token,
             nominal=program,
+            starts_at_zero=dedupe_token is None,
         )
 
     UPTIME_CHECK_SECONDS = 60.0
@@ -2084,6 +2098,7 @@ class AgentLedController:
         single_track: bool = False,
         cadence_token: object | None = None,
         timing: object | None = None,
+        starts_at_zero: bool = False,
     ) -> LedStatusWrite:
         now = time.monotonic()
         nominal = program if nominal is None else nominal
@@ -2108,6 +2123,7 @@ class AgentLedController:
             self.last_program_identity = None
             self.last_attempt_monotonic = 0.0
             self.last_applied_monotonic = None
+            self._motion = None
 
         if (
             not force
@@ -2159,10 +2175,28 @@ class AgentLedController:
                 self._reassert_cadence_at = now
                 return LedStatusWrite(state=state, target=self.last_target, program="", changed=False)
         self.last_attempt_monotonic = now
-        from .linked_sync import DeviceTiming, PhaseRotationUnavailable
+        from .device_writer import apply_latency_ms, take_receipt
+        from .linked_sync import DeviceTiming, PhaseRotationUnavailable, same_motion, turn_wave
 
         to_write = program
         running_nominal = nominal
+        motion = self._motion
+        # Another colour of the light that is playing goes on from where that
+        # light is. Every write starts its program from the first line, so
+        # each tool an agent picked up used to send the light back to LED 0.
+        # So did the tint of a small notice, once as it came and once as it left.
+        # Another state, such as an ask, is news and starts from its beginning.
+        carries = (starts_at_zero and state is self.last_state and not force and not reassert
+                   and timing is None and self.last_error is None
+                   and motion is not None and nominal != motion[0] and same_motion(nominal, motion[0]))
+        if carries:
+            count = led_count_for_target(self.last_target)
+            phase = (time.monotonic() - motion[1]) * 1000.0 + apply_latency_ms(self.last_target)
+            turned, turned_nominal = (turn_wave(text, phase, led_count=count) for text in (program, nominal))
+            if turned is not None and turned_nominal is not None:
+                to_write, running_nominal = turned, turned_nominal
+            else:
+                timing = DeviceTiming(anchor=motion[1], preserve_phase=True, nominal_program=nominal)
         resumes = reassert and self.last_applied_monotonic is not None and timing is None
         if resumes:
             # Rotate the program actually running, including its full loop.
@@ -2171,7 +2205,6 @@ class AgentLedController:
             running_nominal = self.last_nominal_program or nominal
             timing = DeviceTiming(anchor=self.last_applied_monotonic, preserve_phase=True,
                                   nominal_program=running_nominal)
-        from .device_writer import take_receipt
 
         def put() -> Path:
             return write_led_program(
@@ -2188,11 +2221,12 @@ class AgentLedController:
             try:
                 written_target = put()
             except PhaseRotationUnavailable:
-                if not (resumes and foreign):
+                if not carries and not (resumes and foreign):
                     raise
                 # Something else is on the device, so there is no running
-                # clock of ours to keep: start the program again.
-                to_write, running_nominal, timing = program, nominal, None
+                # clock of ours to keep: start the program again. So does a
+                # new colour whose cut does not fit.
+                to_write, running_nominal, timing, carries = program, nominal, None, False
                 written_target = put()
         except PhaseRotationUnavailable:
             # A full program can have no room for a sliced curve. Keep its
@@ -2219,6 +2253,13 @@ class AgentLedController:
         if receipt is not None:
             to_write = receipt.program
         self.last_applied_monotonic = applied_at
+        if carries:
+            # The first start still holds: rounding to an LED never adds up.
+            self._motion = nominal, motion[1]
+        elif timing is None:
+            self._motion = (nominal, applied_at) if starts_at_zero and nominal.rstrip().endswith("repeat") else None
+        elif not resumes:
+            self._motion = None
         # Cue apply/restore writes do not move the base's reassert clock.
         if force or cadence_changed or now - cadence_at >= self.reassert_after_seconds:
             self._reassert_cadence_at = now

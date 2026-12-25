@@ -1,3 +1,4 @@
+import re
 from dataclasses import replace
 from datetime import datetime, timezone
 from types import SimpleNamespace
@@ -192,7 +193,11 @@ def test_ember_renewal_and_reassert_do_not_freeze_the_firmware(tmp_path, monkeyp
     frames = firmware.step_batch(100_000, 80, 40)
     assert len({tuple(frame) for frame in frames}) > 1
     restored = controller.sync_program(base, LedDisplayState.WORKING)
-    assert restored.changed and restored.nominal_program == base
+    # The tint is gone, and the light goes on from where it was.
+    assert restored.changed and restored.timed.rotation == "exact"
+    assert restored.timed.nominal_program != base
+    assert loop_duration_ms(read_program(restored.nominal_program)[0]) == loop_duration_ms(read_program(base)[0])
+    assert set(re.findall("#[0-9A-F]{6}", base)) <= set(re.findall("#[0-9A-F]{6}", restored.nominal_program))
 
 
 def test_ember_is_bounded_and_kitt_wins_for_one_codex_agent(monkeypatch):

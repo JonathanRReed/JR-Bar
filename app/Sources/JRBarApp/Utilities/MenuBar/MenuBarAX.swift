@@ -141,10 +141,10 @@ enum MenuBarAX {
     /// Some status items reject AXMoved and AXResized. Read only the geometry
     /// of the elements under a cover before asking for another inventory.
     nonisolated static func coverGeometryChanged(
-        _ frames: [CoveredFrame], read: (AXUIElement) -> CGRect? = readFrame
+        _ frames: [CoveredFrame], goneCounts: Bool = false, read: (AXUIElement) -> CGRect? = readFrame
     ) -> Bool {
         frames.contains { sample in
-            guard let current = read(sample.element) else { return false }
+            guard let current = read(sample.element) else { return goneCounts }
             return current != sample.bounds
         }
     }

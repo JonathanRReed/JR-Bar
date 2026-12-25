@@ -2943,7 +2943,7 @@ for (const event of [
         dot = program_for_display_state(
             LedDisplayState.WORKING, led_count=2, dot_travel="crossfade"
         ).splitlines()
-        self.assertEqual(dot[0], "#00E5FF #002529 320ms cosine")
+        self.assertEqual(dot[0], "#00E5FF #002529 20ms cosine")
         self.assertEqual(set(dot[1:-1]), {"roll-right 2200ms linear"})
         self.assertEqual(dot[-1], "repeat")
         wipe = program_for_display_state(LedDisplayState.WORKING, led_count=2).splitlines()
@@ -2957,7 +2957,7 @@ for (const event of [
         ).splitlines()
         self.assertEqual(
             pro[0],
-            "#00E5FF #007785 #00373D #00171A #000708 #000000 #000000 #000000 250ms cosine",
+            "#00E5FF #007785 #00373D #00171A #000708 #000000 #000000 #000000 20ms cosine",
         )
         self.assertEqual(set(pro[1:-1]), {"roll-right 2s linear"})
         # Dark rest needs no brightness header at all.
@@ -3023,7 +3023,7 @@ for (const event of [
             # Eight LEDs of head-and-tail profile, then laps of rotation.
             self.assertEqual(len(lines[0].split()), 8 + 2)
             self.assertTrue(lines[0].startswith(f"{cyan} "))
-            self.assertTrue(lines[0].endswith(" 250ms cosine"))
+            self.assertTrue(lines[0].endswith(" 20ms cosine"))
             self.assertEqual(set(lines[1:-1]), {"roll-right 2s linear"})
             self.assertEqual(lines[-1], "repeat")
 
@@ -11439,7 +11439,6 @@ class ModernNotificationControllerTests(unittest.TestCase):
             AcknowledgementEligibility.ELIGIBLE,
             event_key,
             watermark.occurred_at_epoch,
-            500.0,
             ObservationAuthority.AUTHORITATIVE_PROVIDER,
         )
         self.controller.current_operator_state = dataclass_replace(

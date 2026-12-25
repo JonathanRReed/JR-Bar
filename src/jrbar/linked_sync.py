@@ -32,6 +32,7 @@ Everything here is pure: no I/O, no settings, no controller.
 from __future__ import annotations
 
 import math
+import re
 from collections.abc import Callable
 from dataclasses import dataclass, replace
 from functools import lru_cache
@@ -86,6 +87,7 @@ MAX_SYNC_TOLERANCE_MS: Final = 200.0
 SYNC_INTERVAL_SECONDS: Final = 20.0
 #: ``linked_dot_phase_trim_ms`` bounds.
 MAX_PHASE_TRIM_MS: Final = 250.0
+_COLOR: Final = re.compile(r"#[0-9A-Fa-f]{6}")
 
 
 def _bezier(x1: float, y1: float, x2: float, y2: float) -> Callable[[float], float]:
@@ -940,6 +942,41 @@ def wrap_ms(value: float, lap_ms: float) -> float:
         return float(value)
     half = lap_ms / 2.0
     return ((float(value) + half) % lap_ms) - half
+
+
+def same_motion(program: str, other: str) -> bool:
+    """Whether two programs move alike and differ only in colour or level."""
+
+    def shape(text: str) -> list[str]:
+        lines = (line for line in text.splitlines() if not line.startswith("brightness"))
+        return [_COLOR.sub("#", line) for line in lines]
+
+    return shape(program) == shape(other)
+
+
+def turn_wave(program: str, phase: float, *, led_count: int) -> str | None:
+    """A rolling wave started ``phase`` ms in, to the nearest LED: the same
+    program with its first line painted further round. It costs no line,
+    unlike a cut roll. ``None``: not a wave that only rolls."""
+    animation, problems = read_program(program, led_count=led_count)
+    lap = playback_loop_ms(animation) if animation is not None and not errors_only(problems) else None
+    if not lap:
+        return None
+    steps = [step for step in animation.steps if type(step) not in (BrightnessStep, CommentStep)]
+    first, rolls = steps[0], steps[1:-1]
+    if (type(first) is not PaintStep or not rolls or type(rolls[0]) is not RollStep
+            or any(roll != rolls[0] for roll in rolls) or rolls[0].easing not in (None, "linear")):
+        return None
+    lines = program.splitlines()
+    index = next(i for i, line in enumerate(lines) if line.startswith("#") and not line.startswith("# "))
+    colors, rest = lines[index].split()[:led_count], lines[index].split()[led_count:]
+    if not all(_COLOR.fullmatch(color) for color in colors) or any(_COLOR.fullmatch(word) for word in rest):
+        return None
+    lead, per_led = playback_span_ms(first), playback_span_ms(rolls[0]) / led_count
+    leds = round(max(0.0, phase % lap - lead) / per_led) % led_count
+    turn = leds if rolls[0].direction != "roll-left" else -leds
+    lines[index] = " ".join([*colors[-turn:], *colors[:-turn], *rest] if turn else [*colors, *rest])
+    return "\n".join(lines)
 
 
 def fits_budget(program: str) -> bool:

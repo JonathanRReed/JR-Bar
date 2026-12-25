@@ -436,6 +436,11 @@ enum MenuBarItemLister {
     /// CPU.
     @MainActor
     private(set) static var axOwnerPIDs: Set<pid_t> = []
+    /// Apps that had an item and now answer that they have none. macOS
+    /// stops reporting an icon it has pushed off the bar, and puts it back
+    /// without a word, so a quick scan keeps asking them.
+    @MainActor
+    private(set) static var axAbsentPIDs: Set<pid_t> = []
     @MainActor
     private static var lastFullScanAt = Date.distantPast
     @MainActor
@@ -500,6 +505,7 @@ enum MenuBarItemLister {
         var owned = false
         for pid in pids {
             if axOwnerPIDs.remove(pid) != nil { owned = true }
+            axAbsentPIDs.remove(pid)
             slowPIDs.remove(pid)
             launchProbes.noteQuit(pid)
         }
@@ -521,13 +527,15 @@ enum MenuBarItemLister {
     }
 
     /// What one scan asks, from the running apps: every app on a full
-    /// walk, else the known owners, the launched apps due a look and the
-    /// apps that ran out of time last scan. The owners and the retried
+    /// walk, else the known owners, the apps whose item is off the bar,
+    /// the launched apps due a look and the apps that ran out of time last
+    /// scan. The owners and the retried
     /// apps get `MenuBarAX.messagingTimeout`; everyone else the quick
     /// one, except a launched app that can draw UI. Filtering comes
     /// first and reads only the index — no app is asked anything here.
     nonisolated static func scanTargets(apps: [RunningApp], walkAll: Bool, owners: Set<pid_t>,
-                                        launched: Set<pid_t>, slow: Set<pid_t>) -> [MenuBarAX.Target] {
+                                        absent: Set<pid_t> = [], launched: Set<pid_t>,
+                                        slow: Set<pid_t>) -> [MenuBarAX.Target] {
         apps.compactMap { app in
             let pid = app.pid
             // The system's own owners are asked on every scan with the
@@ -540,7 +548,7 @@ enum MenuBarItemLister {
             let system = app.name.map { isSystemOwner(ownerName: $0) } ?? false
             let owner = owners.contains(pid) || slow.contains(pid) || system
             let fresh = launched.contains(pid)
-            guard walkAll || owner || fresh else { return nil }
+            guard walkAll || owner || fresh || absent.contains(pid) else { return nil }
             guard let name = app.name, !name.isEmpty else { return nil }
             let patient = owner || (fresh && app.policy != .prohibited)
             return MenuBarAX.Target(pid: pid, name: name, bundleID: app.bundleID,
@@ -557,6 +565,7 @@ enum MenuBarItemLister {
     @MainActor
     static func publishAXInventory(_ publication: AXPublication) {
         axItems = publication.items
+        axAbsentPIDs = axAbsentPIDs.union(axOwnerPIDs).subtracting(publication.owners)
         axOwnerPIDs = publication.owners
         axInventoryComplete = publication.complete
     }
@@ -599,7 +608,7 @@ enum MenuBarItemLister {
         // it splits cover runs instead of disappearing under a merged one.
         let launched = launchProbes.pids(dueAt: now)
         let targets = scanTargets(apps: RunningApps.shared.apps, walkAll: walkAll, owners: axOwnerPIDs,
-                                  launched: launched, slow: slowPIDs)
+                                  absent: axAbsentPIDs, launched: launched, slow: slowPIDs)
         MenuBarItemHider.log.debug("AX inventory: \(targets.count, privacy: .public) extras owners")
         let scanned = await Task.detached {
             MenuBarAX.scan(targets: targets, rows: rows)

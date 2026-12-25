@@ -3,6 +3,8 @@ import ast
 from pathlib import Path
 from types import SimpleNamespace
 
+import pytest
+
 from jrbar.reset_persistence import ResetPersistence
 
 ROOT = Path(__file__).resolve().parents[1] / 'src' / 'jrbar'
@@ -25,11 +27,12 @@ def test_urgent_refresh_cancels_trailing_wait_but_chatter_stays_coalesced():
         timers.append(result)
         return result
     namespace = dict(time=SimpleNamespace(monotonic=lambda: now[0]), EVENT_COALESCE_SECONDS=.25,
+                     EVENT_COALESCE_MAX_SECONDS=1.0, EVENT_REFRESH_SHARE=.04,
                      _legacy=SimpleNamespace(NSTimer=SimpleNamespace(
                          scheduledTimerWithTimeInterval_target_selector_userInfo_repeats_=timer)))
     refresh = method('_status_bar_production.py', 'refreshFromEvent_', namespace)
     calls = []
-    target = SimpleNamespace(_last_event_refresh_at=100, refresh_=lambda _: calls.append(now[0]))
+    target = SimpleNamespace(_last_event_refresh_at=100, _refresh_for_events=lambda: calls.append(now[0]))
     refresh(target, None)
     assert not calls and len(timers) == 1
     target._event_refresh_urgent = True
@@ -39,6 +42,20 @@ def test_urgent_refresh_cancels_trailing_wait_but_chatter_stays_coalesced():
     now[0] = 100.2
     refresh(target, None)
     assert calls == [100.1] and len(timers) == 2
+
+
+@pytest.mark.parametrize(("cost", "urgent", "wait"), [
+    (0.002, False, 0.25), (0.02, False, 0.5), (0.4, False, 1.0), (0.4, True, 0.05)])
+def test_costly_refreshes_group_ordinary_events_for_longer_but_never_an_ask(cost, urgent, wait):
+    delays, spent = [], iter([10.0, 10.0 + cost])
+    namespace = dict(time=SimpleNamespace(monotonic=lambda: 100.0, thread_time=lambda: next(spent)),
+                     EVENT_COALESCE_SECONDS=.25, EVENT_COALESCE_MAX_SECONDS=1.0, EVENT_REFRESH_SHARE=.04,
+                     _legacy=SimpleNamespace(NSTimer=SimpleNamespace(
+                         scheduledTimerWithTimeInterval_target_selector_userInfo_repeats_=lambda delay, *_: delays.append(delay))))
+    target = SimpleNamespace(_last_event_refresh_at=100.0, _event_refresh_urgent=urgent, refresh_=lambda _: None)
+    method('_status_bar_production.py', '_refresh_for_events', namespace)(target)
+    method('_status_bar_production.py', 'refreshFromEvent_', namespace)(target, None)
+    assert delays == [pytest.approx(wait)]
 
 
 def test_urgent_hint_is_not_lost_behind_already_queued_chatter():
@@ -129,12 +146,13 @@ def test_urgent_burst_has_one_trailing_refresh_within_fifty_milliseconds():
         timers.append(result)
         return result
     namespace = dict(time=SimpleNamespace(monotonic=lambda: now[0]), EVENT_COALESCE_SECONDS=.25,
+                     EVENT_COALESCE_MAX_SECONDS=1.0, EVENT_REFRESH_SHARE=.04,
                      _legacy=SimpleNamespace(NSTimer=SimpleNamespace(
                          scheduledTimerWithTimeInterval_target_selector_userInfo_repeats_=timer)))
     refresh = method('_status_bar_production.py', 'refreshFromEvent_', namespace)
     trailing = method('_status_bar_production.py', 'trailingRefreshFire_', namespace)
     calls = []
-    target = SimpleNamespace(_last_event_refresh_at=99.0, refresh_=lambda _: calls.append(now[0]))
+    target = SimpleNamespace(_last_event_refresh_at=99.0, _refresh_for_events=lambda: calls.append(now[0]))
     target._event_refresh_urgent = True
     refresh(target, None)
     for index in range(20):

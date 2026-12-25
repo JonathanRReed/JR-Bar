@@ -85,6 +85,7 @@ DEFAULTS: Final[Mapping[str, object]] = MappingProxyType(
         "_deck_session_board": None,
         "_emitted_brightness": None,
         "_event_refresh_urgent": False,
+        "_event_refresh_cpu_seconds": 0.0,
         "_glance_light_state": None,
         "_jrbar_command_journal": None,
         "_jrbar_cliproxy_hub_source": None,
