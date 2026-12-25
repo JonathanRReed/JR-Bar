@@ -785,6 +785,9 @@ class ProviderUsageService:
         #: Per-instance scheduled refresh deadlines so a degraded provider's
         #: faster retry cadence does not pull healthy providers forward.
         self._provider_next_refresh_at: dict[tuple[str, str], float] = {}
+        #: When each instance was last asked, so "Updated 20m ago" follows the
+        #: oldest healthy reading and not the latest retry of a broken one.
+        self._provider_asked_at: dict[tuple[str, str], float] = {}
         self._reset_due: tuple[float, tuple[tuple[str, str], ...]] | None = None
         self._last_cadence_plan = plan_adaptive_refresh_cadence(
             (),
@@ -990,6 +993,14 @@ class ProviderUsageService:
             self._menu_last_opened_at = observed_at
             self._replan_cached_cadence_locked(observed_at)
 
+    @staticmethod
+    def _failing_identities(snapshots, gates) -> set[tuple[str, str]]:
+        """Broken instances, and those that fail behind a last good number
+        (their card reads stale, not broken)."""
+        return {s.identity for s in snapshots if is_degraded_snapshot(s)} | {
+            identity for identity, gate in gates.items() if gate.strikes
+        }
+
     def _healthy_interval(
         self, snapshots, plan: AdaptiveRefreshPlan, observed_at: float,
     ) -> float:
@@ -1016,9 +1027,9 @@ class ProviderUsageService:
         )
         if self._provider_next_refresh_at:
             healthy = self._healthy_interval(self._state.snapshots, plan, observed_at)
-            degraded = {s.identity for s in self._state.snapshots if is_degraded_snapshot(s)}
+            failing = self._failing_identities(self._state.snapshots, self._failure_gates)
             self._provider_next_refresh_at = {
-                identity: min(due_at, observed_at + (plan.interval_seconds if identity in degraded else healthy))
+                identity: min(due_at, observed_at + (plan.interval_seconds if identity in failing else healthy))
                 for identity, due_at in self._provider_next_refresh_at.items()
             }
         next_refresh_at = self._state.next_refresh_at
@@ -1255,6 +1266,10 @@ class ProviderUsageService:
         if self._reset_due is not None and self._reset_due[0] <= now:
             due.extend(self._reset_due[1])
         due.extend(self._changed_auth_providers_locked())
+        if due and settings is not None:
+            # One switched off in the settings file: no request, but its card
+            # has to say so.
+            due.extend(p.identity for p in settings.providers if p.identity not in collectible)
         deduped = tuple(dict.fromkeys(due))
         return None if not deduped or set(collectible).issubset(deduped) else deduped
 
@@ -1521,7 +1536,8 @@ class ProviderUsageService:
                     previous_state,
                     observed_at=observed_at,
                     force=force,
-                    wanted=selected is None or bool(
+                    # The hub keeps its own time, so every scheduled pass asks it.
+                    wanted=selected is None or not force or bool(
                         {"claude", "codex"} & (selected_provider_ids | {p for p, _i in selected_instances})
                     ),
                 )
@@ -1592,20 +1608,33 @@ class ProviderUsageService:
                     )
                     state = replace(state, next_refresh_at=observed_at + cadence_plan.interval_seconds)
                 collectible = self._collectible_identities(collection_settings)
-                degraded = {s.identity for s in state.snapshots if is_degraded_snapshot(s)}
+                failing = self._failing_identities(state.snapshots, books.failure_gates)
                 healthy = self._healthy_interval(state.snapshots, cadence_plan, observed_at) if collectible else 0.0
                 updated_due: dict[tuple[str, str], float] = {}
+                asked_at: dict[tuple[str, str], float] = {}
                 for identity in collectible:
                     if selected is None or identity[0] in selected_provider_ids or identity in selected_instances:
+                        asked_at[identity] = observed_at
                         updated_due[identity] = observed_at + (
-                            cadence_plan.interval_seconds if identity in degraded else healthy
+                            cadence_plan.interval_seconds if identity in failing else healthy
                         )
-                    elif identity in self._provider_next_refresh_at:
-                        updated_due[identity] = self._provider_next_refresh_at[identity]
+                    else:
+                        # Without a time of its own (after a restart) it keeps
+                        # the one shared schedule it was saved with.
+                        asked_at[identity] = self._provider_asked_at.get(
+                            identity, self._state.refreshed_at or observed_at
+                        )
+                        updated_due[identity] = self._provider_next_refresh_at.get(
+                            identity, self._state.next_refresh_at or observed_at
+                        )
                 self._provider_next_refresh_at = updated_due
+                self._provider_asked_at = asked_at
+                if not force:
+                    healthy_asked = [at for identity, at in asked_at.items() if identity not in failing]
+                    state = replace(state, refreshed_at=min(healthy_asked, default=observed_at))
                 if collectible:
-                    next_due = min(updated_due.values()) if updated_due else observed_at + cadence_plan.interval_seconds
-                    if any(i not in updated_due and i[1].startswith("cliproxy") for i in degraded):
+                    next_due = min(updated_due.values())
+                    if any(i not in updated_due and i[1].startswith("cliproxy") for i in failing):
                         next_due = min(next_due, observed_at + cadence_plan.interval_seconds)
                     state = replace(state, next_refresh_at=next_due)
                 unread_usage = selected is not None and any(

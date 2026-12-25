@@ -9,6 +9,7 @@ call) running on that same two-minute beat for as long as the Mac was awake.
 
 from __future__ import annotations
 
+import itertools
 from dataclasses import replace
 
 from jrbar import adaptive_refresh
@@ -218,6 +219,7 @@ def _simulate_day(
     sleep_window=None,
     on_step=None,
     use_periodic_ticks: bool = False,
+    extra_source=None,
 ):
     import threading
 
@@ -259,6 +261,7 @@ def _simulate_day(
         timer_factory=lambda delay, cb: (timers.append(_FakeTimer(delay, cb, clock[0])) or timers[-1]),
         incident_lookup=lambda *_args: None,
         partial_publish_after_seconds=None,
+        extra_source=extra_source,
     )
     done = threading.Event()
 
@@ -528,5 +531,125 @@ def test_manual_refresh_asks_every_provider_and_attention_still_shortens_healthy
         clock[0] = 10_280.0
         run()
         assert set(asked) == {("codex", 10_280.0), ("cursor", 10_280.0)}
+    finally:
+        service.close()
+
+
+def test_a_provider_that_fails_behind_its_last_number_keeps_the_quick_retry(tmp_path, monkeypatch) -> None:
+    """Its card reads stale, not broken, so the retry must not follow the card."""
+    def one_timeout(pid, t, now):
+        if pid == "grok":
+            return _failed_snapshot(pid, now, state="source_not_found")
+        if pid == "codex" and 7_190 <= t < 7_260:
+            return _failed_snapshot(pid, now, state="unavailable", reason="response_timed_out")
+        return _ready_snapshot(pid, now)
+
+    calls, _ = _simulate_day(tmp_path, monkeypatch, one_timeout)
+    failed_at = next(t for t in calls["codex"] if 7_190 <= t < 7_260)
+    assert calls["codex"][calls["codex"].index(failed_at) + 1] - failed_at == SETTLED
+    assert failed_at + SETTLED not in calls["claude"]
+
+
+def test_hub_accounts_are_looked_at_on_every_scheduled_pass(tmp_path, monkeypatch) -> None:
+    """The hub reader keeps its own shortest wait; a broken provider that has
+    drifted away from the others must not stop it being asked."""
+    hub: list[float] = []
+
+    def extra(now, force=False):
+        hub.append(now)
+        return (replace(_ready_snapshot("antigravity", now), source_instance_id="cliproxy:aaaaaaaaaaaa"),)
+
+    calls, _ = _simulate_day(
+        tmp_path, monkeypatch,
+        lambda pid, _t, now: (
+            _failed_snapshot(pid, now, state="source_not_found") if pid == "cursor" else _ready_snapshot(pid, now)
+        ),
+        providers=("antigravity", "cursor"), extra_source=extra,
+    )
+    assert len(calls["antigravity"]) == 49
+    assert len(hub) >= len(calls["cursor"]) == 154
+    assert max(later - earlier for earlier, later in itertools.pairwise(hub)) <= SETTLED
+
+
+def test_a_provider_switched_off_in_the_file_soon_reads_as_off(tmp_path, monkeypatch) -> None:
+    changed_at: list[float] = []
+    shown_at: list[float] = []
+
+    def edit_the_file(t, service, settings_box, _do_request):
+        if not changed_at and t >= 3_600:
+            changed_at.append(t)
+            settings_box[0] = replace(settings_box[0], providers=tuple(
+                replace(pref, enabled=False) if pref.provider_id == "codex" else pref
+                for pref in settings_box[0].providers
+            ))
+        if not shown_at and service.snapshot().by_provider("codex").state.value == "disabled":
+            shown_at.append(t)
+
+    calls, _ = _simulate_day(
+        tmp_path, monkeypatch,
+        lambda pid, _t, now: (
+            _failed_snapshot(pid, now, state="source_not_found") if pid == "cursor" else _ready_snapshot(pid, now)
+        ),
+        on_step=edit_the_file,
+    )
+    assert shown_at and shown_at[0] - changed_at[0] <= 2 * SETTLED
+    assert max(calls["codex"]) <= changed_at[0]
+
+
+def test_the_updated_time_follows_the_oldest_healthy_reading(tmp_path, monkeypatch) -> None:
+    ages: set[float] = set()
+
+    def look(_t, service, _settings_box, _do_request):
+        state = service.snapshot()
+        healthy = [state.by_provider(pid).observed_at for pid in ("codex", "claude", "grok")]
+        assert state.refreshed_at == min(healthy)
+        ages.add(max(state.by_provider("cursor").observed_at - state.refreshed_at, 0.0))
+
+    _simulate_day(
+        tmp_path, monkeypatch,
+        lambda pid, _t, now: (
+            _failed_snapshot(pid, now, state="source_not_found") if pid == "cursor" else _ready_snapshot(pid, now)
+        ),
+        on_step=look,
+    )
+    assert max(ages) >= SETTLED
+
+
+def test_after_a_restart_a_scoped_refresh_leaves_no_provider_waiting(tmp_path, monkeypatch) -> None:
+    import threading
+
+    from jrbar import provider_usage_runtime
+
+    monkeypatch.setattr(provider_usage_runtime, "_machine_is_constrained", lambda: False)
+    monkeypatch.setattr(provider_usage_runtime, "credential_fingerprint", lambda *_args, **_kw: None)
+    base = default_provider_usage_settings()
+    settings = replace(base, providers=tuple(
+        replace(pref, enabled=pref.provider_id in {"codex", "cursor"}) for pref in base.providers
+    ))
+    clock = [10_030.0]
+    asked: list[str] = []
+
+    def collector(pid):
+        def collect(_pref, _home, now, _cred):
+            asked.append(pid)
+            return _ready_snapshot(pid, now) if pid == "codex" else _failed_snapshot(pid, now, state="source_not_found")
+        return collect
+
+    saved = provider_usage_runtime.ProviderUsageState(
+        snapshots=(_ready_snapshot("codex", 10_000.0), _failed_snapshot("cursor", 10_000.0, state="source_not_found")),
+        refreshed_at=10_000.0, next_refresh_at=10_120.0, refreshing=False,
+    )
+    service = ProviderUsageService(
+        settings_loader=lambda: settings, credentials=object(), home=tmp_path,
+        collectors={pid: collector(pid) for pid in ("codex", "cursor")},
+        clock=lambda: clock[0], timer_factory=lambda delay, cb: _FakeTimer(delay, cb, clock[0]),
+        incident_lookup=lambda *_args: None, partial_publish_after_seconds=None, state_loader=lambda: saved,
+    )
+    done = threading.Event()
+    try:
+        service.request(callback=lambda _s: done.set(), providers=("codex",), force=True)
+        assert done.wait(timeout=5.0)
+        assert asked == ["codex"]
+        assert service.snapshot().next_refresh_at <= 10_120.0
     finally:
         service.close()
