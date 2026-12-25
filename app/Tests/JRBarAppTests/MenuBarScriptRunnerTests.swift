@@ -60,11 +60,13 @@ struct MenuBarScriptRunnerTests {
     private final class Signals: @unchecked Sendable {
         private let lock = NSLock()
         private var values: [Int32] = []
+        private var target: pid_t?
         func send(_ pid: pid_t, _ signal: Int32) {
             MenuBarScriptRunner.ProcessDriver.system.signalGroup(pid, signal)
-            lock.withLock { values.append(signal) }
+            lock.withLock { values.append(signal); target = pid }
         }
         var sentKill: Bool { lock.withLock { values.contains(SIGKILL) } }
+        var group: pid_t? { lock.withLock { target } }
     }
 
     @Test("ECHILD never waits or signals again after an actual external reap")
@@ -205,6 +207,37 @@ struct MenuBarScriptRunnerTests {
         let receipt = await receipts.waitFor(1).first
         #expect(receipt?.outcome == .cancelled)
         #expect(runner.activeCount == 0)
+    }
+
+    @Test("quitting while scripts are just starting a program leaves none of them running")
+    func quitDuringStart() async throws {
+        let receipts = Receipts()
+        let system = MenuBarScriptRunner.ProcessDriver.system
+        let rounds = 16
+        var groups: [pid_t] = []
+        // Kept until the check: with its file gone too early, a missed /bin/cat could not start.
+        var fixtures: [ChildFixture] = []
+        defer { fixtures.forEach { $0.close() } }
+        for index in 0..<rounds {
+            let fixture = try ChildFixture()
+            fixtures.append(fixture)
+            let signals = Signals()
+            // Reaped below, so each group's number stays ours until it is checked.
+            let driver = MenuBarScriptRunner.ProcessDriver(observe: system.observe, reap: { _ in },
+                                                           signalGroup: signals.send)
+            let runner = MenuBarScriptRunner(process: driver, report: receipts.record)
+            runner.start()
+            #expect(runner.submit(rule("start-\(index)", command: fixture.command(leaveShell: false))) == .queued)
+            // The script says ready just before it starts /bin/cat.
+            _ = try #require(fixture.waitUntilReady())
+            runner.shutdown()
+            groups.append(try #require(signals.group))
+        }
+        // By its receipt a shell has ended: only a missed program is still alive in the group.
+        #expect(await receipts.waitFor(rounds).count == rounds)
+        let left = groups.filter { Darwin.kill(-$0, SIGKILL) == 0 }
+        groups.forEach(system.reap)
+        #expect(left.isEmpty, "\(left.count) of \(rounds) scripts left a program running")
     }
 
     @Test("a completed shell cannot leave its background child holding the output pipe")

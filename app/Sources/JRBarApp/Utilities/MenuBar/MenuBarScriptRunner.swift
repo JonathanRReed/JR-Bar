@@ -61,8 +61,18 @@ final class MenuBarScriptRunner: @unchecked Sendable {
             var status: Int32 = 0
             while waitpid(pid, &status, 0) == -1 && errno == EINTR {}
         }, signalGroup: { pid, signal in
-            _ = Darwin.kill(-pid, signal)
+            let began = ProcessInfo.processInfo.systemUptime
+            // One KILL misses a program that a shell is just starting, and
+            // nothing would ever stop that one. So send it until macOS finds
+            // nobody alive in the group, which takes a few milliseconds.
+            while Darwin.kill(-pid, signal) == 0, signal == SIGKILL,
+                  ProcessInfo.processInfo.systemUptime - began < killLimit {
+                usleep(1_000)
+            }
         })
+
+        /// About how long a program that cannot end yet may hold up quitting.
+        private static let killLimit: TimeInterval = 0.1
     }
 
     private final class Job: @unchecked Sendable {
