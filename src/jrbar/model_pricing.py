@@ -93,6 +93,7 @@ class _Overrides:
     def __init__(self) -> None:
         self._lock = threading.Lock()
         self._loaded_at: float | None = None
+        self._settings_stamp: tuple[int, int, int, int] | None = None
         self._rows: tuple[tuple[str, dict[str, float]], ...] = ()
         self._pinned: dict[str, dict[str, float]] | None = None
 
@@ -103,6 +104,24 @@ class _Overrides:
         with self._lock:
             self._pinned = None if overrides is None else normalize_pricing_overrides(overrides)
             self._loaded_at = None
+            self._settings_stamp = None
+
+    @staticmethod
+    def _current_settings_stamp() -> tuple[int, int, int, int] | None:
+        try:
+            from .settings import default_settings_path
+
+            info = default_settings_path().lstat()
+            return (info.st_dev, info.st_ino, info.st_mtime_ns, info.st_size)
+        except OSError:
+            return None
+
+    def refresh_if_changed(self) -> tuple[tuple[str, dict[str, float]], ...]:
+        """Current overrides, reloading immediately when settings.json changed."""
+        with self._lock:
+            if self._pinned is None and (self._loaded_at is None or self._current_settings_stamp() != self._settings_stamp):
+                self._loaded_at = None
+        return self.rows()
 
     def rows(self) -> tuple[tuple[str, dict[str, float]], ...]:
         now = time.monotonic()
@@ -110,7 +129,9 @@ class _Overrides:
             if self._loaded_at is not None and now - self._loaded_at < _OVERRIDE_REFRESH_SECONDS:
                 return self._rows
             source = self._pinned
+        stamp = None
         if source is None:
+            stamp = self._current_settings_stamp()
             try:
                 from .settings import load_settings
                 from .usage_source_settings import normalize_pricing_overrides
@@ -122,6 +143,7 @@ class _Overrides:
         with self._lock:
             self._rows = rows
             self._loaded_at = now
+            self._settings_stamp = stamp
         return rows
 
 

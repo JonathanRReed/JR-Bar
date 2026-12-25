@@ -550,6 +550,8 @@ class UsageSourceCoverage:
     #: are continued from where they stopped on the next pass, and the source
     #: reads as partial only until they are.
     pending_files: int = 0
+    #: At least one directory could not be read during the walk.
+    walk_failed: bool = False
 
     def __post_init__(self) -> None:
         counts = (
@@ -791,6 +793,7 @@ class _CoverageState:
             oversized_files=self.oversized_files,
             truncated_files=self.truncated_files,
             pending_files=self.pending_files,
+            walk_failed=self.walk_failed,
         )
 
     @classmethod
@@ -799,11 +802,14 @@ class _CoverageState:
             provider_id=coverage.provider_id,
             root_present=coverage.root_present,
             root_walked=coverage.root_walked,
-            walk_failed=coverage.status in {UsageSourceStatus.PARTIAL, UsageSourceStatus.FAILED}
-            and not coverage.unreadable_files
-            and not coverage.malformed_lines
-            and not coverage.oversized_files
-            and not coverage.truncated_files,
+            walk_failed=coverage.walk_failed or (
+                coverage.status in {UsageSourceStatus.PARTIAL, UsageSourceStatus.FAILED}
+                and not coverage.unreadable_files
+                and not coverage.malformed_lines
+                and not coverage.oversized_files
+                and not coverage.truncated_files
+                and not coverage.pending_files
+            ),
             files_discovered=coverage.files_discovered,
             skipped_symlinks=coverage.skipped_symlinks,
             duplicate_physical_files=coverage.duplicate_physical_files,
@@ -3996,6 +4002,7 @@ def _merge_usage_totals(parts: tuple[UsageTotals, ...]) -> UsageTotals:
                     root_walked=root_present
                     and (not earlier.root_present or earlier.root_walked)
                     and (not coverage.root_present or coverage.root_walked),
+                    walk_failed=earlier.walk_failed or coverage.walk_failed,
                     **counts,
                 )
             merged.source_coverage[provider_id] = coverage

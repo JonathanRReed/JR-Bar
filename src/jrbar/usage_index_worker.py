@@ -146,6 +146,18 @@ def history_document(settings, provider, days, *, now=None, interactive=lambda: 
 
 
 def graph_document(settings, *, days, metric, provider_ids, t3_policy, interactive=lambda: True) -> dict:
+    from .provider_homes import configured_extra_homes, scan_extra_homes
+    from .usage_graph_worker import cached_usage_graph_document
+
+    token = scan_extra_homes.set(configured_extra_homes(settings))
+    try:
+        cached = cached_usage_graph_document(
+            settings, days=days, metric=metric, provider_ids=provider_ids, t3_policy=t3_policy
+        )
+    finally:
+        scan_extra_homes.reset(token)
+    if cached is not None:
+        return cached
     defaults = {"usage_graph_days": 7, "usage_display_mode": "tokens", "usage_graph_providers": ()}
     choices = {key: getattr(settings, key, default) for key, default in defaults.items()}
     return _run(
