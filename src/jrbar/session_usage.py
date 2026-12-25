@@ -59,6 +59,7 @@ from __future__ import annotations
 
 import json
 import math
+import os
 import threading
 import time
 from collections import OrderedDict
@@ -91,6 +92,10 @@ _LOOKUP_MAX: Final = 256
 #: A lookup that found nothing is trusted this long. A session that has
 #: not written its first turn yet is found on the first ask after it has.
 _MISS_TTL_SECONDS: Final = 60.0
+#: ... or this many times as long as the search took, when that is longer. An
+#: extra home on a dead network share takes many seconds to answer nothing,
+#: and asking it again for the same ids each minute left no time for the rest.
+_MISS_TTL_PER_SEARCH_SECOND: Final = 20.0
 #: A line longer than this is skipped, never held whole. No line carrying
 #: usage comes near it; a pasted image or a huge tool result can.
 _MAX_LINE_BYTES: Final = 16 * 1024 * 1024
@@ -155,9 +160,10 @@ class _FileUsage:
 _lock = threading.Lock()
 _files: OrderedDict[str, _FileUsage] = OrderedDict()
 _lookup_lock = threading.Lock()
-#: (provider, session, cwd, home) -> (path, monotonic time of a miss). A
-#: found path is kept while it is still a file; a miss for ``_MISS_TTL``.
-_lookups: OrderedDict[tuple[str, str, str | None, str | None], tuple[Path | None, float]] = OrderedDict()
+#: (provider, session, cwd, home) -> (path, monotonic time of the search, how
+#: long it took). A found path is kept while it is still a file; a miss for
+#: ``_MISS_TTL_SECONDS``, or longer after a slow search.
+_lookups: OrderedDict[tuple[str, str, str | None, str | None], tuple[Path | None, float, float]] = OrderedDict()
 
 
 def reset_cache() -> None:
@@ -458,16 +464,17 @@ def _locate(
         if cached is not None:
             _lookups.move_to_end(key)
     if cached is not None:
-        path, missed_at = cached
-        if path is None and now - missed_at < _MISS_TTL_SECONDS:
+        path, missed_at, took = cached
+        if path is None and now - missed_at < max(_MISS_TTL_SECONDS, _MISS_TTL_PER_SEARCH_SECOND * took):
             return None, "transcript_not_found"
-        if path is not None and path.is_file():
+        if path is not None and os.path.isfile(path):  # False, not an error, when its home cannot be read.
             return path, None
     if not may_search:
         return None, "reading"
     found = find_transcript(provider, session_id, cwd=cwd, home=home)
+    searched = time.monotonic()
     with _lookup_lock:
-        _lookups[key] = (found, time.monotonic())
+        _lookups[key] = (found, searched, searched - now)
         _lookups.move_to_end(key)
         while len(_lookups) > _LOOKUP_MAX:
             _lookups.popitem(last=False)

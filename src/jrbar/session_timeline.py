@@ -22,7 +22,7 @@ import re
 import stat
 import threading
 from collections import OrderedDict
-from collections.abc import Iterable
+from collections.abc import Iterable, Iterator
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Final
@@ -30,7 +30,14 @@ from typing import Any, Final
 from .models import parse_datetime
 from .private_io import read_private_bytes
 from .provider_facts import PermissionTranscript
-from .provider_homes import claude_project_roots, codex_session_roots
+from .provider_homes import (
+    claude_project_roots,
+    codex_session_roots,
+    configured_extra_homes,
+    extra_scan_roots,
+    primary_claude_projects,
+    primary_codex_sessions,
+)
 
 TIMELINE_SCHEMA: Final = 1
 TIMELINE_DEFAULT_LIMIT: Final = 100
@@ -115,12 +122,25 @@ def _iter_lines(path: Path) -> Iterable[str]:
 # Transcript discovery
 
 
-def claude_projects_root(home: Path | None = None) -> Path:
-    return (home or Path.home()) / ".claude" / "projects"
+def transcript_roots(provider: str, home: Path | None = None) -> Iterator[Path]:
+    """Every folder with ``provider``'s transcripts, the home it uses first.
 
-
-def codex_sessions_root(home: Path | None = None) -> Path:
-    return (home or Path.home()) / ".codex" / "sessions"
+    The others are looked at only when the caller asks on, so a session in
+    the first home never waits for a second one on a network share. A test's
+    own ``home`` is the only one searched.
+    """
+    primary = {"claude": primary_claude_projects, "codex": primary_codex_sessions}[provider]
+    if home is not None:
+        yield primary(env={}, home=home)
+        return
+    env = None
+    try:
+        first = primary()
+    except OSError:  # The home the environment names lies in an unreadable folder.
+        env = {}
+        first = primary(env=env)
+    yield first
+    yield from extra_scan_roots(provider, env=env, extras=configured_extra_homes().get(provider, ()))
 
 
 def _claude_project_dir_name(cwd: str) -> str:
@@ -206,7 +226,7 @@ def find_transcript(
             cached = _path_cache.get(cache_key)
             if cached is not None:
                 _path_cache.move_to_end(cache_key)
-        if cached is not None and cached.is_file():
+        if cached is not None and os.path.isfile(cached):  # False, not an error, when its home cannot be read.
             return cached
         with _cache_lock:
             _path_cache.pop(cache_key, None)
@@ -227,16 +247,16 @@ def _find_transcript_uncached(
     cwd: str | None = None,
     home: Path | None = None,
 ) -> Path | None:
-    if provider == "claude":
-        root = claude_projects_root(home)
-        if cwd:
-            project_dir = root / _claude_project_dir_name(cwd)
-            direct = project_dir / f"{sid}.jsonl"
-            if direct.is_file():
-                return direct
-        return _find_in_projects(root, sid)
-    if provider == "codex":
-        return _find_named(codex_sessions_root(home), sid, max_files=_FIND_MAX_FILES)
+    if provider not in ("claude", "codex"):
+        return None
+    for root in transcript_roots(provider, home):
+        if provider == "codex":
+            found = _find_named(root, sid, max_files=_FIND_MAX_FILES)
+        else:
+            direct = root / _claude_project_dir_name(cwd) / f"{sid}.jsonl" if cwd else None
+            found = direct if direct is not None and os.path.isfile(direct) else _find_in_projects(root, sid)
+        if found is not None:
+            return found
     return None
 
 

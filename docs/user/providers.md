@@ -61,8 +61,8 @@ variable exported only in your shell profile is not in it when the app opens
 from Finder or at login. Set it with `launchctl setenv CLAUDE_CONFIG_DIR
 <folder>` and open JR-Bar again, or run `jrbar agent-background service install claude`
 from the shell that has it. Other account homes you list under
-`provider_extra_homes` are read for usage only; JR-Bar installs no hooks into
-them.
+`provider_extra_homes` are read for usage and session transcripts; JR-Bar
+installs no hooks into them.
 
 ## Watch, answer, jump and usage
 

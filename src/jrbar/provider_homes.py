@@ -25,7 +25,8 @@ T3 Code's account-home handling (#11485) and CodexBar's claude-swap fix
 from __future__ import annotations
 
 import os
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Iterator, Mapping
+from contextlib import contextmanager
 from contextvars import ContextVar
 from pathlib import Path
 
@@ -249,6 +250,16 @@ def configured_extra_homes(settings: object = None) -> dict[str, tuple[str, ...]
     return normalized_extra_homes(getattr(settings, "provider_extra_homes", None))
 
 
+@contextmanager
+def with_extra_homes(settings: object) -> Iterator[None]:
+    """Search the extra homes named in ``settings``, without reading the file."""
+    token = scan_extra_homes.set(configured_extra_homes(settings))
+    try:
+        yield
+    finally:
+        scan_extra_homes.reset(token)
+
+
 def _home_cache_path(cache_path: Path | None, root: Path) -> Path | None:
     """A separate scan cache per extra home, so homes never evict each other."""
     if cache_path is None:
@@ -385,4 +396,5 @@ __all__ = [
     "primary_codex_home",
     "primary_codex_sessions",
     "scan_usage_all_homes",
+    "with_extra_homes",
 ]

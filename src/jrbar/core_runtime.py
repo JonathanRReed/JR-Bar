@@ -3857,6 +3857,7 @@ def _build_dashboard_feed(controller, policy):
     from datetime import datetime, timedelta
 
     from . import core_power, dashboard_feed
+    from .provider_homes import with_extra_homes
     from .providers import HOOK_PROVIDERS
     from .session_history import ledger_session_starts
     from .session_usage import session_usage_document
@@ -3886,7 +3887,8 @@ def _build_dashboard_feed(controller, policy):
     ]
     session_usage = {}
     if usage_enabled and privacy != "counts_only":
-        session_usage = session_usage_document(requests)["sessions"]
+        with with_extra_homes(settings):
+            session_usage = session_usage_document(requests)["sessions"]
     for row in state.get("sessions", ()):
         if privacy != "counts_only" and row.get("source_integration") == "t3code":
             status = statuses.get(row["id"])
@@ -4443,6 +4445,7 @@ def _cmd_session_timeline(self, args):
     occurrence time only; per-row ingestion time was never recorded
     (spec S7.2 — the distinction is surfaced, not fabricated).
     """
+    from .provider_homes import with_extra_homes
     from .session_timeline import TIMELINE_DEFAULT_LIMIT, session_timeline
 
     agent_id = args.get("id")
@@ -4480,13 +4483,14 @@ def _cmd_session_timeline(self, args):
     except (TypeError, ValueError):
         limit = 0
     before = args.get("before")
-    document = session_timeline(
-        provider,
-        str(session_id) if session_id else None,
-        cwd=str(cwd) if cwd else None,
-        limit=limit or TIMELINE_DEFAULT_LIMIT,
-        before=int(before) if isinstance(before, (int, float)) else None,
-    )
+    with with_extra_homes(getattr(self, "settings", None)):
+        document = session_timeline(
+            provider,
+            str(session_id) if session_id else None,
+            cwd=str(cwd) if cwd else None,
+            limit=limit or TIMELINE_DEFAULT_LIMIT,
+            before=int(before) if isinstance(before, (int, float)) else None,
+        )
     if isinstance(agent_id, str) and agent_id:
         document["session"] = agent_id
     return document
@@ -4507,6 +4511,7 @@ def _cmd_compare_sessions(self, args):
     snapshot; the transcript walk and parse (``compare_runs``) stay off.
     """
     from .agent_roster import ROSTER_MAX_LIMIT
+    from .provider_homes import with_extra_homes
     from .run_compare import compare_runs
 
     id_a, id_b = args.get("a"), args.get("b")
@@ -4538,12 +4543,13 @@ def _cmd_compare_sessions(self, args):
 
     on_main = getattr(self, "_core_on_main", None) or (lambda fn: fn())
     row_a, row_b, ledger_entries = on_main(_gather)
-    return compare_runs(
-        row_a=row_a, row_b=row_b,
-        status_a=status_a, status_b=status_b,
-        ledger_entries=ledger_entries,
-        id_a=id_a, id_b=id_b,
-    )
+    with with_extra_homes(getattr(self, "settings", None)):
+        return compare_runs(
+            row_a=row_a, row_b=row_b,
+            status_a=status_a, status_b=status_b,
+            ledger_entries=ledger_entries,
+            id_a=id_a, id_b=id_b,
+        )
 
 
 @command("session_usage", main_thread=False)
@@ -4561,6 +4567,7 @@ def _cmd_session_usage(self, args):
     session also carries ``window_tokens``, counted from when its
     provider's primary usage window opened (the Agent Overview's share).
     """
+    from .provider_homes import with_extra_homes
     from .session_usage import SESSION_USAGE_MAX_IDS, session_usage_document, window_openings
     raw_ids = args.get("ids")
     if isinstance(raw_ids, str):
@@ -4603,7 +4610,8 @@ def _cmd_session_usage(self, args):
         openings = window_openings(getattr(self, "provider_usage_state", None))
     except Exception:
         openings = {}
-    document = session_usage_document(requests, since=since, window_opened=openings)
+    with with_extra_homes(getattr(self, "settings", None)):
+        document = session_usage_document(requests, since=since, window_opened=openings)
     document["gaps"].update(remote)
     return document
 
@@ -4638,13 +4646,19 @@ def _outcome_names(self) -> dict[str, Any]:
 @command("outcomes_report", main_thread=False)
 def _cmd_outcomes_report(self, args):
     """Totals by project for any connection, without a title."""
-    return _outcomes(self).report(args, **_outcome_names(self))
+    from .provider_homes import with_extra_homes
+
+    with with_extra_homes(getattr(self, "settings", None)):
+        return _outcomes(self).report(args, **_outcome_names(self))
 
 
 @command("outcomes_review", main_thread=False)
 def _cmd_outcomes_review(self, args):
     """The sessions to review, with titles, projects and commit evidence."""
-    return _outcomes(self).review(args, **_outcome_names(self))
+    from .provider_homes import with_extra_homes
+
+    with with_extra_homes(getattr(self, "settings", None)):
+        return _outcomes(self).review(args, **_outcome_names(self))
 
 
 @command("outcomes_configure", main_thread=False)

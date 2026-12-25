@@ -28,7 +28,8 @@ from .collector import codex_session_titles, read_recent_lines
 from .core_projection import PROVIDER_LABELS, human_session_title
 from .process_registry import load_record, registry_dir
 from .project_names import project_name
-from .session_timeline import claude_projects_root, codex_sessions_root
+from .provider_homes import configured_extra_homes
+from .session_timeline import transcript_roots
 
 MAX_TITLE: Final = 96
 MAX_PROJECT: Final = 80
@@ -70,8 +71,17 @@ def _own_title(label: object, provider: str) -> str | None:
 
 
 def _transcripts(home: Path | None) -> Iterator[tuple[str, str]]:
-    """``(session id, path)`` of each Claude and Codex transcript, by name only."""
-    for provider, root, depth in (("claude", claude_projects_root(home), 1), ("codex", codex_sessions_root(home), 3)):
+    """``(session id, path)`` of each Claude and Codex transcript, by name only.
+
+    A session with a copy in a second home is the first home's.
+    """
+    homes = [(rank, provider, depth, root) for provider, depth in (("claude", 1), ("codex", 3))
+             for rank, root in enumerate(transcript_roots(provider, home))]
+    earlier: set[str] = set()
+    # Both first homes come before any other, so a large extra home never
+    # uses up the caller's limit for them.
+    for _rank, provider, depth, root in sorted(homes, key=lambda found: found[0]):
+        here: set[str] = set()
         folders = [(str(root), 0)]
         while folders:
             folder, level = folders.pop()
@@ -86,8 +96,11 @@ def _transcripts(home: Path | None) -> Iterator[tuple[str, str]]:
                         folders.append((entry.path, level + 1))
                 elif entry.name.endswith(".jsonl"):
                     uuid = entry.name[:-6][-36:]
-                    if _UUID.match(uuid):
-                        yield f"{provider}:session:{uuid}", entry.path
+                    session = f"{provider}:session:{uuid}"
+                    if _UUID.match(uuid) and session not in earlier:
+                        here.add(session)
+                        yield session, entry.path
+        earlier |= here
 
 
 def _first_folder(path: str) -> str | None:
@@ -139,14 +152,16 @@ class SessionLookup:
         self._home = home
         self._ids: dict[str, str] = {}
         self._paths: dict[str, str | None] = {}
+        self._extra_homes: Mapping[str, tuple[str, ...]] | None = None
 
     def find(
         self, wanted: Collection[str], *, roster: Iterable[object] = (), history: Iterable[object] = (),
     ) -> dict[str, SessionFacts]:
         """What is known about each of ``wanted``, by session digest."""
         found = {digest: SessionFacts() for digest in wanted}
-        if len(self._ids) > MAX_REMEMBERED:
-            self._ids, self._paths = {}, {}
+        extra_homes = None if self._home is not None else configured_extra_homes()
+        if len(self._ids) > MAX_REMEMBERED or extra_homes != self._extra_homes:
+            self._ids, self._paths, self._extra_homes = {}, {}, extra_homes
         named: dict[str, object] = {}
         for row in roster:
             if not isinstance(row, Mapping) or type(row.get("id")) is not str:
