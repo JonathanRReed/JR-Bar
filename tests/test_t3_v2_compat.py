@@ -2349,3 +2349,401 @@ def test_subagent_cache_leaves_cache_unharmed_on_mid_read_failure_and_handles_cl
         assert rolled_back.native_workers[0].session_title == "Borderline worker"
     finally:
         t3_compat._v2_read_cache.reset(token)
+
+
+# -- Truncation mark and warm/cold parity above T3_MAX_THREADS ---------------
+
+
+def test_truncated_mark_clears_and_left_out_thread_returns_when_list_fits_again(
+    tmp_path: Path, monkeypatch
+) -> None:
+    from datetime import timedelta
+
+    monkeypatch.setattr(t3_compat, "T3_MAX_THREADS", 3)
+    database = _v2(tmp_path)
+    base_time = datetime.fromisoformat(NOW)
+    clock = [base_time]
+    for idx in range(5):
+        _thread(database, f"root-{idx}", updated_at=(base_time - timedelta(minutes=5 - idx)).isoformat())
+
+    cache = t3_compat._V2ReadCache()
+    token = t3_compat._v2_read_cache.set(cache)
+    try:
+        first = read_t3_snapshot(base_dir=tmp_path, now=lambda: clock[0])
+        assert [t.thread_id for t in first.threads] == ["root-4", "root-3", "root-2"]
+        assert first.truncated is True
+        assert first.reason == t3_compat.T3_REASON_TRUNCATED
+
+        # Archive one cached root while 4 remain: a left-out root appears, mark stays on.
+        clock[0] += timedelta(seconds=10)
+        with sqlite3.connect(database) as conn:
+            conn.execute(
+                "UPDATE orchestration_v2_projection_threads SET archived_at=?, updated_at=? WHERE thread_id='root-4'",
+                (clock[0].isoformat(), clock[0].isoformat()),
+            )
+        still_over = read_t3_snapshot(base_dir=tmp_path, now=lambda: clock[0])
+        assert [t.thread_id for t in still_over.threads] == ["root-3", "root-2", "root-1"]
+        assert still_over.truncated is True
+        assert still_over.reason == t3_compat.T3_REASON_TRUNCATED
+
+        # Archive one more cached root so 3 remain: the last left-out root appears and the mark clears.
+        clock[0] += timedelta(seconds=10)
+        with sqlite3.connect(database) as conn:
+            conn.execute(
+                "UPDATE orchestration_v2_projection_threads SET archived_at=?, updated_at=? WHERE thread_id='root-3'",
+                (clock[0].isoformat(), clock[0].isoformat()),
+            )
+        fits = read_t3_snapshot(base_dir=tmp_path, now=lambda: clock[0])
+        assert [t.thread_id for t in fits.threads] == ["root-2", "root-1", "root-0"]
+        assert fits.truncated is False
+        assert fits.reason is None
+
+        # Push back over the limit (4 roots), then archive the excluded root + add and archive in one reading.
+        clock[0] += timedelta(seconds=10)
+        _thread(database, "root-5", updated_at=clock[0].isoformat())
+        over_again = read_t3_snapshot(base_dir=tmp_path, now=lambda: clock[0])
+        assert [t.thread_id for t in over_again.threads] == ["root-5", "root-2", "root-1"]
+        assert over_again.truncated is True
+
+        # One leaves (root-5) and one is added (root-6), while excluded root-0 also leaves -> fits again (3 roots).
+        clock[0] += timedelta(seconds=10)
+        with sqlite3.connect(database) as conn:
+            conn.execute(
+                "UPDATE orchestration_v2_projection_threads SET archived_at=?, updated_at=? WHERE thread_id IN ('root-5', 'root-0')",
+                (clock[0].isoformat(), clock[0].isoformat()),
+            )
+        _thread(database, "root-6", updated_at=clock[0].isoformat())
+        swapped = read_t3_snapshot(base_dir=tmp_path, now=lambda: clock[0])
+        assert [t.thread_id for t in swapped.threads] == ["root-6", "root-2", "root-1"]
+        assert swapped.truncated is False
+
+        # Archived without a new time: seen at the 180 s check, and the mark goes off with it.
+        clock[0] += timedelta(seconds=10)
+        _thread(database, "root-7", updated_at=clock[0].isoformat())
+        assert read_t3_snapshot(base_dir=tmp_path, now=lambda: clock[0]).truncated is True
+        with sqlite3.connect(database) as conn:
+            conn.execute(
+                "UPDATE orchestration_v2_projection_threads SET archived_at=? WHERE thread_id='root-7'",
+                (clock[0].isoformat(),),
+            )
+        clock[0] += timedelta(seconds=t3_compat.T3_RECONCILE_INTERVAL_SECONDS)
+        cleared = read_t3_snapshot(base_dir=tmp_path, now=lambda: clock[0])
+        assert [t.thread_id for t in cleared.threads] == ["root-6", "root-2", "root-1"]
+        assert cleared.truncated is False
+    finally:
+        t3_compat._v2_read_cache.reset(token)
+
+
+def test_equal_timestamps_keep_the_same_threads_warm_and_cold(
+    tmp_path: Path, monkeypatch
+) -> None:
+    from datetime import timedelta
+
+    monkeypatch.setattr(t3_compat, "T3_MAX_THREADS", 2)
+    database = _v2(tmp_path)
+    base_time = datetime.fromisoformat(NOW)
+    _thread(database, "thread-a", updated_at=EARLIER)
+
+    cache = t3_compat._V2ReadCache()
+    token = t3_compat._v2_read_cache.set(cache)
+    try:
+        read_t3_snapshot(base_dir=tmp_path, now=lambda: base_time)
+        same_time = (base_time + timedelta(seconds=10)).isoformat()
+        for tid in ("thread-b", "thread-c", "thread-d"):
+            _thread(database, tid, updated_at=same_time)
+        for wid in ("worker-b", "worker-c", "worker-d"):
+            _thread(database, wid, relationship="subagent", updated_at=same_time)
+        warm = read_t3_snapshot(base_dir=tmp_path, now=lambda: base_time + timedelta(seconds=10))
+    finally:
+        t3_compat._v2_read_cache.reset(token)
+
+    cold = read_t3_snapshot(base_dir=tmp_path, now=lambda: base_time + timedelta(seconds=10))
+    assert [t.thread_id for t in warm.threads] == [t.thread_id for t in cold.threads]
+    assert [t.thread_id for t in warm.threads] == ["thread-b", "thread-c", "worker-b", "worker-c"]
+    assert warm.truncated is True
+    assert cold.truncated is True
+
+
+def test_unchanged_and_small_changes_over_the_limit_stay_warm(
+    tmp_path: Path, monkeypatch
+) -> None:
+    from datetime import timedelta
+
+    monkeypatch.setattr(t3_compat, "T3_MAX_THREADS", 3)
+    database = _v2(tmp_path)
+    base_time = datetime.fromisoformat(NOW)
+    clock = [base_time]
+    for idx in range(6):
+        _thread(database, f"root-{idx}", updated_at=(base_time - timedelta(minutes=6 - idx)).isoformat())
+    _thread(database, "worker-only", relationship="subagent", updated_at=(base_time - timedelta(minutes=9)).isoformat())
+
+    statements: list[str] = []
+    original = t3_compat._open_read_only
+
+    def connect(*args, **kwargs):
+        conn = original(*args, **kwargs)
+        conn.set_trace_callback(statements.append)
+        return conn
+
+    monkeypatch.setattr(t3_compat, "_open_read_only", connect)
+    cache = t3_compat._V2ReadCache()
+    token = t3_compat._v2_read_cache.set(cache)
+    try:
+        first = read_t3_snapshot(base_dir=tmp_path, now=lambda: clock[0])
+        assert first.truncated is True
+
+        # Unchanged read over the limit must stay warm: no candidate_threads join, no window scan.
+        statements.clear()
+        clock[0] += timedelta(seconds=5)
+        unchanged = read_t3_snapshot(base_dir=tmp_path, now=lambda: clock[0])
+        assert unchanged.truncated is True
+        assert not any("WITH candidate_threads" in sql for sql in statements)
+        assert not any("LIMIT 4" in sql for sql in statements)
+
+        # Touching one cached root stays warm (only joins that one row).
+        statements.clear()
+        clock[0] += timedelta(seconds=5)
+        with sqlite3.connect(database) as conn:
+            conn.execute(
+                "UPDATE orchestration_v2_projection_threads SET title='Touched', updated_at=? WHERE thread_id='root-5'",
+                (clock[0].isoformat(),),
+            )
+        touched = read_t3_snapshot(base_dir=tmp_path, now=lambda: clock[0])
+        assert touched.truncated is True
+        joins = [sql for sql in statements if "WITH candidate_threads" in sql]
+        assert len(joins) == 1
+        assert "IN ('root-5')" in joins[0]
+        assert not any("LIMIT 4" in sql for sql in statements)
+
+        # Adding a new root while over the limit stays warm (only joins the new row).
+        statements.clear()
+        clock[0] += timedelta(seconds=5)
+        _thread(database, "root-6", updated_at=clock[0].isoformat())
+        added = read_t3_snapshot(base_dir=tmp_path, now=lambda: clock[0])
+        assert added.truncated is True
+        assert [t.thread_id for t in added.threads if t.thread_id.startswith("root-")] == ["root-6", "root-5", "root-4"]
+        joins = [sql for sql in statements if "WITH candidate_threads" in sql]
+        assert len(joins) == 1
+        assert "IN ('root-6')" in joins[0]
+        assert not any("LIMIT 4" in sql for sql in statements)
+
+        # Archiving a cached root lets a left-out one in, with one full read and no more after it.
+        clock[0] += timedelta(seconds=5)
+        with sqlite3.connect(database) as conn:
+            conn.execute(
+                "UPDATE orchestration_v2_projection_threads SET archived_at=?, updated_at=? WHERE thread_id='root-6'",
+                (clock[0].isoformat(), clock[0].isoformat()),
+            )
+        archived = read_t3_snapshot(base_dir=tmp_path, now=lambda: clock[0])
+        assert [t.thread_id for t in archived.threads if t.thread_id.startswith("root-")] == ["root-5", "root-4", "root-3"]
+        statements.clear()
+        clock[0] += timedelta(seconds=5)
+        assert read_t3_snapshot(base_dir=tmp_path, now=lambda: clock[0]).truncated is True
+        assert not any("WITH candidate_threads" in sql for sql in statements)
+
+        # Worker ages out of the 10-minute window while only roots are truncated: stays warm!
+        statements.clear()
+        clock[0] = base_time + timedelta(minutes=2)
+        aged = read_t3_snapshot(base_dir=tmp_path, now=lambda: clock[0])
+        assert aged.truncated is True
+        assert "worker-only" not in {t.thread_id for t in aged.threads}
+        assert not any("WITH candidate_threads" in sql for sql in statements)
+        assert not any("LIMIT 4" in sql for sql in statements)
+    finally:
+        t3_compat._v2_read_cache.reset(token)
+
+    # Separate check: workers alone over the limit stay warm until the excluded worker ages out.
+    worker_dir = tmp_path / "workers-only"
+    wdb = _v2(worker_dir)
+    _thread(wdb, "solo-root", updated_at=base_time.isoformat())
+    for idx, age_min in enumerate((9, 5, 3, 1)):
+        _thread(wdb, f"w-{idx}", relationship="subagent", updated_at=(base_time - timedelta(minutes=age_min)).isoformat())
+    wclock = [base_time]
+    wcache = t3_compat._V2ReadCache()
+    wtoken = t3_compat._v2_read_cache.set(wcache)
+    try:
+        wfirst = read_t3_snapshot(base_dir=worker_dir, now=lambda: wclock[0])
+        assert wfirst.truncated is True
+
+        statements.clear()
+        wclock[0] = base_time + timedelta(seconds=30)
+        wstill = read_t3_snapshot(base_dir=worker_dir, now=lambda: wclock[0])
+        assert wstill.truncated is True
+        assert not any("WITH candidate_threads" in sql for sql in statements)
+        assert not any("LIMIT 4" in sql for sql in statements)
+
+        # Past w-0's 10-minute window (9m + 61s > 10m): excluded worker aged out -> mark clears.
+        wclock[0] = base_time + timedelta(seconds=61)
+        wfit = read_t3_snapshot(base_dir=worker_dir, now=lambda: wclock[0])
+        assert wfit.truncated is False
+        assert sorted(t.thread_id for t in wfit.threads) == ["solo-root", "w-1", "w-2", "w-3"]
+    finally:
+        t3_compat._v2_read_cache.reset(wtoken)
+
+
+def test_exchanged_database_and_two_databases_reset_truncation_state(
+    tmp_path: Path, monkeypatch
+) -> None:
+    monkeypatch.setattr(t3_compat, "T3_MAX_THREADS", 2)
+    dir_a = tmp_path / "db-a"
+    dir_b = tmp_path / "db-b"
+    db_a = _v2(dir_a)
+    db_b = _v2(dir_b)
+    for idx in range(4):
+        _thread(db_a, f"a-{idx}")
+    _thread(db_b, "b-0")
+
+    cache = t3_compat._V2ReadCache()
+    token = t3_compat._v2_read_cache.set(cache)
+    try:
+        snap_a = read_t3_snapshot(base_dir=dir_a)
+        assert snap_a.truncated is True
+        snap_b = read_t3_snapshot(base_dir=dir_b)
+        assert snap_b.truncated is False
+        assert [t.thread_id for t in snap_b.threads] == ["b-0"]
+
+        # Return to db-a (truncated again), then exchange db-a's file for a 1-thread copy.
+        assert read_t3_snapshot(base_dir=dir_a).truncated is True
+        replacement = db_a.with_name("statev2.sqlite.replacement")
+        replacement.write_bytes(db_b.read_bytes())
+        os.replace(replacement, db_a)
+        exchanged = read_t3_snapshot(base_dir=dir_a)
+        assert exchanged.truncated is False
+        assert [t.thread_id for t in exchanged.threads] == ["b-0"]
+    finally:
+        t3_compat._v2_read_cache.reset(token)
+
+
+def test_a_warm_list_above_the_limit_is_the_list_a_fresh_reading_gives(tmp_path: Path, monkeypatch) -> None:
+    import random
+    from datetime import timedelta
+
+    monkeypatch.setattr(t3_compat, "T3_MAX_THREADS", 4)
+    threads = "orchestration_v2_projection_threads"
+    subagents = "orchestration_v2_projection_subagents"
+    states = {True: 0, False: 0}
+    for seed in range(30):
+        rng = random.Random(seed)
+        folder = tmp_path / str(seed)
+        database = _v2(folder, schema=_V2_SUBAGENTS_INDEXED_SCHEMA)
+        clock = [datetime.fromisoformat(NOW)]
+        present: dict[str, list[str]] = {"root": [], "worker": []}
+        archived: list[str] = []
+        made = 0
+
+        def add(kind: str, age: int = 0) -> None:
+            nonlocal made
+            made += 1
+            # Ids in no order, so an equal time does not hide a wrong one.
+            name = f"{rng.randrange(1000):03}-{kind}-{made}"
+            _thread(database, name, relationship="subagent" if kind == "worker" else None,
+                    updated_at=(clock[0] - timedelta(seconds=age)).isoformat())
+            present[kind].append(name)
+
+        def change(sql: str, *values: str) -> None:
+            with sqlite3.connect(database) as connection:
+                connection.execute(sql, values)
+
+        for index in range(6):
+            add("root", 100 + 7 * index)
+            add("worker", 300 + 50 * index)
+        cache = t3_compat._V2ReadCache()
+        for step in range(15):
+            clock[0] += timedelta(seconds=rng.randint(2, 45))
+            now, kind = clock[0].isoformat(), rng.choice(("root", "worker"))
+            action = rng.choice(("add", "add", "touch", "archive", "archive", "archive silently", "reopen", "delete",
+                                 "start", "finish", "wait", "nothing"))
+            if action == "add":
+                for _ in range(rng.choice((1, 1, 3))):
+                    add(kind)
+            elif action == "touch":
+                for name in rng.sample(present[kind], min(2, len(present[kind]))):
+                    change(f"UPDATE {threads} SET updated_at=? WHERE thread_id=?", now, name)
+            elif action in {"archive", "archive silently", "delete"} and present[kind]:
+                name = present[kind].pop(rng.randrange(len(present[kind])))
+                if action == "delete":
+                    change(f"DELETE FROM {threads} WHERE thread_id=?", name)
+                elif action == "archive":
+                    change(f"UPDATE {threads} SET archived_at=?, updated_at=? WHERE thread_id=?", now, now, name)
+                    if kind == "root":
+                        archived.append(name)
+                else:
+                    change(f"UPDATE {threads} SET archived_at=? WHERE thread_id=?", now, name)
+                if action != "archive":
+                    clock[0] += timedelta(seconds=t3_compat.T3_RECONCILE_INTERVAL_SECONDS)
+            elif action == "reopen" and archived:
+                name = archived.pop()
+                present["root"].append(name)
+                change(f"UPDATE {threads} SET archived_at=NULL, updated_at=? WHERE thread_id=?", now, name)
+            elif action == "start" and present["root"] and present["worker"]:
+                made += 1
+                change(f"INSERT INTO {subagents} VALUES (?,?,?,NULL,NULL,'running',NULL,NULL,?,'{{}}')",
+                       f"job-{made}", rng.choice(present["root"]), rng.choice(present["worker"]), now)
+            elif action == "finish":
+                change(f"UPDATE {subagents} SET status='completed', updated_at=?", now)
+            elif action == "wait":
+                clock[0] += timedelta(minutes=rng.choice((3, 11)))
+
+            token = t3_compat._v2_read_cache.set(cache)
+            try:
+                warm = read_t3_snapshot(base_dir=folder, now=lambda: clock[0])
+            finally:
+                t3_compat._v2_read_cache.reset(token)
+            fresh = read_t3_snapshot(base_dir=folder, now=lambda: clock[0])
+            where = f"seed {seed} step {step}: {action} {kind}"
+            assert [thread.thread_id for thread in warm.threads] == [thread.thread_id for thread in fresh.threads], where
+            assert (warm.truncated, warm.reason) == (fresh.truncated, fresh.reason), where
+            states[fresh.truncated] += 1
+    assert min(states.values()) > 50
+
+
+def test_a_waiting_question_stays_when_a_cut_off_list_is_read_again(tmp_path: Path, monkeypatch) -> None:
+    from datetime import timedelta
+
+    monkeypatch.setattr(t3_compat, "T3_MAX_THREADS", 3)
+    database = _v2(tmp_path)
+    clock = datetime.fromisoformat(NOW)
+    _thread(database, "asks", updated_at=EARLIER)
+    _request(database, "asks", "command")
+    cache = t3_compat._V2ReadCache()
+    token = t3_compat._v2_read_cache.set(cache)
+    try:
+        assert read_t3_snapshot(base_dir=tmp_path, now=lambda: clock).needs_user_count == 1
+        for index in range(4):
+            clock += timedelta(seconds=5)
+            _thread(database, f"newer-{index}", updated_at=clock.isoformat())
+        for wait in (5, t3_compat.T3_RECONCILE_INTERVAL_SECONDS, 5):
+            clock += timedelta(seconds=wait)
+            reading = read_t3_snapshot(base_dir=tmp_path, now=lambda: clock)
+            assert [thread.thread_id for thread in reading.threads] == ["newer-3", "newer-2", "asks"]
+            assert (reading.needs_user_count, reading.truncated) == (1, True)
+    finally:
+        t3_compat._v2_read_cache.reset(token)
+
+
+@pytest.mark.parametrize("warm", [False, True], ids=["first reading", "later reading"])
+def test_threads_of_a_deleted_project_do_not_use_up_the_limit(tmp_path: Path, monkeypatch, warm: bool) -> None:
+    monkeypatch.setattr(t3_compat, "T3_MAX_THREADS", 2)
+    database = _v2(tmp_path)
+    for index in range(3):
+        _thread(database, f"gone-{index}", updated_at=NOW)
+        _thread(database, f"here-{index}", updated_at=EARLIER)
+    with sqlite3.connect(database) as connection:
+        columns = [row[1] for row in connection.execute("PRAGMA table_info(projection_projects)")]
+        values = ", ".join({"project_id": "'project-2'", "deleted_at": f"'{NOW}'"}.get(name, name) for name in columns)
+        connection.execute(f"INSERT INTO projection_projects SELECT {values} FROM projection_projects LIMIT 1")
+        connection.execute("UPDATE orchestration_v2_projection_threads SET project_id='project-2' WHERE thread_id LIKE 'gone-%'")
+        if warm:
+            connection.execute("UPDATE projection_projects SET deleted_at=NULL")
+    token = t3_compat._v2_read_cache.set(t3_compat._V2ReadCache())
+    try:
+        if warm:
+            before = read_t3_snapshot(base_dir=tmp_path)
+            assert [thread.thread_id for thread in before.threads] == ["gone-0", "gone-1"]
+            with sqlite3.connect(database) as connection:
+                connection.execute("UPDATE projection_projects SET deleted_at=? WHERE project_id='project-2'", (NOW,))
+        snapshot = read_t3_snapshot(base_dir=tmp_path)
+    finally:
+        t3_compat._v2_read_cache.reset(token)
+    assert [thread.thread_id for thread in snapshot.threads] == ["here-0", "here-1"]
+    assert snapshot.truncated is True
