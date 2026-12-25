@@ -32,8 +32,13 @@ from .provider_facts import SourceKey
 from .provider_homes import home_scan_roots, opencode_data_root, scan_usage_all_homes
 from .providers import default_state_dir
 from .t3_compat import (
+    T3_MAX_QUERY_STEPS,
+    T3_QUERY_CPU_SECONDS,
+    T3_QUERY_TIMEOUT_SECONDS,
+    T3_SQLITE_MAX_VALUE_BYTES,
     T3_V2_DATABASE_RELATIVE_PATH,
     T3ReadOnlyPolicy,
+    _bound_query_budget,
     _normalize_provider,
     _open_read_only,
     t3_database_path,
@@ -63,10 +68,6 @@ T3_MAX_ACTIVITY_PAYLOAD_BYTES = 64 * 1024
 T3_MAX_ACTIVITY_TOTAL_BYTES = 4 * 1024 * 1024
 T3_MAX_ACTIVITY_IDENTIFIER_BYTES = 1_024
 T3_MAX_ACTIVITY_TIMESTAMP_BYTES = 128
-T3_SQLITE_MAX_VALUE_BYTES = 128 * 1024
-T3_MAX_ACTIVITY_QUERY_STEPS = 2_000_000
-T3_ACTIVITY_QUERY_PROGRESS_INTERVAL = 1_000
-T3_ACTIVITY_QUERY_TIMEOUT_SECONDS = 0.5
 API_EQUIVALENT_COST_DISCLOSURE = "API-equivalent estimate, not subscription spend"
 
 
@@ -353,9 +354,11 @@ def _scan_t3code_records(
     maximum_records: int = T3_MAX_ACTIVITY_RECORDS,
     maximum_payload_bytes: int = T3_MAX_ACTIVITY_PAYLOAD_BYTES,
     maximum_total_payload_bytes: int = T3_MAX_ACTIVITY_TOTAL_BYTES,
-    maximum_query_steps: int = T3_MAX_ACTIVITY_QUERY_STEPS,
-    query_timeout_seconds: float = T3_ACTIVITY_QUERY_TIMEOUT_SECONDS,
+    maximum_query_steps: int = T3_MAX_QUERY_STEPS,
+    query_timeout_seconds: float = T3_QUERY_TIMEOUT_SECONDS,
+    query_cpu_seconds: float = T3_QUERY_CPU_SECONDS,
     monotonic: Callable[[], float] = time.monotonic,
+    thread_time: Callable[[], float] = time.thread_time,
     coverage_reporter: Callable[[str], None] | None = None,
 ) -> list[tuple]:
     if not db_path.is_file():
@@ -371,25 +374,14 @@ def _scan_t3code_records(
         limit = min(T3_MAX_ACTIVITY_RECORDS, max(1, int(maximum_records)))
         payload_limit = min(T3_MAX_ACTIVITY_PAYLOAD_BYTES, max(1, int(maximum_payload_bytes)))
         total_limit = min(T3_MAX_ACTIVITY_TOTAL_BYTES, max(1, int(maximum_total_payload_bytes)))
-        query_step_limit = min(
-            T3_MAX_ACTIVITY_QUERY_STEPS,
-            max(T3_ACTIVITY_QUERY_PROGRESS_INTERVAL, int(maximum_query_steps)),
+        _bound_query_budget(
+            con,
+            maximum_query_steps=maximum_query_steps,
+            query_timeout_seconds=query_timeout_seconds,
+            query_cpu_seconds=query_cpu_seconds,
+            monotonic=monotonic,
+            thread_time=thread_time,
         )
-        deadline = monotonic() + min(
-            T3_ACTIVITY_QUERY_TIMEOUT_SECONDS,
-            max(0.001, float(query_timeout_seconds)),
-        )
-        progress_calls = 0
-
-        def query_budget_exhausted() -> int:
-            nonlocal progress_calls
-            progress_calls += 1
-            return int(
-                progress_calls * T3_ACTIVITY_QUERY_PROGRESS_INTERVAL > query_step_limit
-                or monotonic() >= deadline
-            )
-
-        con.set_progress_handler(query_budget_exhausted, T3_ACTIVITY_QUERY_PROGRESS_INTERVAL)
         iso_since = (
             datetime.fromtimestamp(since_epoch, tz=timezone.utc).strftime("%Y-%m-%dT%H:%M:%S")
             if since_epoch > 0
@@ -514,9 +506,11 @@ def _scan_t3code_v2_records(
     since_epoch: float,
     *,
     maximum_records: int = T3_MAX_ACTIVITY_RECORDS,
-    maximum_query_steps: int = T3_MAX_ACTIVITY_QUERY_STEPS,
-    query_timeout_seconds: float = T3_ACTIVITY_QUERY_TIMEOUT_SECONDS,
+    maximum_query_steps: int = T3_MAX_QUERY_STEPS,
+    query_timeout_seconds: float = T3_QUERY_TIMEOUT_SECONDS,
+    query_cpu_seconds: float = T3_QUERY_CPU_SECONDS,
     monotonic: Callable[[], float] = time.monotonic,
+    thread_time: Callable[[], float] = time.thread_time,
     coverage_reporter: Callable[[str], None] | None = None,
 ) -> list[tuple]:
     """Token use per finished provider turn in a 0.0.46 ``statev2.sqlite``.
@@ -538,24 +532,14 @@ def _scan_t3code_v2_records(
         con = _open_read_only(db_path)
         con.setlimit(sqlite3.SQLITE_LIMIT_LENGTH, T3_SQLITE_MAX_VALUE_BYTES)
         limit = min(T3_MAX_ACTIVITY_RECORDS, max(1, int(maximum_records)))
-        step_limit = min(
-            T3_MAX_ACTIVITY_QUERY_STEPS,
-            max(T3_ACTIVITY_QUERY_PROGRESS_INTERVAL, int(maximum_query_steps)),
+        _bound_query_budget(
+            con,
+            maximum_query_steps=maximum_query_steps,
+            query_timeout_seconds=query_timeout_seconds,
+            query_cpu_seconds=query_cpu_seconds,
+            monotonic=monotonic,
+            thread_time=thread_time,
         )
-        deadline = monotonic() + min(
-            T3_ACTIVITY_QUERY_TIMEOUT_SECONDS, max(0.001, float(query_timeout_seconds))
-        )
-        progress_calls = 0
-
-        def query_budget_exhausted() -> int:
-            nonlocal progress_calls
-            progress_calls += 1
-            return int(
-                progress_calls * T3_ACTIVITY_QUERY_PROGRESS_INTERVAL > step_limit
-                or monotonic() >= deadline
-            )
-
-        con.set_progress_handler(query_budget_exhausted, T3_ACTIVITY_QUERY_PROGRESS_INTERVAL)
         iso_since = (
             datetime.fromtimestamp(since_epoch, tz=timezone.utc).strftime("%Y-%m-%dT%H:%M:%S")
             if since_epoch > 0
