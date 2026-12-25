@@ -27,7 +27,7 @@ code no test has run yet. It can also miss a change that reaches a test through 
 rather than a call. So it answers quickly while you work, and the full suite still has
 to pass before a merge.
 
-The same three checks run in CI on every push
+The same three checks run in CI on every pull request and every push to main
 ([.github/workflows/tests.yml](.github/workflows/tests.yml)). Packaging,
 hardware, permissions and notarization only happen on a real Mac.
 

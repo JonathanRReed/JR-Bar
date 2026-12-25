@@ -1,6 +1,7 @@
 name: Tests
 
-# Every push and pull request: the three checks a contributor runs locally
+# Every pull request and every push to main, a release branch or a version tag:
+# the three checks a contributor runs locally
 # (make fast, the full pytest suite, swift build && swift test), on a hosted
 # macOS 26 runner. Packaging, signing, notarization, hardware and TCC only
 # happen on the owner's Mac (docs/PRODUCTION-RELEASE.md).
@@ -12,7 +13,11 @@ name: Tests
 on:
   workflow_dispatch:
   pull_request:
+  # A topic branch is tested by its pull request, which checks it merged with
+  # main. Without a pull request, start a run by hand.
   push:
+    branches: [main, "release/**"]
+    tags: ["v*"]
 
 permissions:
   contents: read
@@ -107,6 +112,10 @@ jobs:
     name: Swift build and test
     runs-on: macos-latest
     timeout-minutes: 30
+    env:
+      SWIFT_BUILD_FLAGS: --build-tests --disable-index-store
+      # Without this the linker writes file times into the binaries.
+      ZERO_AR_DATE: "1"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -123,9 +132,32 @@ jobs:
           xcode-select -p
           swift --version
           python3 --version
+      # A pull request continues from the newest build that passed this job on
+      # main. Every other run builds from nothing, so a stale build cannot hide
+      # a fault for long, and only main saves a build.
+      - name: Name the build
+        id: build
+        # Two lines, so a failing script stops the job.
+        run: |
+          key=$(python3 scripts/swift_build_cache.py key)
+          echo "key=swift-build-$key-" >> "$GITHUB_OUTPUT"
+      - name: Load main's build
+        if: github.event_name == 'pull_request'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: app/.build
+          key: ${{ steps.build.outputs.key }}${{ github.sha }}
+          restore-keys: ${{ steps.build.outputs.key }}
+      - name: Mark what changed since main's build
+        if: github.event_name == 'pull_request'
+        run: python3 scripts/swift_build_cache.py restore
+      - name: Note the sources of this build
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        run: python3 scripts/swift_build_cache.py record
       - name: swift build
+        # The app and all test targets in one pass. The index is for editors.
         working-directory: app
-        run: swift build
+        run: swift build $SWIFT_BUILD_FLAGS
       - name: swift test
         # The protocol round trips spawn app/scripts/mock-core.py on a
         # socket of their own; the runner's python3 is enough for it.
@@ -134,11 +166,18 @@ jobs:
         # Both commands together cover every suite.
         working-directory: app
         run: |
-          swift test --filter 'ScreenBarPlanQueueTests|ScreenBarAsynchronousPlanningTests'
-          swift test --no-parallel --skip 'ScreenBarPlanQueueTests|ScreenBarAsynchronousPlanningTests'
+          swift test --skip-build --filter 'ScreenBarPlanQueueTests|ScreenBarAsynchronousPlanningTests'
+          swift test --skip-build --no-parallel --skip 'ScreenBarPlanQueueTests|ScreenBarAsynchronousPlanningTests'
       - name: Release card and compact-wing render proofs
         working-directory: app
         env:
           JRBAR_RENDER_PROOF: "1"
           JRBAR_RENDER_PROOF_DIR: ${{ runner.temp }}/jrbar-render-proofs
         run: swift test --skip-build --no-parallel --filter 'releaseCardRenderProofs'
+      - name: Save main's build for pull requests
+        # Last, so only a build whose tests all passed is reused.
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: app/.build
+          key: ${{ steps.build.outputs.key }}${{ github.sha }}

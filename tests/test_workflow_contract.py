@@ -70,6 +70,77 @@ def test_tests_run_for_pull_requests_and_pushes_on_hosted_macos__and_2_more() ->
 
 
 
+def test_every_push_to_main_runs_the_full_suite() -> None:
+    """A release needs green tests on its exact commit, so pushes to main,
+    release branches and version tags may not be filtered or path-skipped."""
+    text = (WORKFLOWS / "tests.yml").read_text(encoding="utf-8")
+    triggers = text.split("\non:\n", 1)[1].split("\npermissions:", 1)[0]
+
+    # The whole block: the same filter under `pull_request` means something else.
+    assert re.sub(r"(?m)^\s*#.*\n", "", triggers).rstrip() == (
+        "  workflow_dispatch:\n"
+        "  pull_request:\n"
+        "  push:\n"
+        '    branches: [main, "release/**"]\n'
+        '    tags: ["v*"]'
+    )
+
+
+def _swift_job() -> str:
+    """The last job of tests.yml without comments: a line that is commented
+    out must not count as there."""
+    text = (WORKFLOWS / "tests.yml").read_text(encoding="utf-8").split("\n  swift:\n", 1)[1]
+    return re.sub(r"(?m)^\s*#.*\n", "", text)
+
+
+def test_only_pull_requests_continue_from_a_saved_swift_build() -> None:
+    """Main, release branches and tags build from nothing, so a stale build
+    cannot hide a fault for long. Only main saves one, after its tests passed.
+    `actions/cache` itself would load and save in every run."""
+    job = _swift_job()
+    steps = job.split("\n      - ")
+    pull_request = "if: github.event_name == 'pull_request'\n"
+    main = "if: github.event_name == 'push' && github.ref == 'refs/heads/main'\n"
+    script = "run: python3 scripts/swift_build_cache.py"
+
+    assert "actions/cache@" not in (WORKFLOWS / "tests.yml").read_text(encoding="utf-8")
+    for use, condition in (
+        ("actions/cache/restore@", pull_request), (f"{script} restore", pull_request),
+        (f"{script} record", main), ("actions/cache/save@", main),
+    ):
+        (step,) = (step for step in steps if use in step)
+        assert condition in step
+    order = [job.index(part) for part in (
+        "swift_build_cache.py key", "actions/cache/restore@", f"{script} restore\n", f"{script} record\n",
+        "run: swift build", "swift test --skip-build", "releaseCardRenderProofs", "actions/cache/save@",
+    )]
+    assert order == sorted(order)
+    assert (
+        "          key=$(python3 scripts/swift_build_cache.py key)\n"
+        '          echo "key=swift-build-$key-" >> "$GITHUB_OUTPUT"\n'
+    ) in job
+    assert job.count("key: ${{ steps.build.outputs.key }}${{ github.sha }}\n") == 2
+    assert "restore-keys: ${{ steps.build.outputs.key }}\n" in job
+    assert "continue-on-error" not in job
+
+
+def test_the_swift_job_builds_and_runs_every_test_serially() -> None:
+    """The flags are part of the key, so they may only stand in the variable
+    that scripts/swift_build_cache.py reads."""
+    job = _swift_job()
+    planning = "ScreenBarPlanQueueTests|ScreenBarAsynchronousPlanningTests"
+
+    assert "      SWIFT_BUILD_FLAGS: --build-tests --disable-index-store\n" in job
+    assert job.count("SWIFT_BUILD_FLAGS") == 2
+    assert re.findall(r"swift (?:build|test) .*", job.split("- name: swift build\n", 1)[1]) == [
+        "swift build $SWIFT_BUILD_FLAGS",
+        f"swift test --skip-build --filter '{planning}'",
+        f"swift test --skip-build --no-parallel --skip '{planning}'",
+        "swift test --skip-build --no-parallel --filter 'releaseCardRenderProofs'",
+    ]
+    assert 'JRBAR_RENDER_PROOF: "1"' in job
+
+
 def test_fork_workflow_does_not_publish_upstream_pypi_name__and_2_more() -> None:
     # --- scenario: fork_workflow_does_not_publish_upstream_pypi_name
     text = (WORKFLOWS / "publish.yml").read_text(encoding="utf-8")
