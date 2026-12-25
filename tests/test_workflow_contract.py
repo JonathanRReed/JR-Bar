@@ -103,6 +103,26 @@ def test_only_pull_requests_continue_from_a_saved_swift_build() -> None:
         "run: swift build", "swift test --skip-build", "releaseCardRenderProofs", "actions/cache/save@",
     )]
     assert order == sorted(order)
+    key = "key: ${{ steps.build.outputs.key }}${{ github.sha }}\n"
+    assert text.count(key) == 2
+    assert "restore-keys: ${{ steps.build.outputs.key }}\n" in text
+    assert "continue-on-error" not in text.split("\n  swift:\n", 1)[1]
+
+
+def test_the_swift_job_builds_and_runs_every_test_serially() -> None:
+    """The flags are part of the key, so they may only stand in the variable
+    that scripts/swift_build_cache.py reads."""
+    text = (WORKFLOWS / "tests.yml").read_text(encoding="utf-8").split("\n  swift:\n", 1)[1]
+    planning = "ScreenBarPlanQueueTests|ScreenBarAsynchronousPlanningTests"
+
+    assert "      SWIFT_BUILD_FLAGS: --build-tests --disable-index-store\n" in text
+    assert re.findall(r"swift (?:build|test) .*", text.split("- name: swift build\n", 1)[1]) == [
+        "swift build $SWIFT_BUILD_FLAGS",
+        f"swift test --skip-build --filter '{planning}'",
+        f"swift test --skip-build --no-parallel --skip '{planning}'",
+        "swift test --skip-build --no-parallel --filter 'releaseCardRenderProofs'",
+    ]
+    assert 'JRBAR_RENDER_PROOF: "1"' in text
 
 
 def test_fork_workflow_does_not_publish_upstream_pypi_name__and_2_more() -> None:

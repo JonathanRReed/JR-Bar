@@ -132,7 +132,7 @@ jobs:
           xcode-select -p
           swift --version
           python3 --version
-      # A pull request continues from the build of the newest green push to
+      # A pull request continues from the newest build that passed this job on
       # main. Every other run builds from nothing, so a stale build cannot hide
       # a fault for long, and only main saves a build.
       - name: Name the build

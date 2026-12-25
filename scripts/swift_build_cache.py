@@ -3,7 +3,8 @@
 SwiftPM compares file times, and a fresh checkout gives every file a new one,
 so a restored `.build` would be compiled again from the start.
 
-`key` prints what a build depends on besides the sources, as a short hash.
+`key` prints what a build depends on besides the sources, as a short hash. The
+values themselves go to the log.
 `record` notes the content and time of every source file, before the build.
 `restore` runs after `.build` came back from the cache. A file with the same
 content gets its recorded time back. A changed or new file is marked as
@@ -105,7 +106,9 @@ def restore(package: Path, values: dict[str, str]) -> str:
 def main(argv: list[str]) -> None:
     package = ROOT / "app"
     if argv == ["key"]:
-        print(key(settings(package)))
+        values = settings(package)
+        print(json.dumps(values, indent=2), file=sys.stderr)
+        print(key(values))
     elif argv == ["record"]:
         print(f"Recorded {record(package, settings(package))} source files.")
     elif argv == ["restore"]:

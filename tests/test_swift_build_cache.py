@@ -3,8 +3,9 @@
 from __future__ import annotations
 
 import os
-import shutil
+import re
 import subprocess
+from collections.abc import Callable
 from pathlib import Path
 
 import pytest
@@ -94,15 +95,50 @@ def test_the_key_follows_every_setting() -> None:
     assert cache.key(_SETTINGS) != cache.key({**_SETTINGS, "swift": "6.4.0"})
 
 
-@pytest.mark.skipif(not (shutil.which("swift") and shutil.which("xcrun")), reason="needs the Swift toolchain")
-def test_the_settings_hold_what_the_manifest_reads(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    # `swift --version` leaves a TemporaryDirectory.* behind on every call.
-    monkeypatch.setenv("TMPDIR", str(tmp_path))
-    app = cache.ROOT / "app"
-    before = cache.settings(app)
-    monkeypatch.setenv("JRBAR_SPARKLE_FRAMEWORK_DIR", "/somewhere")
-    assert cache.settings(app) != before
-    assert before["path"] == str(app) and "Swift version" in before["swift"]
-    manifest = (app / "Package.swift").read_text(encoding="utf-8")
-    for name in ("DEVELOPER_DIR", "JRBAR_SPARKLE_FRAMEWORK_DIR"):
-        assert name in manifest and name in before
+@pytest.fixture
+def real_settings(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Callable[..., dict[str, str]]:
+    """What `settings` says about a package, with the tools' answers fixed."""
+    package = tmp_path / "app"
+    package.mkdir()
+
+    def read(manifest: str = "// one\n", tools: str = "", **environment: str) -> dict[str, str]:
+        (package / "Package.swift").write_text(manifest, encoding="utf-8")
+        monkeypatch.setattr(cache.subprocess, "run", lambda command, **_: subprocess.CompletedProcess(
+            command, 0, stdout=" ".join(command) + (" changed" if tools and tools in command else "")))
+        with monkeypatch.context() as patch:
+            for name in _ENVIRONMENT:
+                patch.setenv(name, environment.get(name, "usual"))
+            return cache.settings(package)
+
+    return read
+
+
+_ENVIRONMENT = ("DEVELOPER_DIR", "JRBAR_SPARKLE_FRAMEWORK_DIR", "ImageVersion", "SWIFT_BUILD_FLAGS")
+
+
+@pytest.mark.parametrize(("setting", "change"), [
+    ("manifest", {"manifest": "// two\n"}),
+    ("swift", {"tools": "swift"}),
+    ("xcode", {"tools": "xcode-select"}),
+    ("sdk", {"tools": "xcrun"}),
+    *((name, {name: "other"}) for name in _ENVIRONMENT),
+])
+def test_everything_that_changes_the_compiler_output_is_in_the_key(
+    real_settings: Callable[..., dict[str, str]], setting: str, change: dict[str, str],
+) -> None:
+    """Forced past a changed flag, a build kept a stale test file."""
+    usual, changed = real_settings(), real_settings(**change)
+    assert {name for name in usual if usual[name] != changed[name]} == {setting}
+    assert cache.key(usual) != cache.key(changed)
+
+
+def test_the_key_holds_the_path_and_every_variable_the_manifest_reads(
+    real_settings: Callable[..., dict[str, str]], tmp_path: Path,
+) -> None:
+    held = real_settings()
+    assert held["path"] == str((tmp_path / "app").resolve())
+    manifest = (cache.ROOT / "app" / "Package.swift").read_text(encoding="utf-8")
+    read = set(re.findall(r'environment\["([^"]+)"\]', manifest))
+    # A new way to read the environment needs a look at the key as well.
+    assert manifest.count("environment") == len(re.findall(r'environment\["', manifest))
+    assert read and read <= held.keys()
