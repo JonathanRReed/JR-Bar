@@ -23,7 +23,7 @@ request stops reading after ``SESSION_USAGE_REPLY_BUDGET_SECONDS``. An id
 whose file has not caught up comes back as a ``reading`` gap, never as
 partial totals, and the saved offset lets the next request carry on. A
 lookup that finds no transcript is remembered for a minute, so a row
-whose file is gone does not walk the projects tree on every request.
+whose file is gone is not searched for on every request.
 
 Counting follows ``usage_stats``: Claude repeats a message's ``usage`` once
 per content block and again in resumed files, so the first sighting of a
@@ -445,9 +445,9 @@ def _locate(
 ) -> tuple[Path | None, str | None]:
     """(path, None), or (None, gap) from the lookup cache or a fresh search.
 
-    A search walks the projects tree when the cwd's own folder does not
-    hold the file (every Codex lookup does), so a result is kept either
-    way. ``may_search`` is False once the reply budget is spent: an id
+    A search looks in every project folder when the cwd's own does not hold
+    the file, and through all of Codex's sessions, so a result is kept
+    either way. ``may_search`` is False once the reply budget is spent: an id
     nothing is known about then answers ``reading`` and is looked up by
     the next request.
     """

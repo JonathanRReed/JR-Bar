@@ -17,7 +17,9 @@ synthesised.
 from __future__ import annotations
 
 import json
+import os
 import re
+import stat
 import threading
 from collections import OrderedDict
 from collections.abc import Iterable
@@ -130,11 +132,9 @@ def _claude_project_dir_name(cwd: str) -> str:
 def _find_named(root: Path, session_id: str, *, max_files: int) -> Path | None:
     """Newest ``*.jsonl`` under ``root`` whose name carries the uuid.
 
-    The name check runs inside the ``rglob`` sweep — it needs no stat —
-    so a projects tree holding tens of thousands of transcripts costs one
-    readdir walk, not a stat per file. ``max_files`` bounds the matches
-    kept for the mtime tiebreak (a uuid can appear in several project
-    dirs when the same session is resumed under a different cwd).
+    Codex files its rollouts by date, so the whole tree is walked. The name
+    check needs no stat: tens of thousands of rollouts cost one walk.
+    ``max_files`` bounds the matches kept for the mtime tiebreak.
     """
     needle = session_id.lower()
     matches: list[tuple[float, Path]] = []
@@ -159,6 +159,29 @@ def _find_named(root: Path, session_id: str, *, max_files: int) -> Path | None:
     return max(matches, key=lambda pair: pair[0])[1]
 
 
+def _find_in_projects(root: Path, session_id: str) -> Path | None:
+    """The newest ``<session_id>.jsonl`` directly inside any project folder.
+
+    Claude keeps a session's own transcript there, and one in each project
+    the session was resumed from. Its sub-agents' files sit in folders below,
+    which can be most of the tree, so those are never searched.
+    """
+    newest: tuple[float, Path] | None = None
+    try:
+        folders = os.listdir(root)
+    except OSError:
+        return None
+    for folder in folders:
+        path = f"{root}/{folder}/{session_id}.jsonl"
+        try:
+            info = os.stat(path)
+        except OSError:
+            continue
+        if stat.S_ISREG(info.st_mode) and (newest is None or info.st_mtime > newest[0]):
+            newest = info.st_mtime, Path(path)
+    return newest[1] if newest is not None else None
+
+
 def find_transcript(
     provider: str,
     session_id: str | None,
@@ -168,10 +191,10 @@ def find_transcript(
 ) -> Path | None:
     """The transcript file owning ``session_id``, or ``None``.
 
-    Claude rows are found by uuid-in-filename inside the projects tree —
-    the ``cwd``-slugged project dir is tried first so a uuid named file
-    elsewhere does not win. Codex rollout files embed the uuid the same
-    way under the date-partitioned sessions tree.
+    A Claude transcript is ``<uuid>.jsonl`` directly inside a project folder;
+    the ``cwd``-slugged one is tried first, so a copy elsewhere does not win.
+    Codex rollout files carry the uuid somewhere in their name, under the
+    date-partitioned sessions tree.
     """
     if not session_id or not _UUID.match(session_id.strip()):
         return None
@@ -211,7 +234,7 @@ def _find_transcript_uncached(
             direct = project_dir / f"{sid}.jsonl"
             if direct.is_file():
                 return direct
-        return _find_named(root, sid, max_files=_FIND_MAX_FILES)
+        return _find_in_projects(root, sid)
     if provider == "codex":
         return _find_named(codex_sessions_root(home), sid, max_files=_FIND_MAX_FILES)
     return None
