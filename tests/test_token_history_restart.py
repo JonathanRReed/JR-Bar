@@ -8,6 +8,7 @@ from functools import partial
 
 import pytest
 
+from jrbar import project_names
 from jrbar import token_history_index as history
 from jrbar import usage_stats as usage
 from tests.test_token_history_index import claude
@@ -79,22 +80,38 @@ def test_a_renumbered_disk_is_not_read_again(indexed, full_reads, in_names):
         index.close()
 
 
-def test_a_transcript_that_grows_over_restarts_stays_one_session(indexed, full_reads):
+def test_a_transcript_that_grows_over_restarts_stays_one_session(indexed, full_reads, monkeypatch):
     path, root, _before, device = indexed
-    with sqlite3.connect(path) as db:
-        folders = db.execute("SELECT COUNT(*) FROM sessions").fetchone()
+    monkeypatch.setattr(project_names, "is_temp_root", lambda _cwd: False)
+    project_names.project_folder.cache_clear()
+    for folder in ("start", "moved"):
+        (root / folder).mkdir()
+
+    def said(ident, stamp, folder):
+        return json.dumps({**json.loads(claude(ident, stamp)), "cwd": str(root / folder)}) + "\n"
+
+    def projects():
+        with sqlite3.connect(path) as db:
+            return db.execute("SELECT project FROM sessions ORDER BY session").fetchall()
+
+    (root / "one.jsonl").write_text(said("one", STAMP, "start"))
+    index = Index(path)
+    index.scan({"claude": (root,)})
+    index.close()
+    full_reads.clear()
+    folders = projects()
+    assert any(project and project.endswith("start") for (project,) in folders)
     renumber(path, device + 1, in_names=True)
     for number in (2, 3):
         with (root / "one.jsonl").open("a") as stream:
-            stream.write(claude(f"later {number}", f"2026-10-25T0{number}:00:00Z"))
+            stream.write(said(f"later {number}", f"2026-10-25T0{number}:00:00Z", "moved"))
         index = Index(path)
         after = index.scan({"claude": (root,)})
         index.close()
         assert sum(row.record_count for row in after.records) == 2 + number
         assert len({row[1] for row in after.records}) == 3, "its new messages went to a session of their own"
         assert after.source_coverage["claude"].files_read == 1, "only what grew is read, and only its new part"
-        with sqlite3.connect(path) as db:
-            assert db.execute("SELECT COUNT(*) FROM sessions").fetchone() == folders
+        assert projects() == folders, "it stays with the project it started in"
     assert full_reads == []
 
 
