@@ -60,6 +60,7 @@ def _acquire_build_lock(path):
     """One writer across daemon lifetimes. Never unlink the lock inode."""
     from .private_io import (
         _fchmod_if_needed,
+        _open_or_create,
         _private_parent,
         _require_leaf_identity,
         _require_opened_leaf,
@@ -67,7 +68,7 @@ def _acquire_build_lock(path):
     )
     with _private_parent(Path(str(path) + ".lock")) as (target, parent, name):
         expected = _require_private_leaf(target, parent, name)
-        descriptor = os.open(name, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600, dir_fd=parent)
+        descriptor = _open_or_create(name, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW | os.O_CLOEXEC, parent)
         try:
             opened = os.fstat(descriptor)
             _require_opened_leaf(target, expected, opened)

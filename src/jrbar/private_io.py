@@ -186,6 +186,21 @@ def _open_flags(*, append: bool = False, exclusive: bool = False) -> int:
     return flags
 
 
+def _open_or_create(name: str, flags: int, parent_descriptor: int) -> int:
+    """Open one private file that several processes may create at once.
+
+    macOS 27.4 can answer "no such file" to some of them, although the folder
+    is open and ``O_CREAT`` is set. The next try finds the file. In a folder
+    that is really gone, every try fails.
+    """
+    for _ in range(2):
+        try:
+            return os.open(name, flags, PRIVATE_FILE_MODE, dir_fd=parent_descriptor)
+        except FileNotFoundError:
+            pass
+    return os.open(name, flags, PRIVATE_FILE_MODE, dir_fd=parent_descriptor)
+
+
 def _open_directory_flags() -> int:
     return (
         os.O_RDONLY

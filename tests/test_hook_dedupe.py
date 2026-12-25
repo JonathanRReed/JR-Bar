@@ -25,27 +25,32 @@ def test_invalid_token_is_rejected_without_writing(tmp_path: Path) -> None:
     assert not path.exists()
 
 
-def _accept_once(path: str, queue) -> None:
-    queue.put(HookEventDeduplicator(Path(path)).accept("race-token"))
+def _accept_together(path: str, start, results) -> None:
+    try:
+        start.wait(30)
+        results.put(HookEventDeduplicator(Path(path)).accept("race-token"))
+    except BaseException as error:
+        results.put(repr(error))
 
 
 def test_concurrent_processes_accept_only_one_copy(tmp_path: Path) -> None:
-    path = tmp_path / "state.json"
+    # Every round needs a lock file that does not exist yet. Created by several
+    # processes at once, macOS 27.4 answers "no such file" to some of them, and
+    # the event of each such process was lost.
     context = multiprocessing.get_context("fork")
-    queue = context.Queue()
-    processes = [
-        context.Process(target=_accept_once, args=(str(path), queue))
-        for _ in range(4)
-    ]
-    for process in processes:
-        process.start()
-    for process in processes:
-        process.join(5)
-        assert process.exitcode == 0
-
-    results = [queue.get(timeout=2) for _ in processes]
-    assert results.count(True) == 1
-    assert results.count(False) == 3
+    for round_number in range(5):
+        start, results = context.Barrier(4), context.Queue()
+        path = str(tmp_path / f"{round_number}.json")
+        processes = [context.Process(target=_accept_together, args=(path, start, results)) for _ in range(4)]
+        try:
+            for process in processes:
+                process.start()
+            answers = [results.get(timeout=30) for _ in processes]
+        finally:
+            for process in processes:
+                process.kill()
+                process.join(30)
+        assert sorted(answers, key=repr) == [False, False, False, True]
 
 
 def test_run_once_records_only_after_callback_succeeds(tmp_path: Path) -> None:
