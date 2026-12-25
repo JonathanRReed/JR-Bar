@@ -46,7 +46,7 @@ struct ShelfPasteTests {
 
     @Test("the chip shows for a fresh copy and not for an empty or unshelvable one")
     func offered() {
-        let tray = ShelfTrayModel()
+        let tray = makeTestTray()
         let board = privatePasteboard()
         defer { board.releaseGlobally() }
         board.clearContents()
@@ -64,7 +64,7 @@ struct ShelfPasteTests {
 
     @Test("a file handed to an agent is not offered back as Paste; the next real copy is")
     func handOffIsNotACopy() {
-        let tray = ShelfTrayModel()
+        let tray = makeTestTray()
         let board = privatePasteboard()
         defer { board.releaseGlobally() }
         let shot = URL(fileURLWithPath: "/tmp/jrbar-paste/shot.png")

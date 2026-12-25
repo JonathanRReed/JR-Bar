@@ -24,10 +24,7 @@ import JRBarCore
     }
 
     @Test func trayAddsDedupesAndBounds() {
-        let defaults = UserDefaults.standard
-        defaults.removeObject(forKey: "jrbar.shelfTray.paths")
-        let tray = ShelfTrayModel()
-        defer { defaults.removeObject(forKey: "jrbar.shelfTray.paths") }
+        let tray = makeTestTray()
 
         let paths = (0..<45).map { "/tmp/tray-dir-\($0)/file-\($0).txt" }
         looseAdds(tray, paths)
@@ -45,10 +42,7 @@ import JRBarCore
     }
 
     @Test func evictionSpeaksItsName() {
-        let defaults = UserDefaults.standard
-        defaults.removeObject(forKey: "jrbar.shelfTray.paths")
-        let tray = ShelfTrayModel()
-        defer { defaults.removeObject(forKey: "jrbar.shelfTray.paths") }
+        let tray = makeTestTray()
 
         // The strip is bounded, but a dropped reference must be said
         // out loud — a shelf that silently forgets reads as data loss.
@@ -101,8 +95,7 @@ import JRBarCore
     }
 
     @Test func aDropIsNeverTheThingEvicted() {
-        let tray = freshTray()
-        defer { UserDefaults.standard.removeObject(forKey: "jrbar.shelfTray.paths") }
+        let tray = makeTestTray()
         looseAdds(tray, (0..<3).map { "/tmp/old-\($0)/o\($0).txt" })
         // Fifty files dropped together are one stack, over the shelf's
         // cap on their own. The old chips go first; then the stack
@@ -116,8 +109,7 @@ import JRBarCore
     }
 
     @Test func filesDroppedOntoTheOldestStackKeepTheStack() {
-        let tray = freshTray()
-        defer { UserDefaults.standard.removeObject(forKey: "jrbar.shelfTray.paths") }
+        let tray = makeTestTray()
         // The oldest chip: a 38-file stack. Then two loose files.
         tray.add((0..<38).map { URL(fileURLWithPath: "/tmp/stack-dir/s\($0).txt") })
         looseAdds(tray, ["/tmp/other-a/a.txt", "/tmp/other-b/b.txt"])
@@ -133,7 +125,6 @@ import JRBarCore
     }
 
     @Test func missingFilesMarkNotVanish() async throws {
-        // Its own store: another test clears the shared one while this one waits.
         let suite = "jrbar-shelf-\(UUID().uuidString)"
         let defaults = try #require(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
@@ -159,7 +150,6 @@ import JRBarCore
     }
 
     @Test func missingEntryCannotRevealOrShare() async throws {
-        // Its own store: another test clears the shared one while this one waits.
         let suite = "jrbar-shelf-\(UUID().uuidString)"
         let defaults = try #require(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
@@ -206,10 +196,8 @@ import JRBarCore
     }
 
     @Test func chipReorderMovesAndPersists() {
-        let defaults = UserDefaults.standard
-        defaults.removeObject(forKey: "jrbar.shelfTray.paths")
-        let tray = ShelfTrayModel()
-        defer { defaults.removeObject(forKey: "jrbar.shelfTray.paths") }
+        let defaults = makeTestDefaults()
+        let tray = ShelfTrayModel(defaults: defaults)
 
         looseAdds(tray, ["/tmp/ra/a.txt", "/tmp/rb/b.txt", "/tmp/rc/c.txt"])
         let a = tray.entries[0], c = tray.entries[2]
@@ -218,7 +206,7 @@ import JRBarCore
         tray.move(c, before: a)
         #expect(tray.entries.map(\.displayName) == ["c.txt", "a.txt", "b.txt"])
         // The arrangement is the user's — it survives a reload.
-        let reloaded = ShelfTrayModel()
+        let reloaded = ShelfTrayModel(defaults: defaults)
         #expect(reloaded.entries.map(\.displayName) == ["c.txt", "a.txt", "b.txt"])
 
         // Moving onto itself is a no-op.
@@ -229,10 +217,7 @@ import JRBarCore
     // MARK: - Stacks
 
     @Test func sameDropBecomesAStack() {
-        let defaults = UserDefaults.standard
-        defaults.removeObject(forKey: "jrbar.shelfTray.paths")
-        let tray = ShelfTrayModel()
-        defer { defaults.removeObject(forKey: "jrbar.shelfTray.paths") }
+        let tray = makeTestTray()
 
         // Three files in one drop → one chip, named for the folder
         // they share.
@@ -260,10 +245,7 @@ import JRBarCore
     }
 
     @Test func sameFolderSingleJoinsTheStackOrAPeer() {
-        let defaults = UserDefaults.standard
-        defaults.removeObject(forKey: "jrbar.shelfTray.paths")
-        let tray = ShelfTrayModel()
-        defer { defaults.removeObject(forKey: "jrbar.shelfTray.paths") }
+        let tray = makeTestTray()
 
         // A second file from an existing loose chip's folder stacks
         // the pair where the first stood.
@@ -286,10 +268,7 @@ import JRBarCore
     }
 
     @Test func dissolveSplitMergeAndDropOnto() {
-        let defaults = UserDefaults.standard
-        defaults.removeObject(forKey: "jrbar.shelfTray.paths")
-        let tray = ShelfTrayModel()
-        defer { defaults.removeObject(forKey: "jrbar.shelfTray.paths") }
+        let tray = makeTestTray()
 
         tray.add([URL(fileURLWithPath: "/tmp/s/1.png"),
                   URL(fileURLWithPath: "/tmp/s/2.png"),
@@ -332,15 +311,13 @@ import JRBarCore
     }
 
     @Test func stacksPersistAndFlatStoresMigrate() {
-        let defaults = UserDefaults.standard
-        defaults.removeObject(forKey: "jrbar.shelfTray.paths")
-        let tray = ShelfTrayModel()
-        defer { defaults.removeObject(forKey: "jrbar.shelfTray.paths") }
+        let defaults = makeTestDefaults()
+        let tray = ShelfTrayModel(defaults: defaults)
 
         looseAdds(tray, ["/tmp/pa/a.txt"])
         tray.add([URL(fileURLWithPath: "/tmp/ps/1.png"),
                   URL(fileURLWithPath: "/tmp/ps/2.png")])
-        let reloaded = ShelfTrayModel()
+        let reloaded = ShelfTrayModel(defaults: defaults)
         #expect(reloaded.entries.count == 2)
         guard case .stack(let stack) = reloaded.entries[1] else {
             Issue.record("a stack should survive a reload")
@@ -353,7 +330,7 @@ import JRBarCore
         // loose items, nothing invented.
         defaults.set(["/tmp/old/one.txt", "/tmp/old/two.txt"],
                      forKey: "jrbar.shelfTray.paths")
-        let migrated = ShelfTrayModel()
+        let migrated = ShelfTrayModel(defaults: defaults)
         #expect(migrated.entries.count == 2)
         #expect(migrated.entries.allSatisfy {
             if case .item = $0 { return true }
@@ -368,7 +345,7 @@ import JRBarCore
                       ["bogus": 1],
                       ["path": "/tmp/ok/loose.txt"]],
                      forKey: "jrbar.shelfTray.paths")
-        let tolerant = ShelfTrayModel()
+        let tolerant = ShelfTrayModel(defaults: defaults)
         #expect(tolerant.entries.count == 2)
         #expect(tolerant.items.count == 3)
     }
@@ -525,8 +502,22 @@ import JRBarCore
 func makeTestCardModel() -> NotchCardModel {
     NotchCardModel(
         timers: ShelfTimerModel.scratch(),
-        tray: ShelfTrayModel(),
+        tray: makeTestTray(),
         runtimeEnabled: false)
+}
+
+/// Settings of the test's own. On the tests' shared store, clearing what
+/// another test left may not help: a few minutes after a Mac starts, macOS
+/// takes that file for administrator settings, and what is in it then stays.
+@MainActor
+func makeTestDefaults() -> UserDefaults {
+    ScratchDefaults.open(ScratchDefaults.suiteName("shelf"))
+}
+
+/// An empty shelf tray on settings of its own.
+@MainActor
+func makeTestTray() -> ShelfTrayModel {
+    ShelfTrayModel(defaults: makeTestDefaults())
 }
 
 /// The delegate builds the timer and tray stores once and hands them to
@@ -558,7 +549,7 @@ struct SharedCardShelfTests {
         let url = TestTemporaryDirectory.currentURL
             .appendingPathComponent("jrbar-shared-timers-\(UUID().uuidString).json")
         let timers = ShelfTimerModel(storeURL: url)
-        let tray = ShelfTrayModel()
+        let tray = makeTestTray()
         var delivered = 0
         timers.onFire = { _ in delivered += 1 }
 
@@ -593,12 +584,6 @@ struct SharedCardShelfTests {
 /// instant actions never overwrite a file, Copy Text reads an image on
 /// this Mac, and the shake's sensitivity only ever loosens as it rises.
 extension ShelfTests {
-    /// A tray on its own defaults key, cleared before and after.
-    private func freshTray() -> ShelfTrayModel {
-        UserDefaults.standard.removeObject(forKey: "jrbar.shelfTray.paths")
-        return ShelfTrayModel()
-    }
-
     private func scratchFolder() throws -> URL {
         let folder = TestTemporaryDirectory.currentURL
             .appendingPathComponent("jrbar-shelf-test-\(UUID().uuidString)", isDirectory: true)
@@ -635,8 +620,7 @@ extension ShelfTests {
     }
 
     @Test func removeAfterDragTakesOnlyTheDraggedChip() {
-        let tray = freshTray()
-        defer { UserDefaults.standard.removeObject(forKey: "jrbar.shelfTray.paths") }
+        let tray = makeTestTray()
         looseAdds(tray, ["/tmp/drag-a/a.txt", "/tmp/drag-b/b.txt", "/tmp/drag-c/c.txt"])
         let dragged = tray.entries[1]
         // Off: nothing leaves.
@@ -652,8 +636,7 @@ extension ShelfTests {
     }
 
     @Test func newestFirstLandsAtTheFrontAndEvictsFromTheBack() {
-        let tray = freshTray()
-        defer { UserDefaults.standard.removeObject(forKey: "jrbar.shelfTray.paths") }
+        let tray = makeTestTray()
         tray.newestFirst = { true }
         looseAdds(tray, (0..<(ShelfTrayModel.maxItems + 2)).map { "/tmp/newest-\($0)/n\($0).txt" })
         #expect(tray.items.first?.name == "n\(ShelfTrayModel.maxItems + 1).txt")
@@ -662,8 +645,7 @@ extension ShelfTests {
     }
 
     @Test func commandAndShiftClickPickChipsAndClearShelfTakesAll() {
-        let tray = freshTray()
-        defer { UserDefaults.standard.removeObject(forKey: "jrbar.shelfTray.paths") }
+        let tray = makeTestTray()
         looseAdds(tray, (0..<5).map { "/tmp/pick-\($0)/p\($0).txt" })
         let chips = tray.entries
         tray.toggleSelection(chips[1])
@@ -861,8 +843,7 @@ extension ShelfTests {
     }
 
     @Test func aMoveThatFailsPartWayKeepsTheChipsThatMoved() throws {
-        let tray = freshTray()
-        defer { UserDefaults.standard.removeObject(forKey: "jrbar.shelfTray.paths") }
+        let tray = makeTestTray()
         let from = try scratchFolder()
         let to = try scratchFolder()
         defer {
@@ -888,8 +869,7 @@ extension ShelfTests {
     }
 
     @Test func movingAFolderCarriesShelvedDescendantsAndLeavesItsNeighbor() throws {
-        let tray = freshTray()
-        defer { UserDefaults.standard.removeObject(forKey: "jrbar.shelfTray.paths") }
+        let tray = makeTestTray()
         let scratch = try scratchFolder()
         defer { try? FileManager.default.removeItem(at: scratch) }
         let project = scratch.appendingPathComponent("Project", isDirectory: true)
@@ -944,8 +924,7 @@ extension ShelfTests {
     }
 
     @Test func theShelfSwitchedOffTakesNoFiles() {
-        let tray = freshTray()
-        defer { UserDefaults.standard.removeObject(forKey: "jrbar.shelfTray.paths") }
+        let tray = makeTestTray()
         tray.shelfEnabled = { false }
         tray.add([URL(fileURLWithPath: "/tmp/shelf-off/a.txt")])
         #expect(tray.entries.isEmpty)
@@ -955,8 +934,7 @@ extension ShelfTests {
     }
 
     @Test func aVerbOnAPickedChipRemovesTheWholePick() {
-        let tray = freshTray()
-        defer { UserDefaults.standard.removeObject(forKey: "jrbar.shelfTray.paths") }
+        let tray = makeTestTray()
         looseAdds(tray, (0..<4).map { "/tmp/pick-remove-\($0)/r\($0).txt" })
         let chips = tray.entries
         tray.toggleSelection(chips[0])

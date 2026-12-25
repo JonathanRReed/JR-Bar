@@ -4,12 +4,10 @@ import Testing
 
 /// Session-aware stacks: a file under a live session's working folder
 /// gathers with that session's other files, and the stack carries the
-/// session's name while it lives. Tray persistence is cleared around
-/// each test, as the other tray tests do.
+/// session's name while it lives.
 @Suite("Shelf session stacks")
 @MainActor
 struct ShelfSessionStackTests {
-    private let key = "jrbar.shelfTray.paths"
     private let fish = ShelfTrayModel.SessionHome(id: "claude:s1", label: "rename-the-fish",
                                                  root: "/tmp/work/fish")
 
@@ -29,9 +27,7 @@ struct ShelfSessionStackTests {
 
     @Test("files from different folders of one session gather into its stack, named for it")
     func gathers() {
-        UserDefaults.standard.removeObject(forKey: key)
-        defer { UserDefaults.standard.removeObject(forKey: key) }
-        let tray = ShelfTrayModel()
+        let tray = makeTestTray()
         tray.sessionHomes = [fish]
         tray.add([URL(fileURLWithPath: "/tmp/work/fish/src/a.swift")])
         tray.add([URL(fileURLWithPath: "/tmp/work/fish/docs/b.md")])
