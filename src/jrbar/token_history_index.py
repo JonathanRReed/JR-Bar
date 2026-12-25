@@ -48,9 +48,11 @@ TEMP_CACHE_KIB = 16384
 RECONCILE_KEYS = 4096
 #: Rows are filed by a hash, so every save of a build touches nearly the whole
 #: file. A build therefore saves again when it has read half as many rows as
-#: it already holds.
+#: it already holds, or after half a minute, so an app that is quit often
+#: still gets to the end of it.
 SAVE_ROWS = 50_000
 SAVE_GROWTH = 0.5
+SAVE_SECONDS = 30.0
 _CHILD_IDLE_TIMEOUT_SECONDS = 300.0
 
 
@@ -990,6 +992,7 @@ class TokenHistoryIndex:
                 changed = False
                 rows_since_report = 0
                 unsaved = 0
+                saved_at = time.monotonic()
                 for provider, binding in (source_bindings or {}).items():
                     key = "source:" + provider
                     encoded = json.dumps(binding, sort_keys=True)
@@ -1150,9 +1153,10 @@ class TokenHistoryIndex:
                             if rows_since_report >= SAVE_ROWS:
                                 unsaved += rows_since_report
                                 held = sum(self.next_seq.values()) - unsaved if self.builder else 0
-                                if unsaved >= held * SAVE_GROWTH:
+                                if unsaved >= held * SAVE_GROWTH or time.monotonic() - saved_at >= SAVE_SECONDS:
                                     db.commit()
                                     unsaved = 0
+                                    saved_at = time.monotonic()
                                 if self.progress is not None:
                                     self.progress({"phase": "reading", "records": rows_since_report})
                                 rows_since_report = 0

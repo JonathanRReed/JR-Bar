@@ -176,24 +176,31 @@ def test_a_deleted_fork_parent_still_counts_each_event_once(tmp_path):
         index.close()
 
 
-def test_a_build_saves_in_growing_steps(tmp_path, monkeypatch):
-    """Each save of a build rewrites nearly the whole file."""
+@pytest.mark.parametrize("how, saves", [
+    ("scan", list(range(1, 41))),  # a scan in the running app keeps its small steps
+    ("build", [1, 2, 3, 5, 8, 12, 18, 27, 40]),
+    ("slow build", list(range(1, 41))),
+])
+def test_a_build_saves_in_growing_steps_or_after_a_while(tmp_path, monkeypatch, how, saves):
+    """Each save of a build rewrites nearly the whole file. What another
+    connection can read is what a build that is killed there has kept."""
     monkeypatch.setattr(history, "SAVE_ROWS", 1)
+    monkeypatch.setattr(history, "SAVE_SECONDS", 0.0 if how == "slow build" else 1e9)
     root = tmp_path / "transcripts"
     root.mkdir()
     for number in range(40):
         (root / f"{number}.jsonl").write_text(claude(str(number), STAMP))
-    saves, totals = {}, {}
-    for builder in (False, True):
-        index = Index(tmp_path / f"state-{builder}/history.sqlite3", builder=builder)
-        statements = []
-        index._connect().set_trace_callback(statements.append)
-        totals[builder] = by_model(index.scan({"claude": (root,)}))
-        index.close()
-        saves[builder] = statements.count("COMMIT")
-    assert totals[True] == totals[False] == {"claude-sonnet-4-5": 40 * 160}
-    assert saves[False] >= 40, "a scan in the running app keeps its small steps"
-    assert saves[True] <= 14
+    path = tmp_path / "state/history.sqlite3"
+    kept = []
+
+    def report(_row):
+        with sqlite3.connect(path) as db:
+            kept.append(db.execute("SELECT COUNT(*) FROM raw").fetchone()[0])
+
+    index = Index(path, builder=how != "scan", progress=report)
+    assert by_model(index.scan({"claude": (root,)})) == {"claude-sonnet-4-5": 40 * 160}
+    index.close()
+    assert sorted(set(kept)) == saves
 
 
 def test_a_build_that_is_stopped_goes_on_from_its_last_save(old_index, read_one, monkeypatch):
