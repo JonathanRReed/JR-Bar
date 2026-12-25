@@ -14,7 +14,7 @@ import sys
 from collections.abc import Iterable, Mapping
 from pathlib import Path
 
-_RUN = re.compile(r"Test run with (\d+) tests?(?: in \d+ suites?)? (?:passed|failed)")
+_RUN = re.compile(r"Test run with (\d+) tests?(?: in \d+ suites?)? passed")
 
 PLANNING = "ScreenBarPlanQueueTests|ScreenBarAsynchronousPlanningTests"
 # The filters of tests.yml, which tests/test_workflow_contract.py compares.
@@ -28,12 +28,12 @@ PARTS: dict[str, list[tuple[str, str]]] = {
 
 
 def count(logs: Iterable[str]) -> int:
-    """Tests that ran, summed over the logs. Each log must hold one test run."""
+    """Tests that ran, summed over the logs. Each log must hold one passed test run."""
     total = 0
     for log in logs:
         found = _RUN.findall(log)
         if len(found) != 1:
-            raise SystemExit(f"expected one test run in the log, found {len(found)}")
+            raise SystemExit(f"expected one passed test run in the log, found {len(found)}")
         total += int(found[0])
     return total
 

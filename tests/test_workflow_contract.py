@@ -107,6 +107,9 @@ def test_the_swift_parts_stay_serial_and_are_added_up() -> None:
     first = parts.index(f"swift test --skip-build --filter '{planning}'")
     assert first < parts.index(f"choose=(--skip '{skipped}')") < parts.index("--no-parallel \"${choose[@]}\"")
     assert "releaseCardRenderProofs" in parts
+    # Without pipefail, tee would turn a failed test run green.
+    piped = [step for step in parts.split("\n      - ") if "| tee " in step]
+    assert len(piped) == 2 and all("set -o pipefail" in step for step in piped)
 
     total = _job(text, "swift")
     assert "needs: [swift-build, swift-tests]" in total

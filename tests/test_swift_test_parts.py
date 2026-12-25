@@ -28,9 +28,14 @@ def test_count_reads_passed_runs_with_and_without_known_issues() -> None:
     assert parts.count(["\u2714 Test run with 3 tests passed after 0.1 seconds.\n"]) == 3
 
 
-def test_count_refuses_a_log_without_a_finished_run() -> None:
+@pytest.mark.parametrize(
+    "log",
+    ["Building for debugging...\n", "\u2718 Test run with 3 tests in 1 suite failed after 1.0 seconds with 1 issue.\n"],
+    ids=["unfinished", "failed"],
+)
+def test_count_refuses_a_log_without_a_passed_run(log: str) -> None:
     with pytest.raises(SystemExit, match="found 0"):
-        parts.count(["Building for debugging...\n"])
+        parts.count([log])
 
 
 def test_check_accepts_parts_that_run_everything_once() -> None:
