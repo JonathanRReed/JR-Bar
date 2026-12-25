@@ -574,7 +574,8 @@ def test_one_locked_folder_among_two_homes_stays_a_failure(isolated_env, tmp_pat
         locked.chmod(0o755)
     # With the folder open again, only the long history is left, and that is saved.
     opened = usage_graph_worker.usage_graph_document(settings, **opts, indexed_only=True)
-    assert _total_tokens(opened, "claude") == 240  # the newest file of each home
+    # The newest file of each home, and the one the first pass had counted.
+    assert _total_tokens(opened, "claude") == 360
     assert usage_graph_worker.cached_usage_graph_document(settings, **opts) is not None
 
 

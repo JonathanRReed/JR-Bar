@@ -27,7 +27,7 @@ from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from urllib.parse import quote
 
-from . import usage_percent_history, usage_stats
+from . import codex_rollouts, usage_percent_history, usage_stats
 from .provider_facts import SourceKey
 from .provider_homes import home_scan_roots, opencode_data_root, scan_usage_all_homes
 from .providers import default_state_dir
@@ -901,6 +901,7 @@ def _build_payload(
         provider_id
         for provider_id in provider_ids
         if provider_id in failed_source_ids
+        or (provider_id in totals.source_coverage and _leaves_files_out(totals.source_coverage[provider_id]))
         or (provider_id in supplemented_providers and t3_status != "complete")
     )
     #: Transcripts this pass ran out of time before finishing; the next ask
@@ -1001,6 +1002,11 @@ def _coverage_retry_required(coverage: usage_stats.UsageSourceCoverage) -> bool:
     ):
         return True
     return coverage.truncated_files == 0
+
+
+def _leaves_files_out(coverage: usage_stats.UsageSourceCoverage) -> bool:
+    """Are there transcripts this source found but does not count?"""
+    return bool(coverage.truncated_files or coverage.oversized_files or coverage.unreadable_files)
 
 
 def _only_still_reading(coverage) -> bool:
@@ -1144,10 +1150,21 @@ def _native_corpus_fingerprint(snapshot):
     for provider_id, roots in home_scan_roots(
         [name for name in ("claude", "codex") if name in snapshot.usage_graph_providers and name in admitted]
     ).items():
-        fingerprint[provider_id] = _tree_fingerprint(roots[0])
+        read = _codex_fingerprint if provider_id == "codex" else _tree_fingerprint
+        fingerprint[provider_id] = read(roots[0])
         for index, root in enumerate(roots[1:], start=1):
-            fingerprint[f"{provider_id}:{index}"] = {"root": str(root), **_tree_fingerprint(root)}
+            fingerprint[f"{provider_id}:{index}"] = {"root": str(root), **read(root)}
     return fingerprint
+
+
+def _codex_fingerprint(root: Path) -> dict:
+    """A Codex home's sessions, packed ones and the archive included."""
+    suffixes = (codex_rollouts.PLAIN_SUFFIX, codex_rollouts.PACKED_SUFFIX)
+    sessions, *archives = (_tree_fingerprint(folder, suffixes) for folder in codex_rollouts.folders(root))
+    if archives:
+        sessions["archive"] = archives[0]
+        sessions["complete"] = sessions["complete"] and archives[0]["complete"]
+    return sessions
 
 
 def _local_history_fingerprint(provider_id: str, root: Path) -> dict:

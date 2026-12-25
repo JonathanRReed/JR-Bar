@@ -31,6 +31,8 @@ dependencies = [
     "keyring==25.7.0; sys_platform == 'darwin'",
     # Read Chromium localStorage from an isolated copied LevelDB snapshot.
     "rleveldb==1.0.0; sys_platform == 'darwin'",
+    # Read the old Codex sessions Codex has packed. Python 3.14 has this itself.
+    "backports.zstd==1.9.0; python_version < '3.14'",
     # Preserve comments and formatting while editing Hermes YAML config.
     "ruamel.yaml==0.19.1",
     "hidapi==0.15.0; sys_platform == 'darwin'",

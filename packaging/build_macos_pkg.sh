@@ -479,6 +479,7 @@ echo "==> daemon (PyInstaller $PINNED_PYINSTALLER, onedir app bundle)"
     --copy-metadata setuptools \
     --copy-metadata wheel \
     --copy-metadata packaging \
+    --copy-metadata backports.zstd \
     --hidden-import jrbar.creator_micro_adapter \
     --hidden-import jrbar.creator_micro_hidapi \
     --hidden-import hid \
