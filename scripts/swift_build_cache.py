@@ -10,7 +10,8 @@ values themselves go to the log.
 content gets its recorded time back. A changed or new file is marked as
 changed now, so it can never look older than the build. If the checkout path
 or the settings differ, `.build` is deleted and the build starts from nothing:
-tests find sources through `#filePath`, which is compiled in.
+tests find sources through `#filePath`, which is compiled in. The same happens
+if this machine's clock is behind the saved build.
 """
 
 from __future__ import annotations
@@ -70,22 +71,30 @@ def record(package: Path, values: dict[str, str]) -> int:
     return len(files)
 
 
+def _newest(build: Path) -> int:
+    """Swift takes a module older than the last build as unchanged, so what
+    this machine compiles must be newer than everything in the saved build."""
+    return max(os.lstat(os.path.join(folder, name)).st_mtime_ns for folder, _, names in os.walk(build) for name in names)
+
+
 def restore(package: Path, values: dict[str, str]) -> str:
     build = package / ".build"
     try:
         notes = json.loads((build / NOTES).read_text(encoding="utf-8"))
-        before, known = notes["settings"], notes["files"]
-    except (OSError, ValueError, KeyError):
+        before, known = dict(notes["settings"]), dict(notes["files"])
+    except (OSError, ValueError, KeyError, TypeError):
         before, known = None, {}
-    if before != values:
+    now = time.time_ns()
+    if before != values or _newest(build) >= now:
         reason = "no usable build was restored"
-        if before is not None:
+        if before == values:
+            reason = "this machine's clock is behind the saved build"
+        elif before is not None:
             reason = "these differ: " + ", ".join(sorted(k for k in values | before if values.get(k) != before.get(k)))
         if build.exists():
             shutil.rmtree(build)
         return f"Building from nothing, because {reason}."
 
-    now = time.time_ns()
     changed = []
     sources = _sources(package)
     for name, file in sources.items():

@@ -76,9 +76,14 @@ def test_every_push_to_main_runs_the_full_suite() -> None:
     text = (WORKFLOWS / "tests.yml").read_text(encoding="utf-8")
     triggers = text.split("\non:\n", 1)[1].split("\npermissions:", 1)[0]
 
-    assert 'branches: [main, "release/**"]' in triggers
-    assert 'tags: ["v*"]' in triggers
-    assert "paths" not in triggers
+    # The whole block: the same filter under `pull_request` means something else.
+    assert re.sub(r"(?m)^\s*#.*\n", "", triggers).rstrip() == (
+        "  workflow_dispatch:\n"
+        "  pull_request:\n"
+        "  push:\n"
+        '    branches: [main, "release/**"]\n'
+        '    tags: ["v*"]'
+    )
 
 
 def _swift_job() -> str:

@@ -5,6 +5,7 @@ from __future__ import annotations
 import os
 import re
 import subprocess
+import time
 from collections.abc import Callable
 from pathlib import Path
 
@@ -80,7 +81,27 @@ def test_another_path_or_setting_builds_from_nothing(package: Path, name: str) -
     assert _time(package / "Same.swift") > _BUILD_TIME
 
 
-@pytest.mark.parametrize("notes", [None, "", "{}"], ids=["missing", "empty", "incomplete"])
+def test_a_build_from_the_future_is_thrown_away(package: Path) -> None:
+    """Swift skips what looks older than the last build. With a clock behind
+    the saved build, freshly compiled modules would look like that."""
+    module = package / ".build" / "debug" / "Core.swiftmodule"
+    module.parent.mkdir()
+    module.touch()
+    ahead = time.time_ns() + 60 * 10**9
+    os.utime(module, ns=(ahead, ahead))
+
+    report = cache.restore(package, _SETTINGS)
+
+    assert report == "Building from nothing, because this machine's clock is behind the saved build."
+    assert not (package / ".build").exists()
+    assert _time(package / "Same.swift") > _BUILD_TIME
+
+
+@pytest.mark.parametrize(
+    "notes",
+    [None, "", "{}", "null", "[]", '{"settings": [1], "files": {}}', '{"settings": {}, "files": null}'],
+    ids=["missing", "empty", "incomplete", "null", "list", "settings no object", "files no object"],
+)
 def test_a_build_without_usable_notes_is_thrown_away(package: Path, notes: str | None) -> None:
     if notes is None:
         (package / ".build" / cache.NOTES).unlink()
