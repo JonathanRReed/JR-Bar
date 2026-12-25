@@ -12,6 +12,9 @@ struct PanelAgent: Identifiable {
     var askingCount: Int = 0
     var id: String { row.id }
 
+    /// A plain row of one fixed height: no sub-agents and a known parent.
+    var isOneRow: Bool { !unlinked && members.isEmpty && workerCount == 0 }
+
     /// "3 sub-agents · 2 working · 1 failed". The ones asking are counted
     /// here too, though each has a card of its own.
     var subAgentLine: String {
