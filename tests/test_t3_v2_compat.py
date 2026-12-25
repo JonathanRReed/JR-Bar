@@ -1090,3 +1090,396 @@ def test_a_task_that_has_not_started_keeps_its_chosen_provider(tmp_path, binding
         for _ in range(bindings):
             connection.execute("INSERT INTO orchestration_v2_projection_provider_threads VALUES ('handle','thread-1','codex','{}')")
     assert _only(read_t3_snapshot(base_dir=tmp_path)).provider == expected
+
+
+def _db_with_native_worker(tmp_path: Path, *, worker_title: str = "Synthetic worker") -> Path:
+    database = _v2(tmp_path)
+    _thread(database, "root", updated_at=NOW, active_provider_thread_id="parent-binding")
+    _thread(database, "other-root", updated_at=EARLIER, active_provider_thread_id="other-binding")
+    _run(database, "root", 1, "running", requested_at=NOW)
+    with sqlite3.connect(database) as connection:
+        connection.execute(
+            "CREATE TABLE orchestration_v2_projection_provider_threads "
+            "(provider_thread_id TEXT, thread_id TEXT, driver TEXT, provider_instance_id TEXT, status TEXT, payload_json TEXT)"
+        )
+        for tid, handle, native in (
+            ("root", "parent-binding", "native-root"),
+            ("other-root", "other-binding", "native-other"),
+        ):
+            connection.execute(
+                "INSERT INTO orchestration_v2_projection_provider_threads VALUES (?,?,?,?,?,?)",
+                (handle, tid, "claudeAgent", "claudeAgent", "active",
+                 json.dumps({"nativeThreadRef": {"driver": "claudeAgent", "nativeId": native}})),
+            )
+        connection.execute(
+            "CREATE TABLE orchestration_v2_projection_subagents "
+            "(thread_id TEXT, child_thread_id TEXT, provider_thread_id TEXT, "
+            "provider_instance_id TEXT, status TEXT, updated_at TEXT, payload_json TEXT)"
+        )
+        connection.execute(
+            "INSERT INTO orchestration_v2_projection_subagents VALUES (?,?,?,?,?,?,?)",
+            ("root", None, None, "codex", "completed", NOW, json.dumps({
+                "title": worker_title,
+                "nativeTaskRef": {"driver": "codex", "nativeId": "native-worker-1"},
+            })),
+        )
+    return database
+
+
+def test_unchanged_workers_keep_row_identity_and_recompute_no_family(tmp_path: Path) -> None:
+    from datetime import timedelta
+
+    from jrbar.collector import LiveAgentMonitor
+    from jrbar.models import HookEvent
+    from jrbar.operator_state import BootIdentifier, ClockSample
+
+    _db_with_native_worker(tmp_path)
+    base_time = datetime.fromisoformat(NOW)
+    clock = [base_time]
+    monitor = LiveAgentMonitor(
+        sources=(),
+        clock_sampler=lambda: ClockSample(clock[0].timestamp(), clock[0].timestamp(), BootIdentifier("synthetic-boot")),
+    )
+    monitor.ingest_record(HookEvent(
+        "claude", base_time, "UserPromptSubmit",
+        {"hook_event_name": "UserPromptSubmit", "session_id": "native-root", "cwd": "/repo/synthetic"},
+        session_id="native-root", cwd="/repo/synthetic",
+    ))
+    monitor.ingest_record(HookEvent(
+        "codex", base_time, "Stop",
+        {"hook_event_name": "Stop", "session_id": "native-worker-1", "cwd": "/repo/synthetic"},
+        session_id="native-worker-1", cwd="/repo/synthetic",
+    ))
+    cache = t3_compat._V2ReadCache()
+    token = t3_compat._v2_read_cache.set(cache)
+    try:
+        first = read_t3_snapshot(base_dir=tmp_path, now=lambda: clock[0])
+        monitor.replace_external_statuses("t3code", first.agent_statuses())
+        monitor.snapshot(check=False)
+        monitor.liveness_statuses_by_key()
+        # Advance past limits an event reaches at once (e.g. 0 s tool timeout).
+        clock[0] = base_time + timedelta(seconds=1)
+        monitor.snapshot(check=False)
+        monitor.liveness_statuses_by_key()
+
+        rows_before = monitor._external_statuses_by_source["t3code"]
+        rev_before = monitor.revision
+        panel_before = monitor._family_roster(False).recomputed
+        liveness_before = monitor._family_roster(True).recomputed
+
+        clock[0] = base_time + timedelta(seconds=5)
+        second = read_t3_snapshot(base_dir=tmp_path, now=lambda: clock[0])
+        monitor.replace_external_statuses("t3code", second.agent_statuses())
+        monitor.snapshot(check=False)
+        monitor.liveness_statuses_by_key()
+
+        rows_after = monitor._external_statuses_by_source["t3code"]
+        assert len(rows_after) == len(rows_before)
+        assert all(after is before for after, before in zip(rows_after, rows_before, strict=True))
+        assert monitor.revision == rev_before
+        assert monitor._family_roster(False).recomputed == panel_before
+        assert monitor._family_roster(True).recomputed == liveness_before
+        assert second.observed_at == base_time + timedelta(seconds=5)
+        root_thread = next(row for row in second.threads if row.thread_id == "root")
+        assert root_thread.updated_at == base_time
+    finally:
+        t3_compat._v2_read_cache.reset(token)
+
+
+@pytest.mark.parametrize("change", ["title", "parent", "provider"])
+def test_changed_worker_is_a_new_row_at_once(tmp_path: Path, change: str) -> None:
+    from datetime import timedelta
+
+    from jrbar.collector import LiveAgentMonitor
+    from jrbar.operator_state import BootIdentifier, ClockSample
+
+    database = _db_with_native_worker(tmp_path)
+    base_time = datetime.fromisoformat(NOW)
+    clock = [base_time]
+    monitor = LiveAgentMonitor(
+        sources=(),
+        clock_sampler=lambda: ClockSample(clock[0].timestamp(), clock[0].timestamp(), BootIdentifier("synthetic-boot")),
+    )
+    cache = t3_compat._V2ReadCache()
+    token = t3_compat._v2_read_cache.set(cache)
+    try:
+        first = read_t3_snapshot(base_dir=tmp_path, now=lambda: clock[0])
+        monitor.replace_external_statuses("t3code", first.agent_statuses())
+        before = {row.agent_id: row for row in monitor._external_statuses_by_source["t3code"]}
+        old_worker = before["codex:session:native-worker-1"]
+
+        with sqlite3.connect(database) as connection:
+            if change == "title":
+                connection.execute(
+                    "UPDATE orchestration_v2_projection_subagents SET payload_json=?",
+                    (json.dumps({
+                        "title": "Updated worker title",
+                        "nativeTaskRef": {"driver": "codex", "nativeId": "native-worker-1"},
+                    }),),
+                )
+            elif change == "parent":
+                connection.execute(
+                    "UPDATE orchestration_v2_projection_subagents SET thread_id='other-root'"
+                )
+            else:
+                connection.execute(
+                    "UPDATE orchestration_v2_projection_subagents SET provider_instance_id='claudeAgent', payload_json=?",
+                    (json.dumps({
+                        "title": "Synthetic worker",
+                        "nativeTaskRef": {"driver": "claudeAgent", "nativeId": "native-worker-1"},
+                    }),),
+                )
+
+        clock[0] = base_time + timedelta(seconds=5)
+        second = read_t3_snapshot(base_dir=tmp_path, now=lambda: clock[0])
+        monitor.replace_external_statuses("t3code", second.agent_statuses())
+        after = {row.agent_id: row for row in monitor._external_statuses_by_source["t3code"]}
+
+        if change == "provider":
+            assert "codex:session:native-worker-1" not in after
+            new_worker = after["claude:agent:native-worker-1"]
+            assert new_worker is not old_worker
+            assert new_worker.provider == "claude"
+        else:
+            new_worker = after["codex:session:native-worker-1"]
+            assert new_worker is not old_worker
+            if change == "title":
+                assert new_worker.session_title == "Updated worker title"
+            else:
+                assert new_worker.parent_agent_id == "claude:session:native-other"
+    finally:
+        t3_compat._v2_read_cache.reset(token)
+
+
+def test_worker_lineage_survives_30_hours_and_removed_worker_expires_on_time(tmp_path: Path) -> None:
+    from datetime import timedelta
+
+    from jrbar.agent_groups import LINEAGE_MAX_AGE_SECONDS, resolve_agent_groups
+
+    database = _db_with_native_worker(tmp_path)
+    base_time = datetime.fromisoformat(NOW)
+    clock = [base_time]
+    cache = t3_compat._V2ReadCache()
+    token = t3_compat._v2_read_cache.set(cache)
+    try:
+        stamps = []
+        last_snapshot = None
+        for half_hour in range(61):  # 0.0h through 30.0h
+            clock[0] = base_time + timedelta(minutes=30 * half_hour)
+            with sqlite3.connect(database) as connection:
+                connection.execute(
+                    "UPDATE orchestration_v2_projection_subagents SET updated_at=?",
+                    (clock[0].isoformat(),),
+                )
+            snapshot = read_t3_snapshot(base_dir=tmp_path, now=lambda: clock[0])
+            last_snapshot = snapshot
+            worker = snapshot.native_workers[0]
+            stamps.append(worker.parent_links[0].observed_at)
+            groups = resolve_agent_groups(snapshot.agent_statuses(), now=clock[0].timestamp())
+            assert not groups.unlinked_workers
+            assert any(
+                "claude:session:native-root" in g.members and "codex:session:native-worker-1" in g.members
+                for g in groups.groups
+            )
+
+        # Within an hour the stamp stays constant; across an hour it advances.
+        assert stamps[0] == stamps[1]
+        assert stamps[2] > stamps[1]
+
+        # At 30.5h (halfway into an hour), stop reading and verify expiration:
+        # expires no later than T_last + 24h, and at most one hour earlier.
+        t_last = base_time + timedelta(hours=30, minutes=30)
+        clock[0] = t_last
+        held_snapshot = read_t3_snapshot(base_dir=tmp_path, now=lambda: clock[0])
+        held_stamp = held_snapshot.native_workers[0].parent_links[0].observed_at
+        assert t_last.timestamp() - 3600 < held_stamp <= t_last.timestamp()
+
+        still_alive = resolve_agent_groups(
+            held_snapshot.agent_statuses(), now=held_stamp + LINEAGE_MAX_AGE_SECONDS - 1,
+        )
+        assert not still_alive.unlinked_workers
+        expired_at_deadline = resolve_agent_groups(
+            held_snapshot.agent_statuses(), now=t_last.timestamp() + LINEAGE_MAX_AGE_SECONDS,
+        )
+        assert "codex:session:native-worker-1" in expired_at_deadline.unlinked_workers
+
+        # When T3 stops naming the worker on a fresh reading, it drops at once.
+        with sqlite3.connect(database) as connection:
+            connection.execute("DELETE FROM orchestration_v2_projection_subagents")
+        clock[0] = t_last + timedelta(seconds=5)
+        dropped = read_t3_snapshot(base_dir=tmp_path, now=lambda: clock[0])
+        assert dropped.native_workers == ()
+        assert last_snapshot is not None
+    finally:
+        t3_compat._v2_read_cache.reset(token)
+
+
+def test_lineage_stamp_resets_on_clock_rollback_new_identity_schema_change_failed_read_and_fresh_cache(
+    tmp_path: Path,
+) -> None:
+    from datetime import timedelta
+
+    from jrbar.agent_groups import resolve_agent_groups
+
+    database = _db_with_native_worker(tmp_path)
+    base_time = datetime.fromisoformat(NOW)
+    clock = [base_time]
+    cache = t3_compat._V2ReadCache()
+    token = t3_compat._v2_read_cache.set(cache)
+    try:
+        first = read_t3_snapshot(base_dir=tmp_path, now=lambda: clock[0])
+        assert first.native_workers[0].updated_at == base_time
+
+        # Failed reading must not alter the cached lineage stamp.
+        def failing_connect(*args, **kwargs):
+            raise sqlite3.OperationalError("database is locked")
+
+        clock[0] = base_time + timedelta(hours=2)
+        with pytest.raises(sqlite3.OperationalError):
+            read_t3_snapshot(base_dir=tmp_path, connector=failing_connect, now=lambda: clock[0])
+        assert cache.lineage_at == base_time
+
+        # Clock going backward resets the stamp so the link is not rejected as future.
+        clock[0] = base_time - timedelta(minutes=10)
+        rolled_back = read_t3_snapshot(base_dir=tmp_path, now=lambda: clock[0])
+        assert rolled_back.native_workers[0].updated_at == clock[0]
+        assert not resolve_agent_groups(rolled_back.agent_statuses(), now=clock[0].timestamp()).unlinked_workers
+
+        # New environment_id (new cache identity) resets the stamp.
+        clock[0] = base_time - timedelta(minutes=5)
+        new_env = read_t3_snapshot(base_dir=tmp_path, environment_id="env-2", now=lambda: clock[0])
+        assert new_env.native_workers[0].updated_at == clock[0]
+
+        # New database file inode (new cache identity) resets the stamp.
+        replacement = database.with_name("statev2.sqlite.new")
+        replacement.write_bytes(database.read_bytes())
+        os.replace(replacement, database)
+        clock[0] = base_time - timedelta(minutes=4)
+        new_inode = read_t3_snapshot(base_dir=tmp_path, environment_id="env-2", now=lambda: clock[0])
+        assert new_inode.native_workers[0].updated_at == clock[0]
+
+        # Compatible schema change on the same file resets cache cleanly.
+        with sqlite3.connect(database) as connection:
+            connection.execute("PRAGMA user_version = 99")
+        clock[0] = base_time - timedelta(minutes=3)
+        migrated = read_t3_snapshot(base_dir=tmp_path, environment_id="env-2", now=lambda: clock[0])
+        assert migrated.native_workers[0].updated_at == clock[0]
+
+        # Incompatible schema returns unsupported without mutating the cached stamp.
+        kept_stamp = cache.lineage_at
+        with sqlite3.connect(database) as connection:
+            connection.execute("DROP TABLE orchestration_v2_projection_plans")
+        clock[0] = base_time + timedelta(hours=3)
+        unsupported = read_t3_snapshot(base_dir=tmp_path, environment_id="env-2", now=lambda: clock[0])
+        assert unsupported.compatible is False
+        assert unsupported.reason == t3_compat.T3_REASON_UNSUPPORTED
+        assert cache.lineage_at == kept_stamp
+    finally:
+        t3_compat._v2_read_cache.reset(token)
+
+    # Fresh cache starts with the current reading's timestamp.
+    fresh_dir = tmp_path / "fresh"
+    _db_with_native_worker(fresh_dir)
+    fresh_time = base_time + timedelta(minutes=15)
+    fresh_token = t3_compat._v2_read_cache.set(t3_compat._V2ReadCache())
+    try:
+        fresh = read_t3_snapshot(base_dir=fresh_dir, now=lambda: fresh_time)
+        assert fresh.native_workers[0].updated_at == fresh_time
+    finally:
+        t3_compat._v2_read_cache.reset(fresh_token)
+
+
+def test_subagent_thread_keeps_real_time_and_refreshes_link_over_30_hours(tmp_path: Path) -> None:
+    from datetime import timedelta
+
+    from jrbar.agent_groups import resolve_agent_groups
+
+    database = _v2(tmp_path)
+    _thread(database, "thread-parent", updated_at=NOW, active_provider_thread_id="parent-binding")
+    _thread(database, "child", provider="codex", updated_at=NOW, relationship="subagent", active_provider_thread_id="child-binding")
+    _run(database, "thread-parent", 1, "running", requested_at=NOW)
+    _run(database, "child", 1, "running", requested_at=NOW)
+    with sqlite3.connect(database) as connection:
+        connection.execute(
+            "CREATE TABLE orchestration_v2_projection_provider_threads "
+            "(provider_thread_id TEXT, thread_id TEXT, driver TEXT, status TEXT, payload_json TEXT)"
+        )
+        for tid, handle, driver, native in (
+            ("thread-parent", "parent-binding", "claudeAgent", "native-parent"),
+            ("child", "child-binding", "codex", "native-child"),
+        ):
+            connection.execute(
+                "INSERT INTO orchestration_v2_projection_provider_threads VALUES (?,?,?,?,?)",
+                (handle, tid, driver, "active", json.dumps({"nativeThreadRef": {"driver": driver, "nativeId": native}})),
+            )
+    base_time = datetime.fromisoformat(NOW)
+    clock = [base_time]
+    cache = t3_compat._V2ReadCache()
+    token = t3_compat._v2_read_cache.set(cache)
+    try:
+        first = read_t3_snapshot(base_dir=tmp_path, now=lambda: clock[0])
+        first_child = next(row for row in first.threads if row.thread_id == "child")
+        assert first_child.updated_at == base_time
+        first_stamp = first_child.parent_links[0].observed_at
+
+        clock[0] = base_time + timedelta(minutes=10)
+        within_hour = read_t3_snapshot(base_dir=tmp_path, now=lambda: clock[0])
+        within_child = next(row for row in within_hour.threads if row.thread_id == "child")
+        assert within_child.updated_at == base_time
+        assert within_child.parent_links[0].observed_at == first_stamp
+
+        for hour in range(1, 31):
+            clock[0] = base_time + timedelta(hours=hour)
+            snap = read_t3_snapshot(base_dir=tmp_path, now=lambda: clock[0])
+            child = next(row for row in snap.threads if row.thread_id == "child")
+            assert child.updated_at == base_time
+            groups = resolve_agent_groups(snap.agent_statuses(), now=clock[0].timestamp())
+            assert not groups.unlinked_workers
+            assert any(
+                "claude:session:native-parent" in g.members and "codex:session:native-child" in g.members
+                for g in groups.groups
+            )
+    finally:
+        t3_compat._v2_read_cache.reset(token)
+
+
+def test_idle_thread_named_as_worker_keeps_parent_link_over_31_hours(tmp_path: Path) -> None:
+    from datetime import timedelta
+
+    from jrbar.agent_groups import resolve_agent_groups
+
+    database = _db_with_native_worker(tmp_path)
+    with sqlite3.connect(database) as connection:
+        connection.execute(
+            "UPDATE orchestration_v2_projection_provider_threads "
+            "SET driver='codex', provider_instance_id='codex', payload_json=? "
+            "WHERE thread_id='other-root'",
+            (json.dumps({"nativeThreadRef": {"driver": "codex", "nativeId": "native-worker-1"}}),),
+        )
+    base_time = datetime.fromisoformat(NOW)
+    clock = [base_time]
+    cache = t3_compat._V2ReadCache()
+    token = t3_compat._v2_read_cache.set(cache)
+    try:
+        first_stamp: float | None = None
+        for step in range(31 * 2 + 1):
+            clock[0] = base_time + timedelta(minutes=30 * step)
+            with sqlite3.connect(database) as connection:
+                connection.execute(
+                    "UPDATE orchestration_v2_projection_subagents SET updated_at=?",
+                    (clock[0].isoformat(),),
+                )
+            snap = read_t3_snapshot(base_dir=tmp_path, now=lambda: clock[0])
+            idle_worker = next(row for row in snap.threads if row.thread_id == "other-root")
+            assert idle_worker.parent_links
+            if step == 0:
+                first_stamp = idle_worker.parent_links[0].observed_at
+            elif step == 1:
+                assert idle_worker.parent_links[0].observed_at == first_stamp
+            groups = resolve_agent_groups(snap.agent_statuses(), now=clock[0].timestamp())
+            assert any(
+                {"claude:session:native-root", "codex:session:native-worker-1"} <= set(group.members)
+                for group in groups.groups
+            ), f"link lost at {30 * step / 60:.1f} h"
+    finally:
+        t3_compat._v2_read_cache.reset(token)
