@@ -52,6 +52,7 @@ from typing import BinaryIO, NamedTuple
 from .capacity_types import (
     SourceKey,
 )
+from .codex_rollouts import DamagedRollout, RolloutReader, UnpackedStat
 from .private_io import atomic_private_write, ensure_private_directory, read_private_text
 from .providers import NegotiatedProviderSource, negotiated_provider_sources
 from .usage_file_index import UsageFileIndex
@@ -714,6 +715,8 @@ class _ParseResult:
     resume_state: dict | None = None
     #: Session id -> the working folder it started in, where the file says.
     folders: dict[str, str] = field(default_factory=dict, repr=False)
+    #: True when a packed file could not be unpacked, so a retry cannot help.
+    damaged: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -1143,10 +1146,28 @@ def _prefix_check_of(handle: BinaryIO, offset: int) -> tuple[int, str] | None:
     if count <= 0:
         return None
     try:
-        data = os.pread(handle.fileno(), count, offset - count)
+        if isinstance(handle, RolloutReader):
+            data = handle.read_before(count, offset) or b""
+        else:
+            data = os.pread(handle.fileno(), count, offset - count)
     except (AttributeError, OSError, ValueError):
         return None
     return (count, _prefix_digest(data)) if len(data) == count else None
+
+
+def _read_prefix_bytes(path: Path, expected_stat: os.stat_result, offset: int, count: int) -> bytes | None:
+    """The ``count`` bytes of this same file that end at ``offset``, or None."""
+    try:
+        descriptor = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC)
+        try:
+            current = os.fstat(descriptor)
+            if (current.st_dev, current.st_ino) != (expected_stat.st_dev, expected_stat.st_ino):
+                return None
+            return os.pread(descriptor, count, offset - count)
+        finally:
+            os.close(descriptor)
+    except (OSError, ValueError):
+        return None
 
 
 def _is_finished_record(
@@ -1181,7 +1202,7 @@ class _VerifiedPrefix:
     """
 
     __slots__ = (
-        "_budget", "_handle", "_remaining", "parsed_size", "prefix_check",
+        "_budget", "_handle", "_remaining", "damaged", "parsed_size", "prefix_check",
         "read_ok", "stopped_early",
     )
 
@@ -1197,6 +1218,7 @@ class _VerifiedPrefix:
         self._budget = budget
         self.parsed_size = resume_offset
         self.read_ok = True
+        self.damaged = False
         self.stopped_early = False
         self.prefix_check: tuple[int, str] | None = None
 
@@ -1272,12 +1294,16 @@ class _VerifiedPrefix:
                         yield verdict
                     continue
                 yield raw.decode("utf-8", errors="replace")
-        except OSError:
+        except OSError as error:
             self.read_ok = False
+            self.damaged = isinstance(error, DamagedRollout)
         finally:
             if self.read_ok:
                 self.prefix_check = _prefix_check_of(handle, self.parsed_size)
-            handle.close()
+            if self.stopped_early and isinstance(handle, RolloutReader):
+                handle.pause(self.parsed_size)
+            else:
+                handle.close()
 
     @staticmethod
     def _big_line_verdict(
@@ -1374,7 +1400,20 @@ def _read_verified_prefix(
     same bytes: ``prefix_check`` (what the previous read saved) must match the
     file just before ``resume_offset``, or the file was rewritten in place and
     None comes back, so the caller reads it from the start.
+
+    A packed Codex session is unpacked as it is read; its offsets and sizes
+    are those of the plain file inside it.
     """
+    if isinstance(expected_stat, UnpackedStat):
+        reader = RolloutReader.open(path, expected_stat, resume_offset, _READ_BUFFER_BYTES)
+        if reader is None:
+            return None
+        if resume_offset > 0 and prefix_check is not None:
+            data = reader.read_before(prefix_check[0], resume_offset)
+            if data is None or _prefix_digest(data) != prefix_check[1]:
+                reader.close()
+                return None
+        return _VerifiedPrefix(reader, resume_offset, expected_stat.st_size, budget)
     flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_CLOEXEC", 0)
     try:
         descriptor = os.open(path, flags)
@@ -1825,8 +1864,12 @@ def _scan_codex_lines(
         limits = payload.get("rate_limits") if isinstance(payload, dict) else None
         if isinstance(limits, dict):
             rate_limit_windows = tuple(codex_windows_from_limits(limits, allow_inventory=False))
-        if not isinstance(payload, dict) or payload.get("type") != "token_count":
+        if not isinstance(payload, dict) or not isinstance(payload.get("type"), str):
             malformed_lines += 1
+            continue
+        if payload["type"] != "token_count":
+            # Something else that only mentions usage, such as a command that
+            # was run: whole, and nothing to count.
             continue
         info = payload.get("info")
         if info is None and "info" in payload:
@@ -1956,7 +1999,7 @@ def _parse_codex_file(
         folders=folders,
     )
     if not snapshot.read_ok:
-        return _ParseResult([], 0, False)
+        return _ParseResult([], 0, False, damaged=snapshot.damaged)
     return _ParseResult(
         records,
         malformed_lines,
@@ -2294,7 +2337,7 @@ def _parse_file_tail(
             )
         )
         if not snapshot.read_ok:
-            return _ParseResult([], 0, False)
+            return _ParseResult([], 0, False, damaged=snapshot.damaged)
         # A legacy cumulative-only tail cannot derive its first delta without
         # the cached cumulative endpoint. Refuse this optimization and let the
         # caller perform the existing full reparse instead of overcounting.
@@ -2537,7 +2580,7 @@ def _discover_usage_files(
     *,
     max_files: int,
     max_file_bytes: int,
-    suffix: str = ".jsonl",
+    suffix: str | tuple[str, ...] = ".jsonl",
     checkpoint: Callable[[], None] | None = None,
 ) -> tuple[_CoverageState, list[_DiscoveredUsageFile], Path | None]:
     coverage = _CoverageState(provider_id=provider_id)
@@ -3648,7 +3691,7 @@ def _provider_inventory(
     *,
     max_files: int = USAGE_INVENTORY_MAX_FILES,
     max_file_bytes: int = USAGE_FILE_SANITY_BYTES,
-    suffix: str = ".jsonl",
+    suffix: str | tuple[str, ...] = ".jsonl",
     checkpoint: Callable[[], None] | None = None,
 ) -> LocalUsageInventory:
     coverage, candidates, scanned_root = _discover_usage_files(

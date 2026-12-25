@@ -14,15 +14,17 @@ import math
 import os
 import secrets
 import sqlite3
+import stat
 import subprocess
 import sys
 import threading
 import time
-from collections import OrderedDict
+from collections import OrderedDict, deque
 from dataclasses import replace
 from datetime import datetime
 from pathlib import Path
 
+from . import codex_rollouts as rollouts
 from . import local_token_history as local
 from . import usage_stats as usage
 from .private_io import ensure_private_file
@@ -36,6 +38,9 @@ CARRIED_LAYOUTS = (7, 8)
 _SET_ASIDE = ("files", "raw", "copies", "lineage", "hours")
 RETENTION_SECONDS = 368 * 86400
 MAX_DATABASE_BYTES = 4 * 1024**3
+#: The most transcripts kept per folder. It only bounds the memory of a
+#: runaway folder: past it the oldest are left out, and the charts say so.
+HISTORY_MAX_FILES = 65_536
 VIEW_BYTES = 4 * 1024 * 1024
 INCREMENTAL_CPU_SECONDS = 0.05
 PARSE_CHECK_LIMIT = 50000 // usage._BUDGET_CHECK_WEIGHT
@@ -145,8 +150,10 @@ class _CancelableBudget:
 
 
 def _inventory(provider, root, *, checkpoint=None):
+    if provider == "codex":
+        return _codex_inventory(root, checkpoint=checkpoint)
     if provider not in local.LOCAL_HISTORY_PROVIDERS:
-        return usage._provider_inventory(provider, root, checkpoint=checkpoint)
+        return usage._provider_inventory(provider, root, max_files=HISTORY_MAX_FILES, checkpoint=checkpoint)
     suffixes = (".jsonl",)
     if provider == "openclaw":
         suffixes += (".sqlite",)
@@ -177,6 +184,10 @@ def _inventory(provider, root, *, checkpoint=None):
     )
     # OpenClaw's database copy wins over migrated JSONL, as in its adapter.
     candidates = tuple(sorted(candidates, key=lambda c: (c.path.suffix != ".sqlite", str(c.path))))
+    return _merged_inventory(provider, sources, candidates)
+
+
+def _merged_inventory(provider, sources, candidates, duplicates=0):
     coverage = usage._merge_usage_totals(
         tuple(usage.UsageTotals(source_coverage={provider: s.coverage}) for s in sources)
     ).source_coverage[provider]
@@ -185,11 +196,35 @@ def _inventory(provider, root, *, checkpoint=None):
             replace(
                 sources[0],
                 candidates=candidates,
-                coverage=coverage,
+                coverage=replace(coverage, duplicate_physical_files=coverage.duplicate_physical_files + duplicates),
                 walk_complete=all(s.walk_complete for s in sources),
             ),
         )
     )
+
+
+def _codex_inventory(root, *, checkpoint=None):
+    """Every session of one Codex home: plain, packed and archived, each once."""
+    sources = [
+        usage._provider_inventory(
+            "codex", folder, max_files=HISTORY_MAX_FILES,
+            suffix=(rollouts.PLAIN_SUFFIX, rollouts.PACKED_SUFFIX), checkpoint=checkpoint,
+        ).sources[0]
+        for folder in rollouts.folders(root)
+    ]
+    copies = {}
+    for candidate in (c for source in sources for c in source.candidates):
+        copies.setdefault(rollouts.session_name(candidate.path.name) or candidate.path, []).append(candidate)
+    found = sum(map(len, copies.values()))
+    # Codex only ever adds to a session, so the longest copy holds the others.
+    candidates = tuple(same[0] if len(same) == 1 else max(same, key=_copy_rank) for same in copies.values())
+    return _merged_inventory("codex", sources, candidates, found - len(candidates))
+
+
+def _copy_rank(candidate):
+    packed = rollouts.is_packed(candidate.path)
+    size = rollouts.unpacked_size(candidate.path) if packed else candidate.info.st_size
+    return -1 if size is None else size, not packed
 
 
 def _device_of(root):
@@ -209,6 +244,32 @@ def _file_key(provider, info, root_device):
     """
     device = "" if info.st_dev == root_device else f"{info.st_dev}:"
     return f"{provider}:{device}{info.st_ino}"
+
+
+def _saved_name(provider, candidate, root_device):
+    """A Codex session is saved under its own name, which stays the same when
+    Codex packs or archives the file; any other transcript under its file's."""
+    session = rollouts.session_name(candidate.path.name) if provider == "codex" else None
+    return f"codex:{session}" if session else _file_key(provider, candidate.info, root_device)
+
+
+def _saved_path(ordering):
+    return Path(ordering.split(":", 2)[2])
+
+
+def _known_rollout(entry, path, info, moved):
+    """Is this the session that was already read to its end, only packed,
+    unpacked or moved since? Its size and its last bytes say so. The inside of
+    a packed file is not looked at: its size is enough."""
+    if entry.get("stat_size") != info.st_size:
+        return False
+    if rollouts.is_packed(path):
+        return True
+    check = usage._saved_prefix_check(entry)
+    if check is None or not (moved or "packed" in entry):
+        return False
+    last = usage._read_prefix_bytes(path, info, entry["size"], check[0])
+    return last is not None and usage._prefix_digest(last) == check[1]
 
 
 def _sidecar_stamp(path):
@@ -549,7 +610,10 @@ class TokenHistoryIndex:
                         OR (o.key>'retained:'||p.key||':' AND o.key<'retained:'||p.key||';'))
                 END key
             FROM previous_files p WHERE p.provider=? AND p.root IN ({marks})
-            AND NOT EXISTS (SELECT 1 FROM files f WHERE f.key=p.key AND f.metadata IS NOT NULL)""", (provider, *roots))
+            -- A packed file that turned out damaged was not read to its end.
+            AND NOT EXISTS (SELECT 1 FROM files f WHERE f.key=p.key
+                AND json_extract(f.metadata,'$.stat_size') IS NOT NULL
+                AND json_extract(f.metadata,'$.damaged') IS NULL)""", (provider, *roots))
         db.execute("DELETE FROM gone WHERE key IN (SELECT key FROM files)")
         db.execute("""INSERT INTO files(key,provider,root,ordering,retained)
             SELECT key,provider,root,ordering,1 FROM gone""")
@@ -675,6 +739,65 @@ class TokenHistoryIndex:
                         entry = self.file_metadata.pop(f"{prefix}{device}:{inode}", None)
                         if entry is not None:
                             self.file_metadata.setdefault(prefix + inode, entry)
+
+    def _rename_rollouts(self, db, root_key):
+        """Give Codex sessions saved under their file's number the session's
+        name, so a file packed or archived since is still known."""
+        prefix = f"{root_key}:codex:"
+        for table in ("files", "previous_files"):
+            if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", (table,)).fetchone() is None:
+                continue
+            for ident, key, ordering in db.execute(f"""SELECT id,key,ordering FROM {table} WHERE root=?1
+                    AND substr(key,1,?3)=?2 AND substr(key,?3+1,8)!='rollout-' ORDER BY id DESC""",
+                    (root_key, prefix, len(prefix))).fetchall():
+                session = rollouts.session_name(_saved_path(ordering).name) if ordering else None
+                if session is None or (table == "files" and key not in self.file_metadata):
+                    continue  # the second row of one file; the scan removes it
+                renamed = db.execute(f"UPDATE OR IGNORE {table} SET key=? WHERE id=?", (prefix + session, ident)).rowcount
+                if table == "files" and renamed:
+                    self.file_metadata[prefix + session] = self.file_metadata.pop(key)
+
+    def _drop_retained(self, db, file_key):
+        """Forget what a rebuild kept of a session that has now been read."""
+        kept = "retained:" + file_key
+        for (ident,) in db.execute("SELECT id FROM files WHERE key=?1 OR (key>?1||':' AND key<?1||';')", (kept,)).fetchall():
+            self._remove(db, ident)
+
+    def _save_entry(self, db, file_key, entry):
+        _, ordering, ident = self.file_metadata[file_key]
+        db.execute("UPDATE files SET metadata=? WHERE id=?", (json.dumps(entry), ident))
+        self.file_metadata[file_key] = (entry, ordering, ident)
+
+    def _gone(self, db, provider, root, root_key, source, present, cutoff):
+        """The saved files that are no longer there. One that is only out of
+        this walk's sight, moved while it ran or past the file limit, keeps
+        what it counted."""
+        missing = [row for row in db.execute(
+            "SELECT id,key,ordering FROM files WHERE root=? AND retained=0", (root_key,)) if row[0] not in present]
+        if not missing:
+            return []
+        if provider == "codex":
+            again = _inventory(provider, root, checkpoint=self.checkpoint).sources[0]
+            if not again.walk_complete:
+                return []
+            device = _device_of(root)
+            back = {f"{root_key}:{_saved_name(provider, c, device)}" for c in again.candidates if c.info.st_mtime >= cutoff}
+            if any(key in back for _, key, _ in missing):
+                self.inventories.pop((provider, str(root)), None)
+            missing = [row for row in missing if row[1] not in back]
+        if source.coverage.truncated_files or source.coverage.oversized_files:
+            missing = [row for row in missing if not self._still_current(row[2], root, cutoff)]
+        return [ident for ident, _, _ in missing]
+
+    @staticmethod
+    def _still_current(ordering, root, cutoff):
+        if not ordering:
+            return False
+        for path in rollouts.possible_paths(_saved_path(ordering), root):
+            with contextlib.suppress(OSError):
+                if path.lstat().st_mtime >= cutoff:
+                    return True
+        return False
 
     def _remove(self, db, key):
         self._delete_file_rows(db, key)
@@ -997,9 +1120,15 @@ class TokenHistoryIndex:
                 refresh = any(path.stat().st_mtime_ns != stamp for path, stamp in stamps.items())
             except OSError:
                 refresh = True
+        folders = rollouts.folders(root) if provider == "codex" else (root,)
+        refresh = refresh or (bool(stamps) and any(folder not in stamps for folder in folders))
         if not refresh:
             candidates = []
             for candidate in cached.sources[0].candidates:
+                if rollouts.is_packed(candidate.path):
+                    # Written once; a new one changes its directory.
+                    candidates.append(candidate)
+                    continue
                 # An append to an older file changes its stat but does not
                 # change the directory. Every admitted scan must see it.
                 try:
@@ -1010,11 +1139,18 @@ class TokenHistoryIndex:
                 candidates.append(candidate)
             if not refresh:
                 return replace(cached, sources=(replace(cached.sources[0], candidates=tuple(candidates)),))
+        # Stamped before the walk, so a change during it is seen next time.
+        stamps = {}
+        for folder in folders:
+            for directory, _, _ in os.walk(folder, followlinks=False):
+                with contextlib.suppress(OSError):
+                    info = os.lstat(directory)
+                    if stat.S_ISDIR(info.st_mode):
+                        stamps[Path(directory)] = info.st_mtime_ns
         result = _inventory(provider, root)
         self.inventories[cache_key] = result
         self.last_walk[cache_key] = now
-        directories = {Path(directory) for directory, _, _ in os.walk(root, followlinks=False)} if result.sources[0].coverage.root_walked else set()
-        self.directory_stamps[cache_key] = {d: d.stat().st_mtime_ns for d in directories if not d.is_symlink()}
+        self.directory_stamps[cache_key] = stamps if result.sources[0].coverage.root_walked else {}
         return result
 
     def _scan(self, roots, *, since_epoch=0.0, budget=None, source_bindings=None):
@@ -1090,13 +1226,20 @@ class TokenHistoryIndex:
                         root_device = _device_of(Path(root))
                         if root_device is not None:
                             self._rename_old_keys(db, root_key, provider, root_device, candidates)
-                        for ordinal, candidate in enumerate(candidates):
-                            if self.checkpoint is not None and ordinal % 128 == 0:
+                        if provider == "codex":
+                            self._rename_rollouts(db, root_key)
+                        queue = deque(candidates)
+                        half_read = None
+                        while queue:
+                            candidate = queue.popleft()
+                            packed = rollouts.is_packed(candidate.path) and provider == "codex"
+                            if self.checkpoint is not None and (packed or len(queue) % 128 == 0):
                                 self.checkpoint()
                             if candidate.info.st_mtime < cutoff:
                                 continue
-                            key = root_key + ":" + _file_key(provider, candidate.info, root_device)
-                            file_key = key
+                            name = _saved_name(provider, candidate, root_device)
+                            key_is_session = name.startswith("codex:rollout-")
+                            key = file_key = f"{root_key}:{name}"
                             saved = self.file_metadata.get(key)
                             if saved:
                                 key = saved[2]
@@ -1110,7 +1253,8 @@ class TokenHistoryIndex:
                             suffix_rank = int(candidate.path.suffix != ".sqlite")
                             ordering = f"{root_rank:04}:{suffix_rank}:{candidate.path}"
                             sidecar = _sidecar_stamp(candidate.path)
-                            if saved and saved[1] != ordering:
+                            moved = bool(saved) and saved[1] != ordering
+                            if moved:
                                 self._mark_file(db, key)
                                 db.execute("UPDATE files SET ordering=? WHERE id=?", (ordering, key))
                                 self.file_metadata[file_key] = (entry, ordering, key)
@@ -1119,16 +1263,41 @@ class TokenHistoryIndex:
                                 entry
                                 and entry.get("mtime_ns") == info.st_mtime_ns
                                 and entry.get("ctime_ns") == info.st_ctime_ns
-                                and entry.get("stat_size") == info.st_size
+                                and "stat_size" in entry
+                                and entry.get("packed", entry["stat_size"]) == info.st_size
+                                and ("packed" in entry) == packed
                                 and entry.get("sidecar") == sidecar
                             ):
+                                state.cache_hits += 1
+                                state.malformed_lines += entry.get("malformed_lines", 0)
+                                continue
+                            stamp = [info.st_mtime_ns, info.st_ctime_ns, info.st_size]
+                            if packed:
+                                inside = None
+                                if not entry or entry.get("damaged") != stamp:
+                                    inside = rollouts.unpacked_size(candidate.path)
+                                if inside is None:
+                                    state.unreadable_files += 1
+                                    continue
+                                if inside > usage.USAGE_FILE_SANITY_BYTES:
+                                    state.oversized_files += 1
+                                    continue
+                                info = rollouts.UnpackedStat.of(info, inside)
+                            if entry and key_is_session and _known_rollout(entry, candidate.path, info, moved):
+                                entry = {field: value for field, value in entry.items() if field not in {"packed", "damaged"}}
+                                entry.update(device=info.st_dev, inode=info.st_ino, mtime_ns=info.st_mtime_ns, ctime_ns=info.st_ctime_ns)
+                                if packed:
+                                    entry["packed"] = info.packed_size
+                                self._save_entry(db, file_key, entry)
                                 state.cache_hits += 1
                                 state.malformed_lines += entry.get("malformed_lines", 0)
                                 continue
                             if (
                                 self._stopped()
                                 or not self.enabled
-                                or (parse_budget is not None and parse_budget.expired())
+                                # A packed file can only be read from its start,
+                                # so one that was started is read to its end.
+                                or (parse_budget is not None and candidate is not half_read and parse_budget.expired())
                             ):
                                 state.pending_files += 1
                                 continue
@@ -1136,23 +1305,35 @@ class TokenHistoryIndex:
                             offset = (
                                 # Found under its name, so it is the same file,
                                 # whatever number its disk has today.
-                                usage._incremental_resume_offset({**entry, "device": info.st_dev}, info)
+                                usage._incremental_resume_offset({
+                                    **entry, "device": info.st_dev,
+                                    # A session's own name says so too, once the
+                                    # last bytes read can be checked.
+                                    **({"inode": info.st_ino} if key_is_session and usage._saved_prefix_check(entry) else {}),
+                                }, info)
                                 if entry and provider in {"claude", "codex"}
                                 else None
                             )
-                            if self.background_build is True and ((entry is not None and offset is None) or (entry is None and info.st_size > 1024 * 1024)):
+                            if self.background_build is True and (
+                                packed or (entry is not None and offset is None)
+                                or (entry is None and info.st_size > 1024 * 1024)
+                            ):
                                 raise _RebuildRequired()
+                            bite = _CancelableBudget(self, None if packed else parse_budget)
                             if offset is not None:
-                                result = usage._parse_file_tail(
-                                    candidate.path,
-                                    info,
-                                    offset,
-                                    provider,
-                                    secret,
-                                    budget=_CancelableBudget(self, parse_budget),
-                                    prefix_check=usage._saved_prefix_check(entry),
-                                    codex_state=entry.get("resume"),
-                                )
+                                try:
+                                    result = usage._parse_file_tail(
+                                        candidate.path,
+                                        info,
+                                        offset,
+                                        provider,
+                                        secret,
+                                        budget=bite,
+                                        prefix_check=usage._saved_prefix_check(entry),
+                                        codex_state=entry.get("resume"),
+                                    )
+                                except rollouts.DamagedRollout:
+                                    result = usage._ParseResult([], 0, False, damaged=True)
                             append = result is not None and result.read_ok
                             if append and provider == "claude" and entry["device"] != info.st_dev:
                                 # A Claude session is named after its file, number
@@ -1163,9 +1344,14 @@ class TokenHistoryIndex:
                                     records=[(row[0], name, *row[2:]) for row in result.records],
                                     folders={name: folder for folder in result.folders.values()},
                                 )
-                            if not append:
+                            if not append and not (result is not None and result.damaged):
                                 if self.background_build is True and entry is not None:
                                     raise _RebuildRequired()
+                                if candidate is half_read:
+                                    # The disk failed between two bites. From
+                                    # the start it would only fail there again.
+                                    state.unreadable_files += 1
+                                    continue
                                 if provider in local.LOCAL_HISTORY_PROVIDERS:
                                     records = local._SCANNERS[provider](Path(root), 0, files=(candidate.path,))
                                     result = usage._ParseResult(
@@ -1176,9 +1362,12 @@ class TokenHistoryIndex:
                                     )
                                 else:
                                     parser = usage._parse_codex_file if provider == "codex" else usage._parse_file
-                                    result = parser(candidate.path, info, secret, _CancelableBudget(self, parse_budget))
+                                    result = parser(candidate.path, info, secret, bite)
                             if not result.read_ok:
                                 state.unreadable_files += 1
+                                if result.damaged:
+                                    # Not unpacked again until the file changes.
+                                    self._save_entry(db, file_key, {**(entry or {}), "damaged": stamp})
                                 continue
                             if not append and entry is not None:
                                 self._delete_file_rows(db, key)
@@ -1205,15 +1394,23 @@ class TokenHistoryIndex:
                                 "malformed_lines": result.malformed_lines
                                 + (entry.get("malformed_lines", 0) if append else 0),
                                 **usage._resume_extras_of(result, info),
+                                **({"packed": info.packed_size} if packed else {}),
                             }
                             db.execute(
                                 "UPDATE files SET provider=?,root=?,ordering=?,metadata=? WHERE id=?",
                                 (provider, root_key, ordering, json.dumps(metadata), key),
                             )
                             self.file_metadata[file_key] = (metadata, ordering, key)
-                            state.files_read += 1
-                            state.malformed_lines += metadata["malformed_lines"]
-                            state.pending_files += int(result.stopped_early)
+                            if packed and result.stopped_early and not self._stopped():
+                                # The next bite carries on where this one ended.
+                                half_read = candidate
+                                queue.appendleft(candidate)
+                            else:
+                                state.files_read += 1
+                                state.malformed_lines += metadata["malformed_lines"]
+                                state.pending_files += int(result.stopped_early)
+                                if key_is_session and not result.stopped_early:
+                                    self._drop_retained(db, file_key)
                             changed = True
                             db.execute("INSERT OR REPLACE INTO meta VALUES (?,?)", ("complete:" + provider, "False"))
                             rows_since_report += len(result.records)
@@ -1228,10 +1425,9 @@ class TokenHistoryIndex:
                                     self.progress({"phase": "reading", "records": rows_since_report})
                                 rows_since_report = 0
                         if source.walk_complete:
-                            for (key,) in db.execute("SELECT id FROM files WHERE root=? AND retained=0", (root_key,)).fetchall():
-                                if key not in present:
-                                    self._remove(db, key)
-                                    changed = True
+                            for key in self._gone(db, provider, Path(root), root_key, source, present, cutoff):
+                                self._remove(db, key)
+                                changed = True
                         coverage[provider] = usage._merge_usage_totals(
                             (
                                 usage.UsageTotals(source_coverage=coverage),
@@ -1333,6 +1529,7 @@ class TokenHistoryIndex:
                     return usage.UsageTotals()
                 raise
             finally:
+                rollouts.RolloutReader.forget_paused()
                 if db.in_transaction:
                     db.commit()
         finally:

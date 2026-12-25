@@ -325,6 +325,13 @@ reads every one of them. Nothing is skipped for being big.
   counted. The rest of that transcript still counts. A row that only mentions
   usage, such as an attachment, is not a message and is not counted as a
   problem. A transcript over 8 GiB is skipped as too large and the line says so.
+- **Codex sessions keep counting when Codex packs or archives them.** Codex
+  compresses old sessions and moves some to its archive. JR-Bar reads them
+  there too, without changing anything in Codex's folder. A session counts
+  once, wherever its file is, and is not read again because it was compressed
+  or moved. The first time, JR-Bar has to unpack the old ones, which can take
+  some minutes in the background. A compressed file that is damaged is left
+  out, and the chart says "Partial local history: Codex".
 - **Compaction records.** Codex writes a "compacted" line that holds a whole
   replaced history, often several megabytes. JR-Bar never loads one. It reads
   the start and the end of the line, which is where the timestamp and the
