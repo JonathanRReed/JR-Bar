@@ -156,7 +156,7 @@ struct NotchArtworkTests {
         let model = NotchCardModel(
             timers: ShelfTimerModel(storeURL: URL(fileURLWithPath:
                 (TestTemporaryDirectory.currentURL.path + "/") + "jrbar-test-timers-\(UUID().uuidString).json")),
-            tray: ShelfTrayModel(), utility: ShelfUtilityModel(feed: MediaFeed(monitor: monitor)),
+            tray: makeTestTray(), utility: ShelfUtilityModel(feed: MediaFeed(monitor: monitor)),
             runtimeEnabled: false)
         model.utility.start()
         defer { model.utility.stop() }

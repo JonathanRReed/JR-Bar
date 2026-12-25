@@ -68,7 +68,7 @@ struct NotchSurfaceRenderProofTests {
         NotchCardModel(
             timers: ShelfTimerModel(storeURL: URL(fileURLWithPath:
                 (TestTemporaryDirectory.currentURL.path + "/") + "jrbar-proof-timers-\(UUID().uuidString).json")),
-            tray: ShelfTrayModel(),
+            tray: makeTestTray(),
             utility: ShelfUtilityModel(feed: MediaFeed(monitor: monitor)),
             runtimeEnabled: false)
     }
@@ -571,8 +571,7 @@ struct NotchSurfaceRenderProofTests {
         }
     }
 
-    /// The tray persists its paths in the test runner's defaults; a
-    /// proof leaves it as it found it.
+    /// A proof leaves its tray empty.
     static func clearTray(_ model: NotchCardModel) {
         for entry in model.tray.entries { model.tray.remove(entry) }
     }
