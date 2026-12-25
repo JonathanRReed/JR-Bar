@@ -347,10 +347,10 @@ def test_t3_activity_scan_aborts_real_query_when_progress_budget_expires(
     )
     connection.commit()
     connection.close()
-    clock_values = iter((0.0, 1.0))
+    clock_values = iter((0.0, 4.0))
 
     def expired_clock():
-        return next(clock_values, 1.0)
+        return next(clock_values, 4.0)
 
     def forbidden_decode(_value):
         raise AssertionError("an expired query must not decode payloads")
@@ -1320,6 +1320,149 @@ def test_a_missing_v2_turn_table_is_reported_not_guessed(tmp_path) -> None:
 
     assert records == []
     assert statuses == ["failed"]
+
+
+def _budget_test_database(tmp_path: Path, layout: str, count: int = 1_000) -> Path:
+    if layout == "v2":
+        usage = {
+            "usageScope": "main_agent", "usageStatus": "complete", "hasSubagents": False,
+            "inputTokens": 10, "outputTokens": 5,
+        }
+        return _v2_turns_database(
+            tmp_path / "statev2.sqlite",
+            [
+                _v2_turn(f"turn-{index}", f"thread-{index}", "2026-10-06T10:00:00Z", usage, ordinal=index + 1)
+                for index in range(count)
+            ],
+        )
+    database = tmp_path / "state.sqlite"
+    connection = sqlite3.connect(database)
+    connection.execute(
+        "CREATE TABLE projection_thread_activities "
+        "(activity_id TEXT, thread_id TEXT, kind TEXT, created_at TEXT, payload_json TEXT)"
+    )
+    payload = json.dumps({"usage": {"total_tokens": 15, "input_tokens": 10, "output_tokens": 5}})
+    connection.executemany(
+        "INSERT INTO projection_thread_activities VALUES (?, ?, ?, ?, ?)",
+        (
+            (f"activity-{index}", f"thread-{index}", "task.completed", "2026-03-20T12:00:00Z", payload)
+            for index in range(count)
+        ),
+    )
+    connection.commit()
+    connection.close()
+    return database
+
+
+def _scan_budget_layout(layout: str, database: Path, **kwargs) -> list[tuple]:
+    scanner = (
+        usage_graph_worker._scan_t3code_v2_records
+        if layout == "v2"
+        else usage_graph_worker._scan_t3code_records
+    )
+    return scanner(database, 1_700_000_000.0, **kwargs)
+
+
+@pytest.mark.parametrize("layout", ("legacy", "v2"))
+def test_t3_activity_scan_finishes_when_slow_disk_passes_half_second(tmp_path, layout: str) -> None:
+    """Waiting for cold SQLite pages past 0.5 s wall time finishes when CPU stays low."""
+    database = _budget_test_database(tmp_path, layout)
+    wall_calls = 0
+
+    def slow_disk_wall() -> float:
+        nonlocal wall_calls
+        wall_calls += 1
+        return 0.0 if wall_calls == 1 else 1.0
+
+    cpu_calls = 0
+
+    def light_cpu() -> float:
+        nonlocal cpu_calls
+        cpu_calls += 1
+        return 0.0 if cpu_calls == 1 else 0.1
+
+    statuses: list[str] = []
+    records = _scan_budget_layout(
+        layout,
+        database,
+        monotonic=slow_disk_wall,
+        thread_time=light_cpu,
+        coverage_reporter=statuses.append,
+    )
+
+    assert wall_calls >= 2
+    assert cpu_calls >= 2
+    assert len(records) == 1_000
+    assert statuses == ["complete"]
+
+
+@pytest.mark.parametrize("layout", ("legacy", "v2"))
+def test_t3_activity_scan_stops_when_cpu_budget_expires(tmp_path, layout: str) -> None:
+    database = _budget_test_database(tmp_path, layout)
+    wall_values = iter((0.0,))
+    cpu_values = iter((0.0,))
+    statuses: list[str] = []
+
+    records = _scan_budget_layout(
+        layout,
+        database,
+        monotonic=lambda: next(wall_values, 0.2),
+        thread_time=lambda: next(cpu_values, 1.5),
+        coverage_reporter=statuses.append,
+    )
+
+    assert records == []
+    assert statuses == ["partial"]
+
+
+@pytest.mark.parametrize("layout", ("legacy", "v2"))
+def test_t3_activity_scan_stops_when_wall_budget_expires(tmp_path, layout: str) -> None:
+    database = _budget_test_database(tmp_path, layout)
+    wall_values = iter((0.0,))
+    cpu_values = iter((0.0,))
+    statuses: list[str] = []
+
+    records = _scan_budget_layout(
+        layout,
+        database,
+        monotonic=lambda: next(wall_values, 4.0),
+        thread_time=lambda: next(cpu_values, 0.1),
+        coverage_reporter=statuses.append,
+    )
+
+    assert records == []
+    assert statuses == ["partial"]
+
+
+@pytest.mark.parametrize("layout", ("legacy", "v2"))
+def test_t3_activity_scan_honors_explicit_timeout_and_step_overrides(tmp_path, layout: str) -> None:
+    database = _budget_test_database(tmp_path, layout)
+
+    timeout_statuses: list[str] = []
+    wall_values = iter((0.0,))
+    cpu_values = iter((0.0,))
+    timeout_records = _scan_budget_layout(
+        layout,
+        database,
+        query_timeout_seconds=0.5,
+        monotonic=lambda: next(wall_values, 0.6),
+        thread_time=lambda: next(cpu_values, 0.05),
+        coverage_reporter=timeout_statuses.append,
+    )
+    assert timeout_records == []
+    assert timeout_statuses == ["partial"]
+
+    step_statuses: list[str] = []
+    step_records = _scan_budget_layout(
+        layout,
+        database,
+        maximum_query_steps=1_000,
+        monotonic=lambda: 0.0,
+        thread_time=lambda: 0.0,
+        coverage_reporter=step_statuses.append,
+    )
+    assert step_records == []
+    assert step_statuses == ["partial"]
 
 
 def _reading_totals(*, pending: int, malformed: int = 0):

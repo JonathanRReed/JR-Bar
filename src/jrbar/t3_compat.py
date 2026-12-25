@@ -616,18 +616,38 @@ def _open_read_only(
     return connection
 
 
-def _bound_query_budget(connection: sqlite3.Connection) -> None:
-    deadline = time.monotonic() + T3_QUERY_TIMEOUT_SECONDS
-    cpu_deadline = time.thread_time() + T3_QUERY_CPU_SECONDS
+def _bound_query_budget(
+    connection: sqlite3.Connection,
+    *,
+    maximum_query_steps: int = T3_MAX_QUERY_STEPS,
+    query_timeout_seconds: float = T3_QUERY_TIMEOUT_SECONDS,
+    query_cpu_seconds: float = T3_QUERY_CPU_SECONDS,
+    monotonic: Callable[[], float] | None = None,
+    thread_time: Callable[[], float] | None = None,
+) -> None:
+    wall_clock = time.monotonic if monotonic is None else monotonic
+    cpu_clock = time.thread_time if thread_time is None else thread_time
+    step_limit = min(
+        T3_MAX_QUERY_STEPS,
+        max(T3_QUERY_PROGRESS_INTERVAL, int(maximum_query_steps)),
+    )
+    deadline = wall_clock() + min(
+        T3_QUERY_TIMEOUT_SECONDS,
+        max(0.001, float(query_timeout_seconds)),
+    )
+    cpu_deadline = cpu_clock() + min(
+        T3_QUERY_CPU_SECONDS,
+        max(0.001, float(query_cpu_seconds)),
+    )
     progress_calls = 0
 
     def query_budget_exhausted() -> int:
         nonlocal progress_calls
         progress_calls += 1
         return int(
-            progress_calls * T3_QUERY_PROGRESS_INTERVAL > T3_MAX_QUERY_STEPS
-            or time.thread_time() >= cpu_deadline
-            or time.monotonic() >= deadline
+            progress_calls * T3_QUERY_PROGRESS_INTERVAL > step_limit
+            or cpu_clock() >= cpu_deadline
+            or wall_clock() >= deadline
         )
 
     connection.set_progress_handler(query_budget_exhausted, T3_QUERY_PROGRESS_INTERVAL)
