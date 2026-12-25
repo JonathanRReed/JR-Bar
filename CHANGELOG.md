@@ -2,6 +2,22 @@
 
 All notable changes to JR-Bar are documented here.
 
+## 0.16.1
+
+### Usage
+
+- Restarting the Mac no longer makes JR-Bar read your whole token history again. macOS can give the same disk a new number at a restart, and every transcript then looked new. The first start after this update changes the saved names once.
+- Token history no longer gets stuck at 0 when a transcript is deleted, comes back and is deleted again. A history that is already stuck repairs itself at the next scan.
+- A usage chart you open again answers sooner when nothing has changed, also with more than 8,192 transcripts. The first chart after JR-Bar starts takes about as long as before.
+- Tokens and cost no longer go missing for other sessions when a listed Claude session has no transcript. JR-Bar searched every sub-agent folder for it, and on a large account that used up the time for the rest.
+- Building the token history from the beginning writes about a third as much to the disk. It is not faster. If JR-Bar quits during a build, up to about half a minute of work is done again.
+
+### Staying on and using less
+
+- JR-Bar writes far less to the disk while agents work in T3 Code. Each reading of T3 Code's database used to sort its rows in a temporary file; that now happens in memory.
+- T3 Code sub-agents that have not changed no longer count as changed at every reading, which saves a little processor time.
+- An idle T3 Code thread that belongs to a group no longer leaves it after about a day.
+
 ## 0.16.0
 
 ### Menu bar and notch

@@ -35,29 +35,25 @@ struct WhatsNewEntry: Identifiable, Equatable, Sendable {
 enum WhatsNewCatalog {
     /// `setup.json`'s `whatsNewSeen` is compared with this. A new
     /// release gets a new id, and the window comes back once.
-    static let releaseID = "0.16.0"
+    static let releaseID = "0.16.1"
 
     /// The header's one line.
-    static let headline = "A calmer menu bar, new lights and a clear view of what your agents cost."
+    static let headline = "Fixes for your token history, and far less written to the disk."
 
     /// The window has room for this many rows and no more: the lead and
     /// four cards. The view draws exactly this many.
     static let maximumRows = 5
 
     static let entries: [WhatsNewEntry] = [
-        WhatsNewEntry(id: "usage-trends", symbol: "chart.line.uptrend.xyaxis", title: "See your usage trends",
-            detail: "The Usage Center shows tokens and estimated cost by day or by project.",
+        WhatsNewEntry(id: "charts-again", symbol: "chart.line.uptrend.xyaxis", title: "Charts that open sooner",
+            detail: "A usage chart you open again answers sooner when nothing has changed, even with a very large history.",
             tryIt: .window(.usage), opens: "Opens the Usage Center"),
-        WhatsNewEntry(id: "studio-look", symbol: "lightspectrum.horizontal", title: "Pick lights by looking",
-            detail: "Every effect moves in your agent's colour, one click uses it, and Undo puts the old one back.",
-            tryIt: .window(.effects), opens: "Opens Studio"),
-        WhatsNewEntry(id: "new-lights", symbol: "drop", title: "Water and Falling Blocks",
-            detail: "Water fills while an agent works and moves with the lid, and pieces fall until the row is full."),
-        WhatsNewEntry(id: "calm-menu-bar", symbol: "menubar.rectangle", title: "A calmer menu bar",
-            detail: "JR-Bar holds still while icons come and go, and a tight bar gets slimmer meters."),
-        WhatsNewEntry(id: "quiet-lights", symbol: "moon", title: "Quiet means dark",
-            detail: "Quiet turns off every light, the Dot included, until a time you choose or until a Focus ends.",
-            tryIt: .panel(toggle: false), opens: "Opens the panel"),
+        WhatsNewEntry(id: "restart-history", symbol: "arrow.clockwise", title: "Restarts keep your history",
+            detail: "After the Mac restarts, JR-Bar reads only what is new instead of your whole token history."),
+        WhatsNewEntry(id: "history-repair", symbol: "checkmark.circle", title: "Token history repairs itself",
+            detail: "A history stuck at 0 because a transcript was deleted twice is put right at the next scan."),
+        WhatsNewEntry(id: "less-disk", symbol: "internaldrive", title: "Easier on the disk",
+            detail: "JR-Bar writes far less to the disk while agents work in T3 Code."),
     ]
 }
 
