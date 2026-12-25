@@ -128,6 +128,69 @@ def test_a_rebuild_keeps_a_deleted_transcript_under_its_old_name(old_index):
         index.close()
 
 
+def rebuild_next(path):
+    """Leave the index as an update that reads transcripts differently finds it."""
+    with sqlite3.connect(path) as db:
+        db.execute("UPDATE meta SET value='[8, 0, 0]' WHERE key='version'")
+
+
+def test_a_transcript_deleted_again_and_again_keeps_its_history(old_index, tmp_path):
+    """Its earlier copies are saved under its name when it is deleted anew."""
+    path, roots = old_index
+    transcript, away = roots["claude"][0] / "two.jsonl", tmp_path / "two.jsonl"
+    totals = {"claude-opus-5-6": 480}
+    index = Index(path)
+    assert by_model(index.scan(roots)) == totals
+    try:
+        for deletion in range(1, 5):
+            transcript.rename(away)
+            rebuild_next(path)
+            index.close()
+            index = Index(path)
+            for _ in range(2):
+                assert by_model(index.scan(roots)) == totals, f"after deletion {deletion}"
+                assert index.error is None
+            away.rename(transcript)
+            assert by_model(index.scan(roots)) == totals, f"back after deletion {deletion}"
+        with sqlite3.connect(path) as db:
+            assert db.execute("SELECT COUNT(DISTINCT key),COUNT(*) FROM files WHERE retained=1").fetchone() == (4, 4)
+    finally:
+        index.close()
+
+
+def test_an_index_this_already_broke_repairs_itself(old_index, tmp_path, monkeypatch):
+    path, roots = old_index
+    transcript, away = roots["claude"][0] / "two.jsonl", tmp_path / "two.jsonl"
+    transcript.rename(away)
+    index = Index(path)
+    expected = {"claude-opus-5-6": 320, "claude-opus-5": 160}
+    assert by_model(index.scan(roots)) == expected
+    away.rename(transcript)
+    index.scan(roots)
+    transcript.unlink()
+    index.close()
+    rebuild_next(path)
+
+    def as_the_last_release(self, db, *_args):
+        db.execute("CREATE TEMP TABLE gone AS SELECT id FROM previous_files")
+        raise sqlite3.IntegrityError("UNIQUE constraint failed: files.key")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(history.TokenHistoryIndex, "_carry_deleted", as_the_last_release)
+        for _ in range(2):
+            index = Index(path)
+            assert by_model(index.scan(roots)) == {}
+            assert index.error == "failed"
+            index.close()
+    index = Index(path)
+    try:
+        assert by_model(index.scan(roots)) == {"claude-opus-5-6": 480}
+        assert index.error is None
+        assert not {name for name in tables(path) if name.startswith("previous_")}
+    finally:
+        index.close()
+
+
 def test_a_transcript_deleted_during_the_rebuild_is_kept(old_index, read_one):
     path, roots = old_index
     index = Index(path)
