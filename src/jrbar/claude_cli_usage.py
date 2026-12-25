@@ -17,6 +17,7 @@ import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from .process_group import kill_group
 from .provider_cli import _kill_group, installed_version, resolve_cli
 
 # Add a version only after its supervised command dispatch and audit succeed.
@@ -374,7 +375,10 @@ def _probe_usage(
             raise ValueError("claude_cli_usage_unavailable") from None
         finally:
             if process is not None:
-                _kill_group(process)
+                if process.returncode is None:
+                    kill_group(process)
+                else:
+                    _kill_group(process)  # It ended by itself: stop what it left behind.
                 process.wait(timeout=2)
             os.close(master)
             if slave >= 0:

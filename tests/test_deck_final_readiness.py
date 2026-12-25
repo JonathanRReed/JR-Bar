@@ -339,6 +339,7 @@ def test_shortcut_timeout_reaps_the_killed_child(monkeypatch):
 
     process = SimpleNamespace(pid=123, poll=lambda: None, wait=wait)
     monkeypatch.setattr(deck_automation.os, "killpg", lambda pid, sig: signals.append((pid, sig)))
+    monkeypatch.setattr(deck_automation, "kill_group", lambda child: signals.append((child.pid, signal.SIGKILL)))
     deck_automation.DeckAutomationRunner._stop(process)
     assert signals == [(123, signal.SIGTERM), (123, signal.SIGKILL)]
     assert waits == [1.0, 1.0]

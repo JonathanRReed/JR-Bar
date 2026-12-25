@@ -32,6 +32,8 @@ from pathlib import Path
 from types import MappingProxyType
 from typing import Final
 
+from .process_group import kill_group
+
 #: Output kept from a child, and the most of it a message may quote.
 OUTPUT_CAP_BYTES: Final = 4096
 OUTPUT_TAIL_LINES: Final = 20
@@ -397,7 +399,7 @@ def run_bounded(
         process.wait(timeout=max(0.1, float(timeout_seconds)))
     except subprocess.TimeoutExpired:
         timed_out = True
-        _kill_group(process)
+        kill_group(process)
         try:
             process.wait(timeout=_KILL_WAIT_SECONDS)
         except subprocess.TimeoutExpired:

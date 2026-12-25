@@ -56,6 +56,7 @@ from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
 from typing import Any
 
+from .process_group import kill_group
 from .provider_usage_platform import ProviderSourceState
 from .provider_usage_qol import quota_alert_baselines, quota_alert_window_matches
 from .usage_source_settings import (
@@ -683,14 +684,8 @@ def run_rule(
 
 
 def _signal_kill(process: subprocess.Popen) -> None:
-    """Stop the process group without waiting on the daemon's main loop."""
-    try:
-        os.killpg(process.pid, 9)
-    except OSError:
-        try:
-            process.kill()
-        except OSError:
-            pass
+    """Stop the process group, without waiting to collect it."""
+    kill_group(process)
 
 
 def _kill(process: subprocess.Popen) -> None:
