@@ -733,9 +733,9 @@ def test_sequential_connections_reuse_one_reader(tmp_path: Path, monkeypatch: py
         try:
             for index in range(12):
                 reader_idle.clear()
-                assert submit_hook_ingress(_request(f"fixture-{index}"), socket_path=service.socket_path) is (
-                    HookIngressDisposition.ACCEPTED
-                )
+                # This is about who serves it, not the client's 30 ms deadline.
+                assert submit_hook_ingress(_request(f"fixture-{index}"), socket_path=service.socket_path,
+                                           timeout_seconds=1.0) is HookIngressDisposition.ACCEPTED
                 assert reader_idle.wait(timeout=3.0)
             assert len(served) == 12 and len(set(served)) == 1
         finally:
