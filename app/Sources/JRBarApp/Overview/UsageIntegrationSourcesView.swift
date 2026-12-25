@@ -12,6 +12,9 @@ enum UsageSourceReading {
         return MonitorWords.reason(error)
     }
 
+    /// Under the banner of a chart the daemon kept (`CoreUsageGraph.previous`).
+    nonisolated static let previousChartLine = "T3 Code's history could not be read completely just now."
+
     nonisolated static func providerGraph(_ document: CoreUsageGraph) -> CoreUsageGraph {
         var graph = document
         graph.providers.removeAll { $0 == "t3code" }

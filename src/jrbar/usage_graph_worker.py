@@ -62,6 +62,8 @@ GRAPH_PASS_SECONDS = 15.0
 _USAGE_DOC_CACHE_VERSION = 12
 _USAGE_DOC_CACHE_MAX_BYTES = 8 * 1024 * 1024
 _USAGE_DOC_CACHE_SLOTS = 12
+#: How long the last complete chart stays while T3 Code's history cannot be read.
+KEEP_CHART_SECONDS = 3600
 
 T3_MAX_ACTIVITY_RECORDS = 10_000
 T3_MAX_ACTIVITY_PAYLOAD_BYTES = 64 * 1024
@@ -915,6 +917,7 @@ def _build_payload(
             _coverage_retry_required(coverage)
             for provider, coverage in totals.source_coverage.items() if provider in provider_ids
         ),
+        "_t3_incomplete": t3_status in {"partial", "failed"},
         "series": tuple(
             {**series, "source_id": "t3code"}
             if mode != "percent" and series["provider_id"] in supplemented_providers else series
@@ -1365,6 +1368,7 @@ def usage_graph_document(
     native_reuse: NativeGraphReuse | None = None,
     indexed_only: bool = False,
     _cache_only: bool = False,
+    clock: Callable[[], float] = time.time,
 ) -> dict | None:
     """The ``usage_graph`` command's reply: ``{"graph": model, "summary": "..."}``.
 
@@ -1469,7 +1473,31 @@ def usage_graph_document(
     retry_required = model.get("_cache_retry_required", bool(model.get("partial_provider_ids") or partial_sources))
     if not model.get("reading_files") and not retry_required and complete_native_witness and (native is None or native.complete):
         _usage_doc_cache_store(meta_key, fingerprint, document)
+    elif model.get("_t3_incomplete") and not model.get("reading_files"):
+        return _kept_document(meta_key, clock()) or document
     return document
+
+
+def _kept_document(meta_key: str, now: float) -> dict | None:
+    """The saved complete chart, marked ``previous``, while T3 cannot be read.
+
+    For at most an hour: a T3 database that stays broken must not hold back
+    the other providers' numbers for the rest of the day.
+    """
+    entries = dict(_usage_doc_cache_read().get("entries") or {})
+    entry = entries.get(meta_key)
+    if not isinstance(entry, dict) or not _is_valid_cached_document(entry.get("document")):
+        return None
+    saved = entry["document"]
+    if not any(series.get("source_id") == "t3code" for series in saved["graph"]["series"]):
+        return None  # T3 adds nothing to this chart, so the new one lacks nothing.
+    since = entry.get("incomplete_since")
+    if type(since) not in (int, float):
+        entries[meta_key] = {**entry, "incomplete_since": now}
+        _usage_doc_cache_write(entries)
+    elif not 0 <= now - since <= KEEP_CHART_SECONDS:
+        return None
+    return {**saved, "graph": {**saved["graph"], "previous": True}}
 
 
 def _project_graph_document(model, summary, resolved_providers) -> dict:
@@ -1480,6 +1508,7 @@ def _project_graph_document(model, summary, resolved_providers) -> dict:
     """
     model = dict(model)
     model.pop("_cache_retry_required", None)
+    model.pop("_t3_incomplete", None)
     # Echo the resolved request: series omits providers that had no
     # samples, so without this a picker could not tell "unchecked"
     # from "checked but empty".

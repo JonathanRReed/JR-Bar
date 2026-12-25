@@ -1660,3 +1660,287 @@ def test_an_agent_missing_from_the_file_listing_adds_nothing_to_the_totals(tmp_p
     from jrbar.usage_stats import LocalUsageInventory, UsageTotals, scan_usage
 
     assert scan_usage(tmp_path, inventory=LocalUsageInventory(())) == UsageTotals()
+
+
+def _t3_retention_fixture(monkeypatch, tmp_path):
+    from jrbar import local_token_history
+
+    today_epoch = datetime.now().replace(hour=12, minute=0, second=0, microsecond=0).timestamp()
+    state = {
+        "fp": 1,
+        "t3_status": "complete",
+        "t3_records": [("codex", "thread-1", "", today_epoch, 1_200, 0, 0, 300, "t3code:turn:1")],
+        "make_totals": usage_graph_worker.usage_stats.UsageTotals,
+    }
+    monkeypatch.setattr(usage_graph_worker, "_agent_histories_found", lambda: ())
+    monkeypatch.setattr(usage_graph_worker, "home_scan_roots", lambda *_args: {})
+    monkeypatch.setattr(local_token_history, "roots", lambda **_kwargs: {})
+    monkeypatch.setattr(usage_graph_worker, "scan_usage_all_homes", lambda *_args, **_kwargs: state["make_totals"]())
+    monkeypatch.setattr(usage_graph_worker, "_scan_opencode_records", lambda *_args, **_kwargs: [])
+    monkeypatch.setattr(usage_graph_worker, "_scan_antigravity_records", lambda *_args, **_kwargs: [])
+    monkeypatch.setattr(
+        usage_graph_worker,
+        "_corpus_fingerprint",
+        lambda *_args, **_kwargs: {"seq": state["fp"]},
+    )
+
+    def scan_t3(_policy, _since_epoch, *, coverage_reporter=None):
+        if coverage_reporter is not None:
+            coverage_reporter(state["t3_status"])
+        return list(state["t3_records"])
+
+    monkeypatch.setattr(usage_graph_worker, "scan_t3_activity_statistics", scan_t3)
+    policy = project_t3_read_only_policy(
+        SimpleNamespace(t3code_enabled=True, t3code_base_dir=str(tmp_path / "t3")),
+        activity_statistics_enabled=True,
+    )
+    settings = make_target(days=7, mode="tokens", providers=("codex",)).settings
+    return state, settings, policy, today_epoch
+
+
+@pytest.mark.parametrize("t3_status", ["failed", "partial"])
+def test_incomplete_t3_read_keeps_previous_good_chart_until_recovery(monkeypatch, tmp_path, t3_status):
+    state, settings, policy, today_epoch = _t3_retention_fixture(monkeypatch, tmp_path)
+    clock = [10_000.0]
+
+    good = usage_graph_worker.usage_graph_document(settings, t3_policy=policy)
+    assert good["graph"]["heatmap"]["providers"]["codex"]["totals"]["tokens"] == 1_500
+    assert "previous" not in good["graph"]
+    assert "_t3_incomplete" not in good["graph"]
+
+    # T3's WAL changed and the next scan hits a lock or budget interrupt.
+    state["fp"] = 2
+    state["t3_status"] = t3_status
+    state["t3_records"] = []
+    retained = usage_graph_worker.usage_graph_document(settings, t3_policy=policy, clock=lambda: clock[0])
+    assert retained["graph"]["previous"] is True
+    assert retained["graph"]["heatmap"]["providers"]["codex"]["totals"]["tokens"] == 1_500
+    assert retained["summary"] == good["summary"]
+    assert "_t3_incomplete" not in retained["graph"]
+
+    # The flag is never persisted into the cache file, while incomplete_since is recorded.
+    saved_cache = json.loads((tmp_path / "usage-graph-doc-cache.json").read_text(encoding="utf-8"))
+    (entry,) = saved_cache["entries"].values()
+    assert "previous" not in entry["document"]["graph"]
+    assert entry["incomplete_since"] == 10_000.0
+
+    # A second failure within one hour keeps the original incomplete_since stamp.
+    clock[0] = 11_800.0
+    retained_again = usage_graph_worker.usage_graph_document(settings, t3_policy=policy, clock=lambda: clock[0])
+    assert retained_again["graph"]["previous"] is True
+    saved_cache = json.loads((tmp_path / "usage-graph-doc-cache.json").read_text(encoding="utf-8"))
+    (entry,) = saved_cache["entries"].values()
+    assert entry["incomplete_since"] == 10_000.0
+
+    # Once T3 recovers, the fresh complete chart replaces the cache entry and drops incomplete_since.
+    clock[0] = 12_000.0
+    state["t3_status"] = "complete"
+    state["t3_records"] = [("codex", "thread-1", "", today_epoch, 2_000, 0, 0, 500, "t3code:turn:2")]
+    recovered = usage_graph_worker.usage_graph_document(settings, t3_policy=policy, clock=lambda: clock[0])
+    assert "previous" not in recovered["graph"]
+    assert recovered["graph"]["heatmap"]["providers"]["codex"]["totals"]["tokens"] == 2_500
+    saved_cache = json.loads((tmp_path / "usage-graph-doc-cache.json").read_text(encoding="utf-8"))
+    (entry,) = saved_cache["entries"].values()
+    assert "incomplete_since" not in entry
+    assert "previous" not in entry["document"]["graph"]
+
+
+def test_incomplete_t3_read_stops_holding_previous_chart_after_one_hour(monkeypatch, tmp_path):
+    state, settings, policy, _today_epoch = _t3_retention_fixture(monkeypatch, tmp_path)
+    clock = [20_000.0]
+
+    usage_graph_worker.usage_graph_document(settings, t3_policy=policy, clock=lambda: clock[0])
+
+    state["fp"] = 2
+    state["t3_status"] = "failed"
+    state["t3_records"] = []
+    first_fail = usage_graph_worker.usage_graph_document(settings, t3_policy=policy, clock=lambda: clock[0])
+    assert first_fail["graph"]["previous"] is True
+
+    # At exactly one hour it still holds the good chart.
+    clock[0] = 23_600.0
+    at_limit = usage_graph_worker.usage_graph_document(settings, t3_policy=policy, clock=lambda: clock[0])
+    assert at_limit["graph"]["previous"] is True
+
+    # Past one hour it stops freezing the chart and returns the incomplete reading as today.
+    clock[0] = 23_601.0
+    expired = usage_graph_worker.usage_graph_document(settings, t3_policy=policy, clock=lambda: clock[0])
+    assert "previous" not in expired["graph"]
+    assert expired["graph"]["heatmap"]["providers"]["codex"]["totals"]["tokens"] == 0
+    assert "T3 Code source partial" in expired["summary"]
+
+
+def test_incomplete_t3_read_does_not_extend_retention_when_clock_moves_back(monkeypatch, tmp_path):
+    state, settings, policy, _today_epoch = _t3_retention_fixture(monkeypatch, tmp_path)
+    clock = [30_000.0]
+
+    usage_graph_worker.usage_graph_document(settings, t3_policy=policy, clock=lambda: clock[0])
+
+    state["fp"] = 2
+    state["t3_status"] = "failed"
+    state["t3_records"] = []
+    held = usage_graph_worker.usage_graph_document(settings, t3_policy=policy, clock=lambda: clock[0])
+    assert held["graph"]["previous"] is True
+
+    # Clock stepped back so incomplete_since lies in the future.
+    clock[0] = 29_000.0
+    after_step_back = usage_graph_worker.usage_graph_document(settings, t3_policy=policy, clock=lambda: clock[0])
+    assert "previous" not in after_step_back["graph"]
+    assert after_step_back["graph"]["heatmap"]["providers"]["codex"]["totals"]["tokens"] == 0
+
+
+def test_incomplete_t3_read_never_returns_yesterdays_chart(monkeypatch, tmp_path):
+    from datetime import date as real_date
+
+    state, settings, policy, _today_epoch = _t3_retention_fixture(monkeypatch, tmp_path)
+    today = [real_date(2026, 9, 16)]
+
+    class FakeDate(real_date):
+        @classmethod
+        def today(cls):
+            return today[0]
+
+    monkeypatch.setattr(usage_graph_worker, "date", FakeDate)
+    good = usage_graph_worker.usage_graph_document(settings, t3_policy=policy)
+    assert good["graph"]["heatmap"]["providers"]["codex"]["totals"]["tokens"] == 1_500
+
+    today[0] = real_date(2026, 9, 17)
+    state["fp"] = 2
+    state["t3_status"] = "failed"
+    state["t3_records"] = []
+    next_day = usage_graph_worker.usage_graph_document(settings, t3_policy=policy)
+    assert "previous" not in next_day["graph"]
+    assert next_day["graph"]["heatmap"]["providers"]["codex"]["totals"]["tokens"] == 0
+
+
+def test_still_reading_transcripts_are_not_held_back_by_incomplete_t3(monkeypatch, tmp_path):
+    state, settings, policy, _today_epoch = _t3_retention_fixture(monkeypatch, tmp_path)
+
+    usage_graph_worker.usage_graph_document(settings, t3_policy=policy)
+
+    state["fp"] = 2
+    state["t3_status"] = "failed"
+    state["t3_records"] = []
+    state["make_totals"] = lambda: _reading_totals(pending=4)
+    in_progress = usage_graph_worker.usage_graph_document(settings, t3_policy=policy)
+    assert in_progress["graph"]["reading_files"] == 4
+    assert "previous" not in in_progress["graph"]
+
+
+def test_stable_partial_and_non_t3_failures_are_not_held_back(monkeypatch, tmp_path):
+    state, settings, policy, today_epoch = _t3_retention_fixture(monkeypatch, tmp_path)
+
+    usage_graph_worker.usage_graph_document(settings, t3_policy=policy)
+
+    # stable_partial (record cap or persisted partial turn) must show the new answer, not hold the old one.
+    state["fp"] = 2
+    state["t3_status"] = "stable_partial"
+    state["t3_records"] = [("codex", "thread-1", "", today_epoch, 500, 0, 0, 100, "t3code:turn:cap")]
+    capped = usage_graph_worker.usage_graph_document(settings, t3_policy=policy)
+    assert "previous" not in capped["graph"]
+    assert capped["graph"]["heatmap"]["providers"]["codex"]["totals"]["tokens"] == 600
+
+    # A native transcript failure with complete T3 must not hold the old chart either.
+    state["fp"] = 3
+    state["t3_status"] = "complete"
+    state["t3_records"] = []
+    state["make_totals"] = lambda: _reading_totals(pending=0, malformed=2)
+    native_partial = usage_graph_worker.usage_graph_document(settings, t3_policy=policy)
+    assert "previous" not in native_partial["graph"]
+    assert native_partial["graph"]["heatmap"]["providers"]["codex"]["totals"]["tokens"] == 0
+
+
+@pytest.mark.parametrize("metric", ["tokens", "percent"])
+def test_a_chart_t3_adds_nothing_to_is_never_held_back(monkeypatch, tmp_path, metric):
+    state, settings, policy, today_epoch = _t3_retention_fixture(monkeypatch, tmp_path)
+    value = [1_000]
+
+    def native():
+        totals = usage_graph_worker.usage_stats.UsageTotals()
+        totals.records.append(("codex", "native-1", "", today_epoch, value[0], 0, 0, 0, "native:1"))
+        return totals
+
+    real_percent = usage_graph_worker.usage_percent_history.shared_percent_graph_model
+    monkeypatch.setattr(
+        usage_graph_worker.usage_percent_history, "shared_percent_graph_model",
+        lambda **options: {**real_percent(**options), "series": ({"provider_id": "codex", "values": (value[0],)},)},
+    )
+    state["make_totals"] = native
+
+    def chart():
+        document = usage_graph_worker.usage_graph_document(settings, t3_policy=policy, metric=metric)
+        (series,) = document["graph"]["series"]
+        return series["values"][-1], document["graph"].get("previous")
+
+    assert chart() == (1_000, None)
+    value[0] = 9_000
+    state["fp"], state["t3_status"], state["t3_records"] = 2, "failed", []
+    assert chart() == (9_000, None)
+
+
+def test_retained_t3_document_never_mutates_cached_dict_and_honors_native_admission_key(monkeypatch, tmp_path):
+    from jrbar.provider_facts import SourceKey
+
+    state, settings, policy, _today_epoch = _t3_retention_fixture(monkeypatch, tmp_path)
+    in_memory_cache: dict = {"entries": {}}
+    binding = usage_graph_worker._NativeBinding(
+        sources=((SourceKey("codex", "codex", "default", "transcript_usage"), "v1", "/tmp/codex"),),
+        fingerprint=(("codex", "v1"),),
+        semantics=(),
+        calendar=(),
+        complete=True,
+    )
+    reuse = usage_graph_worker.NativeGraphReuse()
+    monkeypatch.setattr(usage_graph_worker, "_native_binding", lambda *_args, **_kwargs: binding)
+    monkeypatch.setattr(reuse, "collect", lambda *_args, **_kwargs: state["make_totals"]())
+    monkeypatch.setattr(usage_graph_worker, "_usage_doc_cache_read", lambda: in_memory_cache)
+    monkeypatch.setattr(
+        usage_graph_worker,
+        "_usage_doc_cache_write",
+        lambda entries: in_memory_cache.__setitem__("entries", entries),
+    )
+
+    good = usage_graph_worker.usage_graph_document(settings, t3_policy=policy, native_reuse=reuse)
+    assert good["graph"]["heatmap"]["providers"]["codex"]["totals"]["tokens"] == 1_500
+    (meta_key,) = in_memory_cache["entries"].keys()
+    assert "native_admission" in json.loads(meta_key)
+    cached_doc = in_memory_cache["entries"][meta_key]["document"]
+    cached_graph = cached_doc["graph"]
+
+    state["fp"] = 2
+    state["t3_status"] = "failed"
+    state["t3_records"] = []
+    retained = usage_graph_worker.usage_graph_document(settings, t3_policy=policy, native_reuse=reuse)
+    assert retained["graph"]["previous"] is True
+    assert retained["graph"]["heatmap"]["providers"]["codex"]["totals"]["tokens"] == 1_500
+    assert "previous" not in cached_graph
+    assert retained is not cached_doc
+    assert retained["graph"] is not cached_graph
+
+
+def test_dashboard_read_history_usage_keeps_its_days_when_t3_fails(monkeypatch, tmp_path):
+    from jrbar import dashboard_feed, usage_index_worker
+
+    state, settings, policy, today_epoch = _t3_retention_fixture(monkeypatch, tmp_path)
+    monkeypatch.setattr(usage_index_worker, "in_process", lambda: True)
+    today_iso = datetime.fromtimestamp(today_epoch).date().isoformat()
+
+    good_days = dashboard_feed.read_history_usage(settings, policy)
+    assert good_days[today_iso, "codex"][0] == 1_500
+
+    state["fp"] = 2
+    state["t3_status"] = "failed"
+    state["t3_records"] = []
+    during_outage = dashboard_feed.read_history_usage(settings, policy)
+    assert during_outage[today_iso, "codex"][0] == 1_500
+
+
+def test_first_incomplete_t3_read_without_cached_chart_returns_incomplete(monkeypatch, tmp_path):
+    state, settings, policy, _today_epoch = _t3_retention_fixture(monkeypatch, tmp_path)
+    state["t3_status"] = "failed"
+    state["t3_records"] = []
+
+    cold = usage_graph_worker.usage_graph_document(settings, t3_policy=policy)
+    assert "previous" not in cold["graph"]
+    assert cold["graph"]["heatmap"]["providers"]["codex"]["totals"]["tokens"] == 0
+    assert "T3 Code source partial" in cold["summary"]

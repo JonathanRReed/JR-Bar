@@ -3639,6 +3639,9 @@ public struct CoreUsageGraph: Codable, Hashable, Sendable {
     public var costCoverage: CoreUsageCostCoverage?
     public var sourceStatistics: [CoreUsageSourceStatistic]
     public var readingFiles: Int
+    /// The daemon could not read all of T3 Code's history just now, so this
+    /// is the last complete chart.
+    public var previous: Bool
 
     public struct Series: Codable, Hashable, Sendable {
         public var providerId: String
@@ -3679,11 +3682,11 @@ public struct CoreUsageGraph: Codable, Hashable, Sendable {
         days = 7; periodLabel = ""; metric = "tokens"
         labels = []; series = []; scaleMax = 1
         heatmap = nil; providers = []; partialProviderIds = []; costSemantics = nil; costCoverage = nil
-        sourceStatistics = []; readingFiles = 0
+        sourceStatistics = []; readingFiles = 0; previous = false
     }
 
     enum CodingKeys: String, CodingKey {
-        case days, metric, labels, series, heatmap, providers
+        case days, metric, labels, series, heatmap, providers, previous
         case periodLabel = "period_label"
         case scaleMax = "scale_max"
         case partialProviderIds = "partial_provider_ids"
@@ -3704,6 +3707,7 @@ public struct CoreUsageGraph: Codable, Hashable, Sendable {
         providers = c.rows(String.self, forKey: .providers).firstRows(by: { $0 })
         partialProviderIds = (try? c.decodeIfPresent([String].self, forKey: .partialProviderIds)) ?? []
         readingFiles = max(0, (try? c.decodeIfPresent(Int.self, forKey: .readingFiles)) ?? 0)
+        previous = (try? c.decodeIfPresent(Bool.self, forKey: .previous)) ?? false
         costSemantics = try? c.decodeIfPresent(String.self, forKey: .costSemantics)
         costCoverage = metric == "cost"
             ? try? c.decodeIfPresent(CoreUsageCostCoverage.self, forKey: .costCoverage) : nil

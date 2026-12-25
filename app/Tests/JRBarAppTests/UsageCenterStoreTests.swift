@@ -139,6 +139,36 @@ struct UsageCenterStoreTests {
         await Task.yield()
     }
 
+    @MainActor
+    @Test("a kept previous overview chart shows the stale banner and clears when fresh")
+    func previousOverviewChartShowsStaleBanner() async throws {
+        let core = CoreModel(socketPath: NSTemporaryDirectory() + "jrbar-overview-previous.sock")
+        core.handle(.connected)
+        core.apply(.state(CoreState()))
+        let store = UsageCenterStore(core: core)
+        store.readProviderRows = { [] }
+        store.readResetStatus = { _ in CoreReply(id: "fixture", ok: true) }
+        var returnPrevious = true
+        store.readOverviewGraph = {
+            var chart = CoreUsageGraph()
+            chart.periodLabel = returnPrevious ? "Previous overview" : "Fresh overview"
+            chart.previous = returnPrevious
+            return CoreUsageGraphDocument(graph: chart, summary: chart.periodLabel)
+        }
+        let openTasks = store.windowDidOpen()
+        defer { store.windowDidClose() }
+        if let first = store.loadOverviewGraph() { await first.value }
+        for task in openTasks { await task.value }
+        #expect(store.overviewGraph?.periodLabel == "Previous overview")
+        #expect(store.overviewGraphError != nil)
+
+        returnPrevious = false
+        let second = try #require(store.loadOverviewGraph(force: true))
+        await second.value
+        #expect(store.overviewGraph?.periodLabel == "Fresh overview")
+        #expect(store.overviewGraphError == nil)
+    }
+
 }
 
 @MainActor @Suite("Reset save status")

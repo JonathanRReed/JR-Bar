@@ -185,4 +185,34 @@ import Testing
     func providerPagesKeepTheirTwoCharts() {
         #expect(UsageCenterStore.Metric.allCases.map(\.onProviderPage) == [.tokens, .cost, .tokens, .tokens])
     }
+
+    @Test("a kept previous chart shows its banner, skips scan loops, and rereads on reopen")
+    func previousChartShowsBannerAndRereadsOnReopen() async throws {
+        let store = store()
+        var reads = 0
+        store.fetchGraph = { _, _, _ in
+            reads += 1
+            var chart = CoreUsageGraph()
+            chart.periodLabel = reads == 1 ? "Previous chart" : "Fresh chart"
+            chart.previous = reads == 1
+            return CoreUsageGraphDocument(graph: chart, summary: chart.periodLabel)
+        }
+
+        await store.loadGraph()
+        #expect(reads == 1)
+        #expect(store.graph?.graph.periodLabel == "Previous chart")
+        #expect(store.graphError != nil)
+        try #require(store.graphLoadedAt == nil)
+        #expect(store.graphNextScanAt == nil)
+        let now = store.graphClock()
+        #expect(store.continueGraphScanIfDue(at: now.addingTimeInterval(60)) == nil)
+
+        // Leaving and reopening immediately rereads instead of waiting out the staleness horizon.
+        store.isShown = false
+        store.show(days: store.graphDays, metric: store.graphMetric)
+        #expect(await yieldUntil { reads == 2 && !store.graphInFlight })
+        #expect(store.graph?.graph.periodLabel == "Fresh chart")
+        #expect(store.graphError == nil)
+        #expect(store.graphLoadedAt != nil)
+    }
 }
