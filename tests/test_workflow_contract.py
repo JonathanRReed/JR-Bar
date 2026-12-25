@@ -19,6 +19,8 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
+from scripts.swift_test_parts import PARTS
+
 ROOT = Path(__file__).resolve().parents[1]
 WORKFLOWS = ROOT / ".github" / "workflows"
 _ACTION_USE = re.compile(r"uses:\s+[^@\s]+@([^\s#]+)")
@@ -90,23 +92,26 @@ def test_every_push_to_main_runs_the_full_suite() -> None:
 def test_the_swift_parts_stay_serial_and_are_added_up() -> None:
     """The Swift tests run in parts on several machines. Within one machine
     they stay serial (the tests share the main actor), and the last job
-    compares what the parts ran with the list of every test."""
+    compares what the parts ran with the list of every test. That check knows
+    the filters from scripts/swift_test_parts.py, so both have to agree."""
     text = (WORKFLOWS / "tests.yml").read_text(encoding="utf-8")
     parts = _job(text, "swift-tests")
 
-    # One part skips exactly the letters the other parts select, so a new
-    # suite cannot fall between the filters.
-    selected = re.findall(r"select: '\^JRBarAppTests\\\.\[([^\]]+)\]'", parts)
-    assert selected == ["A-L", "MN", "O-Q"]
-    assert r"--skip '^JRBarAppTests\.[A-Q]|ScreenBarPlanQueueTests|ScreenBarAsynchronousPlanningTests'" in parts
-    assert "--no-parallel \"${choose[@]}\"" in parts
-    assert "--filter 'ScreenBarPlanQueueTests|ScreenBarAsynchronousPlanningTests'" in parts
+    selected = dict(re.findall(r"- \{ part: ([^,}]+), select: '([^']+)' \}", parts))
+    assert {part: [(select, "")] for part, select in selected.items()} == {
+        part: runs for part, runs in PARTS.items() if part != "rest"
+    }
+    assert "- { part: rest }" in parts
+    assert parts.count("- { part: ") == len(PARTS)
+    (planning, _), (_, skipped) = PARTS["rest"]
+    first = parts.index(f"swift test --skip-build --filter '{planning}'")
+    assert first < parts.index(f"choose=(--skip '{skipped}')") < parts.index("--no-parallel \"${choose[@]}\"")
     assert "releaseCardRenderProofs" in parts
 
     total = _job(text, "swift")
     assert "needs: [swift-build, swift-tests]" in total
     assert "if: ${{ !cancelled() }}" in total
-    assert f"scripts/swift_test_parts.py check {len(selected) + 1} " in total
+    assert "scripts/swift_test_parts.py check counts/swift-build/swift-tests.txt counts/swift-count-*/count.txt" in total
 
 
 def test_fork_workflow_does_not_publish_upstream_pypi_name__and_2_more() -> None:

@@ -160,7 +160,8 @@ jobs:
       matrix:
         # Parts of about equal time, cut by the first letter of the suite's
         # type. "rest" skips what the others select, so a new suite always
-        # lands in exactly one part.
+        # lands in exactly one part. scripts/swift_test_parts.py holds the
+        # same filters and proves it for every run.
         include:
           - { part: app A-L, select: '^JRBarAppTests\.[A-L]' }
           - { part: app M-N, select: '^JRBarAppTests\.[MN]' }
@@ -214,8 +215,8 @@ jobs:
         env:
           PART: ${{ matrix.part }}
         run: |
-          python3 scripts/swift_test_parts.py count "$RUNNER_TEMP"/*.log > "$RUNNER_TEMP/count.txt"
-          echo "$PART: $(cat "$RUNNER_TEMP/count.txt") tests"
+          python3 scripts/swift_test_parts.py count "$PART" "$RUNNER_TEMP"/*.log > "$RUNNER_TEMP/count.txt"
+          cat "$RUNNER_TEMP/count.txt"
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: swift-count-${{ strategy.job-index }}
@@ -245,5 +246,5 @@ jobs:
         with:
           pattern: swift-*
           path: counts
-      - name: Prove the parts ran every test
-        run: python3 scripts/swift_test_parts.py check 4 counts/swift-build/swift-tests.txt counts/swift-count-*/count.txt
+      - name: Prove the parts ran every test exactly once
+        run: python3 scripts/swift_test_parts.py check counts/swift-build/swift-tests.txt counts/swift-count-*/count.txt
