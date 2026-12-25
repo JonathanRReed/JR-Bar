@@ -48,6 +48,7 @@ T3_IDLE_POLL_INTERVAL_SECONDS = 12.0
 T3_RECONCILE_INTERVAL_SECONDS = 180.0
 T3_RECENT_WORKER_SECONDS = 600
 T3_LINEAGE_STAMP_HOLD_SECONDS = 3_600
+T3_WORKERS_HOLD_SECONDS = 3_600
 T3_MAX_STATUSES = 1_024
 T3_REASON_TRUNCATED = "t3_snapshot_truncated"
 T3_MAX_THREADS = 512
@@ -901,6 +902,7 @@ def _read_legacy_snapshot(
         connection.close()
 
 
+_V2_FINISHED_WORKER = frozenset({"completed", "failed", "cancelled", "interrupted"})
 _V2_ACTIVE_RUN = "('preparing', 'starting', 'running', 'waiting')"
 # T3 keeps a follow-up it has not released as a queued run flagged queueHeld.
 # It is a note to itself, not work, and it never stands in for the latest run.
@@ -923,6 +925,11 @@ class _V2ReadCache:
     worker_ids: set[str] = field(default_factory=set)
     projects: dict = field(default_factory=dict)
     lineage_at: datetime | None = None
+    #: rowid -> (index key, row or None when older than a day); see _v2_workers.
+    workers: dict = field(default_factory=dict)
+    workers_at: datetime | None = None
+    #: When they were last read, and T3's last sub-agent then: (time, (rowid, id)).
+    workers_seen: tuple[datetime, tuple] | None = None
 
 
 # Each service owns its cache. A wrapped reader keeps the public reader contract
@@ -1027,6 +1034,59 @@ _V2_FINISHED_AS_TURN = {
 }
 
 
+def _v2_workers(connection, select, thread_ids, known, *, changed, selected, recheck, since) -> dict:
+    """The sub-agents of these threads, by rowid: T3's index key for each, and
+    the row for those of the last day.
+
+    T3 keeps every sub-agent a thread ever had, with its whole answer. Its
+    index names them without reading them, so only the ones that are new,
+    unfinished or changed since ``known`` are read. T3 moves a thread's own
+    time with each of its sub-agents, so in ``changed`` threads the stamp of
+    every known row is compared too. ``recheck`` reads all known rows again."""
+    marks = ",".join("?" for _ in thread_ids)
+    keys = {rowid: key for rowid, *key in connection.execute(
+        "SELECT rowid, thread_id, status, completion_delivery_state, run_id "
+        f"FROM orchestration_v2_projection_subagents WHERE thread_id IN ({marks})", thread_ids)}
+    workers, unread, stamped = {}, [], []
+    for rowid, key in keys.items():
+        old_key, row = known.get(rowid, (None, None))
+        if (old_key != key or key[1] not in _V2_FINISHED_WORKER
+                or (row is not None and (recheck or row["child_thread_id"] in selected))):
+            unread.append(rowid)
+        elif row is not None and key[0] in changed:
+            stamped.append(rowid)
+        workers[rowid] = key, row
+    listed = "WHERE worker.rowid IN (SELECT value FROM json_each(?))"
+    table = "FROM orchestration_v2_projection_subagents AS worker"
+    unread += [rowid for part in _json_lists(stamped)
+               for rowid, stamp in connection.execute(f"SELECT rowid, updated_at {table} {listed}", (part,))
+               if stamp != workers[rowid][1]["updated_at"]]
+    for rowid in unread:
+        workers[rowid] = keys[rowid], None
+    # A first reading needs every row, so it asks by thread: a long list of
+    # row numbers would use up the work this connection may do sooner.
+    parts = [(listed, (part,)) for part in _json_lists(unread)] if known else [(f"WHERE thread_id IN ({marks})", thread_ids)]
+    for where, values in parts:
+        for row in connection.execute(
+            f"{select} {table} {where} AND julianday(updated_at) >= julianday(?)", (*values, since.isoformat())
+        ):
+            workers[row["worker_row"]] = keys[row["worker_row"]], _v2_worker(row)
+    return workers
+
+
+def _json_lists(rowids: list[int]) -> list[str]:
+    """Short enough for the length limit on this connection."""
+    return [json.dumps(rowids[start:start + 4_096]) for start in range(0, len(rowids), 4_096)]
+
+
+def _v2_worker(row: sqlite3.Row) -> dict:
+    """One sub-agent, with what its answer says about the failure, not the answer."""
+    worker = dict(row)
+    result = worker.pop("result")
+    worker["infrastructure_stop"] = worker["status"] == "failed" and delegated_infrastructure_stop(result)
+    return worker
+
+
 def _read_v2_snapshot(
     database: Path,
     *,
@@ -1118,7 +1178,7 @@ def _read_v2_snapshot(
         )
         rows_by_id = {key: row for key, row in cache.rows.items() if key not in selected}
         reconcile = (cache.reconciled_at is None
-                     or (observed_at - cache.reconciled_at).total_seconds() >= T3_RECONCILE_INTERVAL_SECONDS)
+                     or not 0 <= (observed_at - cache.reconciled_at).total_seconds() < T3_RECONCILE_INTERVAL_SECONDS)
         if reconcile and rows_by_id:
             # Archival and deletion need not advance updated_at. Check only
             # identities here; idle threads still avoid the projection joins.
@@ -1309,23 +1369,16 @@ def _read_v2_snapshot(
                 "payload_json": payloads[thread.thread_id],
             })
         subagents = []
+        known_workers, workers_at, workers_seen = {}, None, None
         if {"thread_id", "child_thread_id", "payload_json"}.issubset(subagent_columns):
             status_column = "status" if "status" in subagent_columns else "NULL"
             instance_column = "provider_instance_id" if "provider_instance_id" in subagent_columns else "NULL"
-            placeholders = ",".join("?" for _ in lineage_rows)
             if lineage_rows:
                 native_ref = (
                     "CASE WHEN child_thread_id IS NULL THEN "
                     "json_extract(CASE WHEN octet_length(payload_json) <= 65536 "
                     "THEN payload_json ELSE '{}' END, '$.nativeTaskRef') ELSE NULL END"
                 )
-                recent = ""
-                parameters = [row["thread_id"] for row in lineage_rows]
-                ordering = ""
-                if "updated_at" in subagent_columns:
-                    recent = " AND julianday(updated_at) >= julianday(?)"
-                    parameters.append((observed_at - timedelta(hours=24)).isoformat())
-                    ordering = " ORDER BY updated_at DESC"
                 # T3 leaves this empty for a delegated task. The child's own
                 # thread still names the provider thread it runs in.
                 binding_column = (
@@ -1333,15 +1386,52 @@ def _read_v2_snapshot(
                     + ", (SELECT child.active_provider_thread_id FROM orchestration_v2_projection_threads child "
                     "WHERE child.thread_id = child_thread_id))"
                 )
-                subagents = [dict(row) for row in connection.execute(
-                    f"SELECT thread_id, child_thread_id, {status_column} AS status, {instance_column} AS provider_instance_id, "
+                stamp_column = "updated_at" if "updated_at" in subagent_columns else "NULL"
+                select = (
+                    f"SELECT worker.rowid AS worker_row, {stamp_column} AS updated_at, "
+                    f"thread_id, child_thread_id, {status_column} AS status, {instance_column} AS provider_instance_id, "
                     f"{binding_column} AS binding_id, {native_ref} AS native_task_ref, "
                     "json_extract(CASE WHEN octet_length(payload_json) <= 65536 THEN payload_json ELSE '{}' END, '$.title') AS task_title, "
-                    "json_extract(CASE WHEN octet_length(payload_json) <= 65536 THEN payload_json ELSE '{}' END, '$.result') AS result "
-                    f"FROM orchestration_v2_projection_subagents WHERE thread_id IN ({placeholders}) "
-                    f"{recent}{ordering} LIMIT ?",
-                    (*parameters, T3_MAX_THREADS * 2),
-                )]
+                    "json_extract(CASE WHEN octet_length(payload_json) <= 65536 THEN payload_json ELSE '{}' END, '$.result') AS result"
+                )
+                thread_ids = [row["thread_id"] for row in lineage_rows]
+                day_ago = observed_at - timedelta(hours=24)
+                if {"subagent_id", "status", "updated_at", "completion_delivery_state", "run_id"}.issubset(subagent_columns):
+                    # Once in a while also look again at what is older than a day.
+                    # A clock set back can bring those back too. SQLite gives a
+                    # rowid out again only after its last row was deleted.
+                    def last_worker(where, *values):
+                        return tuple(connection.execute(
+                            f"SELECT rowid, subagent_id FROM orchestration_v2_projection_subagents {where}", values,
+                        ).fetchone() or (None, None))
+
+                    known_workers, workers_at = cache.workers, cache.workers_at
+                    if (
+                        cache.workers_seen is None or workers_at is None or observed_at < cache.workers_seen[0]
+                        or (observed_at - workers_at).total_seconds() >= T3_WORKERS_HOLD_SECONDS
+                        or last_worker("WHERE rowid = ?", cache.workers_seen[1][0]) != cache.workers_seen[1]
+                    ):
+                        known_workers, workers_at = {}, observed_at
+                    workers_seen = observed_at, last_worker("ORDER BY rowid DESC LIMIT 1")
+                    known_workers = _v2_workers(
+                        connection, select, thread_ids, known_workers,
+                        changed=changed, selected=selected, recheck=reconcile, since=day_ago)
+                    subagents = sorted(
+                        (row for _, row in known_workers.values()
+                         if row is not None and _latest_time(row["updated_at"]) >= day_ago),
+                        key=lambda row: (row["updated_at"], row["worker_row"]), reverse=True,
+                    )[:T3_MAX_THREADS * 2]
+                else:
+                    recent, parameters = "", list(thread_ids)
+                    if "updated_at" in subagent_columns:
+                        recent = " AND julianday(updated_at) >= julianday(?) ORDER BY updated_at DESC"
+                        parameters.append(day_ago.isoformat())
+                    placeholders = ",".join("?" for _ in thread_ids)
+                    subagents = [_v2_worker(row) for row in connection.execute(
+                        f"{select} FROM orchestration_v2_projection_subagents AS worker "
+                        f"WHERE thread_id IN ({placeholders}){recent} LIMIT ?",
+                        (*parameters, T3_MAX_THREADS * 2),
+                    )]
         # Settled children leave the activity window before their native rows do.
         # Keep identity-only evidence without inventing worker activity.
         selected_ids = {row["thread_id"] for row in lineage_rows}
@@ -1370,7 +1460,7 @@ def _read_v2_snapshot(
         stopped_children = {
             worker["child_thread_id"] for worker in latest_workers.values()
             if worker["status"] in {"cancelled", "interrupted"}
-            or (worker["status"] == "failed" and delegated_infrastructure_stop(worker.get("result")))
+            or worker["infrastructure_stop"]
         }
         # Delegation records own the task title even when the child thread
         # still has its launcher's generic title.
@@ -1420,6 +1510,7 @@ def _read_v2_snapshot(
         if reconcile:
             cache.reconciled_at = observed_at
         cache.lineage_at = lineage_at
+        cache.workers, cache.workers_at, cache.workers_seen = known_workers, workers_at, workers_seen
         cache.projects = projects
         cache.final_views = {thread.thread_id: thread for thread in threads}
         cache.worker_ids = worker_ids & {row["thread_id"] for row in rows}
