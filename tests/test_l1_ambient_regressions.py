@@ -193,3 +193,40 @@ def test_a_new_turn_in_the_same_ember_band_gets_a_new_layer(monkeypatch):
     second, renewed = _merge_runtime_dispatch(owner, proposed, now=1005.0)
     assert second.outputs == first.outputs
     assert all(epoch == 1005.0 for epoch in renewed.values())
+
+
+@pytest.mark.parametrize("animation", ("auto", "chase", "gradient", "breathe"))
+def test_a_small_notice_tints_the_light_without_starting_it_over(tmp_path, monkeypatch, animation):
+    """The tint comes for a second and a half and goes. Through both writes the
+    strip shows its light where it would have been with no notice at all."""
+    clock = [1000.0]
+    monkeypatch.setattr("jrbar.led_status.time.monotonic", lambda: clock[0])
+    monkeypatch.setattr("jrbar.ambient_layers.is_short_cue", lambda _output: True)
+    settings = ColorSettings.defaults().with_agent_animation("codex", animation)
+    settings = settings.with_agent_animation("claude", animation)
+    notice = SimpleNamespace(output=SimpleNamespace(family=SimpleNamespace(value="courtesy_signature")),
+                             nominal_static_fallback_program="#00FF66", dedupe_token=("notice", 1),
+                             next_visual_change_at=1005.0)
+    controller = AgentLedController(device_path=tmp_path)
+    controller.channel_gains = (1.0, 0.8, 0.9)
+    strip, alone = RawSdLedWasmController(8), RawSdLedWasmController(8)
+    first = controller.sync_snapshot(statuses(1), settings)
+    for engine in (strip, alone):
+        engine.reset(0)
+    assert alone.parse(first.program, 0).ok
+    alone.step_batch(0, 10, 487)
+    for now, ambient in ((3370, notice), (4870, None)):
+        clock[0] = 1000.0 + now / 1000
+        write = controller.sync_snapshot(statuses(1), settings, ambient=ambient)
+        assert write.changed and write.error is None
+        assert strip.parse(write.program, now).ok
+        shown = strip.step_batch(now, 10, 150 if ambient else 900)
+    # Skip the first moments, while the strip still fades from the tint.
+    meant = alone.step_batch(4870, 10, 1100)
+
+    def far(offset):
+        return sum(abs(a - b) for left, right in zip(meant[100 + offset:900 + offset], shown[100:900])
+                   for p, q in zip(left, right) for a, b in zip(p, q))
+
+    # A wave turns by whole LEDs of 250 ms, so it can be half of one away.
+    assert abs(min(range(-100, 101), key=far)) * 10 <= 190

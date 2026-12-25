@@ -1783,10 +1783,6 @@ class AgentLedController:
         # written -- a gain change alone (with statuses/colors unchanged)
         # still produces a different string here and correctly triggers a
         # rewrite, with no separate "did gains change" tracking needed.
-        if ambient is not None and state not in {LedDisplayState.ASK, LedDisplayState.FAILED}:
-            return self.sync_program(program, state, ambient=ambient,
-                single_track=self._single_provider(statuses, colors))
-        self.ambient_layer_until = None
         nominal = program
         program = self._for_strip(program, state)
         # Dedupe on the INPUTS, never the rendered text. Relay bakes a
@@ -1806,10 +1802,15 @@ class AgentLedController:
             relay_elapsed_seconds,
             state,
         )
+        if ambient is not None and state not in {LedDisplayState.ASK, LedDisplayState.FAILED}:
+            return self.sync_program(nominal, state, ambient=ambient, starts_at_zero=identity == program,
+                single_track=self._single_provider(statuses, colors))
+        self.ambient_layer_until = None
         return self._write_deduped_program(
             state,
             program,
             dedupe_token=("snapshot", identity) if identity is not None else None,
+            starts_at_zero=identity == program,
             nominal=nominal,
             single_track=self._single_provider(statuses, colors),
             cadence_token=("program", nominal),
@@ -1839,10 +1840,6 @@ class AgentLedController:
             relay_elapsed_seconds=relay_elapsed_seconds,
             include_attention_arrival=arrival_fresh,
         )
-        if ambient is not None and state not in {LedDisplayState.ASK, LedDisplayState.FAILED}:
-            return self.sync_program(program, state, ambient=ambient,
-                single_track=self._single_provider(projection, colors))
-        self.ambient_layer_until = None
         nominal = program
         program = self._for_strip(program, state)
         identity = self._phase_free_identity(
@@ -1857,10 +1854,15 @@ class AgentLedController:
             relay_elapsed_seconds,
             state,
         )
+        if ambient is not None and state not in {LedDisplayState.ASK, LedDisplayState.FAILED}:
+            return self.sync_program(nominal, state, ambient=ambient, starts_at_zero=identity == program,
+                single_track=self._single_provider(projection, colors))
+        self.ambient_layer_until = None
         return self._write_deduped_program(
             state,
             program,
             dedupe_token=("projection", identity) if identity is not None else None,
+            starts_at_zero=identity == program,
             nominal=nominal,
             single_track=self._single_provider(projection, colors),
             cadence_token=("program", nominal),
@@ -1887,6 +1889,7 @@ class AgentLedController:
         timing: object | None = None,
         hold_visible: bool = True,
         ambient=None,
+        starts_at_zero: bool | None = None,
     ) -> LedStatusWrite:
         """Writes a pre-rendered program through the same gain/dedup/retry
         path sync_snapshot uses -- for displays that aren't derived from
@@ -1901,7 +1904,12 @@ class AgentLedController:
         program must restart with it whatever the deduper thinks),
         ``trim_on_reassert=False`` because its program is already derived
         from the strip's running one, and ``timing`` for the write boundary
-        to rotate and retime it (``linked_sync.DeviceTiming``)."""
+        to rotate and retime it (``linked_sync.DeviceTiming``).
+
+        ``starts_at_zero`` is false for a program that already starts part of
+        the way round. Left out, only one with no token of its own counts."""
+        if starts_at_zero is None:
+            starts_at_zero = dedupe_token is None
         self.ambient_layer_until = None
         cadence_token = ("program", program)
         if ambient is not None and state not in {LedDisplayState.ASK, LedDisplayState.FAILED}:
@@ -1927,6 +1935,7 @@ class AgentLedController:
             single_track=single_track,
             cadence_token=cadence_token,
             timing=timing,
+            starts_at_zero=starts_at_zero,
         )
 
     def sync_transferred_program(
@@ -1951,6 +1960,7 @@ class AgentLedController:
             program,
             dedupe_token=dedupe_token,
             nominal=program,
+            starts_at_zero=dedupe_token is None,
         )
 
     UPTIME_CHECK_SECONDS = 60.0
@@ -2088,6 +2098,7 @@ class AgentLedController:
         single_track: bool = False,
         cadence_token: object | None = None,
         timing: object | None = None,
+        starts_at_zero: bool = False,
     ) -> LedStatusWrite:
         now = time.monotonic()
         nominal = program if nominal is None else nominal
@@ -2173,9 +2184,8 @@ class AgentLedController:
         # Another colour of the light that is playing goes on from where that
         # light is. Every write starts its program from the first line, so
         # each tool an agent picked up used to send the light back to LED 0.
-        # A program that already starts part-way is not the one its token names.
+        # So did the tint of a small notice, once as it came and once as it left.
         # Another state, such as an ask, is news and starts from its beginning.
-        starts_at_zero = dedupe_token is None or (type(dedupe_token) is tuple and dedupe_token[-1] == program)
         carries = (starts_at_zero and state is self.last_state and not force and not reassert
                    and timing is None and self.last_error is None
                    and motion is not None and nominal != motion[0] and same_motion(nominal, motion[0]))
