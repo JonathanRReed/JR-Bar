@@ -1,0 +1,108 @@
+"""Continuing an earlier Swift build must never hide a changed file."""
+
+from __future__ import annotations
+
+import os
+import shutil
+import subprocess
+from pathlib import Path
+
+import pytest
+
+from scripts import swift_build_cache as cache
+
+_BUILD_TIME = 1_700_000_000_000_000_000
+_SETTINGS = {"path": "/work/app", "swift": "6.3.3"}
+
+
+@pytest.fixture
+def package(tmp_path: Path) -> Path:
+    """A package as it was built and recorded, then checked out again."""
+    root = tmp_path / "app"
+    root.mkdir()
+    for name in ("Same.swift", "Edited.swift", "Deleted.swift", "Script.sh"):
+        (root / name).write_text(f"let name = \"{name}\"\n", encoding="utf-8")
+        os.utime(root / name, ns=(_BUILD_TIME, _BUILD_TIME))
+    subprocess.run(["git", "init", "-q"], cwd=root, check=True)
+    subprocess.run(["git", "add", "."], cwd=root, check=True)
+    assert cache.record(root, _SETTINGS) == 4
+    for file in root.glob("*.s*"):
+        os.utime(file)
+    return root
+
+
+def _time(file: Path) -> int:
+    return file.stat().st_mtime_ns
+
+
+def test_only_unchanged_files_get_their_old_time_back(package: Path) -> None:
+    (package / "Deleted.swift").unlink()
+    (package / "New.swift").write_text("let new = 1\n", encoding="utf-8")
+    subprocess.run(["git", "add", "New.swift"], cwd=package, check=True)
+    edited = package / "Edited.swift"
+    edited.write_text("let name = \"Edited.Swift\"\n", encoding="utf-8")
+
+    report = cache.restore(package, _SETTINGS)
+
+    assert _time(package / "Same.swift") == _BUILD_TIME
+    assert _time(edited) > _BUILD_TIME
+    assert _time(package / "New.swift") > _BUILD_TIME
+    assert "2 files unchanged, 2 changed or new, 1 deleted" in report
+    assert "changed: Edited.swift" in report and "deleted: Deleted.swift" in report
+
+
+@pytest.mark.parametrize("old", [_BUILD_TIME, _BUILD_TIME - 10**9], ids=["recorded time", "older"])
+def test_a_changed_file_with_an_old_time_still_counts_as_changed(package: Path, old: int) -> None:
+    """Same length and an old time: only the content tells it apart."""
+    edited = package / "Edited.swift"
+    size = edited.stat().st_size
+    edited.write_text("let name = \"Edited.sWift\"\n", encoding="utf-8")
+    assert edited.stat().st_size == size
+    os.utime(edited, ns=(old, old))
+
+    cache.restore(package, _SETTINGS)
+
+    assert _time(edited) > _BUILD_TIME
+
+
+def test_a_file_that_became_executable_counts_as_changed(package: Path) -> None:
+    (package / "Script.sh").chmod(0o755)
+    cache.restore(package, _SETTINGS)
+    assert _time(package / "Script.sh") > _BUILD_TIME
+
+
+@pytest.mark.parametrize("name", ["path", "swift", "JRBAR_SPARKLE_FRAMEWORK_DIR"])
+def test_another_path_or_setting_builds_from_nothing(package: Path, name: str) -> None:
+    report = cache.restore(package, {**_SETTINGS, name: "other"})
+    assert report == f"Building from nothing, because these differ: {name}."
+    assert not (package / ".build").exists()
+    assert _time(package / "Same.swift") > _BUILD_TIME
+
+
+@pytest.mark.parametrize("notes", [None, "", "{}"], ids=["missing", "empty", "incomplete"])
+def test_a_build_without_usable_notes_is_thrown_away(package: Path, notes: str | None) -> None:
+    if notes is None:
+        (package / ".build" / cache.NOTES).unlink()
+    else:
+        (package / ".build" / cache.NOTES).write_text(notes, encoding="utf-8")
+    assert "no usable build was restored" in cache.restore(package, _SETTINGS)
+    assert not (package / ".build").exists()
+
+
+def test_the_key_follows_every_setting() -> None:
+    assert cache.key(_SETTINGS) == cache.key(dict(reversed(_SETTINGS.items())))
+    assert cache.key(_SETTINGS) != cache.key({**_SETTINGS, "swift": "6.4.0"})
+
+
+@pytest.mark.skipif(not (shutil.which("swift") and shutil.which("xcrun")), reason="needs the Swift toolchain")
+def test_the_settings_hold_what_the_manifest_reads(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    # `swift --version` leaves a TemporaryDirectory.* behind on every call.
+    monkeypatch.setenv("TMPDIR", str(tmp_path))
+    app = cache.ROOT / "app"
+    before = cache.settings(app)
+    monkeypatch.setenv("JRBAR_SPARKLE_FRAMEWORK_DIR", "/somewhere")
+    assert cache.settings(app) != before
+    assert before["path"] == str(app) and "Swift version" in before["swift"]
+    manifest = (app / "Package.swift").read_text(encoding="utf-8")
+    for name in ("DEVELOPER_DIR", "JRBAR_SPARKLE_FRAMEWORK_DIR"):
+        assert name in manifest and name in before

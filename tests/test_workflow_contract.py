@@ -70,6 +70,41 @@ def test_tests_run_for_pull_requests_and_pushes_on_hosted_macos__and_2_more() ->
 
 
 
+def test_every_push_to_main_runs_the_full_suite() -> None:
+    """A release needs green tests on its exact commit, so pushes to main,
+    release branches and version tags may not be filtered or path-skipped."""
+    text = (WORKFLOWS / "tests.yml").read_text(encoding="utf-8")
+    triggers = text.split("\non:\n", 1)[1].split("\npermissions:", 1)[0]
+
+    assert 'branches: [main, "release/**"]' in triggers
+    assert 'tags: ["v*"]' in triggers
+    assert "paths" not in triggers
+
+
+def test_only_pull_requests_continue_from_a_saved_swift_build() -> None:
+    """Main, release branches and tags build from nothing, so a stale build
+    cannot hide a fault for long. Only main saves one, after its tests passed.
+    `actions/cache` itself would load and save in every run."""
+    text = (WORKFLOWS / "tests.yml").read_text(encoding="utf-8")
+    steps = text.split("\n  swift:\n", 1)[1].split("\n      - ")
+    pull_request = "if: github.event_name == 'pull_request'\n"
+    main = "if: github.event_name == 'push' && github.ref == 'refs/heads/main'\n"
+
+    assert "actions/cache@" not in text
+    for use, condition in (
+        ("actions/cache/restore@", pull_request), ("swift_build_cache.py restore", pull_request),
+        ("swift_build_cache.py record", main), ("actions/cache/save@", main),
+    ):
+        assert text.count(use) == 1
+        (step,) = (step for step in steps if use in step)
+        assert condition in step
+    order = [text.index(part) for part in (
+        "actions/cache/restore@", "swift_build_cache.py restore", "swift_build_cache.py record",
+        "run: swift build", "swift test --skip-build", "releaseCardRenderProofs", "actions/cache/save@",
+    )]
+    assert order == sorted(order)
+
+
 def test_fork_workflow_does_not_publish_upstream_pypi_name__and_2_more() -> None:
     # --- scenario: fork_workflow_does_not_publish_upstream_pypi_name
     text = (WORKFLOWS / "publish.yml").read_text(encoding="utf-8")
