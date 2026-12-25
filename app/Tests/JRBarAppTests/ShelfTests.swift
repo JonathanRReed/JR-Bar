@@ -125,7 +125,6 @@ import JRBarCore
     }
 
     @Test func missingFilesMarkNotVanish() async throws {
-        // Its own store: another test clears the shared one while this one waits.
         let suite = "jrbar-shelf-\(UUID().uuidString)"
         let defaults = try #require(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
@@ -151,7 +150,6 @@ import JRBarCore
     }
 
     @Test func missingEntryCannotRevealOrShare() async throws {
-        // Its own store: another test clears the shared one while this one waits.
         let suite = "jrbar-shelf-\(UUID().uuidString)"
         let defaults = try #require(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
@@ -508,11 +506,9 @@ func makeTestCardModel() -> NotchCardModel {
         runtimeEnabled: false)
 }
 
-/// Settings of the test's own. The shared store keeps what another test left,
-/// and clearing it may not help. About six minutes after a Mac starts, macOS
-/// reads administrator settings again. For a store named by a path, as the
-/// tests' shared one is, that is the store's own file, and what is in it then
-/// wins over every later write and removal.
+/// Settings of the test's own. On the tests' shared store, clearing what
+/// another test left may not help: a few minutes after a Mac starts, macOS
+/// takes that file for administrator settings, and what is in it then stays.
 @MainActor
 func makeTestDefaults() -> UserDefaults {
     ScratchDefaults.open(ScratchDefaults.suiteName("shelf"))
