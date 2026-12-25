@@ -218,7 +218,7 @@ final class UsageCenterStore {
                     guard !Task.isCancelled, self.overviewRequestID == request, !self.tokenHistoryOff else { return }
                     if self.overviewFollowUp { continue }
                     self.overviewGraph = UsageSourceReading.providerGraph(document.graph)
-                    self.overviewGraphError = nil
+                    self.overviewGraphError = document.graph.previous ? UsageSourceReading.previousChartLine : nil
                 } catch {
                     guard !Task.isCancelled, self.overviewRequestID == request, !self.tokenHistoryOff else { return }
                     if self.overviewFollowUp { continue }

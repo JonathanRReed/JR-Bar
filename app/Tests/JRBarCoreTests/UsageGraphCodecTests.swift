@@ -41,6 +41,27 @@ import Testing
         #expect(CoreUsageGraph().readingFiles == 0)
     }
 
+    @Test func previousChartFlagDecodesTolerantlyWithFalseDefault() throws {
+        let kept = try JSONDecoder().decode(
+            CoreUsageGraphDocument.self,
+            from: Data(#"{"graph":{"previous":true},"summary":"Previous"}"#.utf8)
+        )
+        #expect(kept.graph.previous == true)
+        let roundTrip = try JSONDecoder().decode(
+            CoreUsageGraphDocument.self,
+            from: JSONEncoder().encode(kept)
+        )
+        #expect(roundTrip.graph.previous == true)
+        for raw in ["false", "null", "1", "\"true\"", "[]"] {
+            let data = Data("{\"previous\":\(raw)}".utf8)
+            let graph = try JSONDecoder().decode(CoreUsageGraph.self, from: data)
+            #expect(graph.previous == false)
+        }
+        let omitted = try JSONDecoder().decode(CoreUsageGraph.self, from: Data("{}".utf8))
+        #expect(omitted.previous == false)
+        #expect(CoreUsageGraph().previous == false)
+    }
+
     @Test func offMainDecodePreservesGraphHeatmapAndDisclosures() async throws {
         let data = try CoreFixtures.data("usage_graph.json")
         let value = try JSONDecoder().decode(JSONValue.self, from: data)

@@ -2248,6 +2248,12 @@ missing counts into zero. Cache fingerprints include SQLite WAL changes.
 Stable omissions, such as a record cap or persisted partial turn usage, may
 reuse a cached document while remaining labeled partial. Failed and
 interrupted reads retry even when the source fingerprint is unchanged.
+After a failed or interrupted T3 read, `usage_graph` keeps answering with
+the last complete chart for the same request and day, marked
+`graph.previous: true`, for at most one hour. It does so only when that
+chart has a series from T3. After the hour, and while transcripts are still
+being read, it answers with what it could read. The flag is absent on every
+other chart.
 Native records take precedence over an imported supplement for the same
 provider and range until stable cross-source deduplication is established.
 

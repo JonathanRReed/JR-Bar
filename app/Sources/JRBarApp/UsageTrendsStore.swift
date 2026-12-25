@@ -200,12 +200,12 @@ final class UsageTrendsStore {
                 let document = presentation.source
                 graphHistoryDisabled = false
                 usagePresentation = presentation
-                graphLoadedAt = document.graph.readingFiles > 0 ? nil : graphClock()
+                graphLoadedAt = document.graph.readingFiles > 0 || document.graph.previous ? nil : graphClock()
                 if document.graph.readingFiles > 0,
                    continuationGeneration == graphContinuationGeneration, isShown {
                     graphNextScanAt = graphClock().addingTimeInterval(Self.graphScanRetryInterval)
                 }
-                graphError = nil
+                graphError = document.graph.previous ? UsageSourceReading.previousChartLine : nil
                 refreshGraphProviderOptions()
             case .failure(let error):
                 if error is CancellationError { return }
