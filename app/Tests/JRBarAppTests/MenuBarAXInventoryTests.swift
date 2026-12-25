@@ -26,6 +26,35 @@ struct MenuBarAXInventoryTests {
         #expect(!MenuBarItemLister.axOwnerPIDs.contains(pid))
     }
 
+    /// Seen on 2026-12-24: macOS pushed Shottr off a full bar and stopped
+    /// reporting it. It came back, JR-Bar read the bar again and did not ask
+    /// Shottr, so its icon stood in sight until the next full walk.
+    @MainActor
+    @Test("an app whose icon macOS pushed off the bar is still asked")
+    func pushedOffOwnerIsStillAsked() {
+        let previous = MenuBarItemLister.AXPublication(items: MenuBarItemLister.axItems,
+            owners: MenuBarItemLister.axOwnerPIDs, complete: MenuBarItemLister.axInventoryComplete)
+        let pid = pid_t.max - 1
+        defer {
+            MenuBarItemLister.noteQuit(pids: [pid])
+            MenuBarItemLister.publishAXInventory(previous)
+        }
+        let apps = [RunningApp(pid: pid, bundleID: nil, name: "Fixture", policy: .accessory)]
+        func asked() -> Bool {
+            !MenuBarItemLister.scanTargets(apps: apps, walkAll: false, owners: MenuBarItemLister.axOwnerPIDs,
+                                           absent: MenuBarItemLister.axAbsentPIDs, launched: [], slow: []).isEmpty
+        }
+        #expect(!asked(), "an app that never had an icon is left alone")
+        MenuBarItemLister.publishAXInventory(.init(items: [item(pid, x: 990)], owners: [pid], complete: true))
+        #expect(asked())
+        for _ in 0..<3 { MenuBarItemLister.publishAXInventory(.init(items: [], owners: [], complete: true)) }
+        #expect(asked(), "its icon is off the bar and can come back without a word")
+        MenuBarItemLister.publishAXInventory(.init(items: [item(pid, x: 990)], owners: [pid], complete: true))
+        #expect(!MenuBarItemLister.axAbsentPIDs.contains(pid))
+        MenuBarItemLister.noteQuit(pids: [pid])
+        #expect(!asked())
+    }
+
     private func item(_ pid: pid_t, x: CGFloat, id: String = "fixture") -> MenuBarItem {
         MenuBarItem(id: id, ownerPID: pid, ownerName: "Fixture",
             bounds: CGRect(x: x, y: 0, width: 20, height: 24), title: nil, windowID: 0)
