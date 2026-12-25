@@ -47,6 +47,7 @@ T3_ACTIVE_COALESCE_SECONDS = 4.0
 T3_IDLE_POLL_INTERVAL_SECONDS = 12.0
 T3_RECONCILE_INTERVAL_SECONDS = 180.0
 T3_RECENT_WORKER_SECONDS = 600
+T3_LINEAGE_STAMP_HOLD_SECONDS = 3_600
 T3_MAX_STATUSES = 1_024
 T3_REASON_TRUNCATED = "t3_snapshot_truncated"
 T3_MAX_THREADS = 512
@@ -915,6 +916,7 @@ class _V2ReadCache:
     final_views: dict = field(default_factory=dict)
     worker_ids: set[str] = field(default_factory=set)
     projects: dict = field(default_factory=dict)
+    lineage_at: datetime | None = None
 
 
 # Each service owns its cache. A wrapped reader keeps the public reader contract
@@ -1068,7 +1070,10 @@ def _read_v2_snapshot(
         observed_at = now()
         cutoff = observed_at - timedelta(seconds=T3_RECENT_WORKER_SECONDS)
         stat = database.stat()
-        identity = (str(database), stat.st_dev, stat.st_ino, environment_id)
+        identity = (
+            str(database), stat.st_dev, stat.st_ino, environment_id,
+            user_version, tuple(columns.values()), subagent_columns,
+        )
         cache = _v2_read_cache.get() or _V2ReadCache()
         if cache.identity != identity:
             cache = _V2ReadCache(identity=identity)
@@ -1369,8 +1374,16 @@ def _read_v2_snapshot(
                    and thread.active_turn_id is None and thread.turn_state in {"error", "interrupted"}
                    else thread for thread in threads]
         observed_at = now()
+        # A link lives a day after it was last seen. One stamp an hour keeps it
+        # alive without making every unchanged worker a new row each reading.
+        lineage_at = (
+            cache.lineage_at
+            if cache.lineage_at is not None
+            and 0 <= (observed_at - cache.lineage_at).total_seconds() < T3_LINEAGE_STAMP_HOLD_SECONDS
+            else observed_at
+        )
         registry_providers = read_t3_registry_providers(database.parent / "settings.json")
-        keys, links = t3_parent_links(lineage_rows, bindings, observed_at=observed_at.timestamp(),
+        keys, links = t3_parent_links(lineage_rows, bindings, observed_at=lineage_at.timestamp(),
                                       subagents=subagents, registry_providers=registry_providers)
         worker_titles = {}
         for worker in subagents:
@@ -1388,10 +1401,7 @@ def _read_v2_snapshot(
             # observation identity, but do not claim cross-provider lineage.
             native = key.split(":session:", 1)[1]
             previous = cache.final_views.get(thread.thread_id)
-            same_targets = previous is not None and (
-                tuple((link.child, link.parent, link.harness) for link in previous.parent_links)
-                == tuple((link.child, link.parent, link.harness) for link in evidence)
-            )
+            same_targets = previous is not None and previous.parent_links == evidence
             same_identity = previous is not None and (
                 not (links or thread.thread_id in bound_thread_ids)
                 or (previous.provider == key.split(":", 1)[0] and previous.provider_thread_id == native)
@@ -1403,6 +1413,7 @@ def _read_v2_snapshot(
         fingerprint = _actual_schema_fingerprint(connection, _V2_REQUIRED_COLUMNS)
         if reconcile:
             cache.reconciled_at = observed_at
+        cache.lineage_at = lineage_at
         cache.projects = projects
         cache.final_views = {thread.thread_id: thread for thread in threads}
         cache.worker_ids = worker_ids & {row["thread_id"] for row in rows}
@@ -1427,7 +1438,7 @@ def _read_v2_snapshot(
                 provider=child.split(":", 1)[0], agent_id=child,
                 display_name=worker_titles.get(child, "Worker"), mode=AgentMode.UNKNOWN,
                 session_title=worker_titles.get(child), origin="T3 Code",
-                updated_at=observed_at, event_name="LineageObserved",
+                updated_at=lineage_at, event_name="LineageObserved",
                 parent_links=tuple(links_by_child[child]),
             ) for child in sorted({link.child for link in links} - {f"{thread.provider}:session:{thread.provider_thread_id}" for thread in threads})),
             truncated=truncated,
