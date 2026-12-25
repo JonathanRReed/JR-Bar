@@ -2,6 +2,18 @@
 
 All notable changes to JR-Bar are documented here.
 
+## Unreleased
+
+### Usage
+
+- **Your Codex number will jump after this update.** Old Codex sessions are counted now. Codex compresses its older sessions and moves some to an archive folder, and JR-Bar could read neither, so their tokens were missing. The higher number is the correction, not new use. On one Mac with about 4,500 Codex sessions, the last 30 days went from 4 to 42 billion tokens.
+- The first start after this update reads those old sessions once, in the background. That took about five minutes on the same Mac, and the Codex number can keep rising until it is done. The token history on disk grows too, there from 179 to 397 MB.
+- A Codex session keeps its count when Codex compresses or archives it, and it counts once wherever it is.
+- JR-Bar reads up to 65,536 transcripts in each folder instead of 8,192. Past the old limit, the oldest ones dropped out of the count without a word. Files past the new limit keep what they had counted, and the chart says "Partial local history".
+- A damaged compressed Codex session also shows as "Partial local history", and what it had already counted stays.
+- Checking Codex for new usage takes a little longer, because all those sessions are looked at: 0.28 seconds instead of 0.05 on the same Mac.
+- The timeline inside one Codex session cannot show compressed or archived sessions yet.
+
 ## 0.16.2
 
 ### Usage
