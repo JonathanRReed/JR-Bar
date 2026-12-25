@@ -137,7 +137,10 @@ jobs:
       # a fault for long, and only main saves a build.
       - name: Name the build
         id: build
-        run: echo "key=swift-build-$(python3 scripts/swift_build_cache.py key)-" >> "$GITHUB_OUTPUT"
+        # Two lines, so a failing script stops the job.
+        run: |
+          key=$(python3 scripts/swift_build_cache.py key)
+          echo "key=swift-build-$key-" >> "$GITHUB_OUTPUT"
       - name: Load main's build
         if: github.event_name == 'pull_request'
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
