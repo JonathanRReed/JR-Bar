@@ -518,7 +518,8 @@ class TokenHistoryIndex:
                 WHEN NOT EXISTS (SELECT 1 FROM previous_files o WHERE o.key='retained:'||p.key) THEN 'retained:'||p.key
                 -- Deleted before, back since, and deleted again: a number of its own.
                 ELSE 'retained:'||p.key||':'||(SELECT 1+MAX(CAST(substr(o.key,length('retained:'||p.key)+2) AS INTEGER))
-                    FROM previous_files o WHERE o.key='retained:'||p.key OR substr(o.key,1,length('retained:'||p.key)+1)='retained:'||p.key||':')
+                    FROM previous_files o WHERE o.key='retained:'||p.key
+                        OR (o.key>'retained:'||p.key||':' AND o.key<'retained:'||p.key||';'))
                 END key
             FROM previous_files p WHERE p.provider=? AND p.root IN ({marks})
             AND NOT EXISTS (SELECT 1 FROM files f WHERE f.key=p.key AND f.metadata IS NOT NULL)""", (provider, *roots))
