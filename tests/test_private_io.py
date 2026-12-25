@@ -8,6 +8,7 @@ from unittest.mock import patch
 import pytest
 
 from jrbar.private_io import (
+    _open_or_create,
     append_private_text,
     atomic_private_write,
     ensure_private_directory,
@@ -775,3 +776,38 @@ def test_a_broad_mode_is_still_tightened_by_a_read(tmp_path: Path) -> None:
     assert mode(target.parent) == 0o700
     assert mode(target) == 0o600
     assert sorted(writes.calls) == ["chmod", "fchmod"]
+
+
+@pytest.mark.parametrize("lock", ["hook events", "token history"])
+def test_a_lock_file_that_another_process_is_creating_is_opened_on_the_next_try(tmp_path, monkeypatch, lock) -> None:
+    from jrbar.hook_dedupe import HookEventDeduplicator
+    from jrbar.token_history_index import _acquire_build_lock
+
+    real_open, refused = os.open, []
+
+    def open_during_creation(path, flags, *args, **kwargs):
+        if str(path).endswith(".lock") and flags & os.O_CREAT and len(refused) < 2:
+            refused.append(path)
+            raise FileNotFoundError(path)
+        return real_open(path, flags, *args, **kwargs)
+
+    monkeypatch.setattr(os, "open", open_during_creation)
+    if lock == "hook events":
+        assert HookEventDeduplicator(tmp_path / "state.json").accept("event") is True
+    else:
+        descriptor = _acquire_build_lock(tmp_path / "history.sqlite3")
+        assert descriptor is not None
+        os.close(descriptor)
+    assert len(refused) == 2
+
+
+def test_a_lock_file_in_a_folder_that_is_gone_still_fails(tmp_path) -> None:
+    folder = tmp_path / "gone"
+    folder.mkdir()
+    descriptor = os.open(folder, os.O_RDONLY)
+    folder.rmdir()
+    try:
+        with pytest.raises(FileNotFoundError):
+            _open_or_create("state.lock", os.O_RDWR | os.O_CREAT, descriptor)
+    finally:
+        os.close(descriptor)

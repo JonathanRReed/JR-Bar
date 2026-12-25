@@ -12,6 +12,7 @@ from pathlib import Path
 
 from .private_io import (
     _fchmod_if_needed,
+    _open_or_create,
     _private_parent,
     _require_leaf_identity,
     _require_opened_leaf,
@@ -95,7 +96,7 @@ class HookEventDeduplicator:
             require_safe_parent=not self._managed,
         ) as (target, parent, name):
             expected = _require_private_leaf(target, parent, name)
-            fd = os.open(name, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600, dir_fd=parent)
+            fd = _open_or_create(name, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW | os.O_CLOEXEC, parent)
             try:
                 opened = os.fstat(fd)
                 _require_opened_leaf(target, expected, opened)
