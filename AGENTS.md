@@ -16,6 +16,7 @@ make fast                                     # lint, imports, contracts, doc li
 .venv/bin/python -m pytest tests -q           # the full Python suite
 .venv/bin/python -m pytest tests/test_x.py -q # one file while working
 cd app && swift build --build-tests           # the Swift package and its tests
+scripts/swift_station.py build --build-tests  # the same in a new worktree, but in a warm folder in ~/Library/Caches; also `test`, and `clear` to delete it
 cd app && swift test --filter SomeSuite       # one suite while working
 cd app && swift test                          # everything, once, before you finish
 ```
