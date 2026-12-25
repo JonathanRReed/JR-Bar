@@ -14,6 +14,7 @@ import time
 
 from .deck_actions import DeckAction
 from .deck_actions_macos import DeckActionReceipt
+from .process_group import kill_group
 
 
 class DeckAutomationRunner:
@@ -46,13 +47,13 @@ class DeckAutomationRunner:
                 os.killpg(process.pid, signal.SIGTERM)
                 process.wait(timeout=1.0)
             except subprocess.TimeoutExpired:
+                kill_group(process)
                 try:
-                    os.killpg(process.pid, signal.SIGKILL)
                     process.wait(timeout=1.0)
-                except (ProcessLookupError, subprocess.TimeoutExpired):
+                except subprocess.TimeoutExpired:
                     pass
-            except ProcessLookupError:
-                pass
+            except (ProcessLookupError, PermissionError):
+                pass  # It has just ended.
 
     def _run(self) -> None:
         while True:
