@@ -511,8 +511,16 @@ class TokenHistoryIndex:
         holds are skipped, and lineage is settled by the usual reconcile."""
         marks = ",".join("?" for _ in roots)
         # An earlier rebuild may have carried some of these already.
-        db.execute(f"""CREATE TEMP TABLE gone AS SELECT p.id,p.provider,p.root,'~'||ltrim(p.ordering,'~') ordering,
-            CASE WHEN p.key LIKE 'retained:%' THEN p.key ELSE 'retained:'||p.key END key
+        db.execute(f"""CREATE TEMP TABLE gone AS SELECT p.id,p.provider,p.root,
+            -- An earlier copy of the same transcript sorts after a later one.
+            CASE WHEN p.key LIKE 'retained:%' THEN p.ordering||'~' ELSE '~'||p.ordering END ordering,
+            CASE WHEN p.key LIKE 'retained:%' THEN p.key
+                WHEN NOT EXISTS (SELECT 1 FROM previous_files o WHERE o.key='retained:'||p.key) THEN 'retained:'||p.key
+                -- Deleted before, back since, and deleted again: a number of its own.
+                ELSE 'retained:'||p.key||':'||(SELECT 1+MAX(CAST(substr(o.key,length('retained:'||p.key)+2) AS INTEGER))
+                    FROM previous_files o WHERE o.key='retained:'||p.key
+                        OR (o.key>'retained:'||p.key||':' AND o.key<'retained:'||p.key||';'))
+                END key
             FROM previous_files p WHERE p.provider=? AND p.root IN ({marks})
             AND NOT EXISTS (SELECT 1 FROM files f WHERE f.key=p.key AND f.metadata IS NOT NULL)""", (provider, *roots))
         db.execute("DELETE FROM gone WHERE key IN (SELECT key FROM files)")
