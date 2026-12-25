@@ -603,6 +603,11 @@ def _open_read_only(
         raise ValueError("T3 observation requires Python 3.11+ for bounded SQLite reads")
     limiter(sqlite3.SQLITE_LIMIT_LENGTH, T3_SQLITE_MAX_VALUE_BYTES)
     connection.execute("PRAGMA query_only = ON")
+    # SQLite sorts more than 2 MB in a temporary file. One reading of a busy
+    # T3 passes that, and while agents work there is a reading every few
+    # seconds: gigabytes a day, written only to be thrown away. Every sort
+    # here ends in a LIMIT over capped values, so it fits in memory.
+    connection.execute("PRAGMA temp_store = MEMORY")
     connection.execute(
         f"PRAGMA busy_timeout = {int(T3_SQLITE_TIMEOUT_SECONDS * 1000)}"
     )

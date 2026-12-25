@@ -189,6 +189,16 @@ def test_t3_projection_database_is_opened_query_only(tmp_path: Path) -> None:
         connection.close()
 
 
+def test_t3_sorts_never_write_a_temporary_file(tmp_path: Path) -> None:
+    """A reading every few seconds must not write to the disk. SQLite puts a
+    sort over 2 MB in a temporary file unless it is told to use memory."""
+    connection = _open_read_only(_database(tmp_path))
+    try:
+        assert connection.execute("PRAGMA temp_store").fetchone()[0] == 2  # 2 is MEMORY
+    finally:
+        connection.close()
+
+
 def test_t3_snapshot_refuses_oversized_values_before_projecting_rows(
     tmp_path: Path,
 ) -> None:
