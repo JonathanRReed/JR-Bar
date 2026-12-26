@@ -2,7 +2,7 @@
 
 All notable changes to JR-Bar are documented here.
 
-## Unreleased
+## 0.16.3
 
 ### Usage
 
@@ -13,6 +13,10 @@ All notable changes to JR-Bar are documented here.
 - A damaged compressed Codex session also shows as "Partial local history", and what it had already counted stays.
 - Checking Codex for new usage takes a little longer, because all those sessions are looked at: 0.28 seconds instead of 0.05 on the same Mac.
 - The timeline inside one Codex session cannot show compressed or archived sessions yet.
+
+### Menu bar
+
+- After Hide All, Show All says "Layout restored" when your saved layout keeps an app hidden.
 
 ## 0.16.2
 
