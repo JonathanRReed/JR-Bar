@@ -46,8 +46,9 @@ protocol MenuBarActionsDelegate: AnyObject {
     func menuBarActions(_ actions: MenuBarActions, revealFor seconds: Double)
     /// Hide every listed unprotected item.
     func menuBarActionsHideAll(_ actions: MenuBarActions)
-    /// Clear every hiding assignment.
-    func menuBarActionsShowAll(_ actions: MenuBarActions)
+    /// Show all apps or restore the layout after Hide All. Return the resulting overlay.
+    @discardableResult
+    func menuBarActionsShowAll(_ actions: MenuBarActions) -> MenuBarOverlay.Kind?
     /// Apply a saved profile by name (`MenuBarProfiles.apply`); an
     /// unknown name should be a no-op, not an error.
     func menuBarActions(_ actions: MenuBarActions, applyProfile name: String)
@@ -331,7 +332,11 @@ final class MenuBarActions {
         case .hideAll:
             delegate.menuBarActionsHideAll(self)
         case .showAll:
-            delegate.menuBarActionsShowAll(self)
+            switch delegate.menuBarActionsShowAll(self) {
+            case .showEverything: return "All apps shown"
+            case .hideEverything: return "All apps hidden"
+            case nil: return "Layout restored"
+            }
         case .applyProfile(let id):
             delegate.menuBarActions(self, applyProfileID: id)
         case .runRule(let id):

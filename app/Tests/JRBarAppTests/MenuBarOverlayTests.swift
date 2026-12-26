@@ -118,6 +118,28 @@ struct MenuBarOverlayTests {
     }
 
     @MainActor
+    @Test("Show All reports when it restores a layout with a hidden app")
+    func paletteShowAll() throws {
+        var base = MenuBarSettings(enabled: false)
+        base.concealedApps = ["slack": .hidden, "zoom": .shown]
+        let (utility, state) = utility(base)
+        let bar = utility.actions.commandBar
+        bar.running = { true }
+        let rows = bar.menuBarItems()
+        let hide = try #require(rows.first { $0.id == "menubar.hideAll" }?.primary)
+        let show = try #require(rows.first { $0.id == "menubar.showAll" }?.primary)
+
+        _ = hide.run()
+        #expect(state().curation.overlay?.kind == .hideEverything)
+        #expect(show.run() == "Layout restored")
+        #expect(state().curation.overlay == nil)
+        #expect(utility.liveSettings().concealedApps == base.concealedApps)
+
+        #expect(show.run() == "All apps shown")
+        #expect(state().curation.overlay?.kind == .showEverything)
+    }
+
+    @MainActor
     @Test("keep makes the overlay the curation, on the explicit ask only")
     func keepWritesTheMap() {
         var base = MenuBarSettings(enabled: false)

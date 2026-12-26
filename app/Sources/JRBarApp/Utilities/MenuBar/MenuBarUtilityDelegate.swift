@@ -82,8 +82,10 @@ extension MenuBarUtility: MenuBarActionsDelegate {
         hideAllListed()
     }
 
-    func menuBarActionsShowAll(_: MenuBarActions) {
+    @discardableResult
+    func menuBarActionsShowAll(_: MenuBarActions) -> MenuBarOverlay.Kind? {
         showAllListed()
+        return activeOverlay
     }
 
     func menuBarActions(_: MenuBarActions, applyProfile name: String) {

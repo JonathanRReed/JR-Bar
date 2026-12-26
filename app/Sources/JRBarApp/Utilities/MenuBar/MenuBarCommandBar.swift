@@ -19,7 +19,7 @@ enum MenuBarCommandAction: Equatable, Sendable {
     /// The reveal toggle: the Item Bar or the inline reveal, as set.
     case toggleHidden
     case hideAll
-    /// Every app shown, and kept that way.
+    /// Show all apps or restore the layout after Hide All.
     case showAll
     /// A saved profile, or `MenuBarProfiles.noneID`.
     case applyProfile(id: String)
@@ -332,10 +332,10 @@ enum MenuBarCommands {
                                            action: .hideAll, confirmation: "All apps hidden")]),
             MenuBarCommand(
                 id: "menubar.showAll", kind: .command, title: "Show All Apps",
-                subtitle: "Every app back on the bar, and kept there",
+                subtitle: "Show every app or restore your layout after Hide All",
                 symbol: "eye", tint: .gray, keywords: ["unhide", "restore"],
                 verbs: [MenuBarCommandVerb(id: "run", title: "Show All", symbol: "eye",
-                                           action: .showAll, confirmation: "All apps shown")]),
+                                           action: .showAll)]),
         ]
     }
 

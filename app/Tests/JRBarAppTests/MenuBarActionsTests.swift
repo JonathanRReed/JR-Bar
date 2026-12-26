@@ -483,7 +483,10 @@ struct MenuBarActionsTests {
             calls.append("reveal:\(seconds)")
         }
         func menuBarActionsHideAll(_ actions: MenuBarActions) { calls.append("hideAll") }
-        func menuBarActionsShowAll(_ actions: MenuBarActions) { calls.append("showAll") }
+        func menuBarActionsShowAll(_ actions: MenuBarActions) -> MenuBarOverlay.Kind? {
+            calls.append("showAll")
+            return .showEverything
+        }
         func menuBarActions(_ actions: MenuBarActions, applyProfile name: String) {
             calls.append("profile:\(name)")
         }
