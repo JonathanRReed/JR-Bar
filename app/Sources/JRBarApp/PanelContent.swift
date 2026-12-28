@@ -241,10 +241,10 @@ struct PanelAgentsSection: View {
                             .frame(maxWidth: .infinity, minHeight: PanelComposition.sectionHeight, alignment: .leading)
                             .padding(.horizontal, JRBarTokens.Space.md)
                         }
-                        ForEach(store.currentPanelAgents) { agent in PanelAgentView(agent: agent, store: store).id(agent.id) }
+                        agentRows(store.currentPanelAgents)
                         if hasEarlier { earlierDisclosure.id(PanelStore.earlierSelectionID) }
                         if store.earlierExpanded {
-                            ForEach(store.earlierPanelAgents) { agent in PanelAgentView(agent: agent, store: store).id(agent.id) }
+                            agentRows(store.earlierPanelAgents)
                         }
                     }
                 }
@@ -256,6 +256,16 @@ struct PanelAgentsSection: View {
             if composition.agentsMoreHeight > 0 { moreAgents }
         }
         .animation(store.reduceMotion ? nil : JRBarTokens.Motion.panelEntrance.animation, value: store.earlierExpanded)
+    }
+
+    private func agentRows(_ agents: [PanelAgent]) -> some View {
+        let rowsOnScreen = Int(CGFloat(store.screenHeight) / PanelComposition.rowHeight) + 1
+        return ForEach(Array(agents.enumerated()), id: \.element.id) { index, agent in
+            // Closing Earlier pulls a scrolled list back to its end faster
+            // than rows can follow, so the last ones are always there.
+            PanelAgentPlace(agent: agent, store: store, opensInView: index < rowsOnScreen,
+                            isNearEnd: index >= agents.count - rowsOnScreen).id(agent.id)
+        }
     }
 
     /// Says how many agents are out of view; a click makes the list as tall
@@ -296,6 +306,50 @@ struct PanelAgentsSection: View {
         .font(JRBarTokens.TypeStyle.caption.font).foregroundStyle(JRBarTokens.Ink.secondary)
         .padding(.horizontal, JRBarTokens.Space.md).frame(height: PanelComposition.sectionHeight)
         .background(store.selectedID == PanelStore.earlierSelectionID ? JRBarTokens.Ink.accentSoft : .clear)
+    }
+}
+
+/// One agent's place in the list. A long list costs as much as the part of it
+/// a person can reach: a plain row more than one view away is an empty space of
+/// the same height. Everything else is always built: agents with sub-agents,
+/// whose height depends on their text, agents whose dot breathes, because a new
+/// dot would be out of step with the others, the last rows, and every row while
+/// VoiceOver or Switch Control uses the list or a picture is taken of it.
+private struct PanelAgentPlace: View {
+    let agent: PanelAgent
+    let store: PanelStore
+    let isNearEnd: Bool
+    @ViewState private var inReach: Bool
+    @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
+    @Environment(\.accessibilitySwitchControlEnabled) private var switchControl
+    @Environment(\.renderSnapshot) private var snapshot
+
+    /// `opensInView`: whether a new row can be on screen before the list has
+    /// said where it is, so the first picture is already whole.
+    init(agent: PanelAgent, store: PanelStore, opensInView: Bool, isNearEnd: Bool) {
+        self.agent = agent
+        self.store = store
+        self.isNearEnd = isNearEnd
+        _inReach = ViewState(initialValue: opensInView)
+    }
+
+    private var built: Bool {
+        inReach || isNearEnd || !agent.isOneRow || agent.row.panelState.breathDuration != nil
+            || voiceOver || switchControl || snapshot
+    }
+
+    var body: some View {
+        Group {
+            if built {
+                PanelAgentView(agent: agent, store: store)
+            } else {
+                Color.clear.frame(height: PanelComposition.rowHeight)
+            }
+        }
+        .onGeometryChange(for: Bool.self) { place in
+            guard let view = place.bounds(of: .scrollView) else { return true }
+            return view.insetBy(dx: 0, dy: -view.height).intersects(CGRect(origin: .zero, size: place.size))
+        } action: { inReach = $0 }
     }
 }
 
