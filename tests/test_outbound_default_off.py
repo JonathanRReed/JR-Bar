@@ -219,8 +219,8 @@ def _entry(kind: ActivityKind, **overrides) -> ActivityEntry:
 
 
 def _post_webhook_implementations(controller) -> list:
-    """Every `post_webhook` the controller's class chain defines: the legacy
-    urllib one and the production queue that replaces it."""
+    """Every `post_webhook` the controller's class chain defines: only the
+    production queue (webhook_delivery.py)."""
     found = []
     for cls in type(controller).__mro__:
         function = vars(cls).get("post_webhook")
@@ -246,7 +246,7 @@ class ControllerDefaultOffTests(unittest.TestCase):
             {"event": "jrbar.completion", "provider": "codex", "label": "x"},
         ]
         implementations = _post_webhook_implementations(controller)
-        self.assertGreaterEqual(len(implementations), 2, "the legacy and production senders")
+        self.assertEqual(len(implementations), 1, "only the production sender")
         with tripwires() as net:
             for implementation in implementations:
                 for payload in payloads:
