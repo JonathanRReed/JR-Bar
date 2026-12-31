@@ -82,7 +82,7 @@ enum HooksDoctor {
     /// and IDE sessions fall back to Open.
     static func repairReason(_ entry: HooksDoctorEntry) -> String? {
         guard entry.installed, entry.error == nil else { return nil }
-        if entry.hooksEnabled == false {
+        if entry.hooksEnabled == false, entry.provider != "claude" {
             return "Hooks are turned off in the agent's own settings. Repair turns them back on"
         }
         if entry.decide == "missing" {

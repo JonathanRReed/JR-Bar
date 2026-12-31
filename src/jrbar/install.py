@@ -478,6 +478,10 @@ CODEX_NEW_SESSION_NOTE = (
     "Start a new Codex session to use them. A session that is already running "
     "keeps the hooks it started with."
 )
+CLAUDE_HOOKS_DISABLED_WARNING = (
+    "Claude's disableAllHooks setting is on, so no Claude hooks run, JR-Bar's included. "
+    "JR-Bar left it as it is; turn it off in Claude's settings to use these hooks."
+)
 
 
 def install_note(result: InstallResult) -> str:
@@ -505,6 +509,8 @@ class InstallResult:
     dry_run: bool = False
     #: Codex only. None means "this provider has no trust handshake".
     codex_trust: CodexHookTrustStatus | None = None
+    #: Claude only. Claude's global disableAllHooks is on, so no hook runs yet.
+    claude_hooks_disabled: bool = False
 
     @property
     def public_warning(self) -> str:
@@ -515,6 +521,8 @@ class InstallResult:
         True. This is the difference between "installed" and "installed,
         and it will not run yet".
         """
+        if self.claude_hooks_disabled:
+            return CLAUDE_HOOKS_DISABLED_WARNING
         if self.codex_trust is None:
             return ""
         return CODEX_TRUST_WARNINGS.get(self.codex_trust, "")
@@ -670,8 +678,9 @@ def install_claude_hooks(
     original_text = _decode_config(config_leaf)
     data = _strict_json_object(original_text, path=config)
     original = json.dumps(data, sort_keys=True)
-    if not preserve_activation and data.get("disableAllHooks") is True:
-        data["disableAllHooks"] = False
+    # disableAllHooks is the person's switch for every hook in the file, not only
+    # JR-Bar's. It is left as it is (preserve_activation is moot for Claude now).
+    claude_hooks_disabled = data.get("disableAllHooks") is True
 
     hooks = _strict_hooks_object(data, path=config)
     command = hook_command("claude", target_log, python_executable)
@@ -713,7 +722,9 @@ def install_claude_hooks(
             remember_config=True,
         )
 
-    return InstallResult("claude", config, target_log, changed, backup, dry_run)
+    return InstallResult(
+        "claude", config, target_log, changed, backup, dry_run, claude_hooks_disabled=claude_hooks_disabled
+    )
 
 
 _CLAUDE_HOOK_MINIMUMS = {
