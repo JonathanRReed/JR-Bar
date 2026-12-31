@@ -3939,34 +3939,6 @@ class StatusBarController(NSObject):
         except Exception as exc:
             log_status_bar(f"phone alert routing failed: {exc}")
 
-    def post_webhook(self, payload_dict: dict) -> None:
-        """The outbound bridge: one JSON POST on a daemon thread to the
-        configured URL. Failures log quietly and never retry -- same
-        contract as every watcher. Callers own their own edge/latch
-        semantics; this just delivers."""
-        url = (self.settings.escalation_webhook_url or "").strip()
-        if not url or not self.webhook_effect_allowed(payload_dict):
-            return
-        payload = json.dumps(payload_dict).encode("utf-8")
-        event_name = str(payload_dict.get("event", "webhook"))
-
-        def _post():
-            try:
-                import urllib.request
-
-                request = urllib.request.Request(
-                    url,
-                    data=payload,
-                    headers={"Content-Type": "application/json"},
-                    method="POST",
-                )
-                urllib.request.urlopen(request, timeout=10).close()
-                log_status_bar(f"webhook delivered: {event_name}")
-            except Exception as exc:
-                log_status_bar(f"webhook failed ({event_name}): {exc}")
-
-        threading.Thread(target=_post, daemon=True).start()
-
     def _prune_notification_action_bindings(self, *, now: float) -> None:
         state = getattr(self, "current_operator_state", None)
         current_generation = state.generation if type(state) is CanonicalOperatorState else -1
