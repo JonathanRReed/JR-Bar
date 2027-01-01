@@ -1421,6 +1421,10 @@ def print_install_results(results, *, dry_run: bool) -> None:
         note = "" if dry_run else install_note(result)
         if note:
             print(f"  {note}")
+        # Claude's disableAllHooks stays as the person set it, so say when it
+        # keeps every hook, JR-Bar's included, from running.
+        if getattr(result, "claude_hooks_disabled", False):
+            print(f"  {result.public_warning}")
 
 
 def cmd_uninstall(args: argparse.Namespace) -> int:
