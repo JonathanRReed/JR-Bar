@@ -42,7 +42,7 @@ struct HooksDoctorVersionTests {
         let entries = HooksDoctor.entries(from: report)
         let claude = try #require(entries["claude"])
         #expect(HooksDoctor.line(claude) == "12 events hooked, but turned off in the agent's own settings")
-        #expect(HooksDoctor.repairReason(claude)?.hasPrefix("Hooks are turned off") == true)
+        #expect(HooksDoctor.repairReason(claude) == nil, "Repair leaves Claude's own switch alone")
         #expect(HooksDoctor.repairReason(try #require(entries["codex"])) == nil)
         #expect(HooksDoctor.repairReason(try #require(entries["pi"])) == nil, "a monitor that does not say is not blamed")
     }

@@ -167,7 +167,7 @@ def test_refresh_preserves_claude_disable_while_explicit_install_enables(tmp_pat
     refresh_managed_hooks(home=tmp_path, state_dir=state, python_executable=sys.executable)
     assert json.loads(config.read_text())["disableAllHooks"] is True
     install.install_claude_hooks(log, config, python_executable=sys.executable)
-    assert json.loads(config.read_text())["disableAllHooks"] is False
+    assert json.loads(config.read_text())["disableAllHooks"] is True
 
 
 def test_refresh_preserves_openclaw_global_and_entry_disable(tmp_path: Path) -> None:
